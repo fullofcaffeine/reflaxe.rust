@@ -24,43 +24,104 @@ const requireMatch = (text, pattern, message) => {
   assert(pattern.test(text), message)
 }
 
-const haxeFunctionSource = (source, signature, message) => {
-  const start = source.indexOf(signature)
+const replaceUnique = (source, target, replacement, message) => {
+  const start = source.indexOf(target)
   assert.notStrictEqual(start, -1, message)
-  const bodyStart = source.indexOf('{', start)
+  assert.strictEqual(source.indexOf(target, start + target.length), -1, message)
+  const result = source.slice(0, start) + replacement + source.slice(start + target.length)
+  assert.notStrictEqual(result, source, message)
+  return result
+}
+
+const maskHaxeTrivia = source => {
+  const masked = Array.from(source)
+  let state = 'code'
+  let quote = ''
+  let blockDepth = 0
+  const hide = index => {
+    if (source[index] !== '\n' && source[index] !== '\r') masked[index] = ' '
+  }
+  for (let index = 0; index < source.length; index += 1) {
+    const current = source[index]
+    const next = source[index + 1]
+    if (state === 'code') {
+      if (current === '/' && next === '/') {
+        hide(index)
+        hide(index + 1)
+        index += 1
+        state = 'line-comment'
+      } else if (current === '/' && next === '*') {
+        hide(index)
+        hide(index + 1)
+        index += 1
+        blockDepth = 1
+        state = 'block-comment'
+      } else if (current === '"' || current === "'") {
+        hide(index)
+        quote = current
+        state = 'string'
+      }
+    } else if (state === 'line-comment') {
+      hide(index)
+      if (current === '\n') state = 'code'
+    } else if (state === 'block-comment') {
+      hide(index)
+      if (current === '/' && next === '*') {
+        hide(index + 1)
+        index += 1
+        blockDepth += 1
+      } else if (current === '*' && next === '/') {
+        hide(index + 1)
+        index += 1
+        blockDepth -= 1
+        if (blockDepth === 0) state = 'code'
+      }
+    } else {
+      hide(index)
+      if (current === '\\') {
+        hide(index + 1)
+        index += 1
+      } else if (current === quote) {
+        state = 'code'
+      }
+    }
+  }
+  assert.strictEqual(state, 'code', 'portable stream fixture comments and strings must be terminated')
+  return masked.join('')
+}
+
+const haxeFunctionSource = (source, name, message) => {
+  const masked = maskHaxeTrivia(source)
+  const declaration = new RegExp(`\\bstatic\\s+function\\s+${name}\\s*\\(`, 'g')
+  const declarations = Array.from(masked.matchAll(declaration))
+  assert.strictEqual(declarations.length, 1, message)
+  const start = declarations[0].index
+  const bodyStart = masked.indexOf('{', start + declarations[0][0].length)
   assert.notStrictEqual(bodyStart, -1, message)
   let depth = 0
-  for (let index = bodyStart; index < source.length; index += 1) {
-    if (source[index] === '{') depth += 1
-    if (source[index] === '}') depth -= 1
+  for (let index = bodyStart; index < masked.length; index += 1) {
+    if (masked[index] === '{') depth += 1
+    if (masked[index] === '}') depth -= 1
     if (depth === 0) return source.slice(start, index + 1)
   }
   assert.fail(message)
 }
 
-const requireSingleHaxeFunction = (source, name, message) => {
-  const declarations = source.match(new RegExp(`\\bfunction\\s+${name}\\s*\\(`, 'g')) || []
-  assert.strictEqual(declarations.length, 1, message)
-}
-
 const assertPortableIoClassification = source => {
   const message = 'portable stream evidence must accept only Error.Custom and route both Error catches through its classifier'
-  requireSingleHaxeFunction(source, 'classifyIo', message)
-  requireSingleHaxeFunction(source, 'catchIo', message)
-  requireSingleHaxeFunction(source, 'stdinRead', message)
-  const classifier = haxeFunctionSource(source, 'static function classifyIo(error:Error):String', message)
+  const classifier = haxeFunctionSource(source, 'classifyIo', message)
   requireMatch(
     classifier,
     /^static function classifyIo\(error:Error\):String\s*\{\s*return switch \(error\)\s*\{\s*case Custom\(_\):\s*["']io_custom["'];\s*case _:\s*["']wrong_io_error["'];\s*\}\s*\}$/,
     message
   )
-  const catchIo = haxeFunctionSource(source, 'static function catchIo(operation:Void->Void):String', message)
+  const catchIo = haxeFunctionSource(source, 'catchIo', message)
   requireMatch(
     catchIo,
     /^static function catchIo\(operation:Void->Void\):String\s*\{\s*try\s*\{\s*operation\(\);\s*return ["']not_caught["'];\s*\}\s*catch \(error:Error\)\s*\{\s*return classifyIo\(error\);\s*\}\s*catch \(_:Dynamic\)\s*\{\s*return ["']wrong_error["'];\s*\}\s*\}$/,
     message
   )
-  const stdinRead = haxeFunctionSource(source, 'static function stdinRead(label:String):Void', message)
+  const stdinRead = haxeFunctionSource(source, 'stdinRead', message)
   requireMatch(
     stdinRead,
     /^static function stdinRead\(label:String\):Void\s*\{\s*var stdin = Sys\.stdin\(\);\s*var outcome = ["']byte["'];\s*try\s*\{\s*stdin\.readByte\(\);\s*\}\s*catch \(_:Eof\)\s*\{\s*outcome = ["']eof["'];\s*\}\s*catch \(error:Error\)\s*\{\s*outcome = classifyIo\(error\);\s*\}\s*catch \(_:Dynamic\)\s*\{\s*outcome = ["']wrong_error["'];\s*\}\s*printOutcome\(Sys\.stdout\(\), label, outcome\);\s*\}$/,
@@ -192,28 +253,38 @@ const main = () => {
     /missingDirectCommand\(path:String\)[\s\S]*Sys\.command\(path/,
     'missing-command evidence must receive a guaranteed-missing path from the checker'
   )
+  const mutationMessage = 'portable stream source mutations must change one unique operative fixture fragment'
+  const broadenedClassifier = replaceUnique(
+    portableSysFixtureSource,
+    'case Custom(_): "io_custom";',
+    'case OutsideBounds: "io_custom";\n\t\t\tcase Custom(_): "io_custom";',
+    mutationMessage
+  )
+  const broadSharedCatch = replaceUnique(
+    portableSysFixtureSource,
+    'return classifyIo(error);',
+    'return "io_custom";',
+    mutationMessage
+  )
+  const broadStdinCatch = replaceUnique(
+    portableSysFixtureSource,
+    'outcome = classifyIo(error);',
+    'outcome = "io_custom";',
+    mutationMessage
+  )
   assertPortableIoClassification(portableSysFixtureSource)
   assert.throws(
-    () => assertPortableIoClassification(
-      portableSysFixtureSource.replace(
-        'case Custom(_): "io_custom";',
-        'case OutsideBounds: "io_custom";\n\t\t\tcase Custom(_): "io_custom";'
-      )
-    ),
+    () => assertPortableIoClassification(broadenedClassifier),
     /portable stream evidence/,
     'portable stream evidence must reject an OutsideBounds arm that impersonates Error.Custom'
   )
   assert.throws(
-    () => assertPortableIoClassification(
-      portableSysFixtureSource.replace('return classifyIo(error);', 'return "io_custom";')
-    ),
+    () => assertPortableIoClassification(broadSharedCatch),
     /portable stream evidence/,
     'portable stream evidence must reject a broad Error catch that returns the accepted marker directly'
   )
   assert.throws(
-    () => assertPortableIoClassification(
-      portableSysFixtureSource.replace('outcome = classifyIo(error);', 'outcome = "io_custom";')
-    ),
+    () => assertPortableIoClassification(broadStdinCatch),
     /portable stream evidence/,
     'portable stream evidence must reject an invalid-stdin Error catch that assigns the accepted marker directly'
   )
@@ -227,32 +298,52 @@ static function classifyIo(error:Error):String {
 */
 `
   assert.throws(
-    () => assertPortableIoClassification(
-      classifierDecoy + portableSysFixtureSource.replace(
-        'case Custom(_): "io_custom";',
-        'case OutsideBounds: "io_custom";\n\t\t\tcase Custom(_): "io_custom";'
-      )
-    ),
+    () => assertPortableIoClassification(classifierDecoy + broadenedClassifier),
     /portable stream evidence/,
     'portable stream evidence must reject a correct commented classifier before a broadened compiled classifier'
   )
+  const commentTriviaClassifier = replaceUnique(
+    broadenedClassifier,
+    'static function classifyIo(',
+    'static function /*gap*/ classifyIo(',
+    mutationMessage
+  )
   assert.throws(
-    () => assertPortableIoClassification(
-      portableSysFixtureSource.replace(
-        'return classifyIo(error);',
-        '/* catch (error:Error) { return classifyIo(error); } */\n\t\t\treturn "io_custom";'
-      )
-    ),
+    () => assertPortableIoClassification(classifierDecoy + commentTriviaClassifier),
+    /portable stream evidence/,
+    'portable stream evidence must reject a comment decoy before a broadened declaration with comment trivia'
+  )
+  const classifierStringDecoy = 'static var classifierDecoy = \'static function classifyIo(error:Error):String { return switch (error) { case Custom(_): "io_custom"; case _: "wrong_io_error"; } }\';\n'
+  const stringTriviaClassifier = replaceUnique(
+    broadenedClassifier,
+    'static function classifyIo(',
+    'static function classifyIo /*gap*/ (',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(classifierStringDecoy + stringTriviaClassifier),
+    /portable stream evidence/,
+    'portable stream evidence must reject a string decoy before a broadened declaration with comment trivia'
+  )
+  const commentedSharedCatch = replaceUnique(
+    portableSysFixtureSource,
+    'return classifyIo(error);',
+    '/* catch (error:Error) { return classifyIo(error); } */\n\t\t\treturn "io_custom";',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(commentedSharedCatch),
     /portable stream evidence/,
     'portable stream evidence must reject a correct commented catch before a broad compiled catch'
   )
+  const commentedStdinCatch = replaceUnique(
+    portableSysFixtureSource,
+    'outcome = classifyIo(error);',
+    '/* catch (_:Eof) { outcome = "eof"; } catch (error:Error) { outcome = classifyIo(error); } */\n\t\t\toutcome = "io_custom";',
+    mutationMessage
+  )
   assert.throws(
-    () => assertPortableIoClassification(
-      portableSysFixtureSource.replace(
-        'outcome = classifyIo(error);',
-        '/* catch (_:Eof) { outcome = "eof"; } catch (error:Error) { outcome = classifyIo(error); } */\n\t\t\toutcome = "io_custom";'
-      )
-    ),
+    () => assertPortableIoClassification(commentedStdinCatch),
     /portable stream evidence/,
     'portable stream evidence must reject a correct commented stdin catch pair before a broad compiled catch'
   )
