@@ -117,9 +117,27 @@ function main() {
   }
   const portableSysContract = canonical.contracts.find((entry) => entry.id === 'portable-sys-core')
   assert.deepStrictEqual(portableSysContract.operationEvidenceRequirement, {
-    proofClass: 'platform_qualification',
-    allowedOverrides: ['haxe_semantic_oracle', 'target_runtime_failure', 'lifecycle_subprocess']
-  }, 'the portable system contract must allow only its three stronger executable proof classes')
+    requiredProofClasses: ['target_runtime_behavior']
+  }, 'the portable system contract must require normal target behavior independently of qualification')
+  assert.deepStrictEqual(portableSysContract.operationContractExceptions.map((entry) => entry.operationId), [
+    'Sys#function:cpuTime',
+    'Sys#function:putEnv'
+  ], 'experimental Sys members must remain exact reviewed contract exceptions')
+  const getEnvOperation = operation(rootSys, 'function:getEnv')
+  assert.deepStrictEqual(getEnvOperation.additionalProofClasses, [
+    'haxe_semantic_oracle',
+    'target_runtime_failure'
+  ], 'Sys.getEnv must add semantic and failure proof without replacing normal target behavior')
+  assert.deepStrictEqual(getEnvOperation.proofEvidenceIds, [
+    'file:test/semantic_diff/sys_getenv_null',
+    'test:portable-sys-failures'
+  ], 'Sys.getEnv proof must cite only its reciprocally scoped executables')
+  const getEnvEvidence = canonical.evidence.find((entry) => entry.id === 'file:test/semantic_diff/sys_getenv_null')
+  assert.deepStrictEqual(getEnvEvidence.operationEvidence, {
+    adapter: 'semantic-diff',
+    case: 'sys_getenv_null',
+    operationIds: ['Sys#function:getEnv']
+  }, 'semantic evidence must derive its proof class from a discovered case and claim the exact operation')
   assert(portableSysContract.evidenceIds.includes('test:thread-event-loop-lifecycle'),
     'the portable thread/EventLoop contract must own executable lifecycle evidence')
   assert(portableSysContract.protectedContract.some((value) => value.includes('HXRT-THREAD-NOT-ALIVE')),
@@ -352,7 +370,32 @@ function main() {
     writeJson(missingQualificationExclusionsPath, missingQualificationExclusions)
     expectFailure(
       run(['--manifest', missingQualificationExclusionsPath, '--skip-doc']),
-      /portable-tls qualification proof requires a qualified-stable-candidate contract with explicit exclusions/
+      /portable-tls\.exclusions must be an array/
+    )
+
+    const hiddenPortableOperation = structuredClone(manifest)
+    hiddenPortableOperation.haxeTypes.find((entry) => entry.name === 'Date')
+      .operations.find((entry) => entry.id === 'function:getTime').contract = 'public-experimental'
+    const hiddenPortableOperationPath = path.join(root, 'hidden-portable-operation.json')
+    writeJson(hiddenPortableOperationPath, hiddenPortableOperation)
+    expectFailure(
+      run(['--manifest', hiddenPortableOperationPath, '--skip-doc']),
+      /Date#function:getTime contract override.*not declared by portable-core/
+    )
+
+    const wrongReciprocalEvidence = structuredClone(manifest)
+    const wrongReciprocalOperation = wrongReciprocalEvidence.haxeTypes.find((entry) => entry.name === 'Date')
+      .operations.find((entry) => entry.id === 'function:getTime')
+    wrongReciprocalOperation.evidenceIds.push('file:test/semantic_diff/sys_getenv_null')
+    wrongReciprocalOperation.evidenceIds.sort()
+    wrongReciprocalOperation.proofEvidenceIds = [
+        'file:test/semantic_diff/sys_getenv_null'
+      ]
+    const wrongReciprocalEvidencePath = path.join(root, 'wrong-reciprocal-evidence.json')
+    writeJson(wrongReciprocalEvidencePath, wrongReciprocalEvidence)
+    expectFailure(
+      run(['--manifest', wrongReciprocalEvidencePath, '--skip-doc']),
+      /sys_getenv_null does not claim Date#function:getTime/
     )
 
     const familyOnlyAdmission = structuredClone(manifest)

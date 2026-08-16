@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "contract": "semantic-confidence-summary",
   "description": "Deterministic evidence rollup that separates compile/inventory closure, targeted semantic/runtime parity, and snapshot/smoke-only confidence.",
   "source": {
@@ -419,23 +419,37 @@
     "proofClasses": [
       "compile_shape",
       "haxe_semantic_oracle",
+      "target_runtime_behavior",
       "target_runtime_failure",
-      "lifecycle_subprocess",
-      "explicit_qualification",
-      "platform_qualification"
+      "lifecycle_subprocess"
     ],
     "counts": {
-      "operations": 601,
-      "covered": 81,
-      "qualified": 427,
-      "missing": 93
+      "operations": 603,
+      "covered": 73,
+      "missing": 528,
+      "excluded": 2,
+      "qualified": 481,
+      "qualifiedMissing": 435
     },
     "groups": [
       {
         "status": "missing",
+        "sourceContract": "portable-core",
         "contract": "portable-core",
         "admission": "candidate",
-        "requiredProofClass": "haxe_semantic_oracle",
+        "qualified": false,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": []
+          }
+        ],
         "operationIds": [
           "ArrayTools#function:exists",
           "ArrayTools#function:filter",
@@ -534,13 +548,23 @@
       },
       {
         "status": "covered",
+        "sourceContract": "portable-call-stack-shape",
         "contract": "portable-call-stack-shape",
         "admission": "candidate",
-        "requiredProofClass": "compile_shape",
-        "satisfiedBy": [
-          "file:std/rust/_std/haxe/CallStack.hx",
-          "test:public-compatibility"
+        "qualified": true,
+        "requiredProofClasses": [
+          "compile_shape"
         ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "compile_shape",
+            "evidenceIds": [
+              "test:public-compatibility"
+            ]
+          }
+        ],
+        "qualification": "The haxe.CallStack and StackItem API shape only; native frame capture and non-empty stack contents are not admitted.",
         "operationIds": [
           "haxe.CallStack.StackItem#enum-constructor:CFunction",
           "haxe.CallStack.StackItem#enum-constructor:FilePos",
@@ -553,15 +577,27 @@
           "haxe.CallStack#function:exceptionStack",
           "haxe.CallStack#function:get",
           "haxe.CallStack#function:subtract",
-          "haxe.CallStack#function:toString",
-          "haxe.Exception#field:stack"
+          "haxe.CallStack#function:toString"
         ]
       },
       {
-        "status": "qualified",
+        "status": "missing",
+        "sourceContract": "portable-reference-collections",
         "contract": "portable-reference-collections",
         "admission": "candidate",
-        "requiredProofClass": "explicit_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "Collection and iterator declarations plus the aliasing, identity, and iterator boundaries named by targeted semantic fixtures; unproved members remain candidates rather than blanket reference-semantics claims.",
         "operationIds": [
           "haxe.Constraints.IMap#function:clear",
@@ -654,10 +690,23 @@
         ]
       },
       {
-        "status": "qualified",
+        "status": "missing",
+        "sourceContract": "portable-mainloop",
         "contract": "portable-mainloop",
         "admission": "candidate",
-        "requiredProofClass": "platform_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "lifecycle_subprocess"
+        ],
+        "missingProofClasses": [
+          "lifecycle_subprocess"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "lifecycle_subprocess",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "Only the target-side MainLoop and EntryPoint paths documented in the concurrency posture.",
         "operationIds": [
           "haxe.EntryPoint#field:threadCount",
@@ -683,10 +732,23 @@
         ]
       },
       {
-        "status": "qualified",
+        "status": "missing",
+        "sourceContract": "portable-exceptions",
         "contract": "portable-exceptions",
         "admission": "candidate",
-        "requiredProofClass": "explicit_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "Exception declarations plus the targeted typed and Dynamic throw/catch paths named by the semantic-confidence report; this does not imply complete native payload, stack, or every subtype edge.",
         "operationIds": [
           "haxe.Exception#field:message",
@@ -695,10 +757,46 @@
         ]
       },
       {
-        "status": "qualified",
+        "status": "covered",
+        "sourceContract": "portable-exceptions",
+        "contract": "portable-call-stack-shape",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "compile_shape"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "compile_shape",
+            "evidenceIds": [
+              "test:public-compatibility"
+            ]
+          }
+        ],
+        "qualification": "The haxe.CallStack and StackItem API shape only; native frame capture and non-empty stack contents are not admitted.",
+        "operationIds": [
+          "haxe.Exception#field:stack"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-http",
         "contract": "portable-http",
         "admission": "candidate",
-        "requiredProofClass": "platform_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "Documented local-server status, body, error, and callback behavior.",
         "operationIds": [
           "haxe.http.HttpBase#constructor:new",
@@ -730,11 +828,21 @@
       },
       {
         "status": "covered",
+        "sourceContract": "portable-core",
         "contract": "portable-core",
         "admission": "candidate",
-        "requiredProofClass": "haxe_semantic_oracle",
-        "satisfiedBy": [
-          "file:test/semantic_diff/int64_parity"
+        "qualified": false,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": [
+              "file:test/semantic_diff/int64_parity"
+            ]
+          }
         ],
         "operationIds": [
           "haxe.Int64#field:high",
@@ -766,10 +874,23 @@
         ]
       },
       {
-        "status": "qualified",
+        "status": "missing",
+        "sourceContract": "portable-io-core",
         "contract": "portable-io-core",
         "admission": "candidate",
-        "requiredProofClass": "explicit_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "The haxe.io API shape plus operation-specific Bytes/runtime evidence named by the semantic-confidence report; remaining stream failures and lifecycle behavior stay explicitly unproved.",
         "operationIds": [
           "haxe.io.Bytes#field:length",
@@ -856,11 +977,21 @@
       },
       {
         "status": "covered",
+        "sourceContract": "portable-core",
         "contract": "portable-core",
         "admission": "candidate",
-        "requiredProofClass": "haxe_semantic_oracle",
-        "satisfiedBy": [
-          "file:test/semantic_diff/json_stringify_replacer"
+        "qualified": false,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": [
+              "file:test/semantic_diff/json_stringify_replacer"
+            ]
+          }
         ],
         "operationIds": [
           "haxe.Json#function:stringify"
@@ -868,12 +999,23 @@
       },
       {
         "status": "covered",
+        "sourceContract": "portable-db-types",
         "contract": "portable-db-types",
         "admission": "candidate",
-        "requiredProofClass": "compile_shape",
-        "satisfiedBy": [
-          "test:public-compatibility"
+        "qualified": true,
+        "requiredProofClasses": [
+          "compile_shape"
         ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "compile_shape",
+            "evidenceIds": [
+              "test:public-compatibility"
+            ]
+          }
+        ],
+        "qualification": "Shared DB interface/type shapes used by separately qualified drivers.",
         "operationIds": [
           "sys.db.Connection#function:addValue",
           "sys.db.Connection#function:close",
@@ -898,31 +1040,68 @@
       },
       {
         "status": "covered",
+        "sourceContract": "portable-mysql-compile",
         "contract": "portable-mysql-compile",
         "admission": "candidate",
-        "requiredProofClass": "compile_shape",
-        "satisfiedBy": [
-          "test:public-compatibility"
+        "qualified": true,
+        "requiredProofClasses": [
+          "compile_shape"
         ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "compile_shape",
+            "evidenceIds": [
+              "test:public-compatibility"
+            ]
+          }
+        ],
+        "qualification": "Dependency and generated-code compile contract only.",
         "operationIds": [
           "sys.db.Mysql#function:connect"
         ]
       },
       {
-        "status": "qualified",
+        "status": "missing",
+        "sourceContract": "portable-sqlite",
         "contract": "portable-sqlite",
         "admission": "candidate",
-        "requiredProofClass": "platform_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "In-memory SQLite runtime smoke boundary.",
         "operationIds": [
           "sys.db.Sqlite#function:open"
         ]
       },
       {
-        "status": "qualified",
+        "status": "missing",
+        "sourceContract": "portable-sys-core",
         "contract": "portable-sys-core",
         "admission": "candidate",
-        "requiredProofClass": "platform_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "Linux full CI plus the specifically documented Windows smoke operations; macOS is local-only evidence.",
         "operationIds": [
           "sys.FileStat#field:atime",
@@ -1054,13 +1233,31 @@
         ]
       },
       {
-        "status": "covered",
+        "status": "missing",
+        "sourceContract": "portable-sys-core",
         "contract": "portable-sys-core",
         "admission": "candidate",
-        "requiredProofClass": "target_runtime_failure",
-        "satisfiedBy": [
-          "test:portable-sys-failures"
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior",
+          "target_runtime_failure"
         ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          },
+          {
+            "proofClass": "target_runtime_failure",
+            "evidenceIds": [
+              "test:portable-sys-failures"
+            ]
+          }
+        ],
+        "qualification": "Linux full CI plus the specifically documented Windows smoke operations; macOS is local-only evidence.",
         "operationIds": [
           "sys.io.Stderr#function:flush",
           "sys.io.Stderr#function:writeBytes",
@@ -1073,10 +1270,23 @@
         ]
       },
       {
-        "status": "qualified",
+        "status": "missing",
+        "sourceContract": "portable-net-tcp",
         "contract": "portable-net-tcp",
         "admission": "candidate",
-        "requiredProofClass": "platform_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "Targeted blocking TCP behavior on documented local-server lanes.",
         "operationIds": [
           "sys.net._SocketIO.SocketInput#constructor:new",
@@ -1121,10 +1331,23 @@
         ]
       },
       {
-        "status": "qualified",
+        "status": "missing",
+        "sourceContract": "portable-net-udp",
         "contract": "portable-net-udp",
         "admission": "candidate",
-        "requiredProofClass": "platform_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "Curated UDP smoke behavior only.",
         "operationIds": [
           "sys.net.UdpSocket#constructor:new",
@@ -1135,10 +1358,23 @@
         ]
       },
       {
-        "status": "qualified",
+        "status": "missing",
+        "sourceContract": "portable-tls",
         "contract": "portable-tls",
         "admission": "candidate",
-        "requiredProofClass": "platform_qualification",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
         "qualification": "Buildable TLS/SNI path; runtime behavior remains certificate-, network-, and environment-sensitive.",
         "operationIds": [
           "sys.ssl.Certificate#field:altNames",
@@ -1186,12 +1422,30 @@
       },
       {
         "status": "covered",
+        "sourceContract": "portable-sys-core",
         "contract": "portable-sys-core",
         "admission": "candidate",
-        "requiredProofClass": "lifecycle_subprocess",
-        "satisfiedBy": [
-          "test:thread-event-loop-lifecycle"
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior",
+          "lifecycle_subprocess"
         ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": [
+              "test:thread-event-loop-lifecycle"
+            ]
+          },
+          {
+            "proofClass": "lifecycle_subprocess",
+            "evidenceIds": [
+              "test:thread-event-loop-lifecycle"
+            ]
+          }
+        ],
+        "qualification": "Linux full CI plus the specifically documented Windows smoke operations; macOS is local-only evidence.",
         "operationIds": [
           "sys.thread.EventLoop#function:cancel",
           "sys.thread.EventLoop#function:loop",
@@ -1208,15 +1462,68 @@
         ]
       },
       {
+        "status": "excluded",
+        "sourceContract": "portable-sys-core",
+        "contract": "public-experimental",
+        "admission": "experimental",
+        "qualified": false,
+        "requiredProofClasses": [],
+        "missingProofClasses": [],
+        "proofEvidence": [],
+        "exclusionReason": "Process CPU time has no admitted implementation or compatibility promise.",
+        "operationIds": [
+          "Sys#function:cpuTime"
+        ]
+      },
+      {
         "status": "covered",
+        "sourceContract": "portable-sys-core",
         "contract": "portable-sys-core",
         "admission": "candidate",
-        "requiredProofClass": "haxe_semantic_oracle",
-        "satisfiedBy": [
-          "file:test/semantic_diff/sys_getenv_null"
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior",
+          "haxe_semantic_oracle",
+          "target_runtime_failure"
         ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": [
+              "file:test/semantic_diff/sys_getenv_null"
+            ]
+          },
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": [
+              "file:test/semantic_diff/sys_getenv_null"
+            ]
+          },
+          {
+            "proofClass": "target_runtime_failure",
+            "evidenceIds": [
+              "test:portable-sys-failures"
+            ]
+          }
+        ],
+        "qualification": "Linux full CI plus the specifically documented Windows smoke operations; macOS is local-only evidence.",
         "operationIds": [
           "Sys#function:getEnv"
+        ]
+      },
+      {
+        "status": "excluded",
+        "sourceContract": "portable-sys-core",
+        "contract": "public-experimental",
+        "admission": "experimental",
+        "qualified": false,
+        "requiredProofClasses": [],
+        "missingProofClasses": [],
+        "proofEvidence": [],
+        "exclusionReason": "Concurrent process-environment mutation remains experimental because platform safety guarantees differ.",
+        "operationIds": [
+          "Sys#function:putEnv"
         ]
       }
     ]

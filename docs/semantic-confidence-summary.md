@@ -31,10 +31,12 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 - Compile/inventory buckets: `2`
 - Targeted semantic/runtime buckets: `8`
 - Snapshot/smoke-only buckets: `7`
-- Portable candidate/admitted operations: `601`
-- Operations satisfying executable proof: `81`
-- Explicitly qualified operations: `427`
-- Operations missing required proof: `93`
+- Operations exposed by portable candidate/admitted types: `603`
+- Operations satisfying executable proof: `73`
+- Explicitly qualified operations: `481`
+- Qualified operations still missing executable proof: `435`
+- Operations missing required proof: `528`
+- Explicitly excluded operations retained in coverage: `2`
 
 ## Portable Scope
 
@@ -306,101 +308,25 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 
 ## Operation Proof Queue
 
-The JSON artifact contains every portable candidate/admitted operation. The list below names each operation that still lacks its contract-required proof class.
+The JSON artifact names every operation exposed by a portable candidate/admitted type. Qualification records platform or claim boundaries; it does not satisfy executable proof. The grouped queue below stays readable; each matching JSON group contains the exact operation IDs.
 
-- `ArrayTools#function:exists` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `ArrayTools#function:filter` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `ArrayTools#function:find` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `ArrayTools#function:fold` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `ArrayTools#function:map` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#constructor:new` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:fromString` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:fromTime` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getDate` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getDay` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getFullYear` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getHours` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getMinutes` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getMonth` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getSeconds` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getTime` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getTimezoneOffset` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getUTCDate` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getUTCDay` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getUTCFullYear` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getUTCHours` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getUTCMinutes` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getUTCMonth` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:getUTCSeconds` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:now` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Date#function:toString` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.functional.Result#enum-constructor:Error` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.functional.Result#enum-constructor:Ok` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int32#function:ucompare` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int32#function:wrappingAdd` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int32#function:wrappingMul` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int32#function:wrappingNeg` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int32#function:wrappingSub` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int64#function:eq` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int64#function:getHigh` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int64#function:getLow` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int64#function:is` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int64#function:neq` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int64#function:or` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int64#function:toString` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int64Helper#function:fromFloat` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Int64Helper#function:parseString` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.json.Value#enum-constructor:JArray` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.json.Value#enum-constructor:JBool` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.json.Value#enum-constructor:JNull` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.json.Value#enum-constructor:JNumber` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.json.Value#enum-constructor:JObject` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.json.Value#enum-constructor:JString` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Json#function:parse` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `haxe.Json#function:parseValue` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:array` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:concat` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:count` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:empty` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:exists` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:filter` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:find` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:findIndex` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:flatMap` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:flatten` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:fold` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:foldi` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:foreach` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:has` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:indexOf` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:iter` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:list` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:map` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `Lambda#function:mapi` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringBuf#constructor:new` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringBuf#field:length` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringBuf#function:add` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringBuf#function:addChar` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringBuf#function:addSub` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringBuf#function:toString` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:contains` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:endsWith` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:fastCodeAt` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:hex` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:isEof` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:isSpace` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:iterator` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:keyValueIterator` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:lpad` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:ltrim` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:replace` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:rpad` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:rtrim` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:startsWith` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:trim` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:unsafeCodeAt` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:urlDecode` requires `haxe_semantic_oracle` (contract `portable-core`).
-- `StringTools#function:urlEncode` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `portable-core`: 93 operations missing `haxe_semantic_oracle`.
+- `portable-reference-collections`: 87 operations missing `haxe_semantic_oracle`. Explicit qualification remains in force.
+- `portable-mainloop`: 20 operations missing `lifecycle_subprocess`. Explicit qualification remains in force.
+- `portable-exceptions`: 3 operations missing `haxe_semantic_oracle`. Explicit qualification remains in force.
+- `portable-http`: 25 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-io-core`: 80 operations missing `haxe_semantic_oracle`. Explicit qualification remains in force.
+- `portable-sqlite`: 1 operation missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-sys-core`: 126 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-sys-core`: 8 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-net-tcp`: 39 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-net-udp`: 5 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-tls`: 41 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+
+Explicit reviewed exclusions:
+
+- `Sys#function:cpuTime` is classified by `public-experimental`: Process CPU time has no admitted implementation or compatibility promise.
+- `Sys#function:putEnv` is classified by `public-experimental`: Concurrent process-environment mutation remains experimental because platform safety guarantees differ.
 
 ## Interpretation Rule
 

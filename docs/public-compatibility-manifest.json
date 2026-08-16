@@ -156,10 +156,7 @@
       "id": "file:std/rust/_std/haxe/CallStack.hx",
       "kind": "file",
       "path": "std/rust/_std/haxe/CallStack.hx",
-      "level": "source-contract",
-      "proofClasses": [
-        "compile_shape"
-      ]
+      "level": "source-contract"
     },
     {
       "id": "file:std/rust/HxRef.hx",
@@ -178,27 +175,64 @@
       "kind": "file",
       "path": "test/semantic_diff/int64_parity",
       "level": "semantic-runtime",
-      "proofClasses": [
-        "haxe_semantic_oracle"
-      ]
+      "operationEvidence": {
+        "adapter": "semantic-diff",
+        "case": "int64_parity",
+        "operationIds": [
+          "haxe.Int64#field:high",
+          "haxe.Int64#field:low",
+          "haxe.Int64#function:add",
+          "haxe.Int64#function:and",
+          "haxe.Int64#function:compare",
+          "haxe.Int64#function:copy",
+          "haxe.Int64#function:div",
+          "haxe.Int64#function:divMod",
+          "haxe.Int64#function:fromFloat",
+          "haxe.Int64#function:isInt64",
+          "haxe.Int64#function:isNeg",
+          "haxe.Int64#function:isZero",
+          "haxe.Int64#function:make",
+          "haxe.Int64#function:mod",
+          "haxe.Int64#function:mul",
+          "haxe.Int64#function:neg",
+          "haxe.Int64#function:ofInt",
+          "haxe.Int64#function:parseString",
+          "haxe.Int64#function:shl",
+          "haxe.Int64#function:shr",
+          "haxe.Int64#function:sub",
+          "haxe.Int64#function:toInt",
+          "haxe.Int64#function:toStr",
+          "haxe.Int64#function:ucompare",
+          "haxe.Int64#function:ushr",
+          "haxe.Int64#function:xor"
+        ]
+      }
     },
     {
       "id": "file:test/semantic_diff/json_stringify_replacer",
       "kind": "file",
       "path": "test/semantic_diff/json_stringify_replacer",
       "level": "semantic-runtime",
-      "proofClasses": [
-        "haxe_semantic_oracle"
-      ]
+      "operationEvidence": {
+        "adapter": "semantic-diff",
+        "case": "json_stringify_replacer",
+        "operationIds": [
+          "haxe.Json#function:stringify"
+        ]
+      }
     },
     {
       "id": "file:test/semantic_diff/sys_getenv_null",
       "kind": "file",
       "path": "test/semantic_diff/sys_getenv_null",
       "level": "semantic-runtime",
-      "proofClasses": [
-        "haxe_semantic_oracle"
-      ]
+      "operationEvidence": {
+        "adapter": "semantic-diff",
+        "case": "sys_getenv_null",
+        "operationIds": [
+          "Sys#function:getEnv"
+        ]
+      }
     },
     {
       "id": "test:generated-artifact-contract",
@@ -229,27 +263,70 @@
       "kind": "npm-script",
       "script": "test:portable-sys-failures",
       "level": "target-runtime",
-      "proofClasses": [
-        "target_runtime_failure"
-      ]
+      "operationEvidence": {
+        "adapter": "portable-sys-failure",
+        "operationIds": [
+          "Sys#function:command",
+          "Sys#function:getEnv",
+          "Sys#function:print",
+          "Sys#function:setCwd",
+          "sys.io.Stderr#function:flush",
+          "sys.io.Stderr#function:writeBytes",
+          "sys.io.Stdin#function:readByte",
+          "sys.io.Stdout#function:flush",
+          "sys.io.Stdout#function:writeBytes"
+        ]
+      }
     },
     {
       "id": "test:public-compatibility",
       "kind": "npm-script",
       "script": "test:public-compatibility",
       "level": "structural",
-      "proofClasses": [
-        "compile_shape"
-      ]
+      "operationEvidence": {
+        "adapter": "public-compatibility-shape",
+        "operationIds": [
+          "haxe.CallStack#field:length",
+          "haxe.CallStack#function:callStack",
+          "haxe.CallStack#function:copy",
+          "haxe.CallStack#function:exceptionStack",
+          "haxe.CallStack#function:get",
+          "haxe.CallStack#function:subtract",
+          "haxe.CallStack#function:toString",
+          "haxe.CallStack.StackItem#enum-constructor:CFunction",
+          "haxe.CallStack.StackItem#enum-constructor:FilePos",
+          "haxe.CallStack.StackItem#enum-constructor:LocalFunction",
+          "haxe.CallStack.StackItem#enum-constructor:Method",
+          "haxe.CallStack.StackItem#enum-constructor:Module",
+          "haxe.Exception#field:stack",
+          "sys.db.Connection#function:addValue",
+          "sys.db.Connection#function:close",
+          "sys.db.Connection#function:commit",
+          "sys.db.Connection#function:dbName",
+          "sys.db.Connection#function:escape",
+          "sys.db.Connection#function:lastInsertId",
+          "sys.db.Connection#function:quote",
+          "sys.db.Connection#function:request",
+          "sys.db.Connection#function:rollback",
+          "sys.db.Connection#function:startTransaction",
+          "sys.db.Mysql#function:connect",
+          "sys.db.ResultSet#field:length",
+          "sys.db.ResultSet#field:nfields",
+          "sys.db.ResultSet#function:getFieldsNames",
+          "sys.db.ResultSet#function:getFloatResult",
+          "sys.db.ResultSet#function:getIntResult",
+          "sys.db.ResultSet#function:getResult",
+          "sys.db.ResultSet#function:hasNext",
+          "sys.db.ResultSet#function:next",
+          "sys.db.ResultSet#function:results"
+        ]
+      }
     },
     {
       "id": "test:reflection-contract",
       "kind": "npm-script",
       "script": "test:reflection-contract",
-      "level": "semantic-runtime",
-      "proofClasses": [
-        "haxe_semantic_oracle"
-      ]
+      "level": "semantic-runtime"
     },
     {
       "id": "test:rust-cargo-metadata-grammar",
@@ -262,9 +339,23 @@
       "kind": "npm-script",
       "script": "test:thread-event-loop-lifecycle",
       "level": "target-runtime",
-      "proofClasses": [
-        "lifecycle_subprocess"
-      ]
+      "operationEvidence": {
+        "adapter": "thread-event-loop-lifecycle",
+        "operationIds": [
+          "sys.thread.EventLoop#function:cancel",
+          "sys.thread.EventLoop#function:loop",
+          "sys.thread.EventLoop#function:progress",
+          "sys.thread.EventLoop#function:promise",
+          "sys.thread.EventLoop#function:repeat",
+          "sys.thread.EventLoop#function:run",
+          "sys.thread.EventLoop#function:runPromised",
+          "sys.thread.Thread#function:create",
+          "sys.thread.Thread#function:createWithEventLoop",
+          "sys.thread.Thread#function:current",
+          "sys.thread.Thread#function:readMessageString",
+          "sys.thread.Thread#function:sendMessage"
+        ]
+      }
     }
   ],
   "contracts": [
@@ -288,7 +379,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "haxe_semantic_oracle"
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
       }
     },
     {
@@ -310,8 +403,17 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "explicit_qualification"
-      }
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
+      },
+      "operationContractExceptions": [
+        {
+          "operationId": "haxe.Exception#field:stack",
+          "targetContract": "portable-call-stack-shape",
+          "reason": "Stack declaration shape is reviewed separately from exception payload and catch semantics."
+        }
+      ]
     },
     {
       "id": "portable-io-core",
@@ -332,7 +434,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "explicit_qualification"
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
       }
     },
     {
@@ -354,7 +458,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "explicit_qualification"
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
       }
     },
     {
@@ -381,7 +487,9 @@
         "test:reflection-contract"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "haxe_semantic_oracle"
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
       }
     },
     {
@@ -406,7 +514,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "compile_shape"
+        "requiredProofClasses": [
+          "compile_shape"
+        ]
       }
     },
     {
@@ -427,7 +537,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "platform_qualification"
+        "requiredProofClasses": [
+          "lifecycle_subprocess"
+        ]
       }
     },
     {
@@ -457,13 +569,22 @@
         "test:thread-event-loop-lifecycle"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "platform_qualification",
-        "allowedOverrides": [
-          "haxe_semantic_oracle",
-          "target_runtime_failure",
-          "lifecycle_subprocess"
+        "requiredProofClasses": [
+          "target_runtime_behavior"
         ]
-      }
+      },
+      "operationContractExceptions": [
+        {
+          "operationId": "Sys#function:cpuTime",
+          "targetContract": "public-experimental",
+          "reason": "Process CPU time has no admitted implementation or compatibility promise."
+        },
+        {
+          "operationId": "Sys#function:putEnv",
+          "targetContract": "public-experimental",
+          "reason": "Concurrent process-environment mutation remains experimental because platform safety guarantees differ."
+        }
+      ]
     },
     {
       "id": "portable-http",
@@ -483,7 +604,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "platform_qualification"
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
       }
     },
     {
@@ -505,7 +628,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "platform_qualification"
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
       }
     },
     {
@@ -525,7 +650,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "platform_qualification"
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
       }
     },
     {
@@ -545,7 +672,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "platform_qualification"
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
       }
     },
     {
@@ -565,7 +694,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "compile_shape"
+        "requiredProofClasses": [
+          "compile_shape"
+        ]
       }
     },
     {
@@ -585,7 +716,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "platform_qualification"
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
       }
     },
     {
@@ -605,7 +738,9 @@
         "test:public-compatibility"
       ],
       "operationEvidenceRequirement": {
-        "proofClass": "compile_shape"
+        "requiredProofClasses": [
+          "compile_shape"
+        ]
       }
     },
     {
@@ -1623,6 +1758,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1633,6 +1771,9 @@
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -1649,6 +1790,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": [
             "haxe.CallStack.StackItem"
           ]
@@ -1663,6 +1807,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1673,6 +1820,9 @@
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -1687,6 +1837,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1697,6 +1850,9 @@
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -1728,6 +1884,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1738,6 +1897,9 @@
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -1752,6 +1914,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1764,6 +1929,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1774,6 +1942,9 @@
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -2787,6 +2958,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": [
             "haxe.CallStack"
           ]
@@ -3138,6 +3312,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3149,6 +3326,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": [
             "haxe.Int32"
@@ -3164,6 +3344,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3175,6 +3358,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3198,6 +3384,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3237,6 +3426,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3248,6 +3440,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3261,6 +3456,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3273,6 +3471,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3284,6 +3485,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3308,6 +3512,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3319,6 +3526,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3332,6 +3542,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3343,6 +3556,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3356,6 +3572,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3367,6 +3586,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3380,6 +3602,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3392,6 +3617,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3403,6 +3631,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3438,6 +3669,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3461,6 +3695,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3472,6 +3709,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3485,6 +3725,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3497,6 +3740,9 @@
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
           "typeReferences": []
         },
         {
@@ -3508,6 +3754,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": [
             "haxe.Int32"
@@ -3522,6 +3771,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": [
             "haxe.Int32"
@@ -5069,6 +5321,9 @@
           "evidenceIds": [
             "file:test/semantic_diff/json_stringify_replacer",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/json_stringify_replacer"
           ],
           "typeReferences": [
             "haxe.BoundaryTypes.JsonReplacer",
@@ -33912,7 +34167,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "requiredProofClass": "target_runtime_failure",
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": [
             "SysTypes.SysPrintValue"
           ]
@@ -33952,7 +34212,14 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "requiredProofClass": "haxe_semantic_oracle",
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/sys_getenv_null",
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "haxe_semantic_oracle",
+            "target_runtime_failure"
+          ],
           "typeReferences": []
         },
         {
@@ -34021,7 +34288,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "requiredProofClass": "target_runtime_failure",
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": []
         },
         {
@@ -34045,7 +34317,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "requiredProofClass": "target_runtime_failure",
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": []
         },
         {
@@ -34190,6 +34467,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": [
             "sys.db.ResultSet"
           ]
@@ -34203,6 +34483,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -34212,6 +34495,9 @@
           "signature": "function escape (s : String) : String",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -34225,6 +34511,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -34234,6 +34523,9 @@
           "signature": "function addValue (s : StringBuf, v : SqlValue) : Void",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -34250,6 +34542,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -34259,6 +34554,9 @@
           "signature": "function dbName () : String",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -34272,6 +34570,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -34283,6 +34584,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -34292,6 +34596,9 @@
           "signature": "function rollback () : Void",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -34331,6 +34638,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": [
             "sys.db.Connection"
           ]
@@ -34365,6 +34675,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -34374,6 +34687,9 @@
           "signature": "var nfields (get, null) : Int",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -34387,6 +34703,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -34396,6 +34715,9 @@
           "signature": "function next () : ResultRow",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -34409,6 +34731,9 @@
           "signature": "function results () : List < ResultRow >",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -34425,6 +34750,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -34434,6 +34762,9 @@
           "signature": "function getIntResult (n : Int) : Int",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -34447,6 +34778,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -34456,6 +34790,9 @@
           "signature": "function getFieldsNames () : Null < Array < String >>",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -35547,7 +35884,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "requiredProofClass": "target_runtime_failure",
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": [
             "haxe.io.Bytes"
           ]
@@ -35562,7 +35904,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "requiredProofClass": "target_runtime_failure",
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": []
         }
       ]
@@ -35610,7 +35957,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "requiredProofClass": "target_runtime_failure",
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": []
         },
         {
@@ -35683,7 +36035,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "requiredProofClass": "target_runtime_failure",
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": [
             "haxe.io.Bytes"
           ]
@@ -35698,7 +36055,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "requiredProofClass": "target_runtime_failure",
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": []
         }
       ]
@@ -37284,7 +37646,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": [
             "sys.thread.EventLoop.EventHandler"
           ]
@@ -37299,7 +37666,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": [
             "sys.thread.EventLoop.EventHandler"
           ]
@@ -37314,7 +37686,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": []
         },
         {
@@ -37327,7 +37704,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": []
         },
         {
@@ -37340,7 +37722,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": []
         },
         {
@@ -37353,7 +37740,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": [
             "sys.thread.EventLoop.NextEventTime"
           ]
@@ -37379,7 +37771,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": []
         }
       ]
@@ -37827,7 +38224,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": [
             "sys.thread.Types.ThreadMessage"
           ]
@@ -37842,7 +38244,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": []
         },
         {
@@ -37855,7 +38262,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": []
         },
         {
@@ -37879,7 +38291,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": []
         },
         {
@@ -37916,7 +38333,12 @@
             "test:public-compatibility",
             "test:thread-event-loop-lifecycle"
           ],
-          "requiredProofClass": "lifecycle_subprocess",
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
+          ],
           "typeReferences": []
         }
       ]

@@ -4,6 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const { isDeepStrictEqual } = require('util')
 const { discoverHaxeSurface: discoverSurface } = require('./haxe-public-surface')
+const { buildOperationCoverage } = require('./operation-evidence-policy')
 
 const repoRoot = path.resolve(__dirname, '..', '..')
 const defaultManifestPath = path.join(repoRoot, 'docs', 'public-compatibility-manifest.json')
@@ -40,20 +41,6 @@ const strongAdmissionEvidence = new Set([
   'target-runtime',
   'policy',
   'release'
-])
-const operationProofClasses = new Set([
-  'compile_shape',
-  'haxe_semantic_oracle',
-  'target_runtime_failure',
-  'lifecycle_subprocess',
-  'explicit_qualification',
-  'platform_qualification'
-])
-const evidenceLevelsByProofClass = new Map([
-  ['compile_shape', new Set(['structural', 'source-contract', 'compile', 'generated-output', 'semantic-runtime', 'target-runtime'])],
-  ['haxe_semantic_oracle', new Set(['semantic-runtime'])],
-  ['target_runtime_failure', new Set(['target-runtime'])],
-  ['lifecycle_subprocess', new Set(['target-runtime'])]
 ])
 const beginMarker = '<!-- BEGIN GENERATED PUBLIC COMPATIBILITY SUMMARY -->'
 const endMarker = '<!-- END GENERATED PUBLIC COMPATIBILITY SUMMARY -->'
@@ -284,19 +271,6 @@ function validateEvidence(errors, manifest) {
     result.set(entry.id, entry)
     if (!evidenceKinds.has(entry.kind)) fail(errors, `evidence ${entry.id} has invalid kind: ${entry.kind}`)
     if (!evidenceLevels.has(entry.level)) fail(errors, `evidence ${entry.id} has invalid level: ${entry.level}`)
-    if (entry.proofClasses != null) {
-      if (requireStringArray(errors, { ...entry, id: `evidence ${entry.id}` }, 'proofClasses')) {
-        for (const proofClass of entry.proofClasses) {
-          if (!operationProofClasses.has(proofClass)
-            || proofClass === 'explicit_qualification'
-            || proofClass === 'platform_qualification') {
-            fail(errors, `evidence ${entry.id} has invalid operation proof class: ${proofClass}`)
-          } else if (!evidenceLevelsByProofClass.get(proofClass).has(entry.level)) {
-            fail(errors, `evidence ${entry.id} at level ${entry.level} cannot declare ${proofClass}`)
-          }
-        }
-      }
-    }
     if (entry.kind === 'file') {
       if (requireString(errors, entry, 'path', `evidence ${entry.id}`)) {
         const resolved = path.resolve(repoRoot, entry.path)
@@ -369,27 +343,6 @@ function validateContract(errors, contract, evidenceById) {
   requireStringArray(errors, contract, 'protectedContract')
   requireStringArray(errors, contract, 'exclusions', true)
   validateEvidenceIds(errors, contract, evidenceById)
-  if (contract.id.startsWith('portable-') && (contract.admission === 'candidate' || contract.admission === 'admitted')) {
-    const proofClass = contract.operationEvidenceRequirement?.proofClass
-    if (!operationProofClasses.has(proofClass)) {
-      fail(errors, `${contract.id}.operationEvidenceRequirement.proofClass must be one of: ${Array.from(operationProofClasses).join(', ')}`)
-    }
-    if (contract.operationEvidenceRequirement?.allowedOverrides != null) {
-      if (requireStringArray(errors, { ...contract.operationEvidenceRequirement, id: `${contract.id}.operationEvidenceRequirement` }, 'allowedOverrides')) {
-        for (const override of contract.operationEvidenceRequirement.allowedOverrides) {
-          if (!operationProofClasses.has(override)) {
-            fail(errors, `${contract.id}.operationEvidenceRequirement.allowedOverrides contains invalid proof class ${override}`)
-          }
-        }
-      }
-    }
-    if ((proofClass === 'explicit_qualification' || proofClass === 'platform_qualification')
-      && (contract.class !== 'qualified-stable-candidate'
-        || !Array.isArray(contract.exclusions)
-        || contract.exclusions.length === 0)) {
-      fail(errors, `${contract.id} qualification proof requires a qualified-stable-candidate contract with explicit exclusions`)
-    }
-  }
   if (contract.admission === 'admitted') {
     if (requireString(errors, contract, 'admissionRecord', contract.id)) {
       const record = evidenceById.get(contract.admissionRecord)
@@ -462,15 +415,13 @@ function validateSurfaceGraph(errors, manifest, discovered, contractsById, evide
         fail(errors, `operation type-reference drift for ${type.name}#${operation.id}: expected ${expected.typeReferences.join(', ')}`)
       }
       if (!contractsById.has(operation.contract)) fail(errors, `operation ${type.name}#${operation.id} references unknown contract ${operation.contract}`)
-      if (operation.requiredProofClass != null && !operationProofClasses.has(operation.requiredProofClass)) {
-        fail(errors, `operation ${type.name}#${operation.id} has invalid requiredProofClass ${operation.requiredProofClass}`)
-      } else if (operation.requiredProofClass != null) {
-        const contract = contractsById.get(operation.contract)
-        if (!(contract?.operationEvidenceRequirement?.allowedOverrides || []).includes(operation.requiredProofClass)) {
-          fail(errors, `operation ${type.name}#${operation.id} requiredProofClass ${operation.requiredProofClass} is not allowed by ${operation.contract}`)
-        }
-      }
       validateEvidenceIds(errors, { ...operation, id: `${type.name}#${operation.id}` }, evidenceById)
+      if (operation.proofEvidenceIds != null) {
+        validateEvidenceIds(errors, {
+          id: `${type.name}#${operation.id} proof evidence`,
+          evidenceIds: operation.proofEvidenceIds
+        }, evidenceById)
+      }
       validateAdmittedEntryEvidence(errors, `operation ${type.name}#${operation.id}`, operation, contractsById.get(operation.contract), evidenceById)
     }
     const missing = actual.operations.filter((entry) => !recordedById.has(entry.id)).map((entry) => entry.id)
@@ -622,6 +573,13 @@ function loadAndValidate(manifestPath) {
       }
     }
   }
+  if (errors.length === 0) {
+    try {
+      buildOperationCoverage(manifest, repoRoot)
+    } catch (error) {
+      fail(errors, error.message)
+    }
+  }
   return { errors, manifest }
 }
 
@@ -686,9 +644,9 @@ function refreshManifest(manifest) {
     kind: 'npm-script',
     script: 'test:public-compatibility',
     level: 'structural',
-    ...(publicCompatibilityEvidence?.proofClasses == null
+    ...(publicCompatibilityEvidence?.operationEvidence == null
       ? {}
-      : { proofClasses: publicCompatibilityEvidence.proofClasses })
+      : { operationEvidence: publicCompatibilityEvidence.operationEvidence })
   })
   evidence.set('test:rust-cargo-metadata-grammar', {
     id: 'test:rust-cargo-metadata-grammar',
@@ -754,9 +712,12 @@ function refreshManifest(manifest) {
         signature: operation.signature,
         contract: previousOperations.get(operation.id)?.contract || contract,
         evidenceIds: previousOperations.get(operation.id)?.evidenceIds || ['test:public-compatibility'],
-        ...(previousOperations.get(operation.id)?.requiredProofClass == null
+        ...(previousOperations.get(operation.id)?.proofEvidenceIds == null
           ? {}
-          : { requiredProofClass: previousOperations.get(operation.id).requiredProofClass }),
+          : { proofEvidenceIds: previousOperations.get(operation.id).proofEvidenceIds }),
+        ...(previousOperations.get(operation.id)?.additionalProofClasses == null
+          ? {}
+          : { additionalProofClasses: previousOperations.get(operation.id).additionalProofClasses }),
         typeReferences: operation.typeReferences
       }))
     }

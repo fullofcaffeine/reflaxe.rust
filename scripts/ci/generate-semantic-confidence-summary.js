@@ -26,6 +26,7 @@
 const cp = require('child_process')
 const fs = require('fs')
 const path = require('path')
+const { buildOperationCoverage } = require('./operation-evidence-policy')
 
 const rootDir = path.resolve(__dirname, '../..')
 const defaultOutDir = path.join(rootDir, 'docs')
@@ -476,161 +477,6 @@ function buildBuckets() {
   })
 }
 
-const operationProofClasses = new Set([
-  'compile_shape',
-  'haxe_semantic_oracle',
-  'target_runtime_failure',
-  'lifecycle_subprocess',
-  'explicit_qualification',
-  'platform_qualification'
-])
-const evidenceLevelsByProofClass = new Map([
-  ['compile_shape', new Set(['structural', 'source-contract', 'compile', 'generated-output', 'semantic-runtime', 'target-runtime'])],
-  ['haxe_semantic_oracle', new Set(['semantic-runtime'])],
-  ['target_runtime_failure', new Set(['target-runtime'])],
-  ['lifecycle_subprocess', new Set(['target-runtime'])]
-])
-
-/**
- * Why:
- * A public operation can be present and compile while its observable behavior remains unproved.
- * The compatibility manifest already owns the complete operation graph, so this report consumes
- * that graph instead of maintaining a second operation inventory.
- *
- * What:
- * Classifies every portable candidate/admitted operation as covered, explicitly qualified, or
- * missing its contract's strongest required proof class.
- *
- * How:
- * Contract-level requirements cover whole families. A generated operation may retain a narrower
- * explicit override when one member owns a stronger failure or lifecycle boundary. Evidence IDs
- * satisfy a requirement only when their manifest record declares that exact proof class.
- */
-function buildOperationCoverage(manifestPath) {
-  const manifest = readJson(manifestPath)
-  if (manifest.schemaVersion !== 2) fail('public compatibility manifest must use schemaVersion 2')
-  if (!Array.isArray(manifest.contracts) || !Array.isArray(manifest.haxeTypes) || !Array.isArray(manifest.evidence)) {
-    fail('public compatibility manifest must contain contracts, haxeTypes, and evidence arrays')
-  }
-
-  const evidenceById = new Map(manifest.evidence.map((entry) => [entry.id, entry]))
-  const contractsById = new Map(manifest.contracts.map((entry) => [entry.id, entry]))
-  const portableContracts = manifest.contracts.filter((contract) =>
-    contract.id.startsWith('portable-') && (contract.admission === 'candidate' || contract.admission === 'admitted')
-  )
-
-  for (const evidence of manifest.evidence) {
-    for (const proofClass of evidence.proofClasses || []) {
-      const allowedLevels = evidenceLevelsByProofClass.get(proofClass)
-      if (allowedLevels == null) fail(`evidence ${evidence.id} cannot declare non-executable proof class ${proofClass}`)
-      if (!allowedLevels.has(evidence.level)) {
-        fail(`evidence ${evidence.id} at level ${evidence.level} cannot declare ${proofClass}`)
-      }
-    }
-  }
-
-  for (const contract of portableContracts) {
-    const proofClass = contract.operationEvidenceRequirement?.proofClass
-    if (!operationProofClasses.has(proofClass)) {
-      fail(`${contract.id}.operationEvidenceRequirement.proofClass must be one of: ${Array.from(operationProofClasses).join(', ')}`)
-    }
-    for (const override of contract.operationEvidenceRequirement.allowedOverrides || []) {
-      if (!operationProofClasses.has(override)) {
-        fail(`${contract.id}.operationEvidenceRequirement.allowedOverrides contains invalid proof class ${override}`)
-      }
-    }
-  }
-
-  const portableContractIds = new Set(portableContracts.map((entry) => entry.id))
-  const operations = []
-  const seen = new Set()
-  for (const type of manifest.haxeTypes) {
-    for (const operation of type.operations || []) {
-      if (!portableContractIds.has(operation.contract)) continue
-      const contract = contractsById.get(operation.contract)
-      const id = `${type.name}#${operation.id}`
-      if (seen.has(id)) fail(`duplicate public compatibility operation: ${id}`)
-      seen.add(id)
-
-      const requiredProofClass = operation.requiredProofClass || contract.operationEvidenceRequirement.proofClass
-      if (!operationProofClasses.has(requiredProofClass)) {
-        fail(`${id}.requiredProofClass must be one of: ${Array.from(operationProofClasses).join(', ')}`)
-      }
-      if (operation.requiredProofClass != null
-        && !(contract.operationEvidenceRequirement.allowedOverrides || []).includes(operation.requiredProofClass)) {
-        fail(`${id}.requiredProofClass ${operation.requiredProofClass} is not allowed by ${contract.id}.operationEvidenceRequirement.allowedOverrides`)
-      }
-
-      const evidenceIds = [...(operation.evidenceIds || [])].sort()
-      const satisfiedBy = evidenceIds.filter((evidenceId) => {
-        const evidence = evidenceById.get(evidenceId)
-        return Array.isArray(evidence?.proofClasses) && evidence.proofClasses.includes(requiredProofClass)
-      })
-
-      let status = satisfiedBy.length > 0 ? 'covered' : 'missing'
-      let qualification = null
-      if (requiredProofClass === 'explicit_qualification' || requiredProofClass === 'platform_qualification') {
-        const explicitlyQualified = contract.class === 'qualified-stable-candidate'
-          && typeof contract.qualification === 'string'
-          && contract.qualification.trim().length > 0
-          && Array.isArray(contract.exclusions)
-          && contract.exclusions.length > 0
-        if (!explicitlyQualified) {
-          fail(`${contract.id} requires ${requiredProofClass} but lacks a qualified contract with explicit exclusions`)
-        }
-        status = 'qualified'
-        qualification = contract.qualification
-      }
-
-      if (contract.admission === 'admitted' && status === 'missing') {
-        fail(`admitted operation ${id} requires ${requiredProofClass}; declare matching executable evidence before stable promotion`)
-      }
-
-      operations.push({
-        id,
-        contract: contract.id,
-        admission: contract.admission,
-        requiredProofClass,
-        status,
-        satisfiedBy,
-        ...(qualification == null ? {} : { qualification })
-      })
-    }
-  }
-  operations.sort((left, right) => left.id.localeCompare(right.id))
-
-  const grouped = new Map()
-  for (const operation of operations) {
-    const satisfiedKey = operation.satisfiedBy.join(',')
-    const key = [operation.status, operation.contract, operation.admission, operation.requiredProofClass, satisfiedKey].join('\u0000')
-    let group = grouped.get(key)
-    if (group == null) {
-      group = {
-        status: operation.status,
-        contract: operation.contract,
-        admission: operation.admission,
-        requiredProofClass: operation.requiredProofClass,
-        ...(operation.satisfiedBy.length === 0 ? {} : { satisfiedBy: operation.satisfiedBy }),
-        ...(operation.qualification == null ? {} : { qualification: operation.qualification }),
-        operationIds: []
-      }
-      grouped.set(key, group)
-    }
-    group.operationIds.push(operation.id)
-  }
-
-  return {
-    proofClasses: Array.from(operationProofClasses),
-    counts: {
-      operations: operations.length,
-      covered: operations.filter((entry) => entry.status === 'covered').length,
-      qualified: operations.filter((entry) => entry.status === 'qualified').length,
-      missing: operations.filter((entry) => entry.status === 'missing').length
-    },
-    groups: Array.from(grouped.values())
-  }
-}
-
 function buildReport(compatibilityManifestPath) {
   const tier1Modules = uniqueSorted(parseModuleList(tier1Path))
   const tier2Modules = uniqueSorted(parseModuleList(tier2Path))
@@ -639,7 +485,7 @@ function buildReport(compatibilityManifestPath) {
   const laneCases = discoverCaseIds(laneSemanticRoot, { requireMainHx: true })
   const snapshotCases = discoverCaseIds(snapshotRoot)
   const buckets = buildBuckets()
-  const operationCoverage = buildOperationCoverage(compatibilityManifestPath)
+  const operationCoverage = buildOperationCoverage(readJson(compatibilityManifestPath), rootDir)
 
   const countsByClass = {
     compile_inventory: buckets.filter((bucket) => bucket.class === 'compile_inventory').length,
@@ -648,7 +494,7 @@ function buildReport(compatibilityManifestPath) {
   }
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     contract: 'semantic-confidence-summary',
     description:
       'Deterministic evidence rollup that separates compile/inventory closure, targeted semantic/runtime parity, and snapshot/smoke-only confidence.',
@@ -741,10 +587,12 @@ function renderMarkdown(report) {
   lines.push(`- Compile/inventory buckets: \`${report.counts.bucketsByClass.compile_inventory}\``)
   lines.push(`- Targeted semantic/runtime buckets: \`${report.counts.bucketsByClass.targeted_semantic_parity}\``)
   lines.push(`- Snapshot/smoke-only buckets: \`${report.counts.bucketsByClass.snapshot_or_smoke_only}\``)
-  lines.push(`- Portable candidate/admitted operations: \`${report.operationCoverage.counts.operations}\``)
+  lines.push(`- Operations exposed by portable candidate/admitted types: \`${report.operationCoverage.counts.operations}\``)
   lines.push(`- Operations satisfying executable proof: \`${report.operationCoverage.counts.covered}\``)
   lines.push(`- Explicitly qualified operations: \`${report.operationCoverage.counts.qualified}\``)
+  lines.push(`- Qualified operations still missing executable proof: \`${report.operationCoverage.counts.qualifiedMissing}\``)
   lines.push(`- Operations missing required proof: \`${report.operationCoverage.counts.missing}\``)
+  lines.push(`- Explicitly excluded operations retained in coverage: \`${report.operationCoverage.counts.excluded}\``)
   lines.push('')
   lines.push('## Portable Scope')
   lines.push('')
@@ -780,15 +628,26 @@ function renderMarkdown(report) {
   lines.push('')
   lines.push('## Operation Proof Queue')
   lines.push('')
-  lines.push('The JSON artifact contains every portable candidate/admitted operation. The list below names each operation that still lacks its contract-required proof class.')
+  lines.push('The JSON artifact names every operation exposed by a portable candidate/admitted type. Qualification records platform or claim boundaries; it does not satisfy executable proof. The grouped queue below stays readable; each matching JSON group contains the exact operation IDs.')
   lines.push('')
   const missingGroups = report.operationCoverage.groups.filter((entry) => entry.status === 'missing')
   if (missingGroups.length === 0) {
     lines.push('- None.')
   } else {
     for (const group of missingGroups) {
+      const qualifier = group.qualified ? ' Explicit qualification remains in force.' : ''
+      const operationLabel = group.operationIds.length === 1 ? 'operation' : 'operations'
+      lines.push(`- \`${group.contract}\`: ${group.operationIds.length} ${operationLabel} missing ${group.missingProofClasses.map((value) => `\`${value}\``).join(', ')}.${qualifier}`)
+    }
+  }
+  const excludedGroups = report.operationCoverage.groups.filter((entry) => entry.status === 'excluded')
+  if (excludedGroups.length > 0) {
+    lines.push('')
+    lines.push('Explicit reviewed exclusions:')
+    lines.push('')
+    for (const group of excludedGroups) {
       for (const operationId of group.operationIds) {
-        lines.push(`- \`${operationId}\` requires \`${group.requiredProofClass}\` (contract \`${group.contract}\`).`)
+        lines.push(`- \`${operationId}\` is classified by \`${group.contract}\`: ${group.exclusionReason}`)
       }
     }
   }
