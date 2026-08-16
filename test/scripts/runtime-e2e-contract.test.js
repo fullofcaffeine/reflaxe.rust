@@ -94,7 +94,7 @@ const maskHaxeTrivia = source => {
 
 const haxeFunctionSource = (source, name, message) => {
   const masked = maskHaxeTrivia(source)
-  assert(!/(?:^|\n)[ \t]*#(?:if|elseif|else|end)\b/.test(masked), message)
+  assert(!/#(?:if|elseif|else|end)\b/.test(masked), message)
   const declaration = new RegExp(`\\bfunction\\s+${name}\\s*\\(`, 'g')
   const declarations = Array.from(masked.matchAll(declaration))
   assert.strictEqual(declarations.length, 1, message)
@@ -354,6 +354,23 @@ static function classifyIo(error:Error):String {
     () => assertPortableIoClassification(conditionalClassifierDecoy),
     /portable stream evidence/,
     'portable stream evidence must reject an inactive classifier decoy before a modifier-bearing compiled classifier'
+  )
+  const inlineConditionalOperative = replaceUnique(
+    modifierBroadenedClassifier,
+    'function classifyIo',
+    'function #if (!oracle_inactive_decoy) classifyIo #else hiddenClassifyIo #end',
+    mutationMessage
+  )
+  const inlineConditionalClassifierDecoy = replaceUnique(
+    portableSysFixtureSource,
+    correctClassifier,
+    `static var inlineDirectiveAnchor = 0; #if oracle_inactive_decoy\n${correctClassifier} #else\n${inlineConditionalOperative} #end`,
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(inlineConditionalClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must reject inline conditional directives with one scanner-visible decoy'
   )
   const eregClassifierDecoy = replaceUnique(
     portableSysFixtureSource,
