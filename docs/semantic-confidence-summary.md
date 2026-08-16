@@ -50,9 +50,9 @@ These exact commands are owned by the evidence adapters. Package script bodies m
 - `file:test/semantic_diff/int64_parity`: `python3 test/run-semantic-diff.py --evidence-case int64_parity`
 - `file:test/semantic_diff/json_stringify_replacer`: `python3 test/run-semantic-diff.py --evidence-case json_stringify_replacer`
 - `file:test/semantic_diff/sys_getenv_null`: `python3 test/run-semantic-diff.py --evidence-case sys_getenv_null`
-- `test:portable-sys-failures`: `npm run test:portable-sys-failures`
-- `test:public-compatibility`: `npm run test:public-compatibility`
-- `test:thread-event-loop-lifecycle`: `npm run test:thread-event-loop-lifecycle`
+- `test:portable-sys-failures`: `python3 scripts/ci/check-portable-sys-failures.py`
+- `test:public-compatibility`: `node test/scripts/public-compatibility-manifest.test.js`
+- `test:thread-event-loop-lifecycle`: `python3 scripts/ci/check-thread-event-loop-lifecycle.py`
 
 ## Compile / Inventory Closure
 
@@ -178,7 +178,7 @@ These exact commands are owned by the evidence adapters. Package script bodies m
   - `runtime/hxrt/src/sys.rs`
 - Commands:
   - `python3 test/run-semantic-diff.py --case sys_core_failure_paths`
-  - `npm run test:portable-sys-failures`
+  - `python3 scripts/ci/check-portable-sys-failures.py`
 - Notes: The full subprocess command is operation evidence only on POSIX and fails elsewhere instead of treating skipped descriptor cases as proof. Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that direct Sys.print and stdout/stderr writeBytes failures are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Flush failure remains unproved. Sys.cpuTime remains experimental until a real process CPU clock is implemented.
 
 ### Process failure / exit behavior
@@ -279,7 +279,7 @@ These exact commands are owned by the evidence adapters. Package script bodies m
   - `examples/sys_thread_smoke`
   - `examples/thread_pool_smoke`
 - Commands:
-  - `npm run test:thread-event-loop-lifecycle`
+  - `python3 scripts/ci/check-thread-event-loop-lifecycle.py`
   - `bash test/run-snapshots.sh --case sys_thread_event_loop`
   - `bash test/run-snapshots.sh --case sys_thread_event_loop_repeat_cancel`
   - `bash test/run-snapshots.sh --case sys_thread_deque_basic`

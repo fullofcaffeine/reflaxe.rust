@@ -113,12 +113,12 @@ const main = () => {
   )
   requireMatch(
     portableSysFixtureSource,
-    /Sys\.stdout\(\)\.writeBytes/,
+    /stdout\.writeBytes/,
     'portable Sys evidence must directly exercise stdout writeBytes'
   )
   requireMatch(
     portableSysFixtureSource,
-    /Sys\.stderr\(\)\.writeBytes/,
+    /stderr\.writeBytes/,
     'portable Sys evidence must directly exercise stderr writeBytes'
   )
   const threadLifecycleFixtureSource = fs.readFileSync(threadLifecycleFixture, 'utf8')
@@ -135,8 +135,18 @@ const main = () => {
   )
   requireMatch(
     semanticDiffContract,
-    /sys_getenv_null[\s\S]*reference_stdout\s*!=\s*["']null\\n["']/,
-    'strict sys_getenv_null evidence must assert that the reference side observed null'
+    /sys_getenv_null[\s\S]*reference_stdout\s*!=\s*["']missing\\n["']/,
+    'strict sys_getenv_null evidence must assert a branch-distinguishing missing-value marker'
+  )
+  requireMatch(
+    portableSysFixtureSource,
+    /var stdout = Sys\.stdout\(\);[\s\S]*catchIo\(\(\) ->[\s\S]*stdout\.writeBytes/,
+    'stdout receiver and arguments must be prepared before the one credited caught call'
+  )
+  requireMatch(
+    portableSysFixtureSource,
+    /missingDirectCommand\(path:String\)[\s\S]*Sys\.command\(path/,
+    'missing-command evidence must receive a guaranteed-missing path from the checker'
   )
   const pythonTools = fs.readFileSync(pythonToolCommands, 'utf8')
   requireMatch(pythonTools, /haxeshim\.js/, 'the shared Python tool contract must own the Lix Haxe shim path')

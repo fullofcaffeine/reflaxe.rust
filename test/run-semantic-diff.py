@@ -361,12 +361,12 @@ def run_case(case: SemanticCase, args: argparse.Namespace) -> CaseResult:
         if ref_proc.returncode != 0:
             return CaseResult(case.case_id, False, "reference", command_output(ref_proc), time.monotonic() - started)
         reference_stdout = normalize_stdout(ref_proc.stdout)
-        if args.evidence_case == "sys_getenv_null" and reference_stdout != "null\n":
+        if args.evidence_case == "sys_getenv_null" and reference_stdout != "missing\n":
             return CaseResult(
                 case.case_id,
                 False,
                 "evidence precondition",
-                f"sys_getenv_null reference must print exactly 'null\\n', got {reference_stdout!r}",
+                f"sys_getenv_null reference must print exactly 'missing\\n', got {reference_stdout!r}",
                 time.monotonic() - started,
             )
 

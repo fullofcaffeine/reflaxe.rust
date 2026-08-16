@@ -48,7 +48,7 @@ Primary evidence:
 - `docs/semantic-confidence-summary.md`
 - Tier1/Tier2 sweep coverage
 - `test/semantic_diff/sys_core_failure_paths`
-- `npm run test:portable-sys-failures`
+- `python3 scripts/ci/check-portable-sys-failures.py`
 
 The full portable Sys failure command is operation-level evidence only on POSIX. It fails on other
 hosts instead of converting skipped descriptor cases into proof. Windows keeps its separately scoped

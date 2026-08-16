@@ -319,7 +319,7 @@ const bucketDefinitions = [
     ],
     commands: [
       'python3 test/run-semantic-diff.py --case sys_core_failure_paths',
-      'npm run test:portable-sys-failures'
+      'python3 scripts/ci/check-portable-sys-failures.py'
     ],
     notes:
       'The full subprocess command is operation evidence only on POSIX and fails elsewhere instead of treating skipped descriptor cases as proof. Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that direct Sys.print and stdout/stderr writeBytes failures are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Flush failure remains unproved. Sys.cpuTime remains experimental until a real process CPU clock is implemented.'
@@ -420,7 +420,7 @@ const bucketDefinitions = [
       'examples/thread_pool_smoke'
     ],
     commands: [
-      'npm run test:thread-event-loop-lifecycle',
+      'python3 scripts/ci/check-thread-event-loop-lifecycle.py',
       'bash test/run-snapshots.sh --case sys_thread_event_loop',
       'bash test/run-snapshots.sh --case sys_thread_event_loop_repeat_cancel',
       'bash test/run-snapshots.sh --case sys_thread_deque_basic',

@@ -93,8 +93,18 @@ function main() {
     )
     assert.deepStrictEqual(
       report.operationCoverage.evidenceExecutions.find((entry) => entry.evidenceId === 'test:thread-event-loop-lifecycle').command,
-      ['npm', 'run', 'test:thread-event-loop-lifecycle'],
-      'fixed evidence must expose its checked npm command'
+      ['python3', 'scripts/ci/check-thread-event-loop-lifecycle.py'],
+      'fixed evidence must expose its direct runner command without npm lifecycle hooks'
+    )
+    assert.deepStrictEqual(
+      report.operationCoverage.evidenceExecutions.find((entry) => entry.evidenceId === 'test:portable-sys-failures').command,
+      ['python3', 'scripts/ci/check-portable-sys-failures.py'],
+      'portable Sys evidence must expose its direct runner command without npm lifecycle hooks'
+    )
+    assert.deepStrictEqual(
+      report.operationCoverage.evidenceExecutions.find((entry) => entry.evidenceId === 'test:public-compatibility').command,
+      ['node', 'test/scripts/public-compatibility-manifest.test.js'],
+      'public compatibility evidence must expose its direct runner command without npm lifecycle hooks'
     )
 
     const arrayMap = operation(report, 'ArrayTools#function:map')
@@ -327,6 +337,14 @@ function main() {
         new RegExp(`${script.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} command does not match checked adapter`)
       )
     }
+
+    const lifecycleSidecars = structuredClone(packageJson)
+    lifecycleSidecars.scripts['pretest:portable-sys-failures'] = 'node -e "process.exit(0)"'
+    lifecycleSidecars.scripts['posttest:portable-sys-failures'] = 'node -e "process.exit(0)"'
+    assert.doesNotThrow(
+      () => validateAdapterCommands(lifecycleSidecars),
+      'npm lifecycle sidecars may exist because authoritative evidence executes the direct runner vector'
+    )
 
     const filteredEvidenceCase = cp.spawnSync('python3', [
       path.join(repoRoot, 'test', 'run-semantic-diff.py'),

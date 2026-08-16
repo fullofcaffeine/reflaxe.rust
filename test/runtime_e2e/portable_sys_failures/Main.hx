@@ -26,8 +26,10 @@ class Main {
 
 	static function brokenStdoutWriteBytes():Void {
 		var bytes = Bytes.ofString(closedPipePayload());
+		var stdout = Sys.stdout();
+		var length = bytes.length;
 		var outcome = catchIo(() -> {
-			Sys.stdout().writeBytes(bytes, 0, bytes.length);
+			stdout.writeBytes(bytes, 0, length);
 		});
 		printOutcome(Sys.stderr(), "broken_stdout_write_bytes", outcome);
 	}
@@ -42,8 +44,10 @@ class Main {
 
 	static function brokenStderrWriteBytes():Void {
 		var bytes = Bytes.ofString(closedPipePayload());
+		var stderr = Sys.stderr();
+		var length = bytes.length;
 		var outcome = catchIo(() -> {
-			Sys.stderr().writeBytes(bytes, 0, bytes.length);
+			stderr.writeBytes(bytes, 0, length);
 		});
 		printOutcome(Sys.stdout(), "broken_stderr_write_bytes", outcome);
 	}
@@ -62,9 +66,10 @@ class Main {
 	}
 
 	static function stdinRead(label:String):Void {
+		var stdin = Sys.stdin();
 		var outcome = "byte";
 		try {
-			Sys.stdin().readByte();
+			stdin.readByte();
 		} catch (_:Eof) {
 			outcome = "eof";
 		} catch (_:Error) {
@@ -85,10 +90,10 @@ class Main {
 		printOutcome(Sys.stdout(), "cpu_time", outcome);
 	}
 
-	static function missingDirectCommand():Void {
+	static function missingDirectCommand(path:String):Void {
 		var outcome = "not_caught";
 		try {
-			Sys.command("__reflaxe_rust_missing_direct_command__", []);
+			Sys.command(path, []);
 		} catch (_:String) {
 			outcome = "caught";
 		} catch (_:Dynamic) {
@@ -139,7 +144,7 @@ class Main {
 			case "stdin-error": stdinRead("stdin_error");
 			case "stdin-eof": stdinRead("stdin_eof");
 			case "cpu-time": cpuTimeDisposition();
-			case "missing-command": missingDirectCommand();
+			case "missing-command": missingDirectCommand(Sys.args()[1]);
 			case "invalid-env": invalidEnvironmentName();
 			case "invalid-set-cwd": invalidSetCwd(Sys.args()[1]);
 			case _: throw "unknown portable Sys failure-contract mode: " + mode;

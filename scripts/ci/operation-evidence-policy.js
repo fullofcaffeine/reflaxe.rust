@@ -17,6 +17,7 @@ const fixedAdapters = new Map([
     kind: 'npm-script',
     level: 'structural',
     script: 'test:public-compatibility',
+    command: ['node', 'test/scripts/public-compatibility-manifest.test.js'],
     proofClasses: ['compile_shape']
   }],
   ['portable-sys-failure', {
@@ -24,6 +25,7 @@ const fixedAdapters = new Map([
     kind: 'npm-script',
     level: 'target-runtime',
     script: 'test:portable-sys-failures',
+    command: ['python3', 'scripts/ci/check-portable-sys-failures.py'],
     proofClasses: ['target_runtime_failure']
   }],
   ['thread-event-loop-lifecycle', {
@@ -31,6 +33,7 @@ const fixedAdapters = new Map([
     kind: 'npm-script',
     level: 'target-runtime',
     script: 'test:thread-event-loop-lifecycle',
+    command: ['python3', 'scripts/ci/check-thread-event-loop-lifecycle.py'],
     proofClasses: ['target_runtime_behavior', 'lifecycle_subprocess']
   }]
 ])
@@ -362,7 +365,7 @@ function validateAdapter(entry, repoRoot) {
   return {
     proofClasses: adapter.proofClasses,
     operationIds: declaration.operationIds,
-    command: ['npm', 'run', adapter.script]
+    command: adapter.command
   }
 }
 

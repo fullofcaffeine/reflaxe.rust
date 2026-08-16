@@ -125,8 +125,9 @@ def main() -> int:
         cpu = subprocess.run([str(executable), "cpu-time"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         assert_process("cpu-time disposition", cpu, "cpu_time=experimental\ncpu_time_continued=true\n", "stdout")
 
+        missing_executable = temp_root / "missing" / "executable"
         missing_command = subprocess.run(
-            [str(executable), "missing-command"],
+            [str(executable), "missing-command", str(missing_executable)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
