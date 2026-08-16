@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-08-16T01:06:06Z	recovery	Separated the stale checkout into compiler metadata, CI supply-chain, and tracker-pin commits	Each change has a different owner and rollback boundary	.audit/haxe_rust-p6hs.10.tsv; .audit/haxe-rust-p6hs-12.tsv; commits a949fe7c, 9a9ac706, 3c29b504	recovered and committed
+2026-08-16T01:06:06Z	integration	Rebased the three recovered commits onto current origin/main	The checkout was 20 commits behind and the next work needs current compiler and support-crate plans	origin/main c1dd6a21; commits a949fe7c..3c29b504	rebase complete; focused checks green
+2026-08-16T01:06:06Z	integration-fix	Pinned three actions in the newer weekly Cargo observation job	The recovered policy rejected mutable action tags added later on main	haxe_rust-a55l; commit 744ca569	focused workflow and policy checks green
+2026-08-16T01:06:06Z	pr-triage	Left PR 12 with its owning GameCarry agent and recorded the exact hosted timeout	Both conformance jobs reached the 75-minute limit; changing that branch needs an explicit handoff	PR #12 comment 5305065133; runs 31857045294 and 31857047403	diagnosed; owner action required
