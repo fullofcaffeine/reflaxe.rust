@@ -18,16 +18,35 @@ if [[ -z "$haxe_bin" ]]; then
   fi
 fi
 
+node "$root_dir/test/scripts/rust-cargo-metadata-grammar.test.js"
+
 structured_dir="$root_dir/test/contract/generated_artifacts"
 structured_out="$tmp_root/structured-out"
 (
   cd "$structured_dir"
   "$haxe_bin" compile.hxml -D rust_codegen_only -D "rust_output=$structured_out"
 ) >/dev/null
+cp -R "$structured_dir/local-helper" "$tmp_root/local-helper"
+if ! cargo metadata --no-deps --format-version=1 --manifest-path "$structured_out/Cargo.toml" >/dev/null; then
+  echo "error: generated structured @:rustCargo output is not valid Cargo TOML" >&2
+  exit 1
+fi
 if ! grep -Fq 'serde = { version = "1", features = ["alloc", "derive"], default-features = false }' "$structured_out/Cargo.toml"; then
   echo "error: structured @:rustCargo declarations did not merge deterministically" >&2
   exit 1
 fi
+for expected_dependency in \
+  'empty_features = "1"' \
+  'git_branch = { version = "3", git = "https://example.invalid/branch.git", branch = "next", optional = true }' \
+  'git_rev = { git = "https://example.invalid/rev.git", rev = "abc123" }' \
+  'git_split = { git = "https://example.invalid/split.git", branch = "stable" }' \
+  'git_tag = { git = "https://example.invalid/tag.git", tag = "v1" }' \
+  'local_helper = { version = "2", path = "../local-helper", package = "local-helper-package" }'; do
+  if ! grep -Fq "$expected_dependency" "$structured_out/Cargo.toml"; then
+    echo "error: structured @:rustCargo field/default output drifted: $expected_dependency" >&2
+    exit 1
+  fi
+done
 for source in native/artifact_helper.rs native_dir/secondary_helper.rs; do
   filename="${source##*/}"
   if ! cmp -s "$structured_dir/$source" "$structured_out/src/$filename"; then

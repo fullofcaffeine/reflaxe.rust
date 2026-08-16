@@ -12,6 +12,32 @@ const sourceManifest = path.join(repoRoot, 'docs', 'public-compatibility-manifes
 const fixtureRoot = path.join(repoRoot, 'test', 'fixtures', 'public_compatibility_surface')
 const checkerModule = require(checker)
 
+const expectedRustCargoPolicy = {
+  name: 'rustCargo',
+  contract: 'metadata-experimental',
+  forms: [
+    {
+      name: 'structured object dependency form',
+      contract: 'metadata-stable',
+      grammar: 'v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; name uses ASCII letters/digits/-/_; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly',
+      default: 'absent'
+    },
+    {
+      name: 'raw string passthrough form',
+      contract: 'metadata-experimental',
+      grammar: 'one compile-time constant raw Cargo dependency line',
+      default: 'absent'
+    }
+  ],
+  grammar: 'v1: exactly one compile-time constant structured object or experimental raw string parameter',
+  default: 'absent',
+  evidenceIds: [
+    'test:generated-artifact-contract',
+    'test:public-compatibility',
+    'test:rust-cargo-metadata-grammar'
+  ]
+}
+
 function run(args) {
   return cp.spawnSync(process.execPath, [checker, ...args], {
     cwd: repoRoot,
@@ -195,6 +221,31 @@ function main() {
   assert.strictEqual(canonical.defines.find((entry) => entry.name === 'rust_async').contract, 'build-experimental',
     'the rust_async build switch must stay experimental with the surface it enables')
 
+  const rustCargo = canonical.metadata.find((entry) => entry.name === 'rustCargo')
+  assert.deepStrictEqual(rustCargo, expectedRustCargoPolicy,
+    'rustCargo must be the exact canonical generated compatibility policy')
+  const structuredRustCargo = rustCargo.forms.find((entry) => entry.name === 'structured object dependency form')
+  const rawRustCargo = rustCargo.forms.find((entry) => entry.name === 'raw string passthrough form')
+  assert.strictEqual(structuredRustCargo.contract, 'metadata-stable', 'the closed structured rustCargo form must remain stable')
+  assert.match(structuredRustCargo.grammar, /^v1 closed object:/, 'the structured rustCargo form must name its grammar version')
+  assert.match(structuredRustCargo.grammar, /path excludes git/, 'the stable grammar must own Cargo source combinations')
+  assert.strictEqual(rawRustCargo.contract, 'metadata-experimental', 'raw Cargo lines must remain outside the stable grammar')
+  assert(rustCargo.evidenceIds.includes('test:rust-cargo-metadata-grammar'),
+    'the stable rustCargo form must retain executable grammar evidence')
+  assert(rustCargo.evidenceIds.includes('test:generated-artifact-contract'),
+    'the stable rustCargo form must retain generated Cargo and Cargo-parser evidence')
+  assert.match(structuredRustCargo.grammar, /optional:Bool=false/, 'the v1 grammar must record the optional default')
+  assert.match(structuredRustCargo.grammar, /defaultFeatures:Bool=true/, 'the v1 grammar must record the default-features default')
+  assert.match(structuredRustCargo.grammar, /empty features emits no key/, 'the v1 grammar must record empty-feature output')
+  const rustCargoDep = canonical.haxeTypes.find((entry) => entry.name === 'reflaxe.rust.macros.CargoMetaRegistry.RustCargoDep')
+  assert.deepStrictEqual(rustCargoDep.operations.map((entry) => entry.name), [
+    'name', 'version', 'features', 'optional', 'defaultFeatures', 'path', 'git', 'branch', 'tag', 'rev', 'packageName'
+  ], 'Haxe 4 optional structure fields must retain their real names in the compatibility graph')
+  for (const field of rustCargoDep.operations.slice(1)) {
+    assert.match(field.signature, new RegExp(`var \\?${field.name} :`),
+      `optional field ${field.name} must retain Haxe 4 question-mark syntax`)
+  }
+
   const rustMetal = canonical.metadata.find((entry) => entry.name === 'rustMetal')
   assert.strictEqual(rustMetal.contract, 'metadata-stable', '@:rustMetal must be the canonical stable metal-island metadata')
   const haxeMetal = canonical.metadata.find((entry) => entry.name === 'haxeMetal')
@@ -350,6 +401,50 @@ function main() {
     const invalidMetadataGrammarPath = path.join(root, 'invalid-metadata-grammar.json')
     writeJson(invalidMetadataGrammarPath, invalidMetadataGrammar)
     expectFailure(run(['--manifest', invalidMetadataGrammarPath, '--skip-doc']), /metadata rustTest must declare grammar/)
+
+    const staleRustCargo = structuredClone(manifest)
+    const staleRustCargoIndex = staleRustCargo.metadata.findIndex((entry) => entry.name === 'rustCargo')
+    staleRustCargo.metadata[staleRustCargoIndex] = {
+      ...staleRustCargo.metadata[staleRustCargoIndex],
+      contract: 'metadata-stable',
+      default: 'present',
+      evidenceIds: [...staleRustCargo.metadata[staleRustCargoIndex].evidenceIds, 'test:old-rust-cargo-evidence'],
+      forms: [
+        ...staleRustCargo.metadata[staleRustCargoIndex].forms,
+        {
+          name: 'structured object dependency form',
+          contract: 'metadata-experimental',
+          grammar: 'stale text',
+          default: 'present'
+        },
+        {
+          name: 'unknown rustCargo form',
+          contract: 'metadata-experimental',
+          grammar: 'stale text',
+          default: 'present'
+        }
+      ]
+    }
+    assert.deepStrictEqual(
+      checkerModule.refreshManifest(staleRustCargo).metadata.find((entry) => entry.name === 'rustCargo'),
+      expectedRustCargoPolicy,
+      'refresh must replace stale, duplicate, and unknown rustCargo policy data'
+    )
+
+    for (const [label, mutate] of [
+      ['duplicate-form', (entry) => entry.forms.push(structuredClone(entry.forms[0]))],
+      ['unknown-form', (entry) => entry.forms.push({ name: 'unknown', contract: 'metadata-experimental', grammar: 'known-looking', default: 'absent' })],
+      ['stale-contract', (entry) => { entry.forms[0].contract = 'metadata-experimental' }],
+      ['stale-default', (entry) => { entry.forms[0].default = 'present' }],
+      ['stale-top-level-contract', (entry) => { entry.contract = 'metadata-stable' }],
+      ['stale-evidence', (entry) => entry.evidenceIds.push('test:public-compatibility-old')]
+    ]) {
+      const invalid = structuredClone(manifest)
+      mutate(invalid.metadata.find((entry) => entry.name === 'rustCargo'))
+      const invalidPath = path.join(root, `invalid-rust-cargo-${label}.json`)
+      writeJson(invalidPath, invalid)
+      expectFailure(run(['--manifest', invalidPath, '--skip-doc']), /metadata rustCargo must match the canonical v1 policy/)
+    }
 
     const invalidDefineDefault = structuredClone(manifest)
     delete invalidDefineDefault.defines.find((entry) => entry.name === 'reflaxe_rust_profile').default

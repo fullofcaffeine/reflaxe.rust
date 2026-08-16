@@ -126,6 +126,7 @@ function normalized(tokens) {
     .replace(/([([{])\s+/g, '$1')
     .replace(/\s+\.\s+/g, '.')
     .replace(/@:\s+/g, '@:')
+    .replace(/\?\s+([A-Za-z_$][A-Za-z0-9_$]*)/g, '?$1')
     .trim()
 }
 
@@ -366,7 +367,8 @@ function discoverMembers(tokens, start, end, kind) {
     }
     if (tokens[index] === 'var' || tokens[index] === 'final') {
       const keyword = tokens[index]
-      const name = tokens[index + 1]
+      const nameOffset = tokens[index + 1] === '?' ? 2 : 1
+      const name = tokens[index + nameOffset]
       const prefix = tokens.slice(segmentStart, index)
       const boundary = fieldEnd(tokens, index, end)
       if (typeof name === 'string' && isPublic(prefix, kind)) {

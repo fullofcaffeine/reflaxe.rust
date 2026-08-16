@@ -71,11 +71,19 @@ Two forms are supported:
 - Structured object (recommended; deterministic + mergeable):
   - `@:rustCargo({ name: "serde", version: "1", features: ["derive"] })`
 
+The structured form uses the closed v1 grammar below. The compiler rejects extra metadata
+arguments, unknown or repeated fields, wrong literal types, empty string values, control
+characters, and unsupported source combinations. Diagnostics use stable `HXRS-METADATA-*` or
+`HXRS-CARGO-DEPENDENCY-CONFLICT` identifiers and point to the authored metadata value.
+
+The raw string form remains experimental. It is passed through as a Cargo dependency line and does
+not receive the structured form's validation or compatibility promise.
+
 ### `@:rustCargo` object fields
 
 Supported fields:
 
-- `name` (required): crate name
+- `name` (required): dependency key; ASCII letters, digits, `-`, and `_` only
 - `version`: Cargo version requirement (e.g. `"1"`, `"0.26"`, `"^1.2"`)
 - `features`: array of feature strings
 - `defaultFeatures`: boolean (`false` to emit `default-features = false`)
@@ -83,12 +91,31 @@ Supported fields:
 - `path`: local path dependency
 - `git`: git URL dependency
 - `branch` / `tag` / `rev`: optional git selectors
-- `package`: override the package name (Cargo’s `package = "..."` field)
+- `package`: override the package name (Cargo’s `package = "..."` field). Because `package` is a
+  Haxe keyword, write it as a quoted object field: `"package": "actual-package"`.
+
+The structured object must select at least one dependency location:
+
+- `version` selects a registry version.
+- `path` selects a local package.
+- `git` selects a Git repository.
+- `path` and `git` cannot appear together.
+- `version` may appear with either `path` or `git`. Cargo uses the local source during development,
+  checks that source against `version`, and uses the registry version when the package is published.
+- `branch`, `tag`, and `rev` require `git`, and only one can be present.
+
+`optional` defaults to `false`, and `defaultFeatures` defaults to `true`; those default values are
+omitted from generated TOML. An empty `features` array is allowed and emits no `features` key.
 
 If multiple modules declare `@:rustCargo` for the same crate:
 
 - `features` are unioned + de-duped (stable order)
-- most other fields must match (conflicts produce a compile-time error)
+- all other repeated fields must match (conflicts produce a compile-time error)
+
+Compatible pieces may be split across declarations. Validation runs after the complete dependency
+has been merged, so one declaration can supply `git` and another can supply its `branch`. The
+compiler sorts module declarations and metadata source positions first, which keeps conflict text
+and source locations repeatable across builds.
 
 ## Extra Rust trait impls (`@:rustImpl`)
 

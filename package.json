@@ -65,6 +65,7 @@
     "fresh-cargo-resolution:admit": "node scripts/ci/fresh-cargo-resolution.js --mode admit --candidate-dir .cache/fresh-cargo-resolution/observation",
     "test:generated-report-contract": "bash scripts/ci/check-generated-report-contract.sh",
     "test:generated-artifact-contract": "bash scripts/ci/check-generated-artifact-contract.sh",
+    "test:rust-cargo-metadata-grammar": "node test/scripts/rust-cargo-metadata-grammar.test.js",
     "test:release": "npm run test:release-policy && npm run test:release-notes && npm run test:release-artifact && npm run test:release-provenance && npm run test:release-workflow && npm run test:release-lifecycle && npm run test:npm-audit-policy",
     "test:upstream-stdlib": "bash test/run-upstream-stdlib-sweep.sh",
     "test:upstream-stdlib:tier2": "bash test/run-upstream-stdlib-sweep.sh --tier tier2",

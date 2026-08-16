@@ -171,6 +171,12 @@
       "level": "source-contract"
     },
     {
+      "id": "test:generated-artifact-contract",
+      "kind": "npm-script",
+      "script": "test:generated-artifact-contract",
+      "level": "generated-output"
+    },
+    {
       "id": "test:hxref-lifecycle",
       "kind": "npm-script",
       "script": "test:hxref-lifecycle",
@@ -205,6 +211,12 @@
       "kind": "npm-script",
       "script": "test:reflection-contract",
       "level": "semantic-runtime"
+    },
+    {
+      "id": "test:rust-cargo-metadata-grammar",
+      "kind": "npm-script",
+      "script": "test:rust-cargo-metadata-grammar",
+      "level": "compile"
     },
     {
       "id": "test:thread-event-loop-lifecycle",
@@ -1585,7 +1597,7 @@
           "id": "enum-constructor:FilePos",
           "kind": "enum-constructor",
           "name": "FilePos",
-          "signature": "FilePos (s : Null < StackItem >, file : String, line : Int, ? column : Int)",
+          "signature": "FilePos (s : Null < StackItem >, file : String, line : Int, ?column : Int)",
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
@@ -1609,7 +1621,7 @@
           "id": "enum-constructor:LocalFunction",
           "kind": "enum-constructor",
           "name": "LocalFunction",
-          "signature": "LocalFunction (? v : Int)",
+          "signature": "LocalFunction (?v : Int)",
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
@@ -2827,7 +2839,7 @@
           "id": "function:request",
           "kind": "function",
           "name": "request",
-          "signature": "public function request (? _post : Bool) : Void",
+          "signature": "public function request (?_post : Bool) : Void",
           "contract": "portable-http",
           "evidenceIds": [
             "test:public-compatibility"
@@ -3432,7 +3444,7 @@
           "id": "function:ofString",
           "kind": "function",
           "name": "ofString",
-          "signature": "public static function ofString (s : String, ? encoding : Encoding) : Bytes",
+          "signature": "public static function ofString (s : String, ?encoding : Encoding) : Bytes",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -3489,7 +3501,7 @@
           "id": "function:getString",
           "kind": "function",
           "name": "getString",
-          "signature": "public function getString (pos : Int, len : Int, ? encoding : Encoding) : String",
+          "signature": "public function getString (pos : Int, len : Int, ?encoding : Encoding) : String",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -3740,7 +3752,7 @@
           "id": "function:addString",
           "kind": "function",
           "name": "addString",
-          "signature": "public function addString (v : String, ? encoding : Encoding) : Void",
+          "signature": "public function addString (v : String, ?encoding : Encoding) : Void",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -4078,7 +4090,7 @@
           "id": "function:readAll",
           "kind": "function",
           "name": "readAll",
-          "signature": "public function readAll (? bufsize : Int) : Bytes",
+          "signature": "public function readAll (?bufsize : Int) : Bytes",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -4227,7 +4239,7 @@
           "id": "function:readString",
           "kind": "function",
           "name": "readString",
-          "signature": "public function readString (len : Int, ? encoding : Encoding) : String",
+          "signature": "public function readString (len : Int, ?encoding : Encoding) : String",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -4446,7 +4458,7 @@
           "id": "function:writeInput",
           "kind": "function",
           "name": "writeInput",
-          "signature": "public function writeInput (i : Input, ? bufsize : Int)",
+          "signature": "public function writeInput (i : Input, ?bufsize : Int)",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -4459,7 +4471,7 @@
           "id": "function:writeString",
           "kind": "function",
           "name": "writeString",
-          "signature": "public function writeString (s : String, ? encoding : Encoding)",
+          "signature": "public function writeString (s : String, ?encoding : Encoding)",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -4877,7 +4889,7 @@
           "id": "function:stringify",
           "kind": "function",
           "name": "stringify",
-          "signature": "public static function stringify (value : JsonValue, ? replacer : JsonReplacer, ? space : String) : String",
+          "signature": "public static function stringify (value : JsonValue, ?replacer : JsonReplacer, ?space : String) : String",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -6900,7 +6912,7 @@
           "id": "function:hexUpper",
           "kind": "function",
           "name": "hexUpper",
-          "signature": "@:native (\"hex_upper\") public static function hexUpper (n : Int, ? digits : Int) : String",
+          "signature": "@:native (\"hex_upper\") public static function hexUpper (n : Int, ?digits : Int) : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -7570,7 +7582,7 @@
           "id": "function:count",
           "kind": "function",
           "name": "count",
-          "signature": "public static inline function count < A > (it : Iterable < A >, ? pred : Null < (item : A) -> Bool >) : Int",
+          "signature": "public static inline function count < A > (it : Iterable < A >, ?pred : Null < (item : A) -> Bool >) : Int",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -8698,7 +8710,7 @@
           "id": "function:analyze",
           "kind": "function",
           "name": "analyze",
-          "signature": "public static function analyze (userModuleTypes : Array < ModuleType >, modulePaths : Array < String >, nullableStrings : Bool, allowUnresolvedMonomorphDynamic : Bool, allowUnmappedCoreTypeDynamic : Bool, ? classHasSubclasses : ClassType -> Bool) : NoHxrtEligibilityResult",
+          "signature": "public static function analyze (userModuleTypes : Array < ModuleType >, modulePaths : Array < String >, nullableStrings : Bool, allowUnresolvedMonomorphDynamic : Bool, allowUnmappedCoreTypeDynamic : Bool, ?classHasSubclasses : ClassType -> Bool) : NoHxrtEligibilityResult",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -9852,7 +9864,7 @@
           "id": "function:consume",
           "kind": "function",
           "name": "consume",
-          "signature": "public function consume (origin : RustDecisionOrigin, typeCheck : RustDynamicCrossingTypeCheck, ? replay : RustSavedCrossingReplayContext) : Null < RustSavedRepresentationCrossing >",
+          "signature": "public function consume (origin : RustDecisionOrigin, typeCheck : RustDynamicCrossingTypeCheck, ?replay : RustSavedCrossingReplayContext) : Null < RustSavedRepresentationCrossing >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10060,7 +10072,7 @@
           "id": "function:of",
           "kind": "function",
           "name": "of",
-          "signature": "public static function of (origin : RustDecisionOrigin, decision : RustRepresentationDecision, typeCheck : RustDynamicCrossingTypeCheck, ? ordinal : Int = 0, ? boundaryOrigin : RustDecisionOrigin, ? replayFamily : TypedExprReplayFamily) : RustSavedRepresentationCrossing",
+          "signature": "public static function of (origin : RustDecisionOrigin, decision : RustRepresentationDecision, typeCheck : RustDynamicCrossingTypeCheck, ?ordinal : Int = 0, ?boundaryOrigin : RustDecisionOrigin, ?replayFamily : TypedExprReplayFamily) : RustSavedRepresentationCrossing",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10133,7 +10145,7 @@
           "id": "function:collect",
           "kind": "function",
           "name": "collect",
-          "signature": "public static function collect (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Array < RustRepresentationDecision >",
+          "signature": "public static function collect (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Array < RustRepresentationDecision >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10146,7 +10158,7 @@
           "id": "function:collectSnapshot",
           "kind": "function",
           "name": "collectSnapshot",
-          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12460,7 +12472,7 @@
           "id": "function:decide",
           "kind": "function",
           "name": "decide",
-          "signature": "public static function decide (subjectId : String, type : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ? boundary : RustBoundaryKind = BoundaryLocal, ? classHasSubclasses : ClassType -> Bool) : RustRepresentationDecision",
+          "signature": "public static function decide (subjectId : String, type : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ?boundary : RustBoundaryKind = BoundaryLocal, ?classHasSubclasses : ClassType -> Bool) : RustRepresentationDecision",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12475,7 +12487,7 @@
           "id": "function:tryDecide",
           "kind": "function",
           "name": "tryDecide",
-          "signature": "public static function tryDecide (subjectId : String, type : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ? boundary : RustBoundaryKind = BoundaryLocal, ? classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
+          "signature": "public static function tryDecide (subjectId : String, type : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ?boundary : RustBoundaryKind = BoundaryLocal, ?classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12490,7 +12502,7 @@
           "id": "function:tryDecideCrossing",
           "kind": "function",
           "name": "tryDecideCrossing",
-          "signature": "public static function tryDecideCrossing (subjectId : String, actualType : Type, expectedType : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
+          "signature": "public static function tryDecideCrossing (subjectId : String, actualType : Type, expectedType : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12504,7 +12516,7 @@
           "id": "function:tryDynamicCrossingTypeCheck",
           "kind": "function",
           "name": "tryDynamicCrossingTypeCheck",
-          "signature": "public static function tryDynamicCrossingTypeCheck (actualType : Type, expectedType : Type, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < RustDynamicCrossingTypeCheck >",
+          "signature": "public static function tryDynamicCrossingTypeCheck (actualType : Type, expectedType : Type, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < RustDynamicCrossingTypeCheck >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12517,7 +12529,7 @@
           "id": "function:dynamicCrossingRejectionReason",
           "kind": "function",
           "name": "dynamicCrossingRejectionReason",
-          "signature": "public static function dynamicCrossingRejectionReason (actualType : Type, expectedType : Type, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < String >",
+          "signature": "public static function dynamicCrossingRejectionReason (actualType : Type, expectedType : Type, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12561,7 +12573,7 @@
           "id": "function:stringFormattingNeedsDynamic",
           "kind": "function",
           "name": "stringFormattingNeedsDynamic",
-          "signature": "public static function stringFormattingNeedsDynamic (type : Type, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Bool",
+          "signature": "public static function stringFormattingNeedsDynamic (type : Type, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12572,7 +12584,7 @@
           "id": "function:tryDecideExprCrossing",
           "kind": "function",
           "name": "tryDecideExprCrossing",
-          "signature": "public static function tryDecideExprCrossing (subjectId : String, expression : TypedExpr, expectedType : Type, origin : RustDecisionOrigin, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
+          "signature": "public static function tryDecideExprCrossing (subjectId : String, expression : TypedExpr, expectedType : Type, origin : RustDecisionOrigin, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12586,7 +12598,7 @@
           "id": "function:decideSourceKind",
           "kind": "function",
           "name": "decideSourceKind",
-          "signature": "public static function decideSourceKind (subjectId : String, sourceKind : RustSourceValueKind, explicitlyNullable : Bool, origin : RustDecisionOrigin, ? boundary : RustBoundaryKind = BoundaryLocal) : RustRepresentationDecision",
+          "signature": "public static function decideSourceKind (subjectId : String, sourceKind : RustSourceValueKind, explicitlyNullable : Bool, origin : RustDecisionOrigin, ?boundary : RustBoundaryKind = BoundaryLocal) : RustRepresentationDecision",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12602,7 +12614,7 @@
           "id": "function:classify",
           "kind": "function",
           "name": "classify",
-          "signature": "public static function classify (type : Type, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < RustSourceValueKind >",
+          "signature": "public static function classify (type : Type, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < RustSourceValueKind >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12663,7 +12675,7 @@
           "id": "function:collect",
           "kind": "function",
           "name": "collect",
-          "signature": "public static function collect (modulePaths : Array < String >, noHxrt : Bool, nullableStrings : Bool, allowUnresolvedMonomorphDynamic : Bool, allowUnmappedCoreTypeDynamic : Bool, ? representationDecisions : Array < RustRepresentationDecision >, ? includeExtendedDecisionReasons : Bool = false, ? coverage : Array < RustRuntimeRequirementCoverage >) : Array < RuntimeRequirementEntry >",
+          "signature": "public static function collect (modulePaths : Array < String >, noHxrt : Bool, nullableStrings : Bool, allowUnresolvedMonomorphDynamic : Bool, allowUnmappedCoreTypeDynamic : Bool, ?representationDecisions : Array < RustRepresentationDecision >, ?includeExtendedDecisionReasons : Bool = false, ?coverage : Array < RustRuntimeRequirementCoverage >) : Array < RuntimeRequirementEntry >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -20126,7 +20138,7 @@
           "id": "function:exact",
           "kind": "function",
           "name": "exact",
-          "signature": "public static function exact (visibility : RustVisibility, path : RustPath, ? alias : String) : RustUseDeclaration",
+          "signature": "public static function exact (visibility : RustVisibility, path : RustPath, ?alias : String) : RustUseDeclaration",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -20314,7 +20326,7 @@
           "id": "function:path",
           "kind": "function",
           "name": "path",
-          "signature": "public static function path (path : RustPath, ? alias : String) : RustUseMember",
+          "signature": "public static function path (path : RustPath, ?alias : String) : RustUseMember",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -20327,7 +20339,7 @@
           "id": "function:selfImport",
           "kind": "function",
           "name": "selfImport",
-          "signature": "public static function selfImport (? alias : String) : RustUseMember",
+          "signature": "public static function selfImport (?alias : String) : RustUseMember",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -20647,7 +20659,7 @@
           "id": "function:validateGenericBounds",
           "kind": "function",
           "name": "validateGenericBounds",
-          "signature": "public static function validateGenericBounds (bounds : Array < RustGenericBound >, label : String, ? allowRelaxedSized : Bool = false) : Array < RustGenericBound >",
+          "signature": "public static function validateGenericBounds (bounds : Array < RustGenericBound >, label : String, ?allowRelaxedSized : Bool = false) : Array < RustGenericBound >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22364,7 +22376,7 @@
           "id": "field:version",
           "kind": "field",
           "name": "version",
-          "signature": "@:optional var version : String",
+          "signature": "var ?version : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22375,7 +22387,7 @@
           "id": "field:features",
           "kind": "field",
           "name": "features",
-          "signature": "@:optional var features : Array < String >",
+          "signature": "var ?features : Array < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22386,7 +22398,7 @@
           "id": "field:optional",
           "kind": "field",
           "name": "optional",
-          "signature": "@:optional var optional : Bool",
+          "signature": "var ?optional : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22397,7 +22409,7 @@
           "id": "field:defaultFeatures",
           "kind": "field",
           "name": "defaultFeatures",
-          "signature": "@:optional var defaultFeatures : Bool",
+          "signature": "var ?defaultFeatures : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22408,7 +22420,7 @@
           "id": "field:path",
           "kind": "field",
           "name": "path",
-          "signature": "@:optional var path : String",
+          "signature": "var ?path : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22419,7 +22431,7 @@
           "id": "field:git",
           "kind": "field",
           "name": "git",
-          "signature": "@:optional var git : String",
+          "signature": "var ?git : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22430,7 +22442,7 @@
           "id": "field:branch",
           "kind": "field",
           "name": "branch",
-          "signature": "@:optional var branch : String",
+          "signature": "var ?branch : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22441,7 +22453,7 @@
           "id": "field:tag",
           "kind": "field",
           "name": "tag",
-          "signature": "@:optional var tag : String",
+          "signature": "var ?tag : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22452,7 +22464,7 @@
           "id": "field:rev",
           "kind": "field",
           "name": "rev",
-          "signature": "@:optional var rev : String",
+          "signature": "var ?rev : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22463,7 +22475,7 @@
           "id": "field:packageName",
           "kind": "field",
           "name": "packageName",
-          "signature": "@:optional var packageName : String",
+          "signature": "var ?packageName : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -33446,7 +33458,7 @@
           "id": "function:addSub",
           "kind": "function",
           "name": "addSub",
-          "signature": "public function addSub (s : String, pos : Int, ? len : Int) : Void",
+          "signature": "public function addSub (s : String, pos : Int, ?len : Int) : Void",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -33620,7 +33632,7 @@
           "id": "function:hex",
           "kind": "function",
           "name": "hex",
-          "signature": "public static function hex (n : Int, ? digits : Int) : String",
+          "signature": "public static function hex (n : Int, ?digits : Int) : String",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -33847,7 +33859,7 @@
           "id": "function:command",
           "kind": "function",
           "name": "command",
-          "signature": "public static function command (cmd : String, ? args : Array < String >) : Int",
+          "signature": "public static function command (cmd : String, ?args : Array < String >) : Int",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:portable-sys-failures",
@@ -34133,7 +34145,7 @@
           "id": "function:connect",
           "kind": "function",
           "name": "connect",
-          "signature": "public static function connect (params : {host : String, ? port : Int, user : String, pass : String, ? socket : String, ? database : String}) : sys.db.Connection",
+          "signature": "public static function connect (params : {host : String, ?port : Int, user : String, pass : String, ?socket : String, ?database : String}) : sys.db.Connection",
           "contract": "portable-mysql-compile",
           "evidenceIds": [
             "test:public-compatibility"
@@ -34695,7 +34707,7 @@
           "id": "function:request",
           "kind": "function",
           "name": "request",
-          "signature": "public override function request (? post : Bool)",
+          "signature": "public override function request (?post : Bool)",
           "contract": "portable-http",
           "evidenceIds": [
             "test:public-compatibility"
@@ -34743,7 +34755,7 @@
           "id": "function:customRequest",
           "kind": "function",
           "name": "customRequest",
-          "signature": "public function customRequest (post : Bool, api : haxe.io.Output, ? _sock : sys.net.Socket, ? method : String)",
+          "signature": "public function customRequest (post : Bool, api : haxe.io.Output, ?_sock : sys.net.Socket, ?method : String)",
           "contract": "portable-http",
           "evidenceIds": [
             "test:public-compatibility"
@@ -35246,7 +35258,7 @@
           "id": "constructor:new",
           "kind": "constructor",
           "name": "new",
-          "signature": "public function new (cmd : String, ? args : Array < String >, ? detached : Bool)",
+          "signature": "public function new (cmd : String, ?args : Array < String >, ?detached : Bool)",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -36067,7 +36079,7 @@
           "id": "function:select",
           "kind": "function",
           "name": "select",
-          "signature": "public static function select (read : Array < Socket >, write : Array < Socket >, others : Array < Socket >, ? timeout : Float) : {read : Array < Socket >, write : Array < Socket >, others : Array < Socket >}",
+          "signature": "public static function select (read : Array < Socket >, write : Array < Socket >, others : Array < Socket >, ?timeout : Float) : {read : Array < Socket >, write : Array < Socket >, others : Array < Socket >}",
           "contract": "portable-net-tcp",
           "evidenceIds": [
             "test:public-compatibility"
@@ -36594,7 +36606,7 @@
           "id": "function:loadFile",
           "kind": "function",
           "name": "loadFile",
-          "signature": "public static function loadFile (file : String, ? isPublic : Bool, ? _pass : String) : Key",
+          "signature": "public static function loadFile (file : String, ?isPublic : Bool, ?_pass : String) : Key",
           "contract": "portable-tls",
           "evidenceIds": [
             "test:public-compatibility"
@@ -36605,7 +36617,7 @@
           "id": "function:readPEM",
           "kind": "function",
           "name": "readPEM",
-          "signature": "public static function readPEM (data : String, isPublic : Bool, ? _pass : String) : Key",
+          "signature": "public static function readPEM (data : String, isPublic : Bool, ?_pass : String) : Key",
           "contract": "portable-tls",
           "evidenceIds": [
             "test:public-compatibility"
@@ -37158,7 +37170,7 @@
           "id": "function:wait",
           "kind": "function",
           "name": "wait",
-          "signature": "public function wait (? timeout : Float) : Bool",
+          "signature": "public function wait (?timeout : Float) : Bool",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -37408,7 +37420,7 @@
           "id": "function:wait",
           "kind": "function",
           "name": "wait",
-          "signature": "public function wait (? timeout : Float) : Bool",
+          "signature": "public function wait (?timeout : Float) : Bool",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -37508,7 +37520,7 @@
           "id": "constructor:new",
           "kind": "constructor",
           "name": "new",
-          "signature": "public function new (msg : String = \"Event loop is not available. Refer to sys.thread.Thread.runWithEventLoop.\", ? previous : Exception)",
+          "signature": "public function new (msg : String = \"Event loop is not available. Refer to sys.thread.Thread.runWithEventLoop.\", ?previous : Exception)",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -37557,7 +37569,7 @@
           "id": "function:tryAcquire",
           "kind": "function",
           "name": "tryAcquire",
-          "signature": "public function tryAcquire (? timeout : Float) : Bool",
+          "signature": "public function tryAcquire (?timeout : Float) : Bool",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -37863,7 +37875,7 @@
         {
           "name": "structured object dependency form",
           "contract": "metadata-stable",
-          "grammar": "{ name:String, ?version:String, ?features:Array<String>, ?optional:Bool, ?defaultFeatures:Bool, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }",
+          "grammar": "v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; name uses ASCII letters/digits/-/_; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly",
           "default": "absent"
         },
         {
@@ -37873,10 +37885,12 @@
           "default": "absent"
         }
       ],
-      "grammar": "exactly one compile-time constant object or raw string parameter",
+      "grammar": "v1: exactly one compile-time constant structured object or experimental raw string parameter",
       "default": "absent",
       "evidenceIds": [
-        "test:public-compatibility"
+        "test:generated-artifact-contract",
+        "test:public-compatibility",
+        "test:rust-cargo-metadata-grammar"
       ]
     },
     {

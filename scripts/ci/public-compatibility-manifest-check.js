@@ -2,6 +2,7 @@
 
 const fs = require('fs')
 const path = require('path')
+const { isDeepStrictEqual } = require('util')
 const { discoverHaxeSurface: discoverSurface } = require('./haxe-public-surface')
 
 const repoRoot = path.resolve(__dirname, '..', '..')
@@ -50,7 +51,7 @@ const metadataPolicies = {
   rustAllowRaw: ['marker on the single owning low-level type; no arguments', 'absent'],
   rustAsync: ['marker on an eligible function; no arguments', 'absent'],
   rustAwait: ['marker on an eligible expression/function boundary; no arguments', 'absent'],
-  rustCargo: ['exactly one compile-time constant object or raw string parameter', 'absent'],
+  rustCargo: ['v1: exactly one compile-time constant structured object or experimental raw string parameter', 'absent'],
   rustDerive: ['one or more Rust derive names encoded as compile-time strings', 'absent'],
   rustExtraSrc: ['one compile-time constant repository-relative source path', 'absent'],
   rustExtraSrcDir: ['one compile-time constant repository-relative directory path', 'absent'],
@@ -66,10 +67,36 @@ const metadataPolicies = {
 }
 
 const metadataFormPolicies = {
-  'structured object dependency form': '{ name:String, ?version:String, ?features:Array<String>, ?optional:Bool, ?defaultFeatures:Bool, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }',
+  'structured object dependency form': 'v1 closed object: { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }; strings exclude control characters; empty features emits no key; name uses ASCII letters/digits/-/_; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive',
   'raw string passthrough form': 'one compile-time constant raw Cargo dependency line',
   'marker-only local emitted type': 'one compile-time constant Rust trait path string',
   'body-string and object/forType forms': 'documented string/object escape grammar; experimental'
+}
+
+const rustCargoPolicy = {
+  name: 'rustCargo',
+  contract: 'metadata-experimental',
+  forms: [
+    {
+      name: 'structured object dependency form',
+      contract: 'metadata-stable',
+      grammar: 'v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; name uses ASCII letters/digits/-/_; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly',
+      default: 'absent'
+    },
+    {
+      name: 'raw string passthrough form',
+      contract: 'metadata-experimental',
+      grammar: 'one compile-time constant raw Cargo dependency line',
+      default: 'absent'
+    }
+  ],
+  grammar: 'v1: exactly one compile-time constant structured object or experimental raw string parameter',
+  default: 'absent',
+  evidenceIds: [
+    'test:generated-artifact-contract',
+    'test:public-compatibility',
+    'test:rust-cargo-metadata-grammar'
+  ]
 }
 
 const definePolicyOverrides = {
@@ -530,6 +557,9 @@ function loadAndValidate(manifestPath) {
       if (group === 'metadata') {
         requireString(errors, entry, 'grammar', `metadata ${entry.name}`)
         requireString(errors, entry, 'default', `metadata ${entry.name}`)
+        if (entry.name === 'rustCargo' && !isDeepStrictEqual(entry, rustCargoPolicy)) {
+          fail(errors, 'metadata rustCargo must match the canonical v1 policy')
+        }
       } else if (group === 'defines') {
         requireString(errors, entry, 'valueGrammar', `define ${entry.name}`)
         requireString(errors, entry, 'default', `define ${entry.name}`)
@@ -593,13 +623,25 @@ function definePolicy(name) {
 
 function refreshManifest(manifest) {
   const evidence = new Map()
+  for (const entry of manifest.evidence || []) evidence.set(entry.id, entry)
   evidence.set('test:public-compatibility', {
     id: 'test:public-compatibility',
     kind: 'npm-script',
     script: 'test:public-compatibility',
     level: 'structural'
   })
-  for (const entry of manifest.evidence || []) evidence.set(entry.id, entry)
+  evidence.set('test:rust-cargo-metadata-grammar', {
+    id: 'test:rust-cargo-metadata-grammar',
+    kind: 'npm-script',
+    script: 'test:rust-cargo-metadata-grammar',
+    level: 'compile'
+  })
+  evidence.set('test:generated-artifact-contract', {
+    id: 'test:generated-artifact-contract',
+    kind: 'npm-script',
+    script: 'test:generated-artifact-contract',
+    level: 'generated-output'
+  })
   const contracts = (manifest.contracts || []).map((contract) => {
     const references = contract.evidence || (contract.evidenceIds || []).map((id) => evidence.get(id)).filter(Boolean)
     const ids = []
@@ -656,23 +698,25 @@ function refreshManifest(manifest) {
       }))
     }
   })
-  const metadata = (manifest.metadata || []).map((entry) => {
+  const metadata = (manifest.metadata || []).filter((entry) => entry.name !== 'rustCargo').map((entry) => {
     const policy = metadataPolicies[entry.name]
     if (policy == null) throw new Error(`metadata policy missing for ${entry.name}`)
     return {
       ...entry,
-      grammar: entry.grammar || policy[0],
-      default: entry.default || policy[1],
+      grammar: policy[0],
+      default: policy[1],
       evidenceIds: entry.evidenceIds || ['test:public-compatibility'],
       ...(entry.forms == null ? {} : {
         forms: entry.forms.map((form) => ({
           ...form,
-          grammar: form.grammar || metadataFormPolicies[form.name] || 'documented form grammar',
+          grammar: metadataFormPolicies[form.name] || form.grammar || 'documented form grammar',
           default: form.default || 'absent'
         }))
       })
     }
   })
+  metadata.push(structuredClone(rustCargoPolicy))
+  metadata.sort((left, right) => left.name.localeCompare(right.name))
   const defines = (manifest.defines || []).map((entry) => {
     const [valueGrammar, defaultValue] = definePolicy(entry.name)
     return {

@@ -3,36 +3,47 @@ package reflaxe.rust.macros;
 #if (macro || reflaxe_runtime)
 import haxe.macro.Context;
 import haxe.macro.Expr;
+import haxe.macro.Expr.Position;
 import haxe.macro.Type;
 import reflaxe.rust.RustDiagnostic;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
 
 typedef RustCargoDep = {
 	var name:String;
-	@:optional var version:String;
-	@:optional var features:Array<String>;
-	@:optional var optional:Bool;
-	@:optional var defaultFeatures:Bool;
-	@:optional var path:String;
-	@:optional var git:String;
-	@:optional var branch:String;
-	@:optional var tag:String;
-	@:optional var rev:String;
-	@:optional var packageName:String;
+	var ?version:String;
+	var ?features:Array<String>;
+	var ?optional:Bool;
+	var ?defaultFeatures:Bool;
+	var ?path:String;
+	var ?git:String;
+	var ?branch:String;
+	var ?tag:String;
+	var ?rev:String;
+	var ?packageName:String;
+}
+
+private typedef RustCargoDepState = {
+	var dep:RustCargoDep;
+	var positions:Map<String, Position>;
+	var fallbackPosition:Position;
 }
 
 /**
- * CargoMetaRegistry
+ * Why
+ * - Cargo dependencies declared on separate typed facades must converge on one deterministic
+ *   generated manifest without allowing misspelled or internally contradictory fields.
  *
- * Collects `@:rustCargo(...)` metadata from typed modules and exposes a rendered
- * TOML snippet for appending under `[dependencies]` in the generated Cargo.toml.
+ * What
+ * - Collects the closed structured `@:rustCargo` grammar and the explicitly experimental raw
+ *   string form, then renders dependency lines for generated `Cargo.toml` files.
  *
- * Supported forms:
- * - `@:rustCargo("ratatui = \"0.26\"")` (raw TOML line)
- * - `@:rustCargo({ name: "serde", version: "1", features: ["derive"] })`
+ * How
+ * - The structured boundary validates exact arity, known fields, literal types, non-empty values,
+ *   Cargo source combinations, and cross-declaration conflicts before any TOML is emitted.
+ * - Field positions are retained so an invalid merged dependency still points to authored Haxe.
  */
 class CargoMetaRegistry {
-	static var deps:Map<String, RustCargoDep> = new Map();
+	static var deps:Map<String, RustCargoDepState> = new Map();
 	static var rawLines:Array<String> = [];
 
 	static inline function compareStrings(a:String, b:String):Int {
@@ -50,7 +61,9 @@ class CargoMetaRegistry {
 	}
 
 	public static function collect(types:Array<ModuleType>):Void {
-		for (t in types) {
+		var ordered = types.copy();
+		ordered.sort((a, b) -> compareStrings(moduleTypeKey(a), moduleTypeKey(b)));
+		for (t in ordered) {
 			switch (t) {
 				case TClassDecl(clsRef):
 					scanMeta(clsRef.get().meta);
@@ -64,16 +77,34 @@ class CargoMetaRegistry {
 		}
 	}
 
+	static function moduleTypeKey(type:ModuleType):String {
+		return switch (type) {
+			case TClassDecl(ref):
+				var value = ref.get();
+				"class:" + value.module + ":" + value.name;
+			case TEnumDecl(ref):
+				var value = ref.get();
+				"enum:" + value.module + ":" + value.name;
+			case TTypeDecl(ref):
+				var value = ref.get();
+				"typedef:" + value.module + ":" + value.name;
+			case TAbstract(ref):
+				var value = ref.get();
+				"abstract:" + value.module + ":" + value.name;
+		}
+	}
+
 	public static function renderDependencyLines():String {
 		var lines:Array<String> = [];
 
 		var names = [for (k in deps.keys()) k];
 		names.sort((a, b) -> compareStrings(a, b));
 		for (name in names) {
-			var dep = deps.get(name);
-			if (dep == null)
+			var state = deps.get(name);
+			if (state == null)
 				continue;
-			lines.push(renderDep(dep));
+			validateDependency(state);
+			lines.push(renderDep(state.dep));
 		}
 
 		if (rawLines.length > 0) {
@@ -93,20 +124,26 @@ class CargoMetaRegistry {
 	}
 
 	static function scanMeta(meta:haxe.macro.Type.MetaAccess):Void {
-		for (entry in meta.get()) {
+		var entries = meta.get();
+		entries.sort((a, b) -> {
+			var aInfo = Context.getPosInfos(a.pos);
+			var bInfo = Context.getPosInfos(b.pos);
+			return aInfo.min != bInfo.min ? aInfo.min - bInfo.min : aInfo.max - bInfo.max;
+		});
+		for (entry in entries) {
 			if (entry.name != ":rustCargo")
 				continue;
 
-			if (entry.params == null || entry.params.length == 0) {
+			if (entry.params == null || entry.params.length != 1) {
 				RustDiagnostic.error(RustDiagnosticId.MetadataArity, "`@:rustCargo` requires a single parameter.", entry.pos);
 				continue;
 			}
 
-			addFromExpr(entry.params[0], entry.pos);
+			addFromExpr(entry.params[0], entry.params[0].pos);
 		}
 	}
 
-	static function addFromExpr(e:Expr, pos:haxe.macro.Expr.Position):Void {
+	static function addFromExpr(e:Expr, pos:Position):Void {
 		var raw = readConstString(e);
 		if (raw != null) {
 			rawLines.push(raw);
@@ -119,28 +156,42 @@ class CargoMetaRegistry {
 			return;
 		}
 
-		var name = readOptionalStringField(fields, "name", pos);
+		var name = readOptionalStringField(fields, "name");
 		if (name == null || StringTools.trim(name).length == 0) {
-			RustDiagnostic.error(RustDiagnosticId.MetadataValue, "`@:rustCargo` object form must include a non-empty `name` field.", pos);
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue, "`@:rustCargo` object form must include a non-empty `name` field.", fieldPosition(fields, "name", pos));
 			return;
+		}
+		if (hasControlCharacters(name)) {
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+				"`@:rustCargo` field `name` must not contain control characters.", fieldPosition(fields, "name", pos));
+		}
+		if (!isCargoDependencyName(name)) {
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+				"`@:rustCargo` field `name` must contain only ASCII letters, digits, `-`, or `_`.", fieldPosition(fields, "name", pos));
 		}
 
 		var dep:RustCargoDep = {
 			name: name
 		};
 
-		dep.version = readOptionalStringField(fields, "version", pos);
-		dep.path = readOptionalStringField(fields, "path", pos);
-		dep.git = readOptionalStringField(fields, "git", pos);
-		dep.branch = readOptionalStringField(fields, "branch", pos);
-		dep.tag = readOptionalStringField(fields, "tag", pos);
-		dep.rev = readOptionalStringField(fields, "rev", pos);
-		dep.packageName = readOptionalStringField(fields, "package", pos);
-		dep.optional = readOptionalBoolField(fields, "optional", pos);
-		dep.defaultFeatures = readOptionalBoolField(fields, "defaultFeatures", pos);
-		dep.features = readOptionalStringArrayField(fields, "features", pos);
+		dep.version = readOptionalNonEmptyStringField(fields, "version");
+		dep.path = readOptionalNonEmptyStringField(fields, "path");
+		dep.git = readOptionalNonEmptyStringField(fields, "git");
+		dep.branch = readOptionalNonEmptyStringField(fields, "branch");
+		dep.tag = readOptionalNonEmptyStringField(fields, "tag");
+		dep.rev = readOptionalNonEmptyStringField(fields, "rev");
+		dep.packageName = readOptionalNonEmptyStringField(fields, "package");
+		dep.optional = readOptionalBoolField(fields, "optional");
+		dep.defaultFeatures = readOptionalBoolField(fields, "defaultFeatures");
+		dep.features = readOptionalStringArrayField(fields, "features");
 
-		addOrMerge(dep, pos);
+		var positions:Map<String, Position> = new Map();
+		for (field in fields.keys()) {
+			var value = fields.get(field);
+			if (value != null)
+				positions.set(field, value.pos);
+		}
+		addOrMerge(dep, positions, pos);
 	}
 
 	static function unwrapExpr(e:Expr):Expr {
@@ -171,6 +222,14 @@ class CargoMetaRegistry {
 			case EObjectDecl(entries):
 				var out:Map<String, Expr> = new Map();
 				for (entry in entries) {
+					if (!isSupportedField(entry.field)) {
+						RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+							"`@:rustCargo` object form has unknown field `" + entry.field + "`.", entry.expr.pos);
+					}
+					if (out.exists(entry.field)) {
+						RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+							"`@:rustCargo` field `" + entry.field + "` can only be declared once.", entry.expr.pos);
+					}
 					out.set(entry.field, entry.expr);
 				}
 				out;
@@ -179,33 +238,71 @@ class CargoMetaRegistry {
 		}
 	}
 
+	static function isSupportedField(field:String):Bool {
+		return switch (field) {
+			case "name" | "version" | "features" | "optional" | "defaultFeatures" | "path" | "git" | "branch" | "tag" | "rev" | "package": true;
+			case _: false;
+		}
+	}
+
+	static function isCargoDependencyName(value:String):Bool {
+		return ~/^[A-Za-z0-9_-]+$/.match(value);
+	}
+
+	static function fieldPosition(fields:Map<String, Expr>, field:String, fallback:Position):Position {
+		var value = fields.get(field);
+		return value != null ? value.pos : fallback;
+	}
+
 	static function readOptionalField(fields:Map<String, Expr>, field:String):Null<Expr> {
 		return fields.exists(field) ? fields.get(field) : null;
 	}
 
-	static function readOptionalStringField(fields:Map<String, Expr>, field:String, pos:haxe.macro.Expr.Position):Null<String> {
+	static function readOptionalStringField(fields:Map<String, Expr>, field:String):Null<String> {
 		var value = readOptionalField(fields, field);
 		if (value == null)
 			return null;
 		var s = readConstString(value);
 		if (s == null) {
-			RustDiagnostic.error(RustDiagnosticId.MetadataValue, "`@:rustCargo` field `" + field + "` must be a string.", pos);
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue, "`@:rustCargo` field `" + field + "` must be a string.", value.pos);
 		}
 		return s;
 	}
 
-	static function readOptionalBoolField(fields:Map<String, Expr>, field:String, pos:haxe.macro.Expr.Position):Null<Bool> {
+	static function readOptionalNonEmptyStringField(fields:Map<String, Expr>, field:String):Null<String> {
+		var value = readOptionalField(fields, field);
+		var result = readOptionalStringField(fields, field);
+		if (result != null && StringTools.trim(result).length == 0 && value != null) {
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue, "`@:rustCargo` field `" + field + "` must not be empty.", value.pos);
+		}
+		if (result != null && hasControlCharacters(result) && value != null) {
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+				"`@:rustCargo` field `" + field + "` must not contain control characters.", value.pos);
+		}
+		return result;
+	}
+
+	static function hasControlCharacters(value:String):Bool {
+		for (index in 0...value.length) {
+			var code = StringTools.fastCodeAt(value, index);
+			if (code < 32 || code == 127)
+				return true;
+		}
+		return false;
+	}
+
+	static function readOptionalBoolField(fields:Map<String, Expr>, field:String):Null<Bool> {
 		var value = readOptionalField(fields, field);
 		if (value == null)
 			return null;
 		var b = readConstBool(value);
 		if (b == null) {
-			RustDiagnostic.error(RustDiagnosticId.MetadataValue, "`@:rustCargo` field `" + field + "` must be a bool literal.", pos);
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue, "`@:rustCargo` field `" + field + "` must be a bool literal.", value.pos);
 		}
 		return b;
 	}
 
-	static function readOptionalStringArrayField(fields:Map<String, Expr>, field:String, pos:haxe.macro.Expr.Position):Null<Array<String>> {
+	static function readOptionalStringArrayField(fields:Map<String, Expr>, field:String):Null<Array<String>> {
 		var value = readOptionalField(fields, field);
 		if (value == null)
 			return null;
@@ -217,44 +314,61 @@ class CargoMetaRegistry {
 					var s = readConstString(item);
 					if (s == null) {
 						RustDiagnostic.error(RustDiagnosticId.MetadataValue,
-							"`@:rustCargo` field `" + field + "` must contain only strings.", pos);
+							"`@:rustCargo` field `" + field + "` must contain only strings.", item.pos);
 						return null;
+					}
+					if (StringTools.trim(s).length == 0) {
+						RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+							"`@:rustCargo` field `" + field + "` must not contain an empty string.", item.pos);
+					}
+					if (hasControlCharacters(s)) {
+						RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+							"`@:rustCargo` field `" + field + "` must not contain control characters.", item.pos);
 					}
 					out.push(s);
 				}
 				out;
 			case _:
 				RustDiagnostic.error(RustDiagnosticId.MetadataValue,
-					"`@:rustCargo` field `" + field + "` must be an array of strings.", pos);
+					"`@:rustCargo` field `" + field + "` must be an array of strings.", value.pos);
 				null;
 		};
 	}
 
-	static function addOrMerge(dep:RustCargoDep, pos:haxe.macro.Expr.Position):Void {
+	static function addOrMerge(dep:RustCargoDep, positions:Map<String, Position>, fallbackPosition:Position):Void {
 		var existing = deps.get(dep.name);
 		if (existing == null) {
-			deps.set(dep.name, dep);
+			deps.set(dep.name, {dep: dep, positions: positions, fallbackPosition: fallbackPosition});
 			return;
 		}
 
 		// Merge fields conservatively (prefer "union" semantics for features).
 		var merged:RustCargoDep = {name: dep.name};
 
-		merged.version = mergeStringField(existing.version, dep.version, "version", dep.name, pos);
-		merged.path = mergeStringField(existing.path, dep.path, "path", dep.name, pos);
-		merged.git = mergeStringField(existing.git, dep.git, "git", dep.name, pos);
-		merged.branch = mergeStringField(existing.branch, dep.branch, "branch", dep.name, pos);
-		merged.tag = mergeStringField(existing.tag, dep.tag, "tag", dep.name, pos);
-		merged.rev = mergeStringField(existing.rev, dep.rev, "rev", dep.name, pos);
-		merged.packageName = mergeStringField(existing.packageName, dep.packageName, "package", dep.name, pos);
+		merged.version = mergeStringField(existing.dep.version, dep.version, "version", dep.name,
+			incomingPosition(positions, "version", fallbackPosition));
+		merged.path = mergeStringField(existing.dep.path, dep.path, "path", dep.name,
+			incomingPosition(positions, "path", fallbackPosition));
+		merged.git = mergeStringField(existing.dep.git, dep.git, "git", dep.name,
+			incomingPosition(positions, "git", fallbackPosition));
+		merged.branch = mergeStringField(existing.dep.branch, dep.branch, "branch", dep.name,
+			incomingPosition(positions, "branch", fallbackPosition));
+		merged.tag = mergeStringField(existing.dep.tag, dep.tag, "tag", dep.name,
+			incomingPosition(positions, "tag", fallbackPosition));
+		merged.rev = mergeStringField(existing.dep.rev, dep.rev, "rev", dep.name,
+			incomingPosition(positions, "rev", fallbackPosition));
+		merged.packageName = mergeStringField(existing.dep.packageName, dep.packageName, "package", dep.name,
+			incomingPosition(positions, "package", fallbackPosition));
 
-		merged.optional = (existing.optional == true) || (dep.optional == true);
+		merged.optional = mergeBoolField(existing.dep.optional, dep.optional, "optional", dep.name,
+			incomingPosition(positions, "optional", fallbackPosition));
 
-		merged.defaultFeatures = mergeBoolField(existing.defaultFeatures, dep.defaultFeatures, "defaultFeatures", dep.name, pos);
+		merged.defaultFeatures = mergeBoolField(existing.dep.defaultFeatures, dep.defaultFeatures, "defaultFeatures", dep.name,
+			incomingPosition(positions, "defaultFeatures", fallbackPosition));
 
 		var features:Array<String> = [];
-		if (existing.features != null)
-			features = features.concat(existing.features);
+		if (existing.dep.features != null)
+			features = features.concat(existing.dep.features);
 		if (dep.features != null)
 			features = features.concat(dep.features);
 		if (features.length > 0) {
@@ -270,10 +384,62 @@ class CargoMetaRegistry {
 			merged.features = unique;
 		}
 
-		deps.set(dep.name, merged);
+		for (field in positions.keys()) {
+			var fieldPos = positions.get(field);
+			if (fieldPos != null)
+				existing.positions.set(field, fieldPos);
+		}
+		existing.dep = merged;
+		existing.fallbackPosition = fallbackPosition;
+		deps.set(dep.name, existing);
 	}
 
-	static function mergeStringField(existing:Null<String>, incoming:Null<String>, field:String, name:String, pos:haxe.macro.Expr.Position):Null<String> {
+	static function incomingPosition(positions:Map<String, Position>, field:String, fallback:Position):Position {
+		var pos = positions.get(field);
+		return pos != null ? pos : fallback;
+	}
+
+	/**
+	 * Why: Compatible fields can be split across declarations, so source-combination validation must
+	 * run only after the complete dependency has been merged.
+	 * What: Enforces Cargo's closed source grammar before TOML rendering.
+	 * How: `version` may accompany `path` or `git`; `path` and `git` exclude each other; and at most
+	 * one Git selector is accepted, only when `git` is present.
+	 */
+	static function validateDependency(state:RustCargoDepState):Void {
+		var dep = state.dep;
+		if (dep.version == null && dep.path == null && dep.git == null) {
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+				"`@:rustCargo` object form requires one of `version`, `path`, or `git`.", positionFor(state, "name"));
+		}
+		if (dep.path != null && dep.git != null) {
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+				"`@:rustCargo` fields `path` and `git` cannot be combined.", positionFor(state, "git"));
+		}
+
+		var selectors:Array<String> = [];
+		if (dep.branch != null)
+			selectors.push("branch");
+		if (dep.tag != null)
+			selectors.push("tag");
+		if (dep.rev != null)
+			selectors.push("rev");
+		if (selectors.length > 1) {
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+				"`@:rustCargo` accepts only one of `branch`, `tag`, or `rev`.", positionFor(state, selectors[1]));
+		}
+		if (selectors.length == 1 && dep.git == null) {
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+				"`@:rustCargo` field `" + selectors[0] + "` requires `git`.", positionFor(state, selectors[0]));
+		}
+	}
+
+	static function positionFor(state:RustCargoDepState, field:String):Position {
+		var pos = state.positions.get(field);
+		return pos != null ? pos : state.fallbackPosition;
+	}
+
+	static function mergeStringField(existing:Null<String>, incoming:Null<String>, field:String, name:String, pos:Position):Null<String> {
 		if (existing == null || existing.length == 0)
 			return incoming;
 		if (incoming == null || incoming.length == 0)
@@ -285,7 +451,7 @@ class CargoMetaRegistry {
 		return existing;
 	}
 
-	static function mergeBoolField(existing:Null<Bool>, incoming:Null<Bool>, field:String, name:String, pos:haxe.macro.Expr.Position):Null<Bool> {
+	static function mergeBoolField(existing:Null<Bool>, incoming:Null<Bool>, field:String, name:String, pos:Position):Null<Bool> {
 		if (existing == null)
 			return incoming;
 		if (incoming == null)

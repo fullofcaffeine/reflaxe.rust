@@ -228,13 +228,14 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
 - Concrete counterexamples to the impossibility argument:
   - Owned file, command, TCP, and UDP operations compile and run behind typed rust.* facades with no bundled hxrt.
   - Fresh dependency resolution and Cargo builds exercise actual Rust dependency graphs rather than mocked extern declarations.
+  - The closed @:rustCargo v1 grammar rejects unknown fields, invalid source combinations, and cross-declaration conflicts before generating Cargo.toml.
 - Evidence:
   - `test:metal-policy` (executable): Positive and negative compiler fixtures exercise fail-closed no-hxrt eligibility, emitted-runtime rejection, scoped borrow escape checks, overlap checks, typed native facades, and warning-clean Cargo builds.
   - `contract:native-facades` (generated): Every shipped Rust helper island declares its Haxe owner, no-hxrt or hxrt-bridge contract, lowering rationale, dependencies, forbidden growth, evidence owner, and line budget.
   - `test:fresh-cargo-resolution` (executable): Representative portable and metal dependency graphs use reviewed locks, reproduce immutable normalized metadata with frozen Cargo commands on the supported minimum Rust, and reject incompatible Rust requirements.
+  - `test:rust-cargo-metadata-grammar` (executable): Mutation fixtures reject unknown, repeated, mistyped, control-character, conflicting, and unsupported structured dependency declarations with repeatable source-facing diagnostics; generated-output checks cover every field/default and parse the result through Cargo.
   - `test:snapshots-and-clippy` (executable): Characterized Rust output, Cargo builds, rustfmt expectations, deny-warnings coverage, and curated Clippy checks detect output-shape regressions.
 - Qualifications:
-  - The @:rustCargo grammar still needs a structured stable contract before broad third-party dependency admission.
   - Where clauses, associated types, object safety, orphan diagnostics, HRTB, const generics, macro-heavy setup, and contained unsafe need a representative real-crate matrix.
   - Some helpers remain classified as lowering candidates or hxrt bridges and must not be presented as zero-cost native values.
 - Does not mean:
@@ -243,7 +244,7 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
   - Raw Rust snippets in application code are a supported substitute for typed interop.
 - Owner Beads: `haxe_rust-p6hs.10`, `haxe.rust-oo3.98.6`
 - Blocking Beads: none
-- Remaining-gap Beads: `haxe_rust-p6hs.10`, `haxe.rust-oo3.98.2`, `haxe.rust-oo3.98.6`
+- Remaining-gap Beads: `haxe.rust-oo3.98.2`, `haxe.rust-oo3.98.6`
 
 ### stdlib.portable-contract
 
@@ -456,6 +457,13 @@ The registry names evidence authorities; it intentionally does not copy their ch
 - Purpose: Representative portable and metal dependency graphs use reviewed locks, reproduce immutable normalized metadata with frozen Cargo commands on the supported minimum Rust, and reject incompatible Rust requirements.
 - Paths: [`scripts/ci/fresh-cargo-resolution.js`](../scripts/ci/fresh-cargo-resolution.js), [`test/compatibility-baselines/fresh-cargo-resolution`](../test/compatibility-baselines/fresh-cargo-resolution), [`docs/rust-toolchain-policy.md`](rust-toolchain-policy.md)
 - Commands: `npm run test:fresh-cargo-resolution`
+
+### test:rust-cargo-metadata-grammar
+
+- Class: `executable`
+- Purpose: Mutation fixtures reject unknown, repeated, mistyped, control-character, conflicting, and unsupported structured dependency declarations with repeatable source-facing diagnostics; generated-output checks cover every field/default and parse the result through Cargo.
+- Paths: [`src/reflaxe/rust/macros/CargoMetaRegistry.hx`](../src/reflaxe/rust/macros/CargoMetaRegistry.hx), [`test/scripts/rust-cargo-metadata-grammar.test.js`](../test/scripts/rust-cargo-metadata-grammar.test.js), [`scripts/ci/check-generated-artifact-contract.sh`](../scripts/ci/check-generated-artifact-contract.sh)
+- Commands: `npm run test:rust-cargo-metadata-grammar`, `npm run test:generated-artifact-contract`
 
 ### docs:lifetime-boundary
 
