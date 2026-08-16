@@ -55,16 +55,27 @@ def run_checked(
     return completed
 
 
-def assert_process(label: str, completed: subprocess.CompletedProcess[bytes], expected: str, stream: str) -> None:
+def assert_process(
+    label: str,
+    completed: subprocess.CompletedProcess[bytes],
+    expected_stdout: str,
+    expected_stderr: str,
+) -> None:
     if completed.returncode != 0:
         raise AssertionError(
             f"{label} terminated instead of returning through Haxe catch (exit {completed.returncode})\n"
             f"stdout={completed.stdout!r}\nstderr={completed.stderr!r}"
         )
-    actual_bytes = completed.stderr if stream == "stderr" else completed.stdout
-    actual = actual_bytes.decode("utf-8").replace("\r\n", "\n")
-    if actual != expected:
-        raise AssertionError(f"{label} {stream} mismatch\nexpected={expected!r}\nactual={actual!r}")
+    actual_stdout = completed.stdout.decode("utf-8").replace("\r\n", "\n")
+    actual_stderr = completed.stderr.decode("utf-8").replace("\r\n", "\n")
+    if actual_stdout != expected_stdout:
+        raise AssertionError(
+            f"{label} stdout mismatch\nexpected={expected_stdout!r}\nactual={actual_stdout!r}"
+        )
+    if actual_stderr != expected_stderr:
+        raise AssertionError(
+            f"{label} stderr mismatch\nexpected={expected_stderr!r}\nactual={actual_stderr!r}"
+        )
 
 
 def run_with_closed_pipe(executable: Path, mode: str, broken_stream: str) -> subprocess.CompletedProcess[bytes]:
@@ -234,11 +245,11 @@ def main() -> int:
             "catch_outside_bounds_continued=true\n"
             "catch_dynamic=wrong_error\n"
             "catch_dynamic_continued=true\n",
-            "stdout",
+            "",
         )
 
         cpu = subprocess.run([str(executable), "cpu-time"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        assert_process("cpu-time disposition", cpu, "cpu_time=experimental\ncpu_time_continued=true\n", "stdout")
+        assert_process("cpu-time disposition", cpu, "cpu_time=experimental\ncpu_time_continued=true\n", "")
 
         missing_executable = temp_root / "missing" / "executable"
         missing_command = subprocess.run(
@@ -251,7 +262,7 @@ def main() -> int:
             "missing direct command",
             missing_command,
             "missing_direct_command=caught\nmissing_direct_command_continued=true\n",
-            "stdout",
+            "",
         )
 
         invalid_env = subprocess.run(
@@ -266,7 +277,7 @@ def main() -> int:
             "invalid_get_env=caught\ninvalid_get_env_continued=true\n"
             "invalid_put_env=caught\ninvalid_put_env_continued=true\n"
             "invalid_put_env_value=caught\ninvalid_put_env_value_continued=true\n",
-            "stdout",
+            "",
         )
 
         missing_cwd = temp_root / "missing" / "cwd"
@@ -280,26 +291,26 @@ def main() -> int:
             "invalid setCwd",
             invalid_cwd,
             "set_cwd=caught\nset_cwd_unchanged=true\nset_cwd_continued=true\n",
-            "stdout",
+            "",
         )
 
         assert_process(
             "broken stdout writeBytes",
             run_with_closed_pipe(executable, "broken-stdout-write-bytes", "stdout"),
+            "",
             "broken_stdout_write_bytes=io_custom\nbroken_stdout_write_bytes_continued=true\n",
-            "stderr",
         )
         assert_process(
             "broken Sys.print",
             run_with_closed_pipe(executable, "broken-sys-print", "stdout"),
+            "",
             "broken_sys_print=io_custom\nbroken_sys_print_continued=true\n",
-            "stderr",
         )
         assert_process(
             "broken stderr writeBytes",
             run_with_closed_pipe(executable, "broken-stderr-write-bytes", "stderr"),
             "broken_stderr_write_bytes=io_custom\nbroken_stderr_write_bytes_continued=true\n",
-            "stdout",
+            "",
         )
 
         invalid_stdin_fd = os.open(os.path.abspath(os.sep), os.O_RDONLY)
@@ -320,7 +331,7 @@ def main() -> int:
             "invalid stdin",
             invalid_result,
             "stdin_error=io_custom\nstdin_error_continued=true\n",
-            "stdout",
+            "",
         )
 
         eof = subprocess.run(
@@ -329,7 +340,7 @@ def main() -> int:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
-        assert_process("stdin EOF", eof, "stdin_eof=eof\nstdin_eof_continued=true\n", "stdout")
+        assert_process("stdin EOF", eof, "stdin_eof=eof\nstdin_eof_continued=true\n", "")
 
     print("[portable-sys-failures] OK")
     return 0

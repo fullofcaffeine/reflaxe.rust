@@ -182,6 +182,17 @@ const assertPortableSysHermeticSource = (contract, fixtureSource) => {
   assert(!/import\.hx|ForgedSys\.hx/.test(contract), message)
 }
 
+const assertPortableSysProcessOutputs = contract => {
+  const message = 'portable Sys process evidence must compare stdout and stderr exactly'
+  requireMatch(
+    contract,
+    /def assert_process\([\s\S]*expected_stdout:\s*str,[\s\S]*expected_stderr:\s*str,[\s\S]*\)\s*->\s*None:/,
+    message
+  )
+  requireMatch(contract, /actual_stdout\s*=\s*completed\.stdout\.decode\([\s\S]*if actual_stdout != expected_stdout:/, message)
+  requireMatch(contract, /actual_stderr\s*=\s*completed\.stderr\.decode\([\s\S]*if actual_stderr != expected_stderr:/, message)
+}
+
 const assertPortableIoClassification = source => {
   const message = 'portable stream evidence must accept only Error.Custom and route both Error catches through its classifier'
   const mainClass = haxeMainClassSource(source, message)
@@ -329,6 +340,7 @@ const main = () => {
     'portable Sys operation evidence must fail instead of succeeding after a non-POSIX skip'
   )
   assertPortableSysHermeticSource(portableSysContract, portableSysFixtureSource)
+  assertPortableSysProcessOutputs(portableSysContract)
   requireMatch(
     portableSysFixtureSource,
     /Sys\.setCwd\([\s\S]*set_cwd_unchanged/,
@@ -468,6 +480,28 @@ const main = () => {
     () => assertPortableSysHermeticSource(removedOriginObserver, portableSysFixtureSource),
     /portable Sys runner/,
     'portable Sys evidence must observe the compiler-selected Main and Sys source files'
+  )
+  const removedStdoutComparison = replaceUnique(
+    portableSysContract,
+    '    if actual_stdout != expected_stdout:\n',
+    '    if False:\n',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysProcessOutputs(removedStdoutComparison),
+    /portable Sys process evidence/,
+    'portable Sys evidence must reject removal of its stdout comparison'
+  )
+  const removedStderrComparison = replaceUnique(
+    portableSysContract,
+    '    if actual_stderr != expected_stderr:\n',
+    '    if False:\n',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysProcessOutputs(removedStderrComparison),
+    /portable Sys process evidence/,
+    'portable Sys evidence must reject removal of its stderr comparison'
   )
   assert.throws(
     () => assertPortableIoClassification(broadenedClassifier),
