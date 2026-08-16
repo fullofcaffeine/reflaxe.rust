@@ -153,6 +153,11 @@ const haxeFunctionSource = (source, name, message) => {
 
 const assertPortableSysHermeticSource = (contract, fixtureSource) => {
   const message = 'portable Sys runner must compile only the complete validated Main.hx module'
+  requireMatch(
+    contract,
+    /pinned Haxe, Lix, and reflaxe\.rust compiler macros are trusted evidence-harness inputs/,
+    'portable Sys evidence must state its compiler-toolchain trust boundary'
+  )
   const expectedHash = contract.match(/EXPECTED_MAIN_SHA256\s*=\s*["']([0-9a-f]{64})["']/)
   assert(expectedHash, message)
   assert.strictEqual(

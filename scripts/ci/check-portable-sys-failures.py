@@ -19,6 +19,12 @@ How
 On POSIX, the child receives a pipe end that cannot perform the requested operation. The program
 catches the failure and writes its continuation marker through the unaffected standard stream.
 The CPU-time disposition check is platform-independent.
+
+Trust boundary
+--------------
+The pinned Haxe, Lix, and reflaxe.rust compiler macros are trusted evidence-harness inputs. The
+source checks reject accidental or fixture-controlled substitution. They do not claim protection
+from compiler or macro code that deliberately forges its own diagnostics and generated program.
 """
 
 from __future__ import annotations
