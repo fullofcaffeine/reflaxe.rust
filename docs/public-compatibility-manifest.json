@@ -270,10 +270,8 @@
           "Sys#function:getEnv",
           "Sys#function:print",
           "Sys#function:setCwd",
-          "sys.io.Stderr#function:flush",
           "sys.io.Stderr#function:writeBytes",
           "sys.io.Stdin#function:readByte",
-          "sys.io.Stdout#function:flush",
           "sys.io.Stdout#function:writeBytes"
         ]
       }
@@ -35904,12 +35902,6 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
-          "proofEvidenceIds": [
-            "test:portable-sys-failures"
-          ],
-          "additionalProofClasses": [
-            "target_runtime_failure"
-          ],
           "typeReferences": []
         }
       ]
@@ -36054,12 +36046,6 @@
           "evidenceIds": [
             "test:portable-sys-failures",
             "test:public-compatibility"
-          ],
-          "proofEvidenceIds": [
-            "test:portable-sys-failures"
-          ],
-          "additionalProofClasses": [
-            "target_runtime_failure"
           ],
           "typeReferences": []
         }

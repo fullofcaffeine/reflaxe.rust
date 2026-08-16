@@ -513,10 +513,8 @@
         "Sys#function:getEnv",
         "Sys#function:print",
         "Sys#function:setCwd",
-        "sys.io.Stderr#function:flush",
         "sys.io.Stderr#function:writeBytes",
         "sys.io.Stdin#function:readByte",
-        "sys.io.Stdout#function:flush",
         "sys.io.Stdout#function:writeBytes"
       ]
     },
@@ -580,12 +578,6 @@
   ],
   "operationAdditionalRequirements": [
     {
-      "operationId": "sys.io.Stderr#function:flush",
-      "requiredProofClasses": [
-        "target_runtime_failure"
-      ]
-    },
-    {
       "operationId": "sys.io.Stderr#function:writeBytes",
       "requiredProofClasses": [
         "target_runtime_failure"
@@ -593,12 +585,6 @@
     },
     {
       "operationId": "sys.io.Stdin#function:readByte",
-      "requiredProofClasses": [
-        "target_runtime_failure"
-      ]
-    },
-    {
-      "operationId": "sys.io.Stdout#function:flush",
       "requiredProofClasses": [
         "target_runtime_failure"
       ]

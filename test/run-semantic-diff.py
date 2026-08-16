@@ -229,12 +229,18 @@ def normalize_stdout(text: str) -> str:
 
 
 def run_command(
-    cmd: list[str], cwd: Path, timeout_s: int, env: dict[str, str] | None = None
+    cmd: list[str],
+    cwd: Path,
+    timeout_s: int,
+    env: dict[str, str] | None = None,
+    unset_env: set[str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     merged_env = os.environ.copy()
     merged_env["HAXE_NO_SERVER"] = "1"
     if env:
         merged_env.update(env)
+    for name in unset_env or set():
+        merged_env.pop(name, None)
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout_s, env=merged_env)
 
 
@@ -344,23 +350,44 @@ def run_case(case: SemanticCase, args: argparse.Namespace) -> CaseResult:
     try:
         ensure_no_out(case)
 
-        ref_proc = run_command(build_interp_cmd(case), cwd=ROOT, timeout_s=args.timeout)
+        unset_env = (
+            {"__REFLAXE_RUST_SEMANTIC_DIFF_MISSING_ENV__"}
+            if args.evidence_case == "sys_getenv_null" and case.case_id == "sys_getenv_null"
+            else set()
+        )
+        ref_proc = run_command(
+            build_interp_cmd(case), cwd=ROOT, timeout_s=args.timeout, unset_env=unset_env
+        )
         if ref_proc.returncode != 0:
             return CaseResult(case.case_id, False, "reference", command_output(ref_proc), time.monotonic() - started)
         reference_stdout = normalize_stdout(ref_proc.stdout)
+        if args.evidence_case == "sys_getenv_null" and reference_stdout != "null\n":
+            return CaseResult(
+                case.case_id,
+                False,
+                "evidence precondition",
+                f"sys_getenv_null reference must print exactly 'null\\n', got {reference_stdout!r}",
+                time.monotonic() - started,
+            )
 
-        rust_compile_proc = run_command(build_rust_cmd(case), cwd=ROOT, timeout_s=args.timeout)
+        rust_compile_proc = run_command(
+            build_rust_cmd(case), cwd=ROOT, timeout_s=args.timeout, unset_env=unset_env
+        )
         if rust_compile_proc.returncode != 0:
             return CaseResult(case.case_id, False, "compile", command_output(rust_compile_proc), time.monotonic() - started)
 
         out_dir = case.case_path / "out"
         cargo_env = {"CARGO_TARGET_DIR": str(cargo_target_dir(suite, case.case_id))}
 
-        cargo_build_proc = run_command(["cargo", "build", "-q"], cwd=out_dir, timeout_s=args.timeout, env=cargo_env)
+        cargo_build_proc = run_command(
+            ["cargo", "build", "-q"], cwd=out_dir, timeout_s=args.timeout, env=cargo_env, unset_env=unset_env
+        )
         if cargo_build_proc.returncode != 0:
             return CaseResult(case.case_id, False, "cargo build", command_output(cargo_build_proc), time.monotonic() - started)
 
-        cargo_run_proc = run_command(["cargo", "run", "-q"], cwd=out_dir, timeout_s=args.timeout, env=cargo_env)
+        cargo_run_proc = run_command(
+            ["cargo", "run", "-q"], cwd=out_dir, timeout_s=args.timeout, env=cargo_env, unset_env=unset_env
+        )
         if cargo_run_proc.returncode != 0:
             return CaseResult(case.case_id, False, "runtime", command_output(cargo_run_proc), time.monotonic() - started)
         rust_stdout = normalize_stdout(cargo_run_proc.stdout)

@@ -171,7 +171,7 @@ These exact commands are owned by the evidence adapters. Package script bodies m
 
 ### Portable Sys and standard-stream failure boundaries
 - Class: `targeted_semantic_parity`
-- Scope: Invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission
+- Scope: POSIX invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission
 - Evidence:
   - `test/semantic_diff/sys_core_failure_paths`
   - `test/runtime_e2e/portable_sys_failures`
@@ -179,7 +179,7 @@ These exact commands are owned by the evidence adapters. Package script bodies m
 - Commands:
   - `python3 test/run-semantic-diff.py --case sys_core_failure_paths`
   - `npm run test:portable-sys-failures`
-- Notes: Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that broken stdout/stderr are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Sys.cpuTime remains experimental until a real process CPU clock is implemented.
+- Notes: The full subprocess command is operation evidence only on POSIX and fails elsewhere instead of treating skipped descriptor cases as proof. Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that direct Sys.print and stdout/stderr writeBytes failures are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Flush failure remains unproved. Sys.cpuTime remains experimental until a real process CPU clock is implemented.
 
 ### Process failure / exit behavior
 - Class: `targeted_semantic_parity`
@@ -328,8 +328,8 @@ The JSON artifact names every operation exposed by a portable candidate/admitted
 - `portable-http`: 25 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
 - `portable-io-core`: 80 operations missing `haxe_semantic_oracle`. Explicit qualification remains in force.
 - `portable-sqlite`: 1 operation missing `target_runtime_behavior`. Explicit qualification remains in force.
-- `portable-sys-core`: 126 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
-- `portable-sys-core`: 8 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-sys-core`: 128 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-sys-core`: 6 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
 - `portable-net-tcp`: 39 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
 - `portable-net-udp`: 5 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
 - `portable-tls`: 41 operations missing `target_runtime_behavior`. Explicit qualification remains in force.

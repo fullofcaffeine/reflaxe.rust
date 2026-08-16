@@ -79,6 +79,12 @@ def run_with_closed_pipe(executable: Path, mode: str, broken_stream: str) -> sub
 
 
 def main() -> int:
+    if os.name != "posix":
+        raise AssertionError(
+            "portable Sys failure evidence is authoritative only on the POSIX lane; "
+            "a skipped descriptor matrix cannot count as operation proof"
+        )
+
     runtime_source = (ROOT / "runtime" / "hxrt" / "src" / "sys.rs").read_text(encoding="utf-8")
     for banned in (r"\.unwrap\(", r"\.ok\(\)"):
         if re.search(banned, runtime_source):
@@ -147,56 +153,67 @@ def main() -> int:
             "stdout",
         )
 
-        if os.name == "posix":
-            assert_process(
-                "broken stdout",
-                run_with_closed_pipe(executable, "broken-stdout", "stdout"),
-                "broken_stdout=io_error\nbroken_stdout_continued=true\n",
-                "stderr",
-            )
-            assert_process(
-                "broken Sys.print",
-                run_with_closed_pipe(executable, "broken-sys-print", "stdout"),
-                "broken_sys_print=io_error\nbroken_sys_print_continued=true\n",
-                "stderr",
-            )
-            assert_process(
-                "broken stderr",
-                run_with_closed_pipe(executable, "broken-stderr", "stderr"),
-                "broken_stderr=io_error\nbroken_stderr_continued=true\n",
-                "stdout",
-            )
+        missing_cwd = temp_root / "missing" / "cwd"
+        invalid_cwd = subprocess.run(
+            [str(executable), "invalid-set-cwd", str(missing_cwd)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert_process(
+            "invalid setCwd",
+            invalid_cwd,
+            "set_cwd=caught\nset_cwd_unchanged=true\nset_cwd_continued=true\n",
+            "stdout",
+        )
 
-            invalid_stdin_fd = os.open(os.path.abspath(os.sep), os.O_RDONLY)
-            try:
-                invalid_stdin = subprocess.Popen(
-                    [str(executable), "stdin-error"],
-                    stdin=invalid_stdin_fd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                )
-                invalid_stdout, invalid_stderr = invalid_stdin.communicate(timeout=30)
-                invalid_result = subprocess.CompletedProcess(
-                    invalid_stdin.args, invalid_stdin.returncode, invalid_stdout, invalid_stderr
-                )
-            finally:
-                os.close(invalid_stdin_fd)
-            assert_process(
-                "invalid stdin",
-                invalid_result,
-                "stdin_error=io_error\nstdin_error_continued=true\n",
-                "stdout",
-            )
+        assert_process(
+            "broken stdout writeBytes",
+            run_with_closed_pipe(executable, "broken-stdout-write-bytes", "stdout"),
+            "broken_stdout_write_bytes=io_error\nbroken_stdout_write_bytes_continued=true\n",
+            "stderr",
+        )
+        assert_process(
+            "broken Sys.print",
+            run_with_closed_pipe(executable, "broken-sys-print", "stdout"),
+            "broken_sys_print=io_error\nbroken_sys_print_continued=true\n",
+            "stderr",
+        )
+        assert_process(
+            "broken stderr writeBytes",
+            run_with_closed_pipe(executable, "broken-stderr-write-bytes", "stderr"),
+            "broken_stderr_write_bytes=io_error\nbroken_stderr_write_bytes_continued=true\n",
+            "stdout",
+        )
 
-            eof = subprocess.run(
-                [str(executable), "stdin-eof"],
-                stdin=subprocess.DEVNULL,
+        invalid_stdin_fd = os.open(os.path.abspath(os.sep), os.O_RDONLY)
+        try:
+            invalid_stdin = subprocess.Popen(
+                [str(executable), "stdin-error"],
+                stdin=invalid_stdin_fd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
             )
-            assert_process("stdin EOF", eof, "stdin_eof=eof\nstdin_eof_continued=true\n", "stdout")
-        else:
-            print("[portable-sys-failures] POSIX descriptor cases skipped on this host")
+            invalid_stdout, invalid_stderr = invalid_stdin.communicate(timeout=30)
+            invalid_result = subprocess.CompletedProcess(
+                invalid_stdin.args, invalid_stdin.returncode, invalid_stdout, invalid_stderr
+            )
+        finally:
+            os.close(invalid_stdin_fd)
+        assert_process(
+            "invalid stdin",
+            invalid_result,
+            "stdin_error=io_error\nstdin_error_continued=true\n",
+            "stdout",
+        )
+
+        eof = subprocess.run(
+            [str(executable), "stdin-eof"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert_process("stdin EOF", eof, "stdin_eof=eof\nstdin_eof_continued=true\n", "stdout")
 
     print("[portable-sys-failures] OK")
     return 0

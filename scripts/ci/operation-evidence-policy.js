@@ -269,6 +269,18 @@ function validateCheckedPolicyProjection(manifest, repoRoot, policyOverride) {
     requireSortedUniqueStrings(scope.operationIds, `${scope.evidenceId} checked operationIds`)
     const entry = evidence.get(scope.evidenceId)
     if (entry == null) fail(`checked evidence ${scope.evidenceId} is missing`)
+    for (const operationId of scope.operationIds) {
+      const operation = operations.get(operationId)
+      const owner = operationOwners.get(operationId)
+      const effectiveContract = operation == null ? null : contracts.get(operation.contract)
+      if (owner == null
+        || !policyTypeNames.has(owner.name)
+        || effectiveContract == null
+        || !policyContractIds.has(effectiveContract.id)
+        || !portableContract(effectiveContract)) {
+        fail(`${scope.evidenceId} evidence scope targets excluded or inactive ${operationId}`)
+      }
+    }
     requirePolicyMatch(entry.operationEvidence, {
       adapter: scope.adapter,
       ...(scope.case == null ? {} : { case: scope.case }),

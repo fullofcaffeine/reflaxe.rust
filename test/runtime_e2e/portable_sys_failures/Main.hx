@@ -1,7 +1,12 @@
 import haxe.io.Eof;
 import haxe.io.Error;
+import haxe.io.Bytes;
 
 class Main {
+	static function closedPipePayload():String {
+		return StringTools.rpad("", "x", 2048);
+	}
+
 	static function catchIo(operation:Void->Void):String {
 		try {
 			operation();
@@ -19,28 +24,41 @@ class Main {
 		out.flush();
 	}
 
-	static function brokenStdout():Void {
+	static function brokenStdoutWriteBytes():Void {
+		var bytes = Bytes.ofString(closedPipePayload());
 		var outcome = catchIo(() -> {
-			Sys.stdout().writeString("this write must observe the closed pipe");
-			Sys.stdout().flush();
+			Sys.stdout().writeBytes(bytes, 0, bytes.length);
 		});
-		printOutcome(Sys.stderr(), "broken_stdout", outcome);
+		printOutcome(Sys.stderr(), "broken_stdout_write_bytes", outcome);
 	}
 
 	static function brokenSysPrint():Void {
+		var payload = closedPipePayload();
 		var outcome = catchIo(() -> {
-			Sys.print("this print must observe the closed pipe");
-			Sys.stdout().flush();
+			Sys.print(payload);
 		});
 		printOutcome(Sys.stderr(), "broken_sys_print", outcome);
 	}
 
-	static function brokenStderr():Void {
+	static function brokenStderrWriteBytes():Void {
+		var bytes = Bytes.ofString(closedPipePayload());
 		var outcome = catchIo(() -> {
-			Sys.stderr().writeString("this write must observe the closed pipe");
-			Sys.stderr().flush();
+			Sys.stderr().writeBytes(bytes, 0, bytes.length);
 		});
-		printOutcome(Sys.stdout(), "broken_stderr", outcome);
+		printOutcome(Sys.stdout(), "broken_stderr_write_bytes", outcome);
+	}
+
+	static function invalidSetCwd(path:String):Void {
+		var before = Sys.getCwd();
+		var outcome = "not_caught";
+		try {
+			Sys.setCwd(path);
+		} catch (_:String) {
+			outcome = "caught";
+		}
+		Sys.println("set_cwd=" + outcome);
+		Sys.println("set_cwd_unchanged=" + (Sys.getCwd() == before));
+		Sys.println("set_cwd_continued=true");
 	}
 
 	static function stdinRead(label:String):Void {
@@ -115,14 +133,15 @@ class Main {
 	static function main():Void {
 		var mode = Sys.args()[0];
 		switch (mode) {
-			case "broken-stdout": brokenStdout();
+			case "broken-stdout-write-bytes": brokenStdoutWriteBytes();
 			case "broken-sys-print": brokenSysPrint();
-			case "broken-stderr": brokenStderr();
+			case "broken-stderr-write-bytes": brokenStderrWriteBytes();
 			case "stdin-error": stdinRead("stdin_error");
 			case "stdin-eof": stdinRead("stdin_eof");
 			case "cpu-time": cpuTimeDisposition();
 			case "missing-command": missingDirectCommand();
 			case "invalid-env": invalidEnvironmentName();
+			case "invalid-set-cwd": invalidSetCwd(Sys.args()[1]);
 			case _: throw "unknown portable Sys failure-contract mode: " + mode;
 		}
 	}

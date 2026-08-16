@@ -311,7 +311,7 @@ const bucketDefinitions = [
     id: 'portable-sys-failure-boundaries',
     class: 'targeted_semantic_parity',
     label: 'Portable Sys and standard-stream failure boundaries',
-    scope: 'Invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission',
+    scope: 'POSIX invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission',
     evidence: [
       'test/semantic_diff/sys_core_failure_paths',
       'test/runtime_e2e/portable_sys_failures',
@@ -322,7 +322,7 @@ const bucketDefinitions = [
       'npm run test:portable-sys-failures'
     ],
     notes:
-      'Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that broken stdout/stderr are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Sys.cpuTime remains experimental until a real process CPU clock is implemented.'
+      'The full subprocess command is operation evidence only on POSIX and fails elsewhere instead of treating skipped descriptor cases as proof. Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that direct Sys.print and stdout/stderr writeBytes failures are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Flush failure remains unproved. Sys.cpuTime remains experimental until a real process CPU clock is implemented.'
   },
   {
     id: 'sys-process-failure-paths',

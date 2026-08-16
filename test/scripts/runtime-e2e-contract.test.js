@@ -11,10 +11,12 @@ const exampleDir = path.join(root, 'examples', 'profile_storyboard')
 const requiredTestsPath = path.join(exampleDir, 'required-rust-tests.txt')
 const weeklyPath = path.join(root, '.github', 'workflows', 'weekly-ci-evidence.yml')
 const portableSysScript = path.join(root, 'scripts', 'ci', 'check-portable-sys-failures.py')
+const portableSysFixture = path.join(root, 'test', 'runtime_e2e', 'portable_sys_failures', 'Main.hx')
 const lockReentrancyScript = path.join(root, 'scripts', 'ci', 'check-native-lock-reentrancy.py')
 const lockReentrancyFixture = path.join(root, 'test', 'runtime_e2e', 'native_lock_reentrancy', 'Main.hx')
 const threadLifecycleScript = path.join(root, 'scripts', 'ci', 'check-thread-event-loop-lifecycle.py')
 const threadLifecycleFixture = path.join(root, 'test', 'runtime_e2e', 'thread_event_loop_lifecycle', 'Main.hx')
+const semanticDiffRunner = path.join(root, 'test', 'run-semantic-diff.py')
 const pythonToolCommands = path.join(root, 'scripts', 'ci', 'python_tool_commands.py')
 const windowsSmokePath = path.join(root, 'scripts', 'ci', 'windows-smoke.sh')
 
@@ -65,6 +67,7 @@ const main = () => {
   )
   const lockContract = fs.readFileSync(lockReentrancyScript, 'utf8')
   const portableSysContract = fs.readFileSync(portableSysScript, 'utf8')
+  const portableSysFixtureSource = fs.readFileSync(portableSysFixture, 'utf8')
   requireMatch(lockContract, /TIMEOUT_SECONDS\s*=\s*5/, 'native lock reentrancy cases require a hard process timeout')
   requireMatch(lockContract, /HXRT-LOCK-REENTRANCY/, 'native lock reentrancy must assert the stable runtime error identifier')
   const threadLifecycleContract = fs.readFileSync(threadLifecycleScript, 'utf8')
@@ -97,6 +100,43 @@ const main = () => {
     portableSysContract,
     /project_haxe_command/,
     'portable Sys Python must share the cross-platform project Haxe launcher'
+  )
+  requireMatch(
+    portableSysContract,
+    /os\.name\s*!=\s*["']posix["'][\s\S]*raise AssertionError/,
+    'portable Sys operation evidence must fail instead of succeeding after a non-POSIX skip'
+  )
+  requireMatch(
+    portableSysFixtureSource,
+    /Sys\.setCwd\([\s\S]*set_cwd_unchanged/,
+    'portable Sys evidence must directly exercise failed setCwd and verify cwd is unchanged'
+  )
+  requireMatch(
+    portableSysFixtureSource,
+    /Sys\.stdout\(\)\.writeBytes/,
+    'portable Sys evidence must directly exercise stdout writeBytes'
+  )
+  requireMatch(
+    portableSysFixtureSource,
+    /Sys\.stderr\(\)\.writeBytes/,
+    'portable Sys evidence must directly exercise stderr writeBytes'
+  )
+  const threadLifecycleFixtureSource = fs.readFileSync(threadLifecycleFixture, 'utf8')
+  requireMatch(
+    threadLifecycleFixtureSource,
+    /loop\.loop\(\)[\s\S]*public_loop_returned/,
+    'thread lifecycle evidence must directly invoke the public EventLoop.loop operation'
+  )
+  const semanticDiffContract = fs.readFileSync(semanticDiffRunner, 'utf8')
+  requireMatch(
+    semanticDiffContract,
+    /sys_getenv_null[\s\S]*unset_env/,
+    'strict sys_getenv_null evidence must remove the supposedly missing key from child environments'
+  )
+  requireMatch(
+    semanticDiffContract,
+    /sys_getenv_null[\s\S]*reference_stdout\s*!=\s*["']null\\n["']/,
+    'strict sys_getenv_null evidence must assert that the reference side observed null'
   )
   const pythonTools = fs.readFileSync(pythonToolCommands, 'utf8')
   requireMatch(pythonTools, /haxeshim\.js/, 'the shared Python tool contract must own the Lix Haxe shim path')

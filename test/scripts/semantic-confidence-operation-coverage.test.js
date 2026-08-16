@@ -360,6 +360,19 @@ function main() {
       /Sys#function:putEnv additional requirement targets an excluded or inactive operation/
     )
 
+    const movedEvidencePolicy = structuredClone(canonicalPolicy)
+    const lifecycleScope = movedEvidencePolicy.evidenceScopes
+      .find((entry) => entry.evidenceId === 'test:thread-event-loop-lifecycle')
+    lifecycleScope.operationIds = lifecycleScope.operationIds
+      .filter((entry) => entry !== 'sys.thread.EventLoop#function:loop')
+    lifecycleScope.operationIds.push('Sys#function:putEnv')
+    lifecycleScope.operationIds.sort()
+    const movedEvidenceManifest = applyCheckedPolicy(structuredClone(canonical), repoRoot, movedEvidencePolicy)
+    assert.throws(
+      () => buildOperationCoverage(movedEvidenceManifest, repoRoot, movedEvidencePolicy),
+      /test:thread-event-loop-lifecycle evidence scope targets excluded or inactive Sys#function:putEnv/
+    )
+
     console.log('[semantic-confidence-operation-coverage-test] OK')
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true })

@@ -232,6 +232,11 @@ def main() -> int:
             "promised_throw_caught=true\npromised_throw_next=never\n"
             "promised_throw_continued=true\n",
         )
+        assert_mode(
+            executable,
+            "public-loop-drains",
+            "public_loop_ran=true\npublic_loop_returned=true\n",
+        )
 
     print("[thread-event-loop-lifecycle] OK")
     return 0
