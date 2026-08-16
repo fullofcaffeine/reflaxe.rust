@@ -25,6 +25,29 @@ class Main {
 		}
 	}
 
+	/**
+	 * Why: Source-shape checks alone cannot observe an unexpected compile-time rewrite.
+	 * What: Exercises every Error classifier branch and each catchIo outcome directly.
+	 * How: Prints exact markers that the isolated Rust subprocess checker validates.
+	 */
+	static function observerControls():Void {
+		var stdout = Sys.stdout();
+		printOutcome(stdout, "classifier_custom", classifyIo(Error.Custom("control")));
+		printOutcome(stdout, "classifier_blocked", classifyIo(Error.Blocked));
+		printOutcome(stdout, "classifier_overflow", classifyIo(Error.Overflow));
+		printOutcome(stdout, "classifier_outside_bounds", classifyIo(Error.OutsideBounds));
+		printOutcome(stdout, "catch_no_throw", catchIo(() -> {}));
+		printOutcome(stdout, "catch_custom", catchIo(() -> {
+			throw Error.Custom("control");
+		}));
+		printOutcome(stdout, "catch_outside_bounds", catchIo(() -> {
+			throw Error.OutsideBounds;
+		}));
+		printOutcome(stdout, "catch_dynamic", catchIo(() -> {
+			throw "control";
+		}));
+	}
+
 	static function printOutcome(out:haxe.io.Output, label:String, outcome:String):Void {
 		out.writeString(label + "=" + outcome + "\n");
 		out.writeString(label + "_continued=true\n");
@@ -145,6 +168,7 @@ class Main {
 	static function main():Void {
 		var mode = Sys.args()[0];
 		switch (mode) {
+			case "observer-controls": observerControls();
 			case "broken-stdout-write-bytes": brokenStdoutWriteBytes();
 			case "broken-sys-print": brokenSysPrint();
 			case "broken-stderr-write-bytes": brokenStderrWriteBytes();

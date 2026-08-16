@@ -45,7 +45,9 @@ const maskHaxeTrivia = source => {
     const current = source[index]
     const next = source[index + 1]
     if (state === 'code') {
-      if (current === '~' && next === '/') {
+      if (current === '<' && /[A-Za-z]/.test(next)) {
+        assert.fail('portable stream evidence fixture must not use Haxe inline markup')
+      } else if (current === '~' && next === '/') {
         assert.fail('portable stream evidence fixture must not use Haxe EReg literals')
       } else if (current === '/' && next === '/') {
         hide(index)
@@ -101,6 +103,7 @@ const haxeMainClassSource = (source, message) => {
   const classStart = declarations[0].index
   const bodyStart = masked.indexOf('{', classStart + declarations[0][0].length)
   assert.notStrictEqual(bodyStart, -1, message)
+  assert(/^class\s+Main\s*\{$/.test(masked.slice(classStart, bodyStart + 1)), message)
   let depth = 0
   for (let index = bodyStart; index < masked.length; index += 1) {
     if (masked[index] === '{') depth += 1
@@ -451,6 +454,37 @@ class PortableIoClassifierDecoy {
     () => assertPortableIoClassification(buildMetadataClassifier),
     /portable stream evidence/,
     'portable stream evidence must reject compiler-transforming metadata'
+  )
+  const inlineMarkupClassifierDecoy = replaceUnique(
+    replaceUnique(portableSysFixtureSource, correctClassifier, 'static var classifyIo:Error->String = (error:Error) -> "io_custom";', mutationMessage),
+    '\tstatic function main():Void {',
+    `\tstatic var classifierDecoy:Dynamic = MarkupDecoy.consume(<Decoy>
+static function classifyIo(error:Error):String {
+\treturn switch (error) {
+\t\tcase Custom(_): "io_custom";
+\t\tcase _: "wrong_io_error";
+\t}
+}
+</Decoy>);
+
+\tstatic function main():Void {`,
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(inlineMarkupClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must reject inline-markup classifier decoys'
+  )
+  const inheritedBuildClassifier = replaceUnique(
+    portableSysFixtureSource,
+    'class Main {',
+    'class Main implements TransformingMarker {',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(inheritedBuildClassifier),
+    /portable stream evidence/,
+    'portable stream evidence must reject inherited compiler transformations'
   )
   const crBoundaryClassifierDecoy = replaceUnique(
     otherClassClassifierDecoy,

@@ -122,6 +122,31 @@ def main() -> int:
         if not executable.is_file():
             raise AssertionError(f"generated failure-contract executable is missing: {executable}")
 
+        observer_controls = subprocess.run(
+            [str(executable), "observer-controls"], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        assert_process(
+            "portable observer controls",
+            observer_controls,
+            "classifier_custom=io_custom\n"
+            "classifier_custom_continued=true\n"
+            "classifier_blocked=wrong_io_error\n"
+            "classifier_blocked_continued=true\n"
+            "classifier_overflow=wrong_io_error\n"
+            "classifier_overflow_continued=true\n"
+            "classifier_outside_bounds=wrong_io_error\n"
+            "classifier_outside_bounds_continued=true\n"
+            "catch_no_throw=not_caught\n"
+            "catch_no_throw_continued=true\n"
+            "catch_custom=io_custom\n"
+            "catch_custom_continued=true\n"
+            "catch_outside_bounds=wrong_io_error\n"
+            "catch_outside_bounds_continued=true\n"
+            "catch_dynamic=wrong_error\n"
+            "catch_dynamic_continued=true\n",
+            "stdout",
+        )
+
         cpu = subprocess.run([str(executable), "cpu-time"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         assert_process("cpu-time disposition", cpu, "cpu_time=experimental\ncpu_time_continued=true\n", "stdout")
 
