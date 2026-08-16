@@ -148,6 +148,11 @@ const main = () => {
     /missingDirectCommand\(path:String\)[\s\S]*Sys\.command\(path/,
     'missing-command evidence must receive a guaranteed-missing path from the checker'
   )
+  requireMatch(
+    portableSysFixtureSource,
+    /case Custom\(_\):\s*["']io_custom["'][\s\S]*case _:\s*["']wrong_io_error["']/,
+    'portable stream evidence must accept Error.Custom and reject every other haxe.io.Error constructor'
+  )
   const pythonTools = fs.readFileSync(pythonToolCommands, 'utf8')
   requireMatch(pythonTools, /haxeshim\.js/, 'the shared Python tool contract must own the Lix Haxe shim path')
   requireMatch(pythonTools, /\[node, str\(shim\)/, 'the Lix Haxe shim must be launched explicitly through Node')

@@ -7,12 +7,19 @@ class Main {
 		return StringTools.rpad("", "x", 2048);
 	}
 
+	static function classifyIo(error:Error):String {
+		return switch (error) {
+			case Custom(_): "io_custom";
+			case _: "wrong_io_error";
+		}
+	}
+
 	static function catchIo(operation:Void->Void):String {
 		try {
 			operation();
 			return "not_caught";
-		} catch (_:Error) {
-			return "io_error";
+		} catch (error:Error) {
+			return classifyIo(error);
 		} catch (_:Dynamic) {
 			return "wrong_error";
 		}
@@ -72,8 +79,8 @@ class Main {
 			stdin.readByte();
 		} catch (_:Eof) {
 			outcome = "eof";
-		} catch (_:Error) {
-			outcome = "io_error";
+		} catch (error:Error) {
+			outcome = classifyIo(error);
 		} catch (_:Dynamic) {
 			outcome = "wrong_error";
 		}

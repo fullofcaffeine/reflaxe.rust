@@ -171,19 +171,19 @@ def main() -> int:
         assert_process(
             "broken stdout writeBytes",
             run_with_closed_pipe(executable, "broken-stdout-write-bytes", "stdout"),
-            "broken_stdout_write_bytes=io_error\nbroken_stdout_write_bytes_continued=true\n",
+            "broken_stdout_write_bytes=io_custom\nbroken_stdout_write_bytes_continued=true\n",
             "stderr",
         )
         assert_process(
             "broken Sys.print",
             run_with_closed_pipe(executable, "broken-sys-print", "stdout"),
-            "broken_sys_print=io_error\nbroken_sys_print_continued=true\n",
+            "broken_sys_print=io_custom\nbroken_sys_print_continued=true\n",
             "stderr",
         )
         assert_process(
             "broken stderr writeBytes",
             run_with_closed_pipe(executable, "broken-stderr-write-bytes", "stderr"),
-            "broken_stderr_write_bytes=io_error\nbroken_stderr_write_bytes_continued=true\n",
+            "broken_stderr_write_bytes=io_custom\nbroken_stderr_write_bytes_continued=true\n",
             "stdout",
         )
 
@@ -204,7 +204,7 @@ def main() -> int:
         assert_process(
             "invalid stdin",
             invalid_result,
-            "stdin_error=io_error\nstdin_error_continued=true\n",
+            "stdin_error=io_custom\nstdin_error_continued=true\n",
             "stdout",
         )
 
