@@ -116,6 +116,10 @@ function main() {
     }
   }
   const portableSysContract = canonical.contracts.find((entry) => entry.id === 'portable-sys-core')
+  assert.deepStrictEqual(portableSysContract.operationEvidenceRequirement, {
+    proofClass: 'platform_qualification',
+    allowedOverrides: ['haxe_semantic_oracle', 'target_runtime_failure', 'lifecycle_subprocess']
+  }, 'the portable system contract must allow only its three stronger executable proof classes')
   assert(portableSysContract.evidenceIds.includes('test:thread-event-loop-lifecycle'),
     'the portable thread/EventLoop contract must own executable lifecycle evidence')
   assert(portableSysContract.protectedContract.some((value) => value.includes('HXRT-THREAD-NOT-ALIVE')),
@@ -341,6 +345,15 @@ function main() {
     const invalidPromotionPath = path.join(root, 'invalid-promotion.json')
     writeJson(invalidPromotionPath, invalidPromotion)
     expectFailure(run(['--manifest', invalidPromotionPath, '--skip-doc']), /admission state.*incompatible.*stable-candidate/)
+
+    const missingQualificationExclusions = structuredClone(manifest)
+    delete missingQualificationExclusions.contracts.find((entry) => entry.id === 'portable-tls').exclusions
+    const missingQualificationExclusionsPath = path.join(root, 'missing-qualification-exclusions.json')
+    writeJson(missingQualificationExclusionsPath, missingQualificationExclusions)
+    expectFailure(
+      run(['--manifest', missingQualificationExclusionsPath, '--skip-doc']),
+      /portable-tls qualification proof requires a qualified-stable-candidate contract with explicit exclusions/
+    )
 
     const familyOnlyAdmission = structuredClone(manifest)
     familyOnlyAdmission.evidence.push({

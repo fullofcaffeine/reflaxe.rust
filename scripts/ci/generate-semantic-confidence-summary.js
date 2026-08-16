@@ -34,6 +34,7 @@ const defaultMdRel = 'docs/semantic-confidence-summary.md'
 const tier1Path = path.join(rootDir, 'test/upstream_std_modules.txt')
 const tier2Path = path.join(rootDir, 'test/upstream_std_modules_tier2.txt')
 const candidateAuditPath = path.join(rootDir, 'docs/portable-stdlib-candidates.json')
+const publicCompatibilityManifestPath = path.join(rootDir, 'docs/public-compatibility-manifest.json')
 const portableSemanticRoot = path.join(rootDir, 'test/semantic_diff')
 const laneSemanticRoot = path.join(rootDir, 'test/semantic_diff_lanes')
 const snapshotRoot = path.join(rootDir, 'test/snapshot')
@@ -47,7 +48,8 @@ function parseArgs(argv) {
   const args = {
     mode: 'stdout',
     outDir: defaultOutDir,
-    outDirExplicit: false
+    outDirExplicit: false,
+    compatibilityManifestPath: publicCompatibilityManifestPath
   }
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -67,6 +69,12 @@ function parseArgs(argv) {
       if (i >= argv.length) fail('--out-dir requires a value')
       args.outDir = path.resolve(rootDir, argv[i])
       args.outDirExplicit = true
+      continue
+    }
+    if (arg === '--compatibility-manifest') {
+      i += 1
+      if (i >= argv.length) fail('--compatibility-manifest requires a value')
+      args.compatibilityManifestPath = path.resolve(rootDir, argv[i])
       continue
     }
     fail(`unknown argument: ${arg}`)
@@ -468,7 +476,162 @@ function buildBuckets() {
   })
 }
 
-function buildReport() {
+const operationProofClasses = new Set([
+  'compile_shape',
+  'haxe_semantic_oracle',
+  'target_runtime_failure',
+  'lifecycle_subprocess',
+  'explicit_qualification',
+  'platform_qualification'
+])
+const evidenceLevelsByProofClass = new Map([
+  ['compile_shape', new Set(['structural', 'source-contract', 'compile', 'generated-output', 'semantic-runtime', 'target-runtime'])],
+  ['haxe_semantic_oracle', new Set(['semantic-runtime'])],
+  ['target_runtime_failure', new Set(['target-runtime'])],
+  ['lifecycle_subprocess', new Set(['target-runtime'])]
+])
+
+/**
+ * Why:
+ * A public operation can be present and compile while its observable behavior remains unproved.
+ * The compatibility manifest already owns the complete operation graph, so this report consumes
+ * that graph instead of maintaining a second operation inventory.
+ *
+ * What:
+ * Classifies every portable candidate/admitted operation as covered, explicitly qualified, or
+ * missing its contract's strongest required proof class.
+ *
+ * How:
+ * Contract-level requirements cover whole families. A generated operation may retain a narrower
+ * explicit override when one member owns a stronger failure or lifecycle boundary. Evidence IDs
+ * satisfy a requirement only when their manifest record declares that exact proof class.
+ */
+function buildOperationCoverage(manifestPath) {
+  const manifest = readJson(manifestPath)
+  if (manifest.schemaVersion !== 2) fail('public compatibility manifest must use schemaVersion 2')
+  if (!Array.isArray(manifest.contracts) || !Array.isArray(manifest.haxeTypes) || !Array.isArray(manifest.evidence)) {
+    fail('public compatibility manifest must contain contracts, haxeTypes, and evidence arrays')
+  }
+
+  const evidenceById = new Map(manifest.evidence.map((entry) => [entry.id, entry]))
+  const contractsById = new Map(manifest.contracts.map((entry) => [entry.id, entry]))
+  const portableContracts = manifest.contracts.filter((contract) =>
+    contract.id.startsWith('portable-') && (contract.admission === 'candidate' || contract.admission === 'admitted')
+  )
+
+  for (const evidence of manifest.evidence) {
+    for (const proofClass of evidence.proofClasses || []) {
+      const allowedLevels = evidenceLevelsByProofClass.get(proofClass)
+      if (allowedLevels == null) fail(`evidence ${evidence.id} cannot declare non-executable proof class ${proofClass}`)
+      if (!allowedLevels.has(evidence.level)) {
+        fail(`evidence ${evidence.id} at level ${evidence.level} cannot declare ${proofClass}`)
+      }
+    }
+  }
+
+  for (const contract of portableContracts) {
+    const proofClass = contract.operationEvidenceRequirement?.proofClass
+    if (!operationProofClasses.has(proofClass)) {
+      fail(`${contract.id}.operationEvidenceRequirement.proofClass must be one of: ${Array.from(operationProofClasses).join(', ')}`)
+    }
+    for (const override of contract.operationEvidenceRequirement.allowedOverrides || []) {
+      if (!operationProofClasses.has(override)) {
+        fail(`${contract.id}.operationEvidenceRequirement.allowedOverrides contains invalid proof class ${override}`)
+      }
+    }
+  }
+
+  const portableContractIds = new Set(portableContracts.map((entry) => entry.id))
+  const operations = []
+  const seen = new Set()
+  for (const type of manifest.haxeTypes) {
+    for (const operation of type.operations || []) {
+      if (!portableContractIds.has(operation.contract)) continue
+      const contract = contractsById.get(operation.contract)
+      const id = `${type.name}#${operation.id}`
+      if (seen.has(id)) fail(`duplicate public compatibility operation: ${id}`)
+      seen.add(id)
+
+      const requiredProofClass = operation.requiredProofClass || contract.operationEvidenceRequirement.proofClass
+      if (!operationProofClasses.has(requiredProofClass)) {
+        fail(`${id}.requiredProofClass must be one of: ${Array.from(operationProofClasses).join(', ')}`)
+      }
+      if (operation.requiredProofClass != null
+        && !(contract.operationEvidenceRequirement.allowedOverrides || []).includes(operation.requiredProofClass)) {
+        fail(`${id}.requiredProofClass ${operation.requiredProofClass} is not allowed by ${contract.id}.operationEvidenceRequirement.allowedOverrides`)
+      }
+
+      const evidenceIds = [...(operation.evidenceIds || [])].sort()
+      const satisfiedBy = evidenceIds.filter((evidenceId) => {
+        const evidence = evidenceById.get(evidenceId)
+        return Array.isArray(evidence?.proofClasses) && evidence.proofClasses.includes(requiredProofClass)
+      })
+
+      let status = satisfiedBy.length > 0 ? 'covered' : 'missing'
+      let qualification = null
+      if (requiredProofClass === 'explicit_qualification' || requiredProofClass === 'platform_qualification') {
+        const explicitlyQualified = contract.class === 'qualified-stable-candidate'
+          && typeof contract.qualification === 'string'
+          && contract.qualification.trim().length > 0
+          && Array.isArray(contract.exclusions)
+          && contract.exclusions.length > 0
+        if (!explicitlyQualified) {
+          fail(`${contract.id} requires ${requiredProofClass} but lacks a qualified contract with explicit exclusions`)
+        }
+        status = 'qualified'
+        qualification = contract.qualification
+      }
+
+      if (contract.admission === 'admitted' && status === 'missing') {
+        fail(`admitted operation ${id} requires ${requiredProofClass}; declare matching executable evidence before stable promotion`)
+      }
+
+      operations.push({
+        id,
+        contract: contract.id,
+        admission: contract.admission,
+        requiredProofClass,
+        status,
+        satisfiedBy,
+        ...(qualification == null ? {} : { qualification })
+      })
+    }
+  }
+  operations.sort((left, right) => left.id.localeCompare(right.id))
+
+  const grouped = new Map()
+  for (const operation of operations) {
+    const satisfiedKey = operation.satisfiedBy.join(',')
+    const key = [operation.status, operation.contract, operation.admission, operation.requiredProofClass, satisfiedKey].join('\u0000')
+    let group = grouped.get(key)
+    if (group == null) {
+      group = {
+        status: operation.status,
+        contract: operation.contract,
+        admission: operation.admission,
+        requiredProofClass: operation.requiredProofClass,
+        ...(operation.satisfiedBy.length === 0 ? {} : { satisfiedBy: operation.satisfiedBy }),
+        ...(operation.qualification == null ? {} : { qualification: operation.qualification }),
+        operationIds: []
+      }
+      grouped.set(key, group)
+    }
+    group.operationIds.push(operation.id)
+  }
+
+  return {
+    proofClasses: Array.from(operationProofClasses),
+    counts: {
+      operations: operations.length,
+      covered: operations.filter((entry) => entry.status === 'covered').length,
+      qualified: operations.filter((entry) => entry.status === 'qualified').length,
+      missing: operations.filter((entry) => entry.status === 'missing').length
+    },
+    groups: Array.from(grouped.values())
+  }
+}
+
+function buildReport(compatibilityManifestPath) {
   const tier1Modules = uniqueSorted(parseModuleList(tier1Path))
   const tier2Modules = uniqueSorted(parseModuleList(tier2Path))
   const candidateAudit = readJson(candidateAuditPath)
@@ -476,6 +639,7 @@ function buildReport() {
   const laneCases = discoverCaseIds(laneSemanticRoot, { requireMainHx: true })
   const snapshotCases = discoverCaseIds(snapshotRoot)
   const buckets = buildBuckets()
+  const operationCoverage = buildOperationCoverage(compatibilityManifestPath)
 
   const countsByClass = {
     compile_inventory: buckets.filter((bucket) => bucket.class === 'compile_inventory').length,
@@ -484,7 +648,7 @@ function buildReport() {
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     contract: 'semantic-confidence-summary',
     description:
       'Deterministic evidence rollup that separates compile/inventory closure, targeted semantic/runtime parity, and snapshot/smoke-only confidence.',
@@ -492,6 +656,7 @@ function buildReport() {
       tier1Path: relativeRepoPath(tier1Path),
       tier2Path: relativeRepoPath(tier2Path),
       candidateAuditPath: relativeRepoPath(candidateAuditPath),
+      publicCompatibilityManifestPath: relativeRepoPath(publicCompatibilityManifestPath),
       portableSemanticRoot: relativeRepoPath(portableSemanticRoot),
       laneSemanticRoot: relativeRepoPath(laneSemanticRoot),
       snapshotRoot: relativeRepoPath(snapshotRoot)
@@ -515,7 +680,8 @@ function buildReport() {
       portableSemanticDiff: portableCases,
       laneSemanticDiff: laneCases
     },
-    buckets
+    buckets,
+    operationCoverage
   }
 }
 
@@ -559,6 +725,7 @@ function renderMarkdown(report) {
   lines.push('- Reads Tier1/Tier2 module lists and the portable stdlib candidate audit.')
   lines.push('- Discovers semantic-diff / lane-diff / snapshot case counts directly from the repo.')
   lines.push('- Categorizes explicit high-risk buckets with file-backed evidence references.')
+  lines.push('- Reads the public compatibility operation graph and reports proof gaps without duplicating that inventory.')
   lines.push('- Emits stable JSON/Markdown with no timestamps or machine-local paths.')
   lines.push('')
   lines.push('## Coverage Counts')
@@ -574,6 +741,10 @@ function renderMarkdown(report) {
   lines.push(`- Compile/inventory buckets: \`${report.counts.bucketsByClass.compile_inventory}\``)
   lines.push(`- Targeted semantic/runtime buckets: \`${report.counts.bucketsByClass.targeted_semantic_parity}\``)
   lines.push(`- Snapshot/smoke-only buckets: \`${report.counts.bucketsByClass.snapshot_or_smoke_only}\``)
+  lines.push(`- Portable candidate/admitted operations: \`${report.operationCoverage.counts.operations}\``)
+  lines.push(`- Operations satisfying executable proof: \`${report.operationCoverage.counts.covered}\``)
+  lines.push(`- Explicitly qualified operations: \`${report.operationCoverage.counts.qualified}\``)
+  lines.push(`- Operations missing required proof: \`${report.operationCoverage.counts.missing}\``)
   lines.push('')
   lines.push('## Portable Scope')
   lines.push('')
@@ -607,6 +778,21 @@ function renderMarkdown(report) {
   lines.push(`- Portable semantic-diff cases (${report.discoveredCases.portableSemanticDiff.length}): ${report.discoveredCases.portableSemanticDiff.map((value) => `\`${value}\``).join(', ')}`)
   lines.push(`- Lane semantic-diff cases (${report.discoveredCases.laneSemanticDiff.length}): ${report.discoveredCases.laneSemanticDiff.map((value) => `\`${value}\``).join(', ')}`)
   lines.push('')
+  lines.push('## Operation Proof Queue')
+  lines.push('')
+  lines.push('The JSON artifact contains every portable candidate/admitted operation. The list below names each operation that still lacks its contract-required proof class.')
+  lines.push('')
+  const missingGroups = report.operationCoverage.groups.filter((entry) => entry.status === 'missing')
+  if (missingGroups.length === 0) {
+    lines.push('- None.')
+  } else {
+    for (const group of missingGroups) {
+      for (const operationId of group.operationIds) {
+        lines.push(`- \`${operationId}\` requires \`${group.requiredProofClass}\` (contract \`${group.contract}\`).`)
+      }
+    }
+  }
+  lines.push('')
   lines.push('## Interpretation Rule')
   lines.push('')
   lines.push('Do not strengthen release/support language from the compile/inventory section alone. Stronger claims require the targeted semantic/runtime section to move with it, or the surface must stay explicitly qualified as snapshot/smoke-only.')
@@ -638,7 +824,7 @@ function checkOutputs(outDir, jsonText, mdText) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2))
-  const report = buildReport()
+  const report = buildReport(args.compatibilityManifestPath)
   const jsonText = stableJson(report)
   const mdText = renderMarkdown(report)
 

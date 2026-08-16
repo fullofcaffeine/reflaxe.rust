@@ -41,6 +41,20 @@ const strongAdmissionEvidence = new Set([
   'policy',
   'release'
 ])
+const operationProofClasses = new Set([
+  'compile_shape',
+  'haxe_semantic_oracle',
+  'target_runtime_failure',
+  'lifecycle_subprocess',
+  'explicit_qualification',
+  'platform_qualification'
+])
+const evidenceLevelsByProofClass = new Map([
+  ['compile_shape', new Set(['structural', 'source-contract', 'compile', 'generated-output', 'semantic-runtime', 'target-runtime'])],
+  ['haxe_semantic_oracle', new Set(['semantic-runtime'])],
+  ['target_runtime_failure', new Set(['target-runtime'])],
+  ['lifecycle_subprocess', new Set(['target-runtime'])]
+])
 const beginMarker = '<!-- BEGIN GENERATED PUBLIC COMPATIBILITY SUMMARY -->'
 const endMarker = '<!-- END GENERATED PUBLIC COMPATIBILITY SUMMARY -->'
 
@@ -270,6 +284,19 @@ function validateEvidence(errors, manifest) {
     result.set(entry.id, entry)
     if (!evidenceKinds.has(entry.kind)) fail(errors, `evidence ${entry.id} has invalid kind: ${entry.kind}`)
     if (!evidenceLevels.has(entry.level)) fail(errors, `evidence ${entry.id} has invalid level: ${entry.level}`)
+    if (entry.proofClasses != null) {
+      if (requireStringArray(errors, { ...entry, id: `evidence ${entry.id}` }, 'proofClasses')) {
+        for (const proofClass of entry.proofClasses) {
+          if (!operationProofClasses.has(proofClass)
+            || proofClass === 'explicit_qualification'
+            || proofClass === 'platform_qualification') {
+            fail(errors, `evidence ${entry.id} has invalid operation proof class: ${proofClass}`)
+          } else if (!evidenceLevelsByProofClass.get(proofClass).has(entry.level)) {
+            fail(errors, `evidence ${entry.id} at level ${entry.level} cannot declare ${proofClass}`)
+          }
+        }
+      }
+    }
     if (entry.kind === 'file') {
       if (requireString(errors, entry, 'path', `evidence ${entry.id}`)) {
         const resolved = path.resolve(repoRoot, entry.path)
@@ -342,6 +369,27 @@ function validateContract(errors, contract, evidenceById) {
   requireStringArray(errors, contract, 'protectedContract')
   requireStringArray(errors, contract, 'exclusions', true)
   validateEvidenceIds(errors, contract, evidenceById)
+  if (contract.id.startsWith('portable-') && (contract.admission === 'candidate' || contract.admission === 'admitted')) {
+    const proofClass = contract.operationEvidenceRequirement?.proofClass
+    if (!operationProofClasses.has(proofClass)) {
+      fail(errors, `${contract.id}.operationEvidenceRequirement.proofClass must be one of: ${Array.from(operationProofClasses).join(', ')}`)
+    }
+    if (contract.operationEvidenceRequirement?.allowedOverrides != null) {
+      if (requireStringArray(errors, { ...contract.operationEvidenceRequirement, id: `${contract.id}.operationEvidenceRequirement` }, 'allowedOverrides')) {
+        for (const override of contract.operationEvidenceRequirement.allowedOverrides) {
+          if (!operationProofClasses.has(override)) {
+            fail(errors, `${contract.id}.operationEvidenceRequirement.allowedOverrides contains invalid proof class ${override}`)
+          }
+        }
+      }
+    }
+    if ((proofClass === 'explicit_qualification' || proofClass === 'platform_qualification')
+      && (contract.class !== 'qualified-stable-candidate'
+        || !Array.isArray(contract.exclusions)
+        || contract.exclusions.length === 0)) {
+      fail(errors, `${contract.id} qualification proof requires a qualified-stable-candidate contract with explicit exclusions`)
+    }
+  }
   if (contract.admission === 'admitted') {
     if (requireString(errors, contract, 'admissionRecord', contract.id)) {
       const record = evidenceById.get(contract.admissionRecord)
@@ -414,6 +462,14 @@ function validateSurfaceGraph(errors, manifest, discovered, contractsById, evide
         fail(errors, `operation type-reference drift for ${type.name}#${operation.id}: expected ${expected.typeReferences.join(', ')}`)
       }
       if (!contractsById.has(operation.contract)) fail(errors, `operation ${type.name}#${operation.id} references unknown contract ${operation.contract}`)
+      if (operation.requiredProofClass != null && !operationProofClasses.has(operation.requiredProofClass)) {
+        fail(errors, `operation ${type.name}#${operation.id} has invalid requiredProofClass ${operation.requiredProofClass}`)
+      } else if (operation.requiredProofClass != null) {
+        const contract = contractsById.get(operation.contract)
+        if (!(contract?.operationEvidenceRequirement?.allowedOverrides || []).includes(operation.requiredProofClass)) {
+          fail(errors, `operation ${type.name}#${operation.id} requiredProofClass ${operation.requiredProofClass} is not allowed by ${operation.contract}`)
+        }
+      }
       validateEvidenceIds(errors, { ...operation, id: `${type.name}#${operation.id}` }, evidenceById)
       validateAdmittedEntryEvidence(errors, `operation ${type.name}#${operation.id}`, operation, contractsById.get(operation.contract), evidenceById)
     }
@@ -624,11 +680,15 @@ function definePolicy(name) {
 function refreshManifest(manifest) {
   const evidence = new Map()
   for (const entry of manifest.evidence || []) evidence.set(entry.id, entry)
+  const publicCompatibilityEvidence = evidence.get('test:public-compatibility')
   evidence.set('test:public-compatibility', {
     id: 'test:public-compatibility',
     kind: 'npm-script',
     script: 'test:public-compatibility',
-    level: 'structural'
+    level: 'structural',
+    ...(publicCompatibilityEvidence?.proofClasses == null
+      ? {}
+      : { proofClasses: publicCompatibilityEvidence.proofClasses })
   })
   evidence.set('test:rust-cargo-metadata-grammar', {
     id: 'test:rust-cargo-metadata-grammar',
@@ -694,6 +754,9 @@ function refreshManifest(manifest) {
         signature: operation.signature,
         contract: previousOperations.get(operation.id)?.contract || contract,
         evidenceIds: previousOperations.get(operation.id)?.evidenceIds || ['test:public-compatibility'],
+        ...(previousOperations.get(operation.id)?.requiredProofClass == null
+          ? {}
+          : { requiredProofClass: previousOperations.get(operation.id).requiredProofClass }),
         typeReferences: operation.typeReferences
       }))
     }

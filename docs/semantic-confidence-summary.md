@@ -15,6 +15,7 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 - Reads Tier1/Tier2 module lists and the portable stdlib candidate audit.
 - Discovers semantic-diff / lane-diff / snapshot case counts directly from the repo.
 - Categorizes explicit high-risk buckets with file-backed evidence references.
+- Reads the public compatibility operation graph and reports proof gaps without duplicating that inventory.
 - Emits stable JSON/Markdown with no timestamps or machine-local paths.
 
 ## Coverage Counts
@@ -30,6 +31,10 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 - Compile/inventory buckets: `2`
 - Targeted semantic/runtime buckets: `8`
 - Snapshot/smoke-only buckets: `7`
+- Portable candidate/admitted operations: `601`
+- Operations satisfying executable proof: `81`
+- Explicitly qualified operations: `427`
+- Operations missing required proof: `93`
 
 ## Portable Scope
 
@@ -298,6 +303,104 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 
 - Portable semantic-diff cases (36): `anonymous_iterator_aliasing`, `anonymous_key_value_aliasing`, `array_index_updates`, `array_key_value_iterator_boundary`, `array_string_element_append`, `bytes_extended_api`, `closure_capture_mutation`, `dynamic_access_iterator_boundary`, `exception_dynamic_payload`, `exceptions_typed_dynamic`, `field_compound_rhs_mutation`, `function_value_mutable_callbacks`, `generic_base_specialization`, `generic_interface_specialization`, `int64_parity`, `iterator_helper_boundary`, `json_stringify_replacer`, `map_key_value_iterator_manual`, `null_string_concat`, `nullable_array_literals`, `polymorphic_field_updates`, `portable_option_result_basics`, `reflect_dynamic_receivers`, `static_field_updates`, `static_property_updates`, `sys_core_failure_paths`, `sys_getenv_null`, `sys_http_callback_contract`, `sys_net_failure_paths`, `sys_process_failure_paths`, `this_method_closure`, `type_reflection_registry`, `typed_catch_interface`, `typed_catch_subclass`, `unicode_string_iterator_boundary`, `virtual_dispatch`
 - Lane semantic-diff cases (2): `lane_clean_arithmetic`, `lane_clean_dispatch`
+
+## Operation Proof Queue
+
+The JSON artifact contains every portable candidate/admitted operation. The list below names each operation that still lacks its contract-required proof class.
+
+- `ArrayTools#function:exists` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `ArrayTools#function:filter` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `ArrayTools#function:find` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `ArrayTools#function:fold` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `ArrayTools#function:map` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#constructor:new` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:fromString` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:fromTime` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getDate` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getDay` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getFullYear` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getHours` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getMinutes` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getMonth` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getSeconds` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getTime` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getTimezoneOffset` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getUTCDate` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getUTCDay` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getUTCFullYear` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getUTCHours` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getUTCMinutes` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getUTCMonth` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:getUTCSeconds` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:now` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Date#function:toString` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.functional.Result#enum-constructor:Error` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.functional.Result#enum-constructor:Ok` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int32#function:ucompare` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int32#function:wrappingAdd` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int32#function:wrappingMul` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int32#function:wrappingNeg` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int32#function:wrappingSub` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int64#function:eq` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int64#function:getHigh` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int64#function:getLow` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int64#function:is` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int64#function:neq` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int64#function:or` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int64#function:toString` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int64Helper#function:fromFloat` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Int64Helper#function:parseString` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.json.Value#enum-constructor:JArray` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.json.Value#enum-constructor:JBool` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.json.Value#enum-constructor:JNull` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.json.Value#enum-constructor:JNumber` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.json.Value#enum-constructor:JObject` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.json.Value#enum-constructor:JString` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Json#function:parse` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `haxe.Json#function:parseValue` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:array` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:concat` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:count` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:empty` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:exists` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:filter` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:find` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:findIndex` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:flatMap` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:flatten` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:fold` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:foldi` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:foreach` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:has` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:indexOf` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:iter` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:list` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:map` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `Lambda#function:mapi` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringBuf#constructor:new` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringBuf#field:length` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringBuf#function:add` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringBuf#function:addChar` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringBuf#function:addSub` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringBuf#function:toString` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:contains` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:endsWith` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:fastCodeAt` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:hex` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:isEof` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:isSpace` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:iterator` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:keyValueIterator` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:lpad` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:ltrim` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:replace` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:rpad` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:rtrim` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:startsWith` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:trim` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:unsafeCodeAt` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:urlDecode` requires `haxe_semantic_oracle` (contract `portable-core`).
+- `StringTools#function:urlEncode` requires `haxe_semantic_oracle` (contract `portable-core`).
 
 ## Interpretation Rule
 

@@ -50,6 +50,9 @@ exact admitted surface.
 | Contract | Class | Admission | Status | Qualification |
 | --- | --- | --- | --- | --- |
 | `portable-core` | `stable-candidate` | `candidate` | `active` | Only module/member behavior admitted by the versioned feature-support inventory; Haxe semantics are the oracle inside that set. |
+| `portable-exceptions` | `qualified-stable-candidate` | `candidate` | `active` | Exception declarations plus the targeted typed and Dynamic throw/catch paths named by the semantic-confidence report; this does not imply complete native payload, stack, or every subtype edge. |
+| `portable-io-core` | `qualified-stable-candidate` | `candidate` | `active` | The haxe.io API shape plus operation-specific Bytes/runtime evidence named by the semantic-confidence report; remaining stream failures and lifecycle behavior stay explicitly unproved. |
+| `portable-reference-collections` | `qualified-stable-candidate` | `candidate` | `active` | Collection and iterator declarations plus the aliasing, identity, and iterator boundaries named by targeted semantic fixtures; unproved members remain candidates rather than blanket reference-semantics claims. |
 | `portable-reflection-core` | `qualified-stable-candidate` | `candidate` | `active` | Only static class/enum names plus closed-world dynamic resolution, name lookup, and enum-constructor listing for public non-extern declarations known to the compilation. |
 | `portable-call-stack-shape` | `qualified-stable-candidate` | `candidate` | `active` | The haxe.CallStack and StackItem API shape only; native frame capture and non-empty stack contents are not admitted. |
 | `portable-mainloop` | `qualified-stable-candidate` | `candidate` | `active` | Only the target-side MainLoop and EntryPoint paths documented in the concurrency posture. |
@@ -88,7 +91,7 @@ exact admitted surface.
 | `generated-package` | `stable-candidate` | `candidate` | `active` | Published Haxelib-shaped package and installed-package workflow. |
 | `generated-private` | `excluded-internal` | `internal` | `active` | Generated helper/wrapper details not admitted as consumer API. |
 
-Inventory: 422 shipped Haxe types, 2208 public operations, 19 metadata names, 57 defines, 4 JSON reports, 6 generated-artifact contracts, and 35 validated evidence records.
+Inventory: 422 shipped Haxe types, 2208 public operations, 19 metadata names, 57 defines, 4 JSON reports, 6 generated-artifact contracts, and 38 validated evidence records.
 <!-- END GENERATED PUBLIC COMPATIBILITY SUMMARY -->
 
 The guard enumerates no-package overrides, primary and secondary module types, direct `std/**`

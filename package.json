@@ -148,6 +148,7 @@
     "docs:sync:rust-representation-policy": "node scripts/ci/rust-representation-policy.js --write",
     "docs:sync:evidence": "node scripts/ci/generate-semantic-confidence-summary.js --write",
     "docs:check:evidence": "bash scripts/ci/check-semantic-confidence-summary.sh",
+    "test:semantic-confidence-operation-coverage": "node test/scripts/semantic-confidence-operation-coverage.test.js",
     "docs:compatibility:refresh": "node scripts/ci/public-compatibility-manifest-check.js --refresh-manifest && node scripts/ci/public-compatibility-manifest-check.js --write-review",
     "docs:prep:closeout": "node scripts/docs/generate-release-gate-evidence.js",
     "guard:tracked-artifacts": "bash scripts/lint/tracked_artifact_guard.sh"
