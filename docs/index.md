@@ -14,7 +14,7 @@ the latest immutable GitHub Release for the exact current version.
 - Evaluating production use: [Production Readiness](production-readiness.md), [Architecture capability claims](architecture-capability.md), [2026-07-13 independent audit disposition](production-readiness-audit-2026-07-13.md), [Feature support matrix](feature-support-matrix.md), [Semantic confidence summary](semantic-confidence-summary.md)
 - Portable-first application path: [Profiles](profiles.md), [Portable near-native guidance](portable-near-native-guidance.md), [Examples matrix](examples-matrix.md)
 - Metal-first path: [Metal profile](metal-profile.md) for current contract policy, [Metal haxified Rust roadmap](metal-haxified-rust-roadmap.md) for compiler/API direction, [Metal systems facades roadmap](metal-systems-facades-roadmap.md) for Rust-native file/process/socket/DB handle work, [Portable near-native guidance](portable-near-native-guidance.md), [Examples matrix](examples-matrix.md)
-- Release / operations path: [Production Readiness](production-readiness.md), [Semver and release posture](semver-release-posture.md), [Weekly CI Evidence](weekly-ci-evidence.md)
+- Release / operations path: [Production Readiness](production-readiness.md), [Semver and release posture](semver-release-posture.md), [CI supply-chain security](ci-supply-chain-security.md), [Weekly CI Evidence](weekly-ci-evidence.md)
 - Need a fast local rebuild loop: [Dev Watcher](dev-watcher.md)
 - Building async Rust-first apps: [Async/Await guide](async-await.md)
 - Need the exact async contract: [Async Contract](async-contract.md)
@@ -111,6 +111,7 @@ the latest immutable GitHub Release for the exact current version.
 ## Release and governance
 
 - [Release](release.md): semantic-release flow and release artifacts.
+- [CI supply-chain security](ci-supply-chain-security.md): exact action commits, downloaded-tool checksums, tests, and a reusable adoption procedure.
 - [Semver and release posture](semver-release-posture.md): current posture, graduation criteria, and packaging truth.
 - [Release and SemVer reference architecture](release-reference-architecture.md): reusable manifest, generation, lifecycle-verification, and adoption invariants for sibling repositories.
 - [Structured release manifest](../release-manifest.json): machine-readable initial-development and per-major stable-approval policy.

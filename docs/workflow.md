@@ -144,11 +144,15 @@ Before pushing to `main`, run the closest local equivalent of CI:
 
 - `bash scripts/ci/local.sh`
 - `bash scripts/ci/perf-hxrt-overhead.sh` (already included by `scripts/ci/local.sh`)
+- `npm run guard:ci-supply-chain` after a workflow action or downloaded CI tool changes
 
 The GitHub push/PR workflow shards the expensive harness work into parallel jobs for speed, then
 keeps `Snapshots + Examples` as an aggregate required check. Local runs stay intentionally boring:
 `npm run test:all` is still the full harness, and `HARNESS_STAGES=... bash scripts/ci/harness.sh`
 is only for focused shard debugging.
+
+See [CI Supply-Chain Security](ci-supply-chain-security.md) for action pins, downloaded-tool
+checksums, and the required update procedure.
 
 ## HXRT overhead tracking
 

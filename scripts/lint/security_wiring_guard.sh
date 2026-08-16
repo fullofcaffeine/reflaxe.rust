@@ -44,7 +44,9 @@ ensure_not_has() {
 
 ensure_has "scripts/lint/local_path_guard_staged.sh" "$PRE_COMMIT_FILE" "staged local-path guard wiring"
 ensure_has "run-gitleaks.sh\" --staged" "$PRE_COMMIT_FILE" "shared staged gitleaks wiring"
-ensure_has "bash scripts/security/run-gitleaks.sh" "$CI_FILE" "shared CI gitleaks wiring"
+ensure_has "scripts/ci/ci-supply-chain-policy.js --run-gitleaks" "$CI_FILE" "combined policy validation and verified CI gitleaks scan"
 ensure_not_has "gitleaks detect --source . --config .gitleaks.toml --redact --log-opts=\"--all\"" "$CI_FILE" "inline CI gitleaks logic"
+
+node scripts/ci/ci-supply-chain-policy.js
 
 echo "[guard:security-wiring] OK"

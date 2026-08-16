@@ -28,6 +28,10 @@ publish ZIP + checksum and verify hosted SHA-256
 The tag identifies the exact commit that passed CI. There is no generated release commit, no
 release-time changelog commit, and no tracked patch-version synchronization step.
 
+The workflows also use exact commits for external GitHub Actions. Downloaded release tools must
+match an approved SHA-256 value before execution. See [CI Supply-Chain Security](ci-supply-chain-security.md)
+for the policy, update procedure, and reusable adoption checklist.
+
 ## Trigger And Authority
 
 The release job is the final job in `.github/workflows/ci.yml` and runs only for a push to `main`.
@@ -40,9 +44,17 @@ publication. The exception also requires the exact unused dependency paths, reje
 findings, and expires on 2026-09-30 so an available upstream npm fix replaces it instead of silently
 turning into permanent policy.
 
-Normal publication has no `workflow_dispatch` entry point. Manual operation is isolated in
-`.github/workflows/release-repair.yml`, which accepts only an existing `vMAJOR.MINOR.PATCH` tag and
-cannot derive, create, move, or delete a version tag.
+Normal publication has no `workflow_dispatch` entry point. Repair uses the `release-repair`
+`repository_dispatch` event in `.github/workflows/release-repair.yml`. GitHub loads that event's
+workflow definition from the default branch, so a selected branch cannot replace the reviewed
+write-capable workflow. The event accepts only an existing `vMAJOR.MINOR.PATCH` tag and cannot
+derive, create, move, or delete a version tag.
+
+```bash
+gh api repos/OWNER/REPOSITORY/dispatches --method POST --input - <<'JSON'
+{"event_type":"release-repair","client_payload":{"tag":"v0.82.0"}}
+JSON
+```
 
 ## Version Policy
 
