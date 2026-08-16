@@ -27,7 +27,6 @@ import hashlib
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,11 +39,14 @@ FIXTURE = ROOT / "test" / "runtime_e2e" / "portable_sys_failures"
 EXPECTED_MAIN_SHA256 = "b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e"
 
 
-def run_checked(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
+def run_checked(
+    command: list[str], *, cwd: Path, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     completed = subprocess.run(command, cwd=cwd, env=env, text=True, capture_output=True)
     if completed.returncode != 0:
         output = "\n".join(part for part in (completed.stdout, completed.stderr) if part)
         raise AssertionError(f"command failed ({completed.returncode}): {' '.join(command)}\n{output}")
+    return completed
 
 
 def assert_process(label: str, completed: subprocess.CompletedProcess[bytes], expected: str, stream: str) -> None:
@@ -118,8 +120,43 @@ def prepare_fixture_source(temp_root: Path) -> Path:
     isolated_source = temp_root / "fixture-source"
     isolated_source.mkdir()
     isolated_path = isolated_source / "Main.hx"
-    shutil.copyfile(fixture_path, isolated_path)
+    isolated_path.write_bytes(fixture_bytes)
     return isolated_source
+
+
+def assert_compiler_source_origins(haxe_result: subprocess.CompletedProcess[str], expected_main: Path) -> None:
+    """Require the real Haxe compiler to report the validated root module and target Sys override.
+
+    Why
+    ---
+    A library can add a classpath after the fixture path. Argument inspection alone cannot prove
+    which root-package `Main` or target `Sys` module the compiler selected.
+
+    What
+    ----
+    The verbose compiler transcript must name exactly the copied `Main.hx` and the Rust std override.
+
+    How
+    ---
+    Haxe reports each parsed module as an absolute path. Real-path normalization removes harmless
+    path spelling differences before exact source-origin comparison.
+    """
+    compiler_output = "\n".join(part for part in (haxe_result.stdout, haxe_result.stderr) if part)
+    parsed_sources = [
+        Path(match.group(1)).resolve()
+        for match in re.finditer(r"^Parsed (.+)$", compiler_output, flags=re.MULTILINE)
+    ]
+    expected_main = expected_main.resolve()
+    main_sources = [path for path in parsed_sources if path.name == "Main.hx"]
+    if main_sources != [expected_main]:
+        raise AssertionError(
+            "portable Sys compiler selected an unexpected Main.hx: "
+            f"expected={[str(expected_main)]!r} actual={[str(path) for path in main_sources]!r}"
+        )
+
+    expected_sys = (ROOT / "std" / "rust" / "_std" / "Sys.hx").resolve()
+    if expected_sys not in parsed_sources:
+        raise AssertionError(f"portable Sys compiler did not select the Rust std override: {expected_sys}")
 
 
 def main() -> int:
@@ -140,8 +177,7 @@ def main() -> int:
         target = temp_root / "target"
         fixture_source = prepare_fixture_source(temp_root)
         haxe_command = project_haxe_command(ROOT, [
-            "-cp",
-            str(fixture_source),
+            "-v",
             "-lib",
             "reflaxe.rust",
             "-D",
@@ -154,10 +190,13 @@ def main() -> int:
             "rust_crate=portable_sys_failure_contract",
             "-D",
             f"rust_output={generated}",
+            "-cp",
+            str(fixture_source),
             "-main",
             "Main",
         ])
-        run_checked(haxe_command, cwd=ROOT)
+        haxe_result = run_checked(haxe_command, cwd=ROOT)
+        assert_compiler_source_origins(haxe_result, fixture_source / "Main.hx")
 
         cargo_env = os.environ.copy()
         cargo_env["CARGO_TARGET_DIR"] = str(target)

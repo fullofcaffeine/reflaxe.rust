@@ -164,9 +164,16 @@ const assertPortableSysHermeticSource = (contract, fixtureSource) => {
   requireMatch(contract, /expected_entries\s*=\s*\{"Main\.hx", "compile\.hxml"\}/, message)
   requireMatch(contract, /if fixture_entries != expected_entries:[\s\S]*raise AssertionError/, message)
   requireMatch(contract, /hashlib\.sha256\(fixture_bytes\)\.hexdigest\(\)/, message)
-  requireMatch(contract, /shutil\.copyfile\(fixture_path, isolated_path\)/, message)
+  requireMatch(contract, /isolated_path\.write_bytes\(fixture_bytes\)/, message)
   requireMatch(contract, /fixture_source\s*=\s*prepare_fixture_source\(temp_root\)/, message)
-  requireMatch(contract, /["']-cp["'],\s*str\(fixture_source\)/, message)
+  requireMatch(
+    contract,
+    /["']-lib["'],\s*["']reflaxe\.rust["'][\s\S]*["']-cp["'],\s*str\(fixture_source\),\s*["']-main["'],\s*["']Main["']/,
+    message
+  )
+  requireMatch(contract, /["']-v["'][\s\S]*assert_compiler_source_origins\(haxe_result, fixture_source \/ ["']Main\.hx["']\)/, message)
+  requireMatch(contract, /main_sources\s*=\s*\[path for path in parsed_sources if path\.name == ["']Main\.hx["']\]/, message)
+  requireMatch(contract, /expected_sys\s*=\s*\(ROOT \/ ["']std["'] \/ ["']rust["'] \/ ["']_std["'] \/ ["']Sys\.hx["']\)\.resolve\(\)/, message)
   assert(!/import\.hx|ForgedSys\.hx/.test(contract), message)
 }
 
@@ -429,6 +436,33 @@ const main = () => {
     () => assertPortableSysHermeticSource(fixtureClasspathEscape, portableSysFixtureSource),
     /portable Sys runner/,
     'portable Sys evidence must compile the isolated source directory'
+  )
+  const libraryPrecedenceEscape = replaceUnique(
+    replaceUnique(
+      portableSysContract,
+      '            "-lib",\n            "reflaxe.rust",\n',
+      '            "-cp",\n            str(fixture_source),\n            "-lib",\n            "reflaxe.rust",\n',
+      mutationMessage
+    ),
+    '            "-cp",\n            str(fixture_source),\n            "-main",\n',
+    '            "-main",\n',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysHermeticSource(libraryPrecedenceEscape, portableSysFixtureSource),
+    /portable Sys runner/,
+    'portable Sys evidence must keep its isolated classpath after every library expansion'
+  )
+  const removedOriginObserver = replaceUnique(
+    portableSysContract,
+    '        assert_compiler_source_origins(haxe_result, fixture_source / "Main.hx")\n',
+    '',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysHermeticSource(removedOriginObserver, portableSysFixtureSource),
+    /portable Sys runner/,
+    'portable Sys evidence must observe the compiler-selected Main and Sys source files'
   )
   assert.throws(
     () => assertPortableIoClassification(broadenedClassifier),
