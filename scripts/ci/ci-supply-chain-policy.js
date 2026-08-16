@@ -131,6 +131,30 @@ function sha256Buffer(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex')
 }
 
+function runGitleaksDetectorCanary(executable, configPath, temporaryRoot, baseEnv) {
+  const canaryRoot = fs.mkdtempSync(path.join(temporaryRoot, 'haxe-rust-gitleaks-canary.'))
+  try {
+    const githubToken = ['ghp_', 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'].join('')
+    fs.writeFileSync(path.join(canaryRoot, 'known-secret.txt'), `token=${githubToken}\n`, { mode: 0o600 })
+    const result = spawnSync(executable, [
+      'detect', '--no-git', '--source', canaryRoot, '--config', configPath,
+      '--redact', '--no-banner', '--exit-code', '73'
+    ], {
+      cwd: canaryRoot,
+      env: baseEnv,
+      stdio: 'ignore'
+    })
+    if (result.error) throw result.error
+    if (result.status !== 73) {
+      fail(`pinned Gitleaks detector canary returned ${result.status == null ? 'no status' : result.status}; expected secret-detection exit 73`)
+      return false
+    }
+    return true
+  } finally {
+    fs.rmSync(canaryRoot, { recursive: true, force: true })
+  }
+}
+
 function parseWorkflow(content, relative) {
   const document = YAML.parseDocument(content, {
     merge: false,
@@ -382,6 +406,8 @@ function main() {
     const installDir = fs.mkdtempSync(path.join(temporaryRoot, 'haxe-rust-gitleaks-bin.'))
     try {
       const baseEnv = { HOME: temporaryRoot, LANG: 'C', PATH: '/usr/bin:/bin', RUNNER_TEMP: temporaryRoot }
+      const configPath = path.join(installDir, '.gitleaks.toml')
+      fs.writeFileSync(configPath, protectedBuffers['.gitleaks.toml'], { flag: 'wx', mode: 0o600 })
       const install = spawnSync('/usr/bin/bash', ['-s', '--', '--install-dir', installDir], {
         cwd: root,
         env: {
@@ -397,9 +423,12 @@ function main() {
       if (install.error) throw install.error
       if (install.status !== 0) process.exitCode = install.status || 1
       if (!process.exitCode) {
+        runGitleaksDetectorCanary(path.join(installDir, 'gitleaks'), configPath, temporaryRoot, baseEnv)
+      }
+      if (!process.exitCode) {
         const scan = spawnSync('/usr/bin/bash', ['-s'], {
           cwd: root,
-          env: { ...baseEnv, PATH: `${installDir}:/usr/bin:/bin` },
+          env: { ...baseEnv, PATH: `${installDir}:/usr/bin:/bin`, GITLEAKS_CONFIG_PATH: configPath },
           input: protectedBuffers['scripts/security/run-gitleaks.sh'],
           stdio: ['pipe', 'inherit', 'inherit']
         })

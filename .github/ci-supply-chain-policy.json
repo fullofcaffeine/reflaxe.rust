@@ -93,10 +93,11 @@
     },
     "executionSha256": "91c68464071f5e8a3fd563c5f7a346fba59b5baec6e0bb5f108dda365cadd893",
     "protectedFiles": {
-      "scripts/ci/ci-supply-chain-policy.js": "b4c9114e8c0e9db4cb2f7a46b69ea02c50fd505b1392fc365e365b7a7f447904",
+      ".gitleaks.toml": "b87d2224c02cdba3ee8c948f082f78dde9905753bfa9467cf801cc7983adef82",
+      "scripts/ci/ci-supply-chain-policy.js": "21ac19323fdd584f93bb0357bf84278ce3794cc76f3bd1ec69909d3cd7c51921",
       "scripts/security/install-and-run-gitleaks.sh": "30ae2f7765a3405497e443bba36e93e962762d1aad922771fabc95d1a58bd19c",
       "scripts/security/install-gitleaks.sh": "c335ffa0ea2febc3c69c5c0b3b09fa98adbf7997ae9a5f89e9729fc0dfe50ea4",
-      "scripts/security/run-gitleaks.sh": "aeb4ac0c53e16f15e1e8449e9c7ce75ba5aa5b4ddb40bbf2c6ee6a59580766b6"
+      "scripts/security/run-gitleaks.sh": "5de1c6f938b9354bda3abaaa8c78b2752015fcb40201f33a934f555e7bc90608"
     }
   },
   "writeJobs": {

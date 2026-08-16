@@ -4,8 +4,23 @@
 
 title = "reflaxe.rust gitleaks config"
 
+[extend]
+useDefault = true
+
 [allowlist]
-# description = "..."
-# regexes = [
-#   '''...''',
-# ]
+description = "Reviewed generated evidence and test-input exclusions"
+regexTarget = "match"
+paths = [
+  # These fixtures intentionally embed disposable private keys to test local TLS loading and SNI.
+  '''^test/snapshot/sys_ssl_sni/(?:Main\.hx|intended/src/main\.rs)$''',
+]
+regexes = [
+  # Beads performance evidence records a SHA-256 digest after this exact non-secret label.
+  '''API digest sha256:[0-9a-f]{64}''',
+  # Cargo vendor manifests bind these exact source-file names to SHA-256 checksums.
+  '''(?:keyctl\.rs|elf_uapi\.rs|keyed_event\.rs|to_tokens\.rs|token\.css|token\.rs|test_token_trees\.rs)":"[0-9a-f]{64}"''',
+  # Generated Linux and Windows bindings expose enum maxima/directions, not credentials.
+  '''NL80211_KEY_MAX: nl80211_key_attributes''',
+  '''dot11_key_direction_(?:both|inbound|outbound): DOT11_KEY_DIRECTION''',
+  '''XCN_NCRYPT_UI_(?:APPCONTAINER_ACCESS_MEDIUM|PROTECT_KEY)_FLAG: X509PrivateKeyProtection''',
+]

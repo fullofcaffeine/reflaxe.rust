@@ -9,10 +9,56 @@ const YAML = require('yaml')
 const root = path.resolve(__dirname, '..', '..')
 const guard = path.join(root, 'scripts', 'ci', 'ci-supply-chain-policy.js')
 const guardSource = fs.readFileSync(guard, 'utf8')
+const repositoryPolicy = JSON.parse(fs.readFileSync(path.join(root, '.github', 'ci-supply-chain-policy.json'), 'utf8'))
+const gitleaksConfigSource = fs.readFileSync(path.join(root, '.gitleaks.toml'), 'utf8')
 
 assert.match(guardSource, /input: protectedBuffers\['scripts\/security\/install-gitleaks\.sh'\]/, 'installer execution must consume the verified in-memory bytes')
 assert.match(guardSource, /input: protectedBuffers\['scripts\/security\/run-gitleaks\.sh'\]/, 'scanner execution must consume the verified in-memory bytes')
+assert.match(repositoryPolicy.gitleaksWiring.protectedFiles['.gitleaks.toml'] || '', /^[0-9a-f]{64}$/, 'the Gitleaks rules must be part of the protected scan closure')
+assert.match(guardSource, /protectedBuffers\['\.gitleaks\.toml'\]/, 'protected CI must consume the verified Gitleaks rules')
+assert.match(guardSource, /GITLEAKS_CONFIG_PATH:/, 'protected CI must direct the scanner to the retained Gitleaks rules')
+assert.match(gitleaksConfigSource, /\[extend\]\s+useDefault\s*=\s*true/, 'the reviewed config must enable the pinned scanner default rules')
+assert.match(guardSource, /runGitleaksDetectorCanary/, 'protected CI must prove that the pinned scanner and reviewed config detect a known secret')
 assert(!guardSource.includes("path.join(root, 'scripts/security/install-and-run-gitleaks.sh')"), 'the protected runtime must not reopen the wrapper pathname')
+
+const scannerFixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-gitleaks-config-'))
+const scannerBin = path.join(scannerFixtureRoot, 'bin')
+const scannerConfig = path.join(scannerFixtureRoot, 'approved.toml')
+const scannerCapture = path.join(scannerFixtureRoot, 'arguments.txt')
+fs.mkdirSync(scannerBin)
+fs.writeFileSync(scannerConfig, '[allowlist]\npaths = []\n')
+fs.writeFileSync(path.join(scannerBin, 'gitleaks'), `#!/bin/sh
+if [ "\${1:-}" = "--help" ]; then
+  printf 'detect\\n'
+else
+  printf '%s\\n' "$@" > "$GITLEAKS_CAPTURE"
+fi
+`)
+fs.chmodSync(path.join(scannerBin, 'gitleaks'), 0o755)
+const scannerResult = spawnSync('/bin/bash', [path.join(root, 'scripts', 'security', 'run-gitleaks.sh')], {
+  cwd: root,
+  encoding: 'utf8',
+  env: {
+    ...process.env,
+    PATH: `${scannerBin}:${process.env.PATH}`,
+    GITLEAKS_CAPTURE: scannerCapture,
+    GITLEAKS_CONFIG_PATH: scannerConfig
+  }
+})
+assert.equal(scannerResult.status, 0, scannerResult.stderr)
+assert.match(fs.readFileSync(scannerCapture, 'utf8'), new RegExp(`--config\\n${scannerConfig.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`))
+const missingScannerConfigResult = spawnSync('/bin/bash', [path.join(root, 'scripts', 'security', 'run-gitleaks.sh')], {
+  cwd: root,
+  encoding: 'utf8',
+  env: {
+    ...process.env,
+    PATH: `${scannerBin}:${process.env.PATH}`,
+    GITLEAKS_CAPTURE: scannerCapture,
+    GITLEAKS_CONFIG_PATH: path.join(scannerFixtureRoot, 'missing.toml')
+  }
+})
+assert.notEqual(missingScannerConfigResult.status, 0)
+assert.match(missingScannerConfigResult.stderr, /approved config does not exist/)
 
 function runGuard(targetRoot) {
   return spawnSync(process.execPath, [guard, '--root', targetRoot], {
@@ -31,9 +77,15 @@ function fixture(workflow, policy, fileName = 'ci.yml') {
   if (wiring) {
     const protectedRelative = 'scripts/security/protected.sh'
     const protectedBytes = 'protected\n'
+    const configRelative = '.gitleaks.toml'
+    const configBytes = '[allowlist]\npaths = []\n'
     fs.mkdirSync(path.join(fixtureRoot, 'scripts', 'security'), { recursive: true })
     fs.writeFileSync(path.join(fixtureRoot, protectedRelative), protectedBytes)
-    wiring.protectedFiles = { [protectedRelative]: crypto.createHash('sha256').update(protectedBytes).digest('hex') }
+    fs.writeFileSync(path.join(fixtureRoot, configRelative), configBytes)
+    wiring.protectedFiles = {
+      [configRelative]: crypto.createHash('sha256').update(configBytes).digest('hex'),
+      [protectedRelative]: crypto.createHash('sha256').update(protectedBytes).digest('hex')
+    }
     try {
       const parsed = YAML.parse(workflow)
       const job = parsed.jobs && parsed.jobs[wiring.job]
@@ -393,5 +445,11 @@ fs.appendFileSync(path.join(changedProtectedFileRoot, 'scripts', 'security', 'pr
 const changedProtectedFileResult = runGuard(changedProtectedFileRoot)
 assert.notEqual(changedProtectedFileResult.status, 0)
 assert.match(changedProtectedFileResult.stderr, /does not match its protected Gitleaks SHA-256/)
+
+const changedGitleaksConfigRoot = fixture(approvedSecurityWorkflow, wiringPolicy)
+fs.appendFileSync(path.join(changedGitleaksConfigRoot, '.gitleaks.toml'), '# weakened after review\n')
+const changedGitleaksConfigResult = runGuard(changedGitleaksConfigRoot)
+assert.notEqual(changedGitleaksConfigResult.status, 0)
+assert.match(changedGitleaksConfigResult.stderr, /\.gitleaks\.toml does not match its protected Gitleaks SHA-256/)
 
 console.log('[ci-supply-chain-policy-test] OK')
