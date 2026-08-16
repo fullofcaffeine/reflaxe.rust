@@ -92,6 +92,23 @@ const maskHaxeTrivia = source => {
   return masked.join('')
 }
 
+const haxeMainClassSource = (source, message) => {
+  const masked = maskHaxeTrivia(source)
+  assert(!/#(?:if|elseif|else|end)\b/.test(masked), message)
+  const declarations = Array.from(masked.matchAll(/\bclass\s+Main\b/g))
+  assert.strictEqual(declarations.length, 1, message)
+  const classStart = declarations[0].index
+  const bodyStart = masked.indexOf('{', classStart + declarations[0][0].length)
+  assert.notStrictEqual(bodyStart, -1, message)
+  let depth = 0
+  for (let index = bodyStart; index < masked.length; index += 1) {
+    if (masked[index] === '{') depth += 1
+    if (masked[index] === '}') depth -= 1
+    if (depth === 0) return source.slice(classStart, index + 1)
+  }
+  assert.fail(message)
+}
+
 const haxeFunctionSource = (source, name, message) => {
   const masked = maskHaxeTrivia(source)
   assert(!/#(?:if|elseif|else|end)\b/.test(masked), message)
@@ -114,19 +131,20 @@ const haxeFunctionSource = (source, name, message) => {
 
 const assertPortableIoClassification = source => {
   const message = 'portable stream evidence must accept only Error.Custom and route both Error catches through its classifier'
-  const classifier = haxeFunctionSource(source, 'classifyIo', message)
+  const mainClass = haxeMainClassSource(source, message)
+  const classifier = haxeFunctionSource(mainClass, 'classifyIo', message)
   requireMatch(
     classifier,
     /^static function classifyIo\(error:Error\):String\s*\{\s*return switch \(error\)\s*\{\s*case Custom\(_\):\s*["']io_custom["'];\s*case _:\s*["']wrong_io_error["'];\s*\}\s*\}$/,
     message
   )
-  const catchIo = haxeFunctionSource(source, 'catchIo', message)
+  const catchIo = haxeFunctionSource(mainClass, 'catchIo', message)
   requireMatch(
     catchIo,
     /^static function catchIo\(operation:Void->Void\):String\s*\{\s*try\s*\{\s*operation\(\);\s*return ["']not_caught["'];\s*\}\s*catch \(error:Error\)\s*\{\s*return classifyIo\(error\);\s*\}\s*catch \(_:Dynamic\)\s*\{\s*return ["']wrong_error["'];\s*\}\s*\}$/,
     message
   )
-  const stdinRead = haxeFunctionSource(source, 'stdinRead', message)
+  const stdinRead = haxeFunctionSource(mainClass, 'stdinRead', message)
   requireMatch(
     stdinRead,
     /^static function stdinRead\(label:String\):Void\s*\{\s*var stdin = Sys\.stdin\(\);\s*var outcome = ["']byte["'];\s*try\s*\{\s*stdin\.readByte\(\);\s*\}\s*catch \(_:Eof\)\s*\{\s*outcome = ["']eof["'];\s*\}\s*catch \(error:Error\)\s*\{\s*outcome = classifyIo\(error\);\s*\}\s*catch \(_:Dynamic\)\s*\{\s*outcome = ["']wrong_error["'];\s*\}\s*printOutcome\(Sys\.stdout\(\), label, outcome\);\s*\}$/,
@@ -343,6 +361,34 @@ static function classifyIo(error:Error):String {
     'static function',
     'static public function',
     mutationMessage
+  )
+  const fieldClassifier = `static var classifyIo:Error->String = (error:Error) -> {
+		return switch (error) {
+			case OutsideBounds: 'io_custom';
+			case Custom(_): 'io_custom';
+			case _: 'wrong_io_error';
+		}
+	}`
+  const otherClassClassifierDecoy = replaceUnique(
+    portableSysFixtureSource,
+    correctClassifier,
+    fieldClassifier,
+    mutationMessage
+  ) + `
+
+class PortableIoClassifierDecoy {
+	static function classifyIo(error:Error):String {
+		return switch (error) {
+			case Custom(_): "io_custom";
+			case _: "wrong_io_error";
+		}
+	}
+}
+`
+  assert.throws(
+    () => assertPortableIoClassification(otherClassClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must reject a classifier decoy from another top-level class'
   )
   const conditionalClassifierDecoy = replaceUnique(
     portableSysFixtureSource,
