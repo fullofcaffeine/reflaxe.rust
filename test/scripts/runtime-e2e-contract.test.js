@@ -38,8 +38,16 @@ const haxeFunctionSource = (source, signature, message) => {
   assert.fail(message)
 }
 
+const requireSingleHaxeFunction = (source, name, message) => {
+  const declarations = source.match(new RegExp(`\\bfunction\\s+${name}\\s*\\(`, 'g')) || []
+  assert.strictEqual(declarations.length, 1, message)
+}
+
 const assertPortableIoClassification = source => {
   const message = 'portable stream evidence must accept only Error.Custom and route both Error catches through its classifier'
+  requireSingleHaxeFunction(source, 'classifyIo', message)
+  requireSingleHaxeFunction(source, 'catchIo', message)
+  requireSingleHaxeFunction(source, 'stdinRead', message)
   const classifier = haxeFunctionSource(source, 'static function classifyIo(error:Error):String', message)
   requireMatch(
     classifier,
@@ -49,13 +57,13 @@ const assertPortableIoClassification = source => {
   const catchIo = haxeFunctionSource(source, 'static function catchIo(operation:Void->Void):String', message)
   requireMatch(
     catchIo,
-    /catch \(error:Error\)\s*\{\s*return classifyIo\(error\);\s*\}/,
+    /^static function catchIo\(operation:Void->Void\):String\s*\{\s*try\s*\{\s*operation\(\);\s*return ["']not_caught["'];\s*\}\s*catch \(error:Error\)\s*\{\s*return classifyIo\(error\);\s*\}\s*catch \(_:Dynamic\)\s*\{\s*return ["']wrong_error["'];\s*\}\s*\}$/,
     message
   )
   const stdinRead = haxeFunctionSource(source, 'static function stdinRead(label:String):Void', message)
   requireMatch(
     stdinRead,
-    /catch \(_:Eof\)\s*\{\s*outcome = ["']eof["'];\s*\}\s*catch \(error:Error\)\s*\{\s*outcome = classifyIo\(error\);\s*\}/,
+    /^static function stdinRead\(label:String\):Void\s*\{\s*var stdin = Sys\.stdin\(\);\s*var outcome = ["']byte["'];\s*try\s*\{\s*stdin\.readByte\(\);\s*\}\s*catch \(_:Eof\)\s*\{\s*outcome = ["']eof["'];\s*\}\s*catch \(error:Error\)\s*\{\s*outcome = classifyIo\(error\);\s*\}\s*catch \(_:Dynamic\)\s*\{\s*outcome = ["']wrong_error["'];\s*\}\s*printOutcome\(Sys\.stdout\(\), label, outcome\);\s*\}$/,
     message
   )
 }
@@ -208,6 +216,45 @@ const main = () => {
     ),
     /portable stream evidence/,
     'portable stream evidence must reject an invalid-stdin Error catch that assigns the accepted marker directly'
+  )
+  const classifierDecoy = `/*
+static function classifyIo(error:Error):String {
+  return switch (error) {
+    case Custom(_): "io_custom";
+    case _: "wrong_io_error";
+  }
+}
+*/
+`
+  assert.throws(
+    () => assertPortableIoClassification(
+      classifierDecoy + portableSysFixtureSource.replace(
+        'case Custom(_): "io_custom";',
+        'case OutsideBounds: "io_custom";\n\t\t\tcase Custom(_): "io_custom";'
+      )
+    ),
+    /portable stream evidence/,
+    'portable stream evidence must reject a correct commented classifier before a broadened compiled classifier'
+  )
+  assert.throws(
+    () => assertPortableIoClassification(
+      portableSysFixtureSource.replace(
+        'return classifyIo(error);',
+        '/* catch (error:Error) { return classifyIo(error); } */\n\t\t\treturn "io_custom";'
+      )
+    ),
+    /portable stream evidence/,
+    'portable stream evidence must reject a correct commented catch before a broad compiled catch'
+  )
+  assert.throws(
+    () => assertPortableIoClassification(
+      portableSysFixtureSource.replace(
+        'outcome = classifyIo(error);',
+        '/* catch (_:Eof) { outcome = "eof"; } catch (error:Error) { outcome = classifyIo(error); } */\n\t\t\toutcome = "io_custom";'
+      )
+    ),
+    /portable stream evidence/,
+    'portable stream evidence must reject a correct commented stdin catch pair before a broad compiled catch'
   )
   const pythonTools = fs.readFileSync(pythonToolCommands, 'utf8')
   requireMatch(pythonTools, /haxeshim\.js/, 'the shared Python tool contract must own the Lix Haxe shim path')
