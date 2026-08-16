@@ -34,7 +34,7 @@ const replaceUnique = (source, target, replacement, message) => {
 }
 
 const maskHaxeTrivia = source => {
-  const masked = Array.from(source)
+  const masked = source.split('')
   let state = 'code'
   let quote = ''
   let blockDepth = 0
@@ -45,7 +45,9 @@ const maskHaxeTrivia = source => {
     const current = source[index]
     const next = source[index + 1]
     if (state === 'code') {
-      if (current === '/' && next === '/') {
+      if (current === '~' && next === '/') {
+        assert.fail('portable stream evidence fixture must not use Haxe EReg literals')
+      } else if (current === '/' && next === '/') {
         hide(index)
         hide(index + 1)
         index += 1
@@ -92,11 +94,14 @@ const maskHaxeTrivia = source => {
 
 const haxeFunctionSource = (source, name, message) => {
   const masked = maskHaxeTrivia(source)
-  const declaration = new RegExp(`\\bstatic\\s+function\\s+${name}\\s*\\(`, 'g')
+  assert(!/(?:^|\n)[ \t]*#(?:if|elseif|else|end)\b/.test(masked), message)
+  const declaration = new RegExp(`\\bfunction\\s+${name}\\s*\\(`, 'g')
   const declarations = Array.from(masked.matchAll(declaration))
   assert.strictEqual(declarations.length, 1, message)
-  const start = declarations[0].index
-  const bodyStart = masked.indexOf('{', start + declarations[0][0].length)
+  const functionStart = declarations[0].index
+  let start = masked.lastIndexOf('\n', functionStart) + 1
+  while (start < functionStart && /\s/.test(masked[start])) start += 1
+  const bodyStart = masked.indexOf('{', functionStart + declarations[0][0].length)
   assert.notStrictEqual(bodyStart, -1, message)
   let depth = 0
   for (let index = bodyStart; index < masked.length; index += 1) {
@@ -254,6 +259,13 @@ const main = () => {
     'missing-command evidence must receive a guaranteed-missing path from the checker'
   )
   const mutationMessage = 'portable stream source mutations must change one unique operative fixture fragment'
+  const unicodeCommentFixture = replaceUnique(
+    portableSysFixtureSource,
+    'class Main {',
+    'class Main {\n\t// UTF-16 offset check: 😀 { }',
+    mutationMessage
+  )
+  assertPortableIoClassification(unicodeCommentFixture)
   const broadenedClassifier = replaceUnique(
     portableSysFixtureSource,
     'case Custom(_): "io_custom";',
@@ -324,6 +336,35 @@ static function classifyIo(error:Error):String {
     () => assertPortableIoClassification(classifierStringDecoy + stringTriviaClassifier),
     /portable stream evidence/,
     'portable stream evidence must reject a string decoy before a broadened declaration with comment trivia'
+  )
+  const correctClassifier = haxeFunctionSource(portableSysFixtureSource, 'classifyIo', mutationMessage)
+  const modifierBroadenedClassifier = replaceUnique(
+    haxeFunctionSource(broadenedClassifier, 'classifyIo', mutationMessage),
+    'static function',
+    'static public function',
+    mutationMessage
+  )
+  const conditionalClassifierDecoy = replaceUnique(
+    portableSysFixtureSource,
+    correctClassifier,
+    `#if oracle_inactive_decoy\n${correctClassifier}\n#end\n\n${modifierBroadenedClassifier}`,
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(conditionalClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must reject an inactive classifier decoy before a modifier-bearing compiled classifier'
+  )
+  const eregClassifierDecoy = replaceUnique(
+    portableSysFixtureSource,
+    correctClassifier,
+    `static var classifierPattern = ~/${correctClassifier.replace(/\r?\n/g, ' ')}/;\n\n${modifierBroadenedClassifier}`,
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(eregClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must reject an EReg classifier decoy before a modifier-bearing compiled classifier'
   )
   const commentedSharedCatch = replaceUnique(
     portableSysFixtureSource,
