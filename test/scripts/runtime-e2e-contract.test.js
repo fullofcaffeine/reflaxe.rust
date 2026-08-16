@@ -65,7 +65,7 @@ const maskHaxeTrivia = source => {
       }
     } else if (state === 'line-comment') {
       hide(index)
-      if (current === '\n') state = 'code'
+      if (current === '\n' || current === '\r') state = 'code'
     } else if (state === 'block-comment') {
       hide(index)
       if (current === '/' && next === '*') {
@@ -95,6 +95,7 @@ const maskHaxeTrivia = source => {
 const haxeMainClassSource = (source, message) => {
   const masked = maskHaxeTrivia(source)
   assert(!/#(?:if|elseif|else|end)\b/.test(masked), message)
+  assert(!/\bmacro\b|@:/.test(masked), message)
   const declarations = Array.from(masked.matchAll(/\bclass\s+Main\b/g))
   assert.strictEqual(declarations.length, 1, message)
   const classStart = declarations[0].index
@@ -113,10 +114,17 @@ const haxeFunctionSource = (source, name, message) => {
   const masked = maskHaxeTrivia(source)
   assert(!/#(?:if|elseif|else|end)\b/.test(masked), message)
   const declaration = new RegExp(`\\bfunction\\s+${name}\\s*\\(`, 'g')
-  const declarations = Array.from(masked.matchAll(declaration))
+  const declarations = Array.from(masked.matchAll(declaration)).filter(match => {
+    let depth = 0
+    for (let index = 0; index < match.index; index += 1) {
+      if (masked[index] === '{') depth += 1
+      if (masked[index] === '}') depth -= 1
+    }
+    return depth === 1
+  })
   assert.strictEqual(declarations.length, 1, message)
   const functionStart = declarations[0].index
-  let start = masked.lastIndexOf('\n', functionStart) + 1
+  let start = Math.max(masked.lastIndexOf('\n', functionStart), masked.lastIndexOf('\r', functionStart)) + 1
   while (start < functionStart && /\s/.test(masked[start])) start += 1
   const bodyStart = masked.indexOf('{', functionStart + declarations[0][0].length)
   assert.notStrictEqual(bodyStart, -1, message)
@@ -389,6 +397,71 @@ class PortableIoClassifierDecoy {
     () => assertPortableIoClassification(otherClassClassifierDecoy),
     /portable stream evidence/,
     'portable stream evidence must reject a classifier decoy from another top-level class'
+  )
+  const nestedMacroClassifierDecoy = replaceUnique(
+    replaceUnique(portableSysFixtureSource, correctClassifier, fieldClassifier, mutationMessage),
+    '\tstatic function main():Void {',
+    `\tpublic static macro function unusedClassifierSource():haxe.macro.Expr {
+\t\tvar ignored = macro class PortableIoClassifierDecoy {
+\t\t\tstatic function classifyIo(error:Error):String {
+\t\t\t\treturn switch (error) {
+\t\t\t\t\tcase Custom(_): "io_custom";
+\t\t\t\t\tcase _: "wrong_io_error";
+\t\t\t\t}
+\t\t\t}
+\t\t};
+\t\treturn macro null;
+\t}
+
+\tstatic function main():Void {`,
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(nestedMacroClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must reject nested macro-reified classifier decoys'
+  )
+  const nestedLocalClassifierDecoy = replaceUnique(
+    replaceUnique(portableSysFixtureSource, correctClassifier, fieldClassifier, mutationMessage),
+    '\tstatic function main():Void {',
+    `\tstatic function unusedClassifierSource():Void {
+\t\tfunction classifyIo(error:Error):String {
+\t\t\treturn switch (error) {
+\t\t\t\tcase Custom(_): "io_custom";
+\t\t\t\tcase _: "wrong_io_error";
+\t\t\t}
+\t\t}
+\t}
+
+\tstatic function main():Void {`,
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(nestedLocalClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must reject nested local classifier decoys'
+  )
+  const buildMetadataClassifier = replaceUnique(
+    portableSysFixtureSource,
+    'class Main {',
+    '@:build(RewriteClassifier.build())\nclass Main {',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(buildMetadataClassifier),
+    /portable stream evidence/,
+    'portable stream evidence must reject compiler-transforming metadata'
+  )
+  const crBoundaryClassifierDecoy = replaceUnique(
+    otherClassClassifierDecoy,
+    '\n}\n\n\nclass PortableIoClassifierDecoy {\n',
+    '\n\t// scanner must stop masking at bare CR\r}class PortableIoClassifierDecoy {\n',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(crBoundaryClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must treat bare CR as a Haxe line-comment boundary'
   )
   const conditionalClassifierDecoy = replaceUnique(
     portableSysFixtureSource,
