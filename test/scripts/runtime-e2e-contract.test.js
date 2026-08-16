@@ -24,6 +24,42 @@ const requireMatch = (text, pattern, message) => {
   assert(pattern.test(text), message)
 }
 
+const haxeFunctionSource = (source, signature, message) => {
+  const start = source.indexOf(signature)
+  assert.notStrictEqual(start, -1, message)
+  const bodyStart = source.indexOf('{', start)
+  assert.notStrictEqual(bodyStart, -1, message)
+  let depth = 0
+  for (let index = bodyStart; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1
+    if (source[index] === '}') depth -= 1
+    if (depth === 0) return source.slice(start, index + 1)
+  }
+  assert.fail(message)
+}
+
+const assertPortableIoClassification = source => {
+  const message = 'portable stream evidence must accept only Error.Custom and route both Error catches through its classifier'
+  const classifier = haxeFunctionSource(source, 'static function classifyIo(error:Error):String', message)
+  requireMatch(
+    classifier,
+    /^static function classifyIo\(error:Error\):String\s*\{\s*return switch \(error\)\s*\{\s*case Custom\(_\):\s*["']io_custom["'];\s*case _:\s*["']wrong_io_error["'];\s*\}\s*\}$/,
+    message
+  )
+  const catchIo = haxeFunctionSource(source, 'static function catchIo(operation:Void->Void):String', message)
+  requireMatch(
+    catchIo,
+    /catch \(error:Error\)\s*\{\s*return classifyIo\(error\);\s*\}/,
+    message
+  )
+  const stdinRead = haxeFunctionSource(source, 'static function stdinRead(label:String):Void', message)
+  requireMatch(
+    stdinRead,
+    /catch \(_:Eof\)\s*\{\s*outcome = ["']eof["'];\s*\}\s*catch \(error:Error\)\s*\{\s*outcome = classifyIo\(error\);\s*\}/,
+    message
+  )
+}
+
 const main = () => {
   assert(fs.existsSync(requiredTestsPath), 'profile_storyboard must declare its required generated Rust tests')
 
@@ -148,10 +184,30 @@ const main = () => {
     /missingDirectCommand\(path:String\)[\s\S]*Sys\.command\(path/,
     'missing-command evidence must receive a guaranteed-missing path from the checker'
   )
-  requireMatch(
-    portableSysFixtureSource,
-    /case Custom\(_\):\s*["']io_custom["'][\s\S]*case _:\s*["']wrong_io_error["']/,
-    'portable stream evidence must accept Error.Custom and reject every other haxe.io.Error constructor'
+  assertPortableIoClassification(portableSysFixtureSource)
+  assert.throws(
+    () => assertPortableIoClassification(
+      portableSysFixtureSource.replace(
+        'case Custom(_): "io_custom";',
+        'case OutsideBounds: "io_custom";\n\t\t\tcase Custom(_): "io_custom";'
+      )
+    ),
+    /portable stream evidence/,
+    'portable stream evidence must reject an OutsideBounds arm that impersonates Error.Custom'
+  )
+  assert.throws(
+    () => assertPortableIoClassification(
+      portableSysFixtureSource.replace('return classifyIo(error);', 'return "io_custom";')
+    ),
+    /portable stream evidence/,
+    'portable stream evidence must reject a broad Error catch that returns the accepted marker directly'
+  )
+  assert.throws(
+    () => assertPortableIoClassification(
+      portableSysFixtureSource.replace('outcome = classifyIo(error);', 'outcome = "io_custom";')
+    ),
+    /portable stream evidence/,
+    'portable stream evidence must reject an invalid-stdin Error catch that assigns the accepted marker directly'
   )
   const pythonTools = fs.readFileSync(pythonToolCommands, 'utf8')
   requireMatch(pythonTools, /haxeshim\.js/, 'the shared Python tool contract must own the Lix Haxe shim path')
