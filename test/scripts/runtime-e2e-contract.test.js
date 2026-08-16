@@ -45,7 +45,7 @@ const maskHaxeTrivia = source => {
     const current = source[index]
     const next = source[index + 1]
     if (state === 'code') {
-      if (current === '<' && /[A-Za-z]/.test(next)) {
+      if (current === '<') {
         assert.fail('portable stream evidence fixture must not use Haxe inline markup')
       } else if (current === '~' && next === '/') {
         assert.fail('portable stream evidence fixture must not use Haxe EReg literals')
@@ -82,7 +82,9 @@ const maskHaxeTrivia = source => {
       }
     } else {
       hide(index)
-      if (current === '\\') {
+      if (quote === "'" && current === '$' && next === '{') {
+        assert.fail('portable stream evidence fixture must not use Haxe string interpolation')
+      } else if (current === '\\') {
         hide(index + 1)
         index += 1
       } else if (current === quote) {
@@ -161,6 +163,47 @@ const assertPortableIoClassification = source => {
     /^static function stdinRead\(label:String\):Void\s*\{\s*var stdin = Sys\.stdin\(\);\s*var outcome = ["']byte["'];\s*try\s*\{\s*stdin\.readByte\(\);\s*\}\s*catch \(_:Eof\)\s*\{\s*outcome = ["']eof["'];\s*\}\s*catch \(error:Error\)\s*\{\s*outcome = classifyIo\(error\);\s*\}\s*catch \(_:Dynamic\)\s*\{\s*outcome = ["']wrong_error["'];\s*\}\s*printOutcome\(Sys\.stdout\(\), label, outcome\);\s*\}$/,
     message
   )
+  const observerControls = haxeFunctionSource(mainClass, 'observerControls', message)
+  assert.strictEqual(observerControls, `static function observerControls():Void {
+\t\tvar stdout = Sys.stdout();
+\t\tprintOutcome(stdout, "classifier_custom", classifyIo(Error.Custom("control")));
+\t\tprintOutcome(stdout, "classifier_blocked", classifyIo(Error.Blocked));
+\t\tprintOutcome(stdout, "classifier_overflow", classifyIo(Error.Overflow));
+\t\tprintOutcome(stdout, "classifier_outside_bounds", classifyIo(Error.OutsideBounds));
+\t\tprintOutcome(stdout, "catch_no_throw", catchIo(() -> {}));
+\t\tprintOutcome(stdout, "catch_custom", catchIo(() -> {
+\t\t\tthrow Error.Custom("control");
+\t\t}));
+\t\tprintOutcome(stdout, "catch_outside_bounds", catchIo(() -> {
+\t\t\tthrow Error.OutsideBounds;
+\t\t}));
+\t\tprintOutcome(stdout, "catch_dynamic", catchIo(() -> {
+\t\t\tthrow "control";
+\t\t}));
+\t}`, message)
+  const printOutcome = haxeFunctionSource(mainClass, 'printOutcome', message)
+  assert.strictEqual(printOutcome, `static function printOutcome(out:haxe.io.Output, label:String, outcome:String):Void {
+\t\tout.writeString(label + "=" + outcome + "\\n");
+\t\tout.writeString(label + "_continued=true\\n");
+\t\tout.flush();
+\t}`, message)
+  const mainFunction = haxeFunctionSource(mainClass, 'main', message)
+  assert.strictEqual(mainFunction, `static function main():Void {
+\t\tvar mode = Sys.args()[0];
+\t\tswitch (mode) {
+\t\t\tcase "observer-controls": observerControls();
+\t\t\tcase "broken-stdout-write-bytes": brokenStdoutWriteBytes();
+\t\t\tcase "broken-sys-print": brokenSysPrint();
+\t\t\tcase "broken-stderr-write-bytes": brokenStderrWriteBytes();
+\t\t\tcase "stdin-error": stdinRead("stdin_error");
+\t\t\tcase "stdin-eof": stdinRead("stdin_eof");
+\t\t\tcase "cpu-time": cpuTimeDisposition();
+\t\t\tcase "missing-command": missingDirectCommand(Sys.args()[1]);
+\t\t\tcase "invalid-env": invalidEnvironmentName();
+\t\t\tcase "invalid-set-cwd": invalidSetCwd(Sys.args()[1]);
+\t\t\tcase _: throw "unknown portable Sys failure-contract mode: " + mode;
+\t\t}
+\t}`, message)
 }
 
 const main = () => {
@@ -474,6 +517,72 @@ static function classifyIo(error:Error):String {
     () => assertPortableIoClassification(inlineMarkupClassifierDecoy),
     /portable stream evidence/,
     'portable stream evidence must reject inline-markup classifier decoys'
+  )
+  const underscoreMarkupClassifierDecoy = replaceUnique(
+    replaceUnique(inlineMarkupClassifierDecoy, '<Decoy>', '<_Decoy>', mutationMessage),
+    '</Decoy>',
+    '</_Decoy>',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(underscoreMarkupClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must reject non-ASCII-letter markup-name starts'
+  )
+  const fragmentMarkupClassifierDecoy = replaceUnique(
+    replaceUnique(inlineMarkupClassifierDecoy, '<Decoy>', '<>', mutationMessage),
+    '</Decoy>',
+    '</>',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(fragmentMarkupClassifierDecoy),
+    /portable stream evidence/,
+    'portable stream evidence must reject empty-fragment inline markup'
+  )
+  const interpolatedStringFixture = replaceUnique(
+    portableSysFixtureSource,
+    '\t\treturn StringTools.rpad("", "x", 2048);',
+    '\t\tvar interpolation = \'${"x"}\';\n\t\treturn StringTools.rpad("", interpolation, 2048);',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(interpolatedStringFixture),
+    /portable stream evidence/,
+    'portable stream evidence must reject single-quoted interpolation'
+  )
+  const forgedObserverDispatch = replaceUnique(
+    portableSysFixtureSource,
+    'case "observer-controls": observerControls();',
+    'case "observer-controls": Sys.print("forged");',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(forgedObserverDispatch),
+    /portable stream evidence/,
+    'portable stream evidence must bind observer-control output to its probe method'
+  )
+  const forgedObserverProbe = replaceUnique(
+    portableSysFixtureSource,
+    'classifyIo(Error.Blocked)',
+    '"wrong_io_error"',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(forgedObserverProbe),
+    /portable stream evidence/,
+    'portable stream evidence must reject hard-coded observer outcomes'
+  )
+  const forgedOutcomePrinter = replaceUnique(
+    portableSysFixtureSource,
+    'out.flush();',
+    'Sys.stdout().flush();',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(forgedOutcomePrinter),
+    /portable stream evidence/,
+    'portable stream evidence must bind markers to the credited output receiver'
   )
   const inheritedBuildClassifier = replaceUnique(
     portableSysFixtureSource,
