@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const assert = require('assert')
+const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 
@@ -103,6 +104,11 @@ const haxeMainClassSource = (source, message) => {
   const declarations = Array.from(masked.matchAll(/\bclass\s+Main\b/g))
   assert.strictEqual(declarations.length, 1, message)
   const classStart = declarations[0].index
+  assert.strictEqual(
+    source.slice(0, classStart),
+    'import haxe.io.Eof;\nimport haxe.io.Error;\nimport haxe.io.Bytes;\n\n',
+    message
+  )
   const bodyStart = masked.indexOf('{', classStart + declarations[0][0].length)
   assert.notStrictEqual(bodyStart, -1, message)
   assert(/^class\s+Main\s*\{$/.test(masked.slice(classStart, bodyStart + 1)), message)
@@ -110,7 +116,10 @@ const haxeMainClassSource = (source, message) => {
   for (let index = bodyStart; index < masked.length; index += 1) {
     if (masked[index] === '{') depth += 1
     if (masked[index] === '}') depth -= 1
-    if (depth === 0) return source.slice(classStart, index + 1)
+    if (depth === 0) {
+      assert.strictEqual(source.slice(index + 1), '\n', message)
+      return source.slice(classStart, index + 1)
+    }
   }
   assert.fail(message)
 }
@@ -140,6 +149,25 @@ const haxeFunctionSource = (source, name, message) => {
     if (depth === 0) return source.slice(start, index + 1)
   }
   assert.fail(message)
+}
+
+const assertPortableSysHermeticSource = (contract, fixtureSource) => {
+  const message = 'portable Sys runner must compile only the complete validated Main.hx module'
+  const expectedHash = contract.match(/EXPECTED_MAIN_SHA256\s*=\s*["']([0-9a-f]{64})["']/)
+  assert(expectedHash, message)
+  assert.strictEqual(
+    expectedHash[1],
+    crypto.createHash('sha256').update(fixtureSource).digest('hex'),
+    message
+  )
+  requireMatch(contract, /fixture_entries\s*=\s*\{path\.name for path in FIXTURE\.iterdir\(\)\}/, message)
+  requireMatch(contract, /expected_entries\s*=\s*\{"Main\.hx", "compile\.hxml"\}/, message)
+  requireMatch(contract, /if fixture_entries != expected_entries:[\s\S]*raise AssertionError/, message)
+  requireMatch(contract, /hashlib\.sha256\(fixture_bytes\)\.hexdigest\(\)/, message)
+  requireMatch(contract, /shutil\.copyfile\(fixture_path, isolated_path\)/, message)
+  requireMatch(contract, /fixture_source\s*=\s*prepare_fixture_source\(temp_root\)/, message)
+  requireMatch(contract, /["']-cp["'],\s*str\(fixture_source\)/, message)
+  assert(!/import\.hx|ForgedSys\.hx/.test(contract), message)
 }
 
 const assertPortableIoClassification = source => {
@@ -288,6 +316,7 @@ const main = () => {
     /os\.name\s*!=\s*["']posix["'][\s\S]*raise AssertionError/,
     'portable Sys operation evidence must fail instead of succeeding after a non-POSIX skip'
   )
+  assertPortableSysHermeticSource(portableSysContract, portableSysFixtureSource)
   requireMatch(
     portableSysFixtureSource,
     /Sys\.setCwd\([\s\S]*set_cwd_unchanged/,
@@ -357,6 +386,50 @@ const main = () => {
     mutationMessage
   )
   assertPortableIoClassification(portableSysFixtureSource)
+  const aliasedSysFixture = replaceUnique(
+    portableSysFixtureSource,
+    'import haxe.io.Bytes;\n',
+    'import haxe.io.Bytes;\nimport ForgedSys as Sys;\n',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableIoClassification(aliasedSysFixture),
+    /portable stream evidence/,
+    'portable stream evidence must reject an explicit alias that rebinds Sys'
+  )
+  const importHxClosure = replaceUnique(
+    portableSysContract,
+    'expected_entries = {"Main.hx", "compile.hxml"}',
+    'expected_entries = {"Main.hx", "compile.hxml", "import.hx"}',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysHermeticSource(importHxClosure, portableSysFixtureSource),
+    /portable Sys runner/,
+    'portable Sys evidence must reject a directory-level import.hx source'
+  )
+  const facadeSourceClosure = replaceUnique(
+    portableSysContract,
+    'expected_entries = {"Main.hx", "compile.hxml"}',
+    'expected_entries = {"Main.hx", "compile.hxml", "ForgedSys.hx"}',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysHermeticSource(facadeSourceClosure, portableSysFixtureSource),
+    /portable Sys runner/,
+    'portable Sys evidence must reject an additional facade source'
+  )
+  const fixtureClasspathEscape = replaceUnique(
+    portableSysContract,
+    'str(fixture_source)',
+    'str(FIXTURE)',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysHermeticSource(fixtureClasspathEscape, portableSysFixtureSource),
+    /portable Sys runner/,
+    'portable Sys evidence must compile the isolated source directory'
+  )
   assert.throws(
     () => assertPortableIoClassification(broadenedClassifier),
     /portable stream evidence/,

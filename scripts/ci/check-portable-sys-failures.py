@@ -23,9 +23,11 @@ The CPU-time disposition check is platform-independent.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,6 +37,7 @@ from python_tool_commands import project_haxe_command
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "test" / "runtime_e2e" / "portable_sys_failures"
+EXPECTED_MAIN_SHA256 = "b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e"
 
 
 def run_checked(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -78,6 +81,47 @@ def run_with_closed_pipe(executable: Path, mode: str, broken_stream: str) -> sub
         os.close(write_fd)
 
 
+def prepare_fixture_source(temp_root: Path) -> Path:
+    """Copy the one validated Haxe module into an isolated compiler classpath.
+
+    Why
+    ---
+    An extra Haxe source or directory-level import can rebind names in `Main.hx` while its checked
+    method text stays unchanged. Such a rebind can print a forged transcript before any probe runs.
+
+    What
+    ----
+    The runner accepts the reviewed fixture inventory and exact `Main.hx` bytes only.
+
+    How
+    ---
+    The SHA-256 check binds the complete module. The isolated directory excludes default imports,
+    facade classes, and other sibling sources from the credited compilation.
+    """
+    fixture_entries = {path.name for path in FIXTURE.iterdir()}
+    expected_entries = {"Main.hx", "compile.hxml"}
+    if fixture_entries != expected_entries:
+        raise AssertionError(
+            "portable Sys fixture source closure changed: "
+            f"expected={sorted(expected_entries)!r} actual={sorted(fixture_entries)!r}"
+        )
+
+    fixture_path = FIXTURE / "Main.hx"
+    fixture_bytes = fixture_path.read_bytes()
+    actual_sha256 = hashlib.sha256(fixture_bytes).hexdigest()
+    if actual_sha256 != EXPECTED_MAIN_SHA256:
+        raise AssertionError(
+            "portable Sys Main.hx changed without review: "
+            f"expected={EXPECTED_MAIN_SHA256} actual={actual_sha256}"
+        )
+
+    isolated_source = temp_root / "fixture-source"
+    isolated_source.mkdir()
+    isolated_path = isolated_source / "Main.hx"
+    shutil.copyfile(fixture_path, isolated_path)
+    return isolated_source
+
+
 def main() -> int:
     if os.name != "posix":
         raise AssertionError(
@@ -94,9 +138,10 @@ def main() -> int:
         temp_root = Path(temporary)
         generated = temp_root / "generated"
         target = temp_root / "target"
+        fixture_source = prepare_fixture_source(temp_root)
         haxe_command = project_haxe_command(ROOT, [
             "-cp",
-            str(FIXTURE),
+            str(fixture_source),
             "-lib",
             "reflaxe.rust",
             "-D",
