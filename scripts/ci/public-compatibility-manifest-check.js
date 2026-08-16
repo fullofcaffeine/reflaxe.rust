@@ -4,7 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const { isDeepStrictEqual } = require('util')
 const { discoverHaxeSurface: discoverSurface } = require('./haxe-public-surface')
-const { buildOperationCoverage } = require('./operation-evidence-policy')
+const { applyCheckedPolicy, buildOperationCoverage } = require('./operation-evidence-policy')
 
 const repoRoot = path.resolve(__dirname, '..', '..')
 const defaultManifestPath = path.join(repoRoot, 'docs', 'public-compatibility-manifest.json')
@@ -754,7 +754,7 @@ function refreshManifest(manifest) {
     ...entry,
     evidenceIds: entry.evidenceIds || ['test:public-compatibility']
   }))
-  return {
+  return applyCheckedPolicy({
     schemaVersion: 2,
     surfaceScope: {
       sourceRoots,
@@ -768,7 +768,7 @@ function refreshManifest(manifest) {
     defines,
     reports: withEvidence(manifest.reports),
     generatedArtifacts: withEvidence(manifest.generatedArtifacts)
-  }
+  }, repoRoot)
 }
 
 function renderSummary(manifest) {

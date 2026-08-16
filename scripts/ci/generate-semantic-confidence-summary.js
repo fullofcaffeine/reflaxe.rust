@@ -36,6 +36,7 @@ const tier1Path = path.join(rootDir, 'test/upstream_std_modules.txt')
 const tier2Path = path.join(rootDir, 'test/upstream_std_modules_tier2.txt')
 const candidateAuditPath = path.join(rootDir, 'docs/portable-stdlib-candidates.json')
 const publicCompatibilityManifestPath = path.join(rootDir, 'docs/public-compatibility-manifest.json')
+const operationEvidencePolicyPath = path.join(rootDir, 'docs/operation-evidence-policy.json')
 const portableSemanticRoot = path.join(rootDir, 'test/semantic_diff')
 const laneSemanticRoot = path.join(rootDir, 'test/semantic_diff_lanes')
 const snapshotRoot = path.join(rootDir, 'test/snapshot')
@@ -503,6 +504,7 @@ function buildReport(compatibilityManifestPath) {
       tier2Path: relativeRepoPath(tier2Path),
       candidateAuditPath: relativeRepoPath(candidateAuditPath),
       publicCompatibilityManifestPath: relativeRepoPath(publicCompatibilityManifestPath),
+      operationEvidencePolicyPath: relativeRepoPath(operationEvidencePolicyPath),
       portableSemanticRoot: relativeRepoPath(portableSemanticRoot),
       laneSemanticRoot: relativeRepoPath(laneSemanticRoot),
       snapshotRoot: relativeRepoPath(snapshotRoot)
@@ -571,7 +573,7 @@ function renderMarkdown(report) {
   lines.push('- Reads Tier1/Tier2 module lists and the portable stdlib candidate audit.')
   lines.push('- Discovers semantic-diff / lane-diff / snapshot case counts directly from the repo.')
   lines.push('- Categorizes explicit high-risk buckets with file-backed evidence references.')
-  lines.push('- Reads the public compatibility operation graph and reports proof gaps without duplicating that inventory.')
+  lines.push('- Reads the public compatibility operation graph plus its checked evidence policy and reports proof gaps without duplicating the full operation inventory.')
   lines.push('- Emits stable JSON/Markdown with no timestamps or machine-local paths.')
   lines.push('')
   lines.push('## Coverage Counts')

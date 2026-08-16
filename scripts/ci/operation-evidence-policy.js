@@ -1,6 +1,8 @@
 const fs = require('fs')
 const path = require('path')
 
+const checkedPolicyRelativePath = 'docs/operation-evidence-policy.json'
+
 const proofClasses = new Set([
   'compile_shape',
   'haxe_semantic_oracle',
@@ -52,6 +54,226 @@ function portableContract(contract) {
   return contract.id.startsWith('portable-') && (contract.admission === 'candidate' || contract.admission === 'admitted')
 }
 
+function sameJson(left, right) {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
+function requirePolicyMatch(actual, expected, label) {
+  if (!sameJson(actual, expected)) fail(`${label} does not match checked policy`)
+}
+
+function requireCanonicalSemanticCase(caseId) {
+  if (typeof caseId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(caseId)) {
+    fail('semantic-diff adapter case must be one canonical directory name')
+  }
+  return caseId
+}
+
+function readCheckedPolicy(repoRoot) {
+  const policyPath = path.join(repoRoot, checkedPolicyRelativePath)
+  const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'))
+  if (policy.schemaVersion !== 1) fail(`${checkedPolicyRelativePath} must use schemaVersion 1`)
+  for (const field of [
+    'contractRequirements',
+    'portableTypeContracts',
+    'evidenceScopes',
+    'operationAdditionalRequirements',
+    'operationContractExceptions'
+  ]) {
+    if (!Array.isArray(policy[field])) fail(`${checkedPolicyRelativePath}.${field} must be an array`)
+  }
+  return policy
+}
+
+function indexOperations(manifest) {
+  const operations = new Map()
+  for (const type of manifest.haxeTypes) {
+    for (const operation of type.operations || []) {
+      operations.set(`${type.name}#${operation.id}`, operation)
+    }
+  }
+  return operations
+}
+
+/**
+ * Why:
+ * A public manifest is easy to refresh and review, but coordinated edits inside that one file must
+ * not be able to invent executable proof or remove an admitted surface.
+ *
+ * What:
+ * Projects the checked evidence policy onto the public compatibility manifest. The policy owns the
+ * small admission-sensitive set: portable type membership, proof requirements, evidence scopes,
+ * exact member exceptions, and operation-specific additional obligations.
+ *
+ * How:
+ * Refresh callers use this function to generate those fields. Validation separately compares the
+ * checked projection byte-for-byte, so hand edits to the generated manifest fail closed.
+ */
+function applyCheckedPolicy(manifest, repoRoot) {
+  const policy = readCheckedPolicy(repoRoot)
+  const contracts = new Map(manifest.contracts.map((entry) => [entry.id, entry]))
+  const types = new Map(manifest.haxeTypes.map((entry) => [entry.name, entry]))
+  const evidence = new Map(manifest.evidence.map((entry) => [entry.id, entry]))
+  const operations = indexOperations(manifest)
+
+  const requirementsByContract = new Map(policy.contractRequirements
+    .map((entry) => [entry.contractId, entry.requiredProofClasses]))
+  const exceptionsByContract = new Map()
+  for (const exception of policy.operationContractExceptions) {
+    const entries = exceptionsByContract.get(exception.sourceContract) || []
+    entries.push({
+      operationId: exception.operationId,
+      targetContract: exception.targetContract,
+      reason: exception.reason
+    })
+    exceptionsByContract.set(exception.sourceContract, entries)
+  }
+  for (const contract of manifest.contracts) {
+    const requiredProofClasses = requirementsByContract.get(contract.id)
+    if (requiredProofClasses == null) delete contract.operationEvidenceRequirement
+    else contract.operationEvidenceRequirement = { requiredProofClasses }
+    const exceptions = exceptionsByContract.get(contract.id)
+    if (exceptions == null) delete contract.operationContractExceptions
+    else contract.operationContractExceptions = exceptions
+  }
+  for (const requirement of policy.contractRequirements) {
+    const contract = contracts.get(requirement.contractId)
+    if (contract == null) fail(`checked policy references missing contract ${requirement.contractId}`)
+  }
+  for (const exception of policy.operationContractExceptions) {
+    const contract = contracts.get(exception.sourceContract)
+    if (contract == null) fail(`checked policy references missing exception source ${exception.sourceContract}`)
+  }
+
+  for (const membership of policy.portableTypeContracts) {
+    const type = types.get(membership.typeName)
+    if (type == null) fail(`checked policy references missing type ${membership.typeName}`)
+    type.contract = membership.contractId
+  }
+
+  const scopesByEvidence = new Map(policy.evidenceScopes.map((scope) => [scope.evidenceId, scope]))
+  for (const entry of manifest.evidence) {
+    const scope = scopesByEvidence.get(entry.id)
+    if (scope == null) delete entry.operationEvidence
+    else {
+      entry.operationEvidence = {
+        adapter: scope.adapter,
+        ...(scope.case == null ? {} : { case: scope.case }),
+        operationIds: scope.operationIds
+      }
+    }
+  }
+  for (const scope of policy.evidenceScopes) {
+    const entry = evidence.get(scope.evidenceId)
+    if (entry == null) fail(`checked policy references missing evidence ${scope.evidenceId}`)
+  }
+
+  const additionalByOperation = new Map(policy.operationAdditionalRequirements
+    .map((entry) => [entry.operationId, entry.requiredProofClasses]))
+  for (const [operationId, operation] of operations) {
+    const requiredProofClasses = additionalByOperation.get(operationId)
+    if (requiredProofClasses == null) delete operation.additionalProofClasses
+    else operation.additionalProofClasses = requiredProofClasses
+  }
+  for (const requirement of policy.operationAdditionalRequirements) {
+    const operation = operations.get(requirement.operationId)
+    if (operation == null) fail(`checked policy references missing operation ${requirement.operationId}`)
+  }
+  const proofEvidenceByOperation = new Map()
+  for (const scope of policy.evidenceScopes) {
+    for (const operationId of scope.operationIds) {
+      if (!operations.has(operationId)) fail(`checked evidence ${scope.evidenceId} claims missing operation ${operationId}`)
+      const evidenceIds = proofEvidenceByOperation.get(operationId) || []
+      evidenceIds.push(scope.evidenceId)
+      proofEvidenceByOperation.set(operationId, evidenceIds)
+    }
+  }
+  for (const [operationId, operation] of operations) {
+    const evidenceIds = proofEvidenceByOperation.get(operationId)
+    if (evidenceIds == null) delete operation.proofEvidenceIds
+    else operation.proofEvidenceIds = evidenceIds.sort()
+  }
+  return manifest
+}
+
+function validateCheckedPolicyProjection(manifest, repoRoot) {
+  const policy = readCheckedPolicy(repoRoot)
+  const contracts = new Map(manifest.contracts.map((entry) => [entry.id, entry]))
+  const types = new Map(manifest.haxeTypes.map((entry) => [entry.name, entry]))
+  const evidence = new Map(manifest.evidence.map((entry) => [entry.id, entry]))
+  const operations = indexOperations(manifest)
+
+  const policyContractIds = new Set()
+  for (const requirement of policy.contractRequirements) {
+    if (policyContractIds.has(requirement.contractId)) fail(`duplicate checked contract requirement ${requirement.contractId}`)
+    policyContractIds.add(requirement.contractId)
+    requireSortedUniqueStrings(requirement.requiredProofClasses, `${requirement.contractId} checked requiredProofClasses`)
+    const contract = contracts.get(requirement.contractId)
+    if (contract == null || !portableContract(contract)) fail(`${requirement.contractId} checked portable contract is missing or not active`)
+    requirePolicyMatch(
+      contract.operationEvidenceRequirement?.requiredProofClasses,
+      requirement.requiredProofClasses,
+      `${requirement.contractId} requiredProofClasses`
+    )
+  }
+  for (const contract of manifest.contracts.filter(portableContract)) {
+    if (!policyContractIds.has(contract.id)) fail(`${contract.id} has no checked contract requirement policy`)
+  }
+
+  const policyTypeNames = new Set()
+  for (const membership of policy.portableTypeContracts) {
+    if (policyTypeNames.has(membership.typeName)) fail(`duplicate checked portable type ${membership.typeName}`)
+    policyTypeNames.add(membership.typeName)
+    const type = types.get(membership.typeName)
+    if (type == null) fail(`checked portable type ${membership.typeName} is missing`)
+    requirePolicyMatch(type.contract, membership.contractId, `${membership.typeName} contract`)
+  }
+  for (const type of manifest.haxeTypes) {
+    if (policyContractIds.has(type.contract) && !policyTypeNames.has(type.name)) {
+      fail(`${type.name} has portable contract ${type.contract} without checked type membership`)
+    }
+  }
+
+  const policyEvidenceIds = new Set()
+  for (const scope of policy.evidenceScopes) {
+    if (policyEvidenceIds.has(scope.evidenceId)) fail(`duplicate checked evidence scope ${scope.evidenceId}`)
+    policyEvidenceIds.add(scope.evidenceId)
+    requireSortedUniqueStrings(scope.operationIds, `${scope.evidenceId} checked operationIds`)
+    const entry = evidence.get(scope.evidenceId)
+    if (entry == null) fail(`checked evidence ${scope.evidenceId} is missing`)
+    requirePolicyMatch(entry.operationEvidence, {
+      adapter: scope.adapter,
+      ...(scope.case == null ? {} : { case: scope.case }),
+      operationIds: scope.operationIds
+    }, `${scope.evidenceId} operationEvidence`)
+  }
+  for (const entry of manifest.evidence) {
+    if (entry.operationEvidence != null && !policyEvidenceIds.has(entry.id)) {
+      fail(`${entry.id} has operationEvidence without a checked policy scope`)
+    }
+  }
+
+  const additionalByOperation = new Map()
+  for (const requirement of policy.operationAdditionalRequirements) {
+    if (additionalByOperation.has(requirement.operationId)) fail(`duplicate checked additional requirement ${requirement.operationId}`)
+    requireSortedUniqueStrings(requirement.requiredProofClasses, `${requirement.operationId} checked additionalProofClasses`)
+    additionalByOperation.set(requirement.operationId, requirement.requiredProofClasses)
+  }
+  for (const [operationId, operation] of operations) {
+    const expected = additionalByOperation.get(operationId)
+    if (expected == null && operation.additionalProofClasses != null) {
+      fail(`${operationId} additionalProofClasses has no checked policy`)
+    }
+    if (expected != null) requirePolicyMatch(operation.additionalProofClasses, expected, `${operationId} additionalProofClasses`)
+  }
+
+  const actualExceptions = manifest.contracts.flatMap((contract) => (contract.operationContractExceptions || [])
+    .map((entry) => ({ sourceContract: contract.id, ...entry })))
+    .sort((left, right) => left.operationId.localeCompare(right.operationId))
+  requirePolicyMatch(actualExceptions, policy.operationContractExceptions, 'operationContractExceptions')
+  return policy
+}
+
 function validateAdapter(entry, repoRoot) {
   const declaration = entry.operationEvidence
   if (declaration == null) return null
@@ -62,6 +284,7 @@ function validateAdapter(entry, repoRoot) {
     if (typeof declaration.case !== 'string' || declaration.case.trim().length === 0) {
       fail(`evidence ${entry.id} semantic-diff adapter must declare case`)
     }
+    requireCanonicalSemanticCase(declaration.case)
     const expectedId = `file:test/semantic_diff/${declaration.case}`
     const expectedPath = `test/semantic_diff/${declaration.case}`
     if (entry.id !== expectedId || entry.kind !== 'file' || entry.path !== expectedPath || entry.level !== 'semantic-runtime') {
@@ -110,6 +333,7 @@ function buildOperationCoverage(manifest, repoRoot) {
     fail('public compatibility manifest must contain contracts, haxeTypes, and evidence arrays')
   }
 
+  validateCheckedPolicyProjection(manifest, repoRoot)
   const contractsById = new Map(manifest.contracts.map((entry) => [entry.id, entry]))
   const portableContracts = manifest.contracts.filter(portableContract)
   const portableContractIds = new Set(portableContracts.map((entry) => entry.id))
@@ -317,6 +541,8 @@ function buildOperationCoverage(manifest, repoRoot) {
 }
 
 module.exports = {
+  applyCheckedPolicy,
   buildOperationCoverage,
-  proofClasses
+  proofClasses,
+  requireCanonicalSemanticCase
 }

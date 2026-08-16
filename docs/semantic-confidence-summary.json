@@ -7,6 +7,7 @@
     "tier2Path": "test/upstream_std_modules_tier2.txt",
     "candidateAuditPath": "docs/portable-stdlib-candidates.json",
     "publicCompatibilityManifestPath": "docs/public-compatibility-manifest.json",
+    "operationEvidencePolicyPath": "docs/operation-evidence-policy.json",
     "portableSemanticRoot": "test/semantic_diff",
     "laneSemanticRoot": "test/semantic_diff_lanes",
     "snapshotRoot": "test/snapshot"

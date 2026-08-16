@@ -15,7 +15,7 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 - Reads Tier1/Tier2 module lists and the portable stdlib candidate audit.
 - Discovers semantic-diff / lane-diff / snapshot case counts directly from the repo.
 - Categorizes explicit high-risk buckets with file-backed evidence references.
-- Reads the public compatibility operation graph and reports proof gaps without duplicating that inventory.
+- Reads the public compatibility operation graph plus its checked evidence policy and reports proof gaps without duplicating the full operation inventory.
 - Emits stable JSON/Markdown with no timestamps or machine-local paths.
 
 ## Coverage Counts

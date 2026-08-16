@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 from typing import Iterable
 
@@ -402,6 +403,17 @@ def main() -> int:
         for case in cases:
             print(case.case_id)
         return 0
+
+    if args.case:
+        known_case_ids = {case.case_id for case in cases}
+        requested_case_ids = {item.strip() for item in args.case if item.strip()}
+        unknown_case_ids = sorted(requested_case_ids - known_case_ids)
+        if unknown_case_ids:
+            print(
+                "Unknown semantic diff case(s): " + ", ".join(unknown_case_ids),
+                file=sys.stderr,
+            )
+            return 2
 
     selected = apply_filters(cases, args, semantic_root, last_failed_file)
     if not selected:

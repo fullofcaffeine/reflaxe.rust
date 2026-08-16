@@ -9,6 +9,7 @@ const path = require('path')
 const repoRoot = path.resolve(__dirname, '..', '..')
 const checker = path.join(repoRoot, 'scripts', 'ci', 'public-compatibility-manifest-check.js')
 const sourceManifest = path.join(repoRoot, 'docs', 'public-compatibility-manifest.json')
+const operationEvidencePolicyPath = path.join(repoRoot, 'docs', 'operation-evidence-policy.json')
 const fixtureRoot = path.join(repoRoot, 'test', 'fixtures', 'public_compatibility_surface')
 const checkerModule = require(checker)
 
@@ -63,6 +64,7 @@ function operation(type, id) {
 function main() {
   assert(fs.existsSync(checker), 'public compatibility guard must exist')
   assert(fs.existsSync(sourceManifest), 'public compatibility manifest must exist')
+  assert(fs.existsSync(operationEvidencePolicyPath), 'checked operation evidence policy must exist')
 
   const baseline = run([])
   assert.strictEqual(baseline.status, 0, baseline.stderr || baseline.stdout)
@@ -383,6 +385,42 @@ function main() {
       /Date#function:getTime contract override.*not declared by portable-core/
     )
 
+    const hiddenPortableType = structuredClone(manifest)
+    hiddenPortableType.haxeTypes.find((entry) => entry.name === 'haxe.io.Bytes').contract = 'public-experimental'
+    const hiddenPortableTypePath = path.join(root, 'hidden-portable-type.json')
+    writeJson(hiddenPortableTypePath, hiddenPortableType)
+    expectFailure(
+      run(['--manifest', hiddenPortableTypePath, '--skip-doc']),
+      /haxe\.io\.Bytes contract does not match checked policy/
+    )
+
+    const widenedEvidenceScope = structuredClone(manifest)
+    widenedEvidenceScope.evidence.find((entry) => entry.id === 'test:thread-event-loop-lifecycle')
+      .operationEvidence.operationIds.push('sys.net.Socket#function:connect')
+    widenedEvidenceScope.evidence.find((entry) => entry.id === 'test:thread-event-loop-lifecycle')
+      .operationEvidence.operationIds.sort()
+    const widenedSocketConnect = widenedEvidenceScope.haxeTypes.find((entry) => entry.name === 'sys.net.Socket')
+      .operations.find((entry) => entry.id === 'function:connect')
+    widenedSocketConnect.evidenceIds.push('test:thread-event-loop-lifecycle')
+    widenedSocketConnect.evidenceIds.sort()
+    widenedSocketConnect.proofEvidenceIds = ['test:thread-event-loop-lifecycle']
+    const widenedEvidenceScopePath = path.join(root, 'widened-evidence-scope.json')
+    writeJson(widenedEvidenceScopePath, widenedEvidenceScope)
+    expectFailure(
+      run(['--manifest', widenedEvidenceScopePath, '--skip-doc']),
+      /test:thread-event-loop-lifecycle operationEvidence does not match checked policy/
+    )
+
+    const deletedAdditionalRequirement = structuredClone(manifest)
+    delete deletedAdditionalRequirement.haxeTypes.find((entry) => entry.name === 'sys.thread.EventLoop')
+      .operations.find((entry) => entry.id === 'function:cancel').additionalProofClasses
+    const deletedAdditionalRequirementPath = path.join(root, 'deleted-additional-requirement.json')
+    writeJson(deletedAdditionalRequirementPath, deletedAdditionalRequirement)
+    expectFailure(
+      run(['--manifest', deletedAdditionalRequirementPath, '--skip-doc']),
+      /sys\.thread\.EventLoop#function:cancel additionalProofClasses does not match checked policy/
+    )
+
     const wrongReciprocalEvidence = structuredClone(manifest)
     const wrongReciprocalOperation = wrongReciprocalEvidence.haxeTypes.find((entry) => entry.name === 'Date')
       .operations.find((entry) => entry.id === 'function:getTime')
@@ -511,6 +549,18 @@ function main() {
     const refreshedOnce = checkerModule.refreshManifest(structuredClone(canonical))
     const refreshedTwice = checkerModule.refreshManifest(structuredClone(refreshedOnce))
     assert.deepStrictEqual(refreshedTwice, refreshedOnce, 'surface generation must converge byte-for-byte after one refresh')
+
+    const staleEvidencePolicyProjection = structuredClone(canonical)
+    staleEvidencePolicyProjection.haxeTypes.find((entry) => entry.name === 'haxe.io.Bytes').contract = 'public-experimental'
+    staleEvidencePolicyProjection.evidence.find((entry) => entry.id === 'test:thread-event-loop-lifecycle')
+      .operationEvidence.operationIds.push('sys.net.Socket#function:connect')
+    delete staleEvidencePolicyProjection.haxeTypes.find((entry) => entry.name === 'sys.thread.EventLoop')
+      .operations.find((entry) => entry.id === 'function:cancel').additionalProofClasses
+    assert.deepStrictEqual(
+      checkerModule.refreshManifest(staleEvidencePolicyProjection),
+      canonical,
+      'refresh must regenerate all admission-sensitive fields from the checked policy'
+    )
 
     const first = run(['--render'])
     const second = run(['--render'])

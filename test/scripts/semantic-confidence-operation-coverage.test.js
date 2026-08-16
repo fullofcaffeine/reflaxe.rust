@@ -9,6 +9,7 @@ const path = require('path')
 const repoRoot = path.resolve(__dirname, '..', '..')
 const generator = path.join(repoRoot, 'scripts', 'ci', 'generate-semantic-confidence-summary.js')
 const sourceManifest = path.join(repoRoot, 'docs', 'public-compatibility-manifest.json')
+const { requireCanonicalSemanticCase } = require(path.join(repoRoot, 'scripts', 'ci', 'operation-evidence-policy.js'))
 
 function writeJson(filePath, value) {
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`)
@@ -60,6 +61,11 @@ function main() {
       report.source.publicCompatibilityManifestPath,
       'docs/public-compatibility-manifest.json',
       'the report must name the authoritative operation graph'
+    )
+    assert.strictEqual(
+      report.source.operationEvidencePolicyPath,
+      'docs/operation-evidence-policy.json',
+      'the report must name the checked admission-sensitive policy'
     )
     const operationIds = report.operationCoverage.groups.flatMap((entry) => entry.operationIds)
     const portableContractIds = new Set(canonical.contracts
@@ -155,7 +161,7 @@ function main() {
     delete missingPolicy.contracts.find((entry) => entry.id === 'portable-tls').operationEvidenceRequirement
     const missingPolicyPath = path.join(tempRoot, 'missing-policy.json')
     writeJson(missingPolicyPath, missingPolicy)
-    expectFailure(generate(missingPolicyPath, path.join(tempRoot, 'missing-policy-out')), /portable-tls.*operationEvidenceRequirement/)
+    expectFailure(generate(missingPolicyPath, path.join(tempRoot, 'missing-policy-out')), /portable-tls requiredProofClasses does not match checked policy/)
 
     const wrongOperationEvidence = structuredClone(canonical)
     const wrongDate = wrongOperationEvidence.haxeTypes.find((entry) => entry.name === 'Date')
@@ -180,7 +186,7 @@ function main() {
     writeJson(relabeledStructuralEvidencePath, relabeledStructuralEvidence)
     expectFailure(
       generate(relabeledStructuralEvidencePath, path.join(tempRoot, 'relabeled-structural-evidence-out')),
-      /test:public-compatibility semantic-diff adapter must use file:test\/semantic_diff\/sys_getenv_null/
+      /test:public-compatibility operationEvidence does not match checked policy/
     )
 
     const hiddenOperation = structuredClone(canonical)
@@ -240,8 +246,57 @@ function main() {
     writeJson(missingIndependentProofPath, missingIndependentProof)
     expectFailure(
       generate(missingIndependentProofPath, path.join(tempRoot, 'missing-independent-proof-out')),
-      /admitted operation Sys#function:getEnv is missing target_runtime_failure/
+      /portable-getenv-test has no checked contract requirement policy/
     )
+
+    const coordinatedWrongScope = structuredClone(canonical)
+    coordinatedWrongScope.evidence.find((entry) => entry.id === 'file:test/semantic_diff/int64_parity')
+      .operationEvidence.operationIds.push('Date#function:getTime')
+    coordinatedWrongScope.evidence.find((entry) => entry.id === 'file:test/semantic_diff/int64_parity')
+      .operationEvidence.operationIds.sort()
+    const coordinatedDateGetTime = coordinatedWrongScope.haxeTypes.find((entry) => entry.name === 'Date')
+      .operations.find((entry) => entry.id === 'function:getTime')
+    coordinatedDateGetTime.evidenceIds.push('file:test/semantic_diff/int64_parity')
+    coordinatedDateGetTime.evidenceIds.sort()
+    coordinatedDateGetTime.proofEvidenceIds = ['file:test/semantic_diff/int64_parity']
+    const coordinatedWrongScopePath = path.join(tempRoot, 'coordinated-wrong-scope.json')
+    writeJson(coordinatedWrongScopePath, coordinatedWrongScope)
+    expectFailure(
+      generate(coordinatedWrongScopePath, path.join(tempRoot, 'coordinated-wrong-scope-out')),
+      /int64_parity operationEvidence does not match checked policy/
+    )
+
+    const hiddenPortableType = structuredClone(canonical)
+    hiddenPortableType.haxeTypes.find((entry) => entry.name === 'haxe.io.Bytes').contract = 'public-experimental'
+    const hiddenPortableTypePath = path.join(tempRoot, 'hidden-portable-type.json')
+    writeJson(hiddenPortableTypePath, hiddenPortableType)
+    expectFailure(
+      generate(hiddenPortableTypePath, path.join(tempRoot, 'hidden-portable-type-out')),
+      /haxe\.io\.Bytes contract.*checked policy/
+    )
+
+    const deletedAdditionalRequirement = structuredClone(canonical)
+    delete deletedAdditionalRequirement.haxeTypes.find((entry) => entry.name === 'sys.thread.EventLoop')
+      .operations.find((entry) => entry.id === 'function:cancel').additionalProofClasses
+    const deletedAdditionalRequirementPath = path.join(tempRoot, 'deleted-additional-requirement.json')
+    writeJson(deletedAdditionalRequirementPath, deletedAdditionalRequirement)
+    expectFailure(
+      generate(deletedAdditionalRequirementPath, path.join(tempRoot, 'deleted-additional-requirement-out')),
+      /sys\.thread\.EventLoop#function:cancel additionalProofClasses.*checked policy/
+    )
+
+    assert.throws(
+      () => requireCanonicalSemanticCase('sys_getenv_null/../sys_getenv_null'),
+      /semantic-diff adapter case must be one canonical directory name/
+    )
+
+    const unknownCase = cp.spawnSync('python3', [
+      path.join(repoRoot, 'test', 'run-semantic-diff.py'),
+      '--case',
+      'definitely_not_a_semantic_case'
+    ], { cwd: repoRoot, encoding: 'utf8' })
+    assert.notStrictEqual(unknownCase.status, 0, 'an explicit unknown semantic case must fail instead of passing as a no-op')
+    assert.match(`${unknownCase.stdout}\n${unknownCase.stderr}`, /Unknown semantic diff case/)
 
     console.log('[semantic-confidence-operation-coverage-test] OK')
   } finally {

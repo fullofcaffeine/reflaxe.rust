@@ -1,0 +1,730 @@
+{
+  "schemaVersion": 1,
+  "rationale": "Checked authority for the small set of fields that can admit or exclude public portable operation evidence. The public compatibility manifest is a generated consumer of this policy.",
+  "contractRequirements": [
+    {
+      "contractId": "portable-call-stack-shape",
+      "requiredProofClasses": [
+        "compile_shape"
+      ]
+    },
+    {
+      "contractId": "portable-core",
+      "requiredProofClasses": [
+        "haxe_semantic_oracle"
+      ]
+    },
+    {
+      "contractId": "portable-db-types",
+      "requiredProofClasses": [
+        "compile_shape"
+      ]
+    },
+    {
+      "contractId": "portable-exceptions",
+      "requiredProofClasses": [
+        "haxe_semantic_oracle"
+      ]
+    },
+    {
+      "contractId": "portable-http",
+      "requiredProofClasses": [
+        "target_runtime_behavior"
+      ]
+    },
+    {
+      "contractId": "portable-io-core",
+      "requiredProofClasses": [
+        "haxe_semantic_oracle"
+      ]
+    },
+    {
+      "contractId": "portable-mainloop",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "contractId": "portable-mysql-compile",
+      "requiredProofClasses": [
+        "compile_shape"
+      ]
+    },
+    {
+      "contractId": "portable-net-tcp",
+      "requiredProofClasses": [
+        "target_runtime_behavior"
+      ]
+    },
+    {
+      "contractId": "portable-net-udp",
+      "requiredProofClasses": [
+        "target_runtime_behavior"
+      ]
+    },
+    {
+      "contractId": "portable-reference-collections",
+      "requiredProofClasses": [
+        "haxe_semantic_oracle"
+      ]
+    },
+    {
+      "contractId": "portable-reflection-core",
+      "requiredProofClasses": [
+        "haxe_semantic_oracle"
+      ]
+    },
+    {
+      "contractId": "portable-sqlite",
+      "requiredProofClasses": [
+        "target_runtime_behavior"
+      ]
+    },
+    {
+      "contractId": "portable-sys-core",
+      "requiredProofClasses": [
+        "target_runtime_behavior"
+      ]
+    },
+    {
+      "contractId": "portable-tls",
+      "requiredProofClasses": [
+        "target_runtime_behavior"
+      ]
+    }
+  ],
+  "portableTypeContracts": [
+    {
+      "typeName": "ArrayTools",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "Date",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.CallStack",
+      "contractId": "portable-call-stack-shape"
+    },
+    {
+      "typeName": "haxe.CallStack.StackItem",
+      "contractId": "portable-call-stack-shape"
+    },
+    {
+      "typeName": "haxe.Constraints.Constructible",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.Constraints.FlatEnum",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.Constraints.Function",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.Constraints.IMap",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.Constraints.NotVoid",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.ds.EnumValueMap",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.ds.IntMap",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.ds.List",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.ds.ObjectMap",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.ds.StringMap",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.EntryPoint",
+      "contractId": "portable-mainloop"
+    },
+    {
+      "typeName": "haxe.Exception",
+      "contractId": "portable-exceptions"
+    },
+    {
+      "typeName": "haxe.functional.Result",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.http.HttpBase",
+      "contractId": "portable-http"
+    },
+    {
+      "typeName": "haxe.Int32",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.Int64",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.Int64Helper",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.io.Bytes",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.io.BytesBuffer",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.io.BytesOutput",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.io.Encoding",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.io.Eof",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.io.FPHelper",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.io.Input",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.io.Output",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.iterators.DynamicAccessIterator",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.iterators.DynamicAccessKeyValueIterator",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.iterators.MapKeyValueIterator",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.iterators.StringIterator",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.iterators.StringIteratorUnicode",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.iterators.StringKeyValueIterator",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.iterators.StringKeyValueIteratorUnicode",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.Json",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.json.Value",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "haxe.MainLoop",
+      "contractId": "portable-mainloop"
+    },
+    {
+      "typeName": "haxe.MainLoop.MainEvent",
+      "contractId": "portable-mainloop"
+    },
+    {
+      "typeName": "Lambda",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "StringBuf",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "StringTools",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "Sys",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.db.Connection",
+      "contractId": "portable-db-types"
+    },
+    {
+      "typeName": "sys.db.Mysql",
+      "contractId": "portable-mysql-compile"
+    },
+    {
+      "typeName": "sys.db.ResultSet",
+      "contractId": "portable-db-types"
+    },
+    {
+      "typeName": "sys.db.Sqlite",
+      "contractId": "portable-sqlite"
+    },
+    {
+      "typeName": "sys.db.Types.ResultRow",
+      "contractId": "portable-db-types"
+    },
+    {
+      "typeName": "sys.db.Types.SqlValue",
+      "contractId": "portable-db-types"
+    },
+    {
+      "typeName": "sys.FileStat",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.FileSystem",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.Http",
+      "contractId": "portable-http"
+    },
+    {
+      "typeName": "sys.io.File",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.io.FileInput",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.io.FileOutput",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.io.FileSeek",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.io.Process",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.io.Stderr",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.io.Stdin",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.io.Stdout",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.net._SocketIO.SocketInput",
+      "contractId": "portable-net-tcp"
+    },
+    {
+      "typeName": "sys.net._SocketIO.SocketOutput",
+      "contractId": "portable-net-tcp"
+    },
+    {
+      "typeName": "sys.net.Address",
+      "contractId": "portable-net-tcp"
+    },
+    {
+      "typeName": "sys.net.Host",
+      "contractId": "portable-net-tcp"
+    },
+    {
+      "typeName": "sys.net.Socket",
+      "contractId": "portable-net-tcp"
+    },
+    {
+      "typeName": "sys.net.Types.SocketCustomValue",
+      "contractId": "portable-net-tcp"
+    },
+    {
+      "typeName": "sys.net.UdpSocket",
+      "contractId": "portable-net-udp"
+    },
+    {
+      "typeName": "sys.ssl.Certificate",
+      "contractId": "portable-tls"
+    },
+    {
+      "typeName": "sys.ssl.Digest",
+      "contractId": "portable-tls"
+    },
+    {
+      "typeName": "sys.ssl.DigestAlgorithm",
+      "contractId": "portable-tls"
+    },
+    {
+      "typeName": "sys.ssl.Key",
+      "contractId": "portable-tls"
+    },
+    {
+      "typeName": "sys.ssl.Socket",
+      "contractId": "portable-tls"
+    },
+    {
+      "typeName": "sys.thread.Condition",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.Deque",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.ElasticThreadPool",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.EventLoop",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.EventLoop.EventHandler",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.EventLoop.NextEventTime",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.FixedThreadPool",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.IThreadPool",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.Lock",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.Mutex",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.NoEventLoopException",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.Semaphore",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.Thread",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.ThreadPoolException",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.Tls",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "sys.thread.Types.ThreadMessage",
+      "contractId": "portable-sys-core"
+    },
+    {
+      "typeName": "SysTypes.SysPrintValue",
+      "contractId": "portable-sys-core"
+    }
+  ],
+  "evidenceScopes": [
+    {
+      "evidenceId": "file:test/semantic_diff/int64_parity",
+      "adapter": "semantic-diff",
+      "case": "int64_parity",
+      "operationIds": [
+        "haxe.Int64#field:high",
+        "haxe.Int64#field:low",
+        "haxe.Int64#function:add",
+        "haxe.Int64#function:and",
+        "haxe.Int64#function:compare",
+        "haxe.Int64#function:copy",
+        "haxe.Int64#function:div",
+        "haxe.Int64#function:divMod",
+        "haxe.Int64#function:fromFloat",
+        "haxe.Int64#function:isInt64",
+        "haxe.Int64#function:isNeg",
+        "haxe.Int64#function:isZero",
+        "haxe.Int64#function:make",
+        "haxe.Int64#function:mod",
+        "haxe.Int64#function:mul",
+        "haxe.Int64#function:neg",
+        "haxe.Int64#function:ofInt",
+        "haxe.Int64#function:parseString",
+        "haxe.Int64#function:shl",
+        "haxe.Int64#function:shr",
+        "haxe.Int64#function:sub",
+        "haxe.Int64#function:toInt",
+        "haxe.Int64#function:toStr",
+        "haxe.Int64#function:ucompare",
+        "haxe.Int64#function:ushr",
+        "haxe.Int64#function:xor"
+      ]
+    },
+    {
+      "evidenceId": "file:test/semantic_diff/json_stringify_replacer",
+      "adapter": "semantic-diff",
+      "case": "json_stringify_replacer",
+      "operationIds": [
+        "haxe.Json#function:stringify"
+      ]
+    },
+    {
+      "evidenceId": "file:test/semantic_diff/sys_getenv_null",
+      "adapter": "semantic-diff",
+      "case": "sys_getenv_null",
+      "operationIds": [
+        "Sys#function:getEnv"
+      ]
+    },
+    {
+      "evidenceId": "test:portable-sys-failures",
+      "adapter": "portable-sys-failure",
+      "operationIds": [
+        "Sys#function:command",
+        "Sys#function:getEnv",
+        "Sys#function:print",
+        "Sys#function:setCwd",
+        "sys.io.Stderr#function:flush",
+        "sys.io.Stderr#function:writeBytes",
+        "sys.io.Stdin#function:readByte",
+        "sys.io.Stdout#function:flush",
+        "sys.io.Stdout#function:writeBytes"
+      ]
+    },
+    {
+      "evidenceId": "test:public-compatibility",
+      "adapter": "public-compatibility-shape",
+      "operationIds": [
+        "haxe.CallStack#field:length",
+        "haxe.CallStack#function:callStack",
+        "haxe.CallStack#function:copy",
+        "haxe.CallStack#function:exceptionStack",
+        "haxe.CallStack#function:get",
+        "haxe.CallStack#function:subtract",
+        "haxe.CallStack#function:toString",
+        "haxe.CallStack.StackItem#enum-constructor:CFunction",
+        "haxe.CallStack.StackItem#enum-constructor:FilePos",
+        "haxe.CallStack.StackItem#enum-constructor:LocalFunction",
+        "haxe.CallStack.StackItem#enum-constructor:Method",
+        "haxe.CallStack.StackItem#enum-constructor:Module",
+        "haxe.Exception#field:stack",
+        "sys.db.Connection#function:addValue",
+        "sys.db.Connection#function:close",
+        "sys.db.Connection#function:commit",
+        "sys.db.Connection#function:dbName",
+        "sys.db.Connection#function:escape",
+        "sys.db.Connection#function:lastInsertId",
+        "sys.db.Connection#function:quote",
+        "sys.db.Connection#function:request",
+        "sys.db.Connection#function:rollback",
+        "sys.db.Connection#function:startTransaction",
+        "sys.db.Mysql#function:connect",
+        "sys.db.ResultSet#field:length",
+        "sys.db.ResultSet#field:nfields",
+        "sys.db.ResultSet#function:getFieldsNames",
+        "sys.db.ResultSet#function:getFloatResult",
+        "sys.db.ResultSet#function:getIntResult",
+        "sys.db.ResultSet#function:getResult",
+        "sys.db.ResultSet#function:hasNext",
+        "sys.db.ResultSet#function:next",
+        "sys.db.ResultSet#function:results"
+      ]
+    },
+    {
+      "evidenceId": "test:thread-event-loop-lifecycle",
+      "adapter": "thread-event-loop-lifecycle",
+      "operationIds": [
+        "sys.thread.EventLoop#function:cancel",
+        "sys.thread.EventLoop#function:loop",
+        "sys.thread.EventLoop#function:progress",
+        "sys.thread.EventLoop#function:promise",
+        "sys.thread.EventLoop#function:repeat",
+        "sys.thread.EventLoop#function:run",
+        "sys.thread.EventLoop#function:runPromised",
+        "sys.thread.Thread#function:create",
+        "sys.thread.Thread#function:createWithEventLoop",
+        "sys.thread.Thread#function:current",
+        "sys.thread.Thread#function:readMessageString",
+        "sys.thread.Thread#function:sendMessage"
+      ]
+    }
+  ],
+  "operationAdditionalRequirements": [
+    {
+      "operationId": "sys.io.Stderr#function:flush",
+      "requiredProofClasses": [
+        "target_runtime_failure"
+      ]
+    },
+    {
+      "operationId": "sys.io.Stderr#function:writeBytes",
+      "requiredProofClasses": [
+        "target_runtime_failure"
+      ]
+    },
+    {
+      "operationId": "sys.io.Stdin#function:readByte",
+      "requiredProofClasses": [
+        "target_runtime_failure"
+      ]
+    },
+    {
+      "operationId": "sys.io.Stdout#function:flush",
+      "requiredProofClasses": [
+        "target_runtime_failure"
+      ]
+    },
+    {
+      "operationId": "sys.io.Stdout#function:writeBytes",
+      "requiredProofClasses": [
+        "target_runtime_failure"
+      ]
+    },
+    {
+      "operationId": "sys.thread.EventLoop#function:cancel",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.EventLoop#function:loop",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.EventLoop#function:progress",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.EventLoop#function:promise",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.EventLoop#function:repeat",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.EventLoop#function:run",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.EventLoop#function:runPromised",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.Thread#function:create",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.Thread#function:createWithEventLoop",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.Thread#function:current",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.Thread#function:readMessageString",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "sys.thread.Thread#function:sendMessage",
+      "requiredProofClasses": [
+        "lifecycle_subprocess"
+      ]
+    },
+    {
+      "operationId": "Sys#function:command",
+      "requiredProofClasses": [
+        "target_runtime_failure"
+      ]
+    },
+    {
+      "operationId": "Sys#function:getEnv",
+      "requiredProofClasses": [
+        "haxe_semantic_oracle",
+        "target_runtime_failure"
+      ]
+    },
+    {
+      "operationId": "Sys#function:print",
+      "requiredProofClasses": [
+        "target_runtime_failure"
+      ]
+    },
+    {
+      "operationId": "Sys#function:setCwd",
+      "requiredProofClasses": [
+        "target_runtime_failure"
+      ]
+    }
+  ],
+  "operationContractExceptions": [
+    {
+      "sourceContract": "portable-exceptions",
+      "operationId": "haxe.Exception#field:stack",
+      "targetContract": "portable-call-stack-shape",
+      "reason": "Stack declaration shape is reviewed separately from exception payload and catch semantics."
+    },
+    {
+      "sourceContract": "portable-sys-core",
+      "operationId": "Sys#function:cpuTime",
+      "targetContract": "public-experimental",
+      "reason": "Process CPU time has no admitted implementation or compatibility promise."
+    },
+    {
+      "sourceContract": "portable-sys-core",
+      "operationId": "Sys#function:putEnv",
+      "targetContract": "public-experimental",
+      "reason": "Concurrent process-environment mutation remains experimental because platform safety guarantees differ."
+    }
+  ]
+}
