@@ -265,6 +265,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var currentClassName:Null<String> = null;
 	var currentClassType:Null<ClassType> = null;
 	var currentClassContext:Null<RustClassContext> = null;
+	// Compiler-owned crate paths record the exact prelude aliases/helper used by the current class.
+	// The main-file scaffolding gate consumes this only after the full main class has compiled and
+	// only when generated sibling modules, raw Rust, and extra Rust sources cannot hide a reference.
+	var currentCrateScaffoldingUses:Map<String, Bool> = [];
+	var currentClassHasRawRustBoundary:Bool = false;
 	// When compiling an inherited method shim (base method body on a subclass), `this` dispatch should
 	// use `currentClassType`, but `super` resolution should use the class that defined the body.
 	var currentMethodOwnerType:Null<ClassType> = null;
@@ -432,7 +437,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function rustCratePath(names:Array<String>, ?arguments:Array<RustGenericArgument>):RustPath {
+		recordCrateScaffoldingUse(names);
 		return RustPath.cratePath(rustPathSegments(names, arguments));
+	}
+
+	/**
+		Records compiler-owned references to optional crate-root scaffolding.
+
+		Why
+		- Small Metal crates should not emit aliases or subtype helpers that no generated Rust path uses.
+		- Printed-text cleanup would lose structural identity and could remove a declaration referenced by
+		  a generic type or nested expression.
+
+		What
+		- Records only the closed compiler-owned alias/helper names whose declarations can be omitted.
+		- Ignores ordinary crate modules and types.
+
+		How
+		- Every structural crate path enters here or the associated-member counterpart below.
+		- The conservative main-file gate uses this map only when no other source can contain a reference.
+	**/
+	function recordCrateScaffoldingUse(names:Array<String>):Void {
+		if (names == null || names.length == 0)
+			return;
+		switch (names[0]) {
+			case "HxRc" | "HxDynRef" | "HxRefCell" | "HxRef" | "__hx_is_subtype_type_id":
+				currentCrateScaffoldingUses.set(names[0], true);
+			case _:
+		}
 	}
 
 	/**
@@ -525,6 +557,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** Crate-rooted counterpart of `rustRelativeMemberExpr`. */
 	function rustCrateMemberExpr(ownerNames:Array<String>, ownerArguments:Array<RustGenericArgument>, memberName:String,
 			?memberArguments:Array<RustGenericArgument>):RustExpr {
+		recordCrateScaffoldingUse(ownerNames);
 		var segments = rustPathSegments(ownerNames, ownerArguments);
 		segments.push(memberArguments != null && memberArguments.length > 0 ? RustPathSegment.angle(memberName, memberArguments) : RustPathSegment.plain(memberName));
 		return EPath(RustPath.cratePath(segments));
@@ -979,7 +1012,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- no-hxrt mode maps aliases to `std::rc::Rc` + `std::cell::RefCell` equivalents so generated
 		  borrow calls (`borrow` / `borrow_mut`) remain valid for the minimal subset.
 	**/
-	function preludeAliasItems():Array<RustItem> {
+	function preludeAliasItems(?required:Map<String, Bool>):Array<RustItem> {
 		var typeT = rustNamedType("T");
 		var ordinaryGenerics = RustGenericParameters.of([
 			GenericTypeParam(RustIdentifier.named("T"), [], null)
@@ -994,21 +1027,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		if (!wantsPreludeAliases())
 			return [alias("HxRef", ordinaryGenerics, rustRelativeType(["hxrt", "cell", "HxRef"], [typeT]))];
+		inline function isRequired(name:String):Bool {
+			return required == null || required.exists(name);
+		}
+		var aliases:Array<RustItem> = [];
 		if (noHxrtEnabled()) {
 			var refCellT = rustRelativeType(["std", "cell", "RefCell"], [typeT]);
-			return [
-				alias("HxRc", ordinaryGenerics, rustRelativeType(["std", "rc", "Rc"], [typeT])),
-				alias("HxDynRef", maybeSizedGenerics, rustRelativeType(["std", "rc", "Rc"], [typeT])),
-				alias("HxRefCell", ordinaryGenerics, refCellT),
-				alias("HxRef", ordinaryGenerics, rustRelativeType(["std", "rc", "Rc"], [refCellT]))
-			];
+			if (isRequired("HxRc")) aliases.push(alias("HxRc", ordinaryGenerics, rustRelativeType(["std", "rc", "Rc"], [typeT])));
+			if (isRequired("HxDynRef")) aliases.push(alias("HxDynRef", maybeSizedGenerics, rustRelativeType(["std", "rc", "Rc"], [typeT])));
+			if (isRequired("HxRefCell")) aliases.push(alias("HxRefCell", ordinaryGenerics, refCellT));
+			if (isRequired("HxRef")) aliases.push(alias("HxRef", ordinaryGenerics, rustRelativeType(["std", "rc", "Rc"], [refCellT])));
+			return aliases;
 		}
-		return [
-			alias("HxRc", ordinaryGenerics, rustRelativeType(["hxrt", "cell", "HxRc"], [typeT])),
-			alias("HxDynRef", maybeSizedGenerics, rustRelativeType(["hxrt", "cell", "HxDynRef"], [typeT])),
-			alias("HxRefCell", ordinaryGenerics, rustRelativeType(["hxrt", "cell", "HxCell"], [typeT])),
-			alias("HxRef", ordinaryGenerics, rustRelativeType(["hxrt", "cell", "HxRef"], [typeT]))
-		];
+		if (isRequired("HxRc")) aliases.push(alias("HxRc", ordinaryGenerics, rustRelativeType(["hxrt", "cell", "HxRc"], [typeT])));
+		if (isRequired("HxDynRef")) aliases.push(alias("HxDynRef", maybeSizedGenerics, rustRelativeType(["hxrt", "cell", "HxDynRef"], [typeT])));
+		if (isRequired("HxRefCell")) aliases.push(alias("HxRefCell", ordinaryGenerics, rustRelativeType(["hxrt", "cell", "HxCell"], [typeT])));
+		if (isRequired("HxRef")) aliases.push(alias("HxRef", ordinaryGenerics, rustRelativeType(["hxrt", "cell", "HxRef"], [typeT])));
+		return aliases;
 	}
 
 	inline function useNullableStringRepresentation():Bool {
@@ -3627,6 +3662,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentClassName = classType.name;
 		currentClassType = classType;
 		currentClassContext = new RustClassContext(classKeyValue, rustModuleNameForClass(classType), rustTypeNameForClass(classType));
+		currentCrateScaffoldingUses = [];
+		currentClassHasRawRustBoundary = false;
 		currentNeededSuperThunks = [];
 		var rustSelfType = rustTypeNameForClass(classType);
 		var classGenericDecls = rustGenericDeclsForClass(classType);
@@ -3644,6 +3681,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			inheritedOwnerById.set(x.f.id, x.owner);
 
 		var items:Array<RustItem> = [];
+		var mainScaffoldingInsertIndex = -1;
+		var mainSubtypeHelperInsertIndex = -1;
+		var mainCanPruneUnusedCrateScaffolding = false;
 		items.push(RComment(RustComment.generatedFileMarker()));
 
 		function emitStaticStorageItems():Void {
@@ -3807,6 +3847,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			// User classes
 			var otherUserClasses = getUserClassesForModules();
+			var otherUserEnums = getUserEnumsForModules();
+			mainCanPruneUnusedCrateScaffolding = profile == Metal
+				&& otherUserClasses.length == 0
+				&& otherUserEnums.length == 0
+				&& extraRustSrcFiles.length == 0;
 			if (Context.defined("rust_forbid_unsafe")) {
 				items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["forbid"]), [rustRelativePath(["unsafe_code"])])));
 			}
@@ -3818,7 +3863,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// required to allow `dyn Trait` (unsized) usage in generated code. Silence the warning
 			// so `-D rust_deny_warnings` snapshots remain green.
 			items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["allow"]), [rustRelativePath(["type_alias_bounds"])])));
-			items = items.concat(preludeAliasItems());
+			mainScaffoldingInsertIndex = items.length;
 
 			for (cls in otherUserClasses) {
 				var modName = rustModuleNameForClass(cls);
@@ -3826,7 +3871,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 
 			// User enums
-			var otherUserEnums = getUserEnumsForModules();
 			for (en in otherUserEnums) {
 				var modName = rustModuleNameForEnum(en);
 				addGeneratedModule(modName, rustModuleSegmentsForEnum(en));
@@ -3841,7 +3885,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				for (declaration in aliasModules)
 					items.push(RModule(declaration));
 			}
-			items.push(emitSubtypeTypeIdRegistryItem());
+			mainSubtypeHelperInsertIndex = items.length;
 			if (needsReflectionSupport()) {
 				for (registryItem in emitReflectionRegistryFns())
 					items.push(registryItem);
@@ -4150,6 +4194,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var rustTests = renderRustTestModuleItem();
 			if (rustTests != null)
 				items.push(rustTests);
+
+			// Decide only after every main-class item has been lowered. Main static storage, helper
+			// functions, the main body, tests, and metadata can all reveal a structural crate-path use
+			// or a raw boundary. Extra Rust sources remain opaque because macros can synthesize names,
+			// so their presence keeps the complete conservative scaffolding.
+			var requiredScaffolding = mainCanPruneUnusedCrateScaffolding && !currentClassHasRawRustBoundary ? currentCrateScaffoldingUses : null;
+			if (requiredScaffolding == null || requiredScaffolding.exists("__hx_is_subtype_type_id"))
+				items.insert(mainSubtypeHelperInsertIndex, emitSubtypeTypeIdRegistryItem());
+			var scaffoldingItems = preludeAliasItems(requiredScaffolding);
+			for (offset in 0...scaffoldingItems.length)
+				items.insert(mainScaffoldingInsertIndex + offset, scaffoldingItems[offset]);
 		}
 
 		currentClassKey = null;
@@ -10804,6 +10859,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var injected = ReflaxeTargetCodeInjection.checkTargetCodeInjectionGeneric(options.targetCodeInjectionName ?? "__rust__", e, this);
 		inCodeInjectionArg = prevInj;
 		if (injected != null) {
+			currentClassHasRawRustBoundary = true;
 			// `checkTargetCodeInjectionGeneric` returns an empty list when there are no `{0}` placeholders.
 			// In that case, the injected code is just the first (string) argument verbatim.
 			if (injected.length == 0) {
@@ -17256,8 +17312,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return;
 					}
 				}
-				if (input.body != null && StringTools.trim(input.body).length > 0)
+				if (input.body != null && StringTools.trim(input.body).length > 0) {
+					currentClassHasRawRustBoundary = true;
 					spec.body = RustRawCode.traitImplementationAt(input.body, input.pos);
+				}
 				out.push(spec);
 			}
 
