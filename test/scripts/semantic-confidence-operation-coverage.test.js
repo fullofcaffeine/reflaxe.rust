@@ -9,7 +9,13 @@ const path = require('path')
 const repoRoot = path.resolve(__dirname, '..', '..')
 const generator = path.join(repoRoot, 'scripts', 'ci', 'generate-semantic-confidence-summary.js')
 const sourceManifest = path.join(repoRoot, 'docs', 'public-compatibility-manifest.json')
-const { requireCanonicalSemanticCase } = require(path.join(repoRoot, 'scripts', 'ci', 'operation-evidence-policy.js'))
+const sourcePolicy = path.join(repoRoot, 'docs', 'operation-evidence-policy.json')
+const {
+  applyCheckedPolicy,
+  buildOperationCoverage,
+  requireCanonicalSemanticCase,
+  validateAdapterCommands
+} = require(path.join(repoRoot, 'scripts', 'ci', 'operation-evidence-policy.js'))
 
 function writeJson(filePath, value) {
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`)
@@ -49,6 +55,7 @@ function main() {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'semantic-confidence-operations-'))
   try {
     const canonical = JSON.parse(fs.readFileSync(sourceManifest, 'utf8'))
+    const canonicalPolicy = JSON.parse(fs.readFileSync(sourcePolicy, 'utf8'))
     const manifestPath = path.join(tempRoot, 'public-compatibility-manifest.json')
     const outDir = path.join(tempRoot, 'out')
     writeJson(manifestPath, canonical)
@@ -68,11 +75,9 @@ function main() {
       'the report must name the checked admission-sensitive policy'
     )
     const operationIds = report.operationCoverage.groups.flatMap((entry) => entry.operationIds)
-    const portableContractIds = new Set(canonical.contracts
-      .filter((entry) => entry.id.startsWith('portable-') && ['candidate', 'admitted'].includes(entry.admission))
-      .map((entry) => entry.id))
+    const portableTypeNames = new Set(canonicalPolicy.portableTypeContracts.map((entry) => entry.typeName))
     const expectedOperationIds = canonical.haxeTypes
-      .filter((type) => portableContractIds.has(type.contract))
+      .filter((type) => portableTypeNames.has(type.name))
       .flatMap((type) => type.operations.map((entry) => `${type.name}#${entry.id}`))
     assert.strictEqual(operationIds.length, expectedOperationIds.length, 'coverage must contain every operation exposed by a portable candidate/admitted type')
     assert.deepStrictEqual([...operationIds].sort(), [...new Set(expectedOperationIds)].sort(), 'coverage must contain each operation exactly once')
@@ -80,6 +85,16 @@ function main() {
       report.operationCoverage.counts.covered + report.operationCoverage.counts.missing + report.operationCoverage.counts.excluded,
       report.operationCoverage.counts.operations,
       'coverage status counts must account for every operation'
+    )
+    assert.deepStrictEqual(
+      report.operationCoverage.evidenceExecutions.find((entry) => entry.evidenceId === 'file:test/semantic_diff/int64_parity').command,
+      ['python3', 'test/run-semantic-diff.py', '--evidence-case', 'int64_parity'],
+      'semantic evidence must expose one exact executable case command'
+    )
+    assert.deepStrictEqual(
+      report.operationCoverage.evidenceExecutions.find((entry) => entry.evidenceId === 'test:thread-event-loop-lifecycle').command,
+      ['npm', 'run', 'test:thread-event-loop-lifecycle'],
+      'fixed evidence must expose its checked npm command'
     )
 
     const arrayMap = operation(report, 'ArrayTools#function:map')
@@ -297,6 +312,53 @@ function main() {
     ], { cwd: repoRoot, encoding: 'utf8' })
     assert.notStrictEqual(unknownCase.status, 0, 'an explicit unknown semantic case must fail instead of passing as a no-op')
     assert.match(`${unknownCase.stdout}\n${unknownCase.stderr}`, /Unknown semantic diff case/)
+
+    const packageJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
+    for (const script of [
+      'test:public-compatibility',
+      'test:portable-sys-failures',
+      'test:thread-event-loop-lifecycle',
+      'test:semantic-diff'
+    ]) {
+      const noOpPackage = structuredClone(packageJson)
+      noOpPackage.scripts[script] = 'node -e "process.exit(0)"'
+      assert.throws(
+        () => validateAdapterCommands(noOpPackage),
+        new RegExp(`${script.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} command does not match checked adapter`)
+      )
+    }
+
+    const filteredEvidenceCase = cp.spawnSync('python3', [
+      path.join(repoRoot, 'test', 'run-semantic-diff.py'),
+      '--evidence-case',
+      'int64_parity',
+      '--pattern',
+      '^$'
+    ], { cwd: repoRoot, encoding: 'utf8' })
+    assert.notStrictEqual(filteredEvidenceCase.status, 0, 'evidence mode must reject filters that can remove the exact case')
+    assert.match(`${filteredEvidenceCase.stdout}\n${filteredEvidenceCase.stderr}`, /evidence-case cannot be combined/)
+
+    const inactiveMembershipPolicy = structuredClone(canonicalPolicy)
+    inactiveMembershipPolicy.contractRequirements = inactiveMembershipPolicy.contractRequirements
+      .filter((entry) => entry.contractId !== 'portable-net-udp')
+    const inactiveMembershipManifest = structuredClone(canonical)
+    inactiveMembershipManifest.contracts.find((entry) => entry.id === 'portable-net-udp').admission = 'experimental'
+    applyCheckedPolicy(inactiveMembershipManifest, repoRoot, inactiveMembershipPolicy)
+    assert.throws(
+      () => buildOperationCoverage(inactiveMembershipManifest, repoRoot, inactiveMembershipPolicy),
+      /sys\.net\.UdpSocket checked membership contract portable-net-udp is not active and proof-bearing/
+    )
+
+    const movedObligationPolicy = structuredClone(canonicalPolicy)
+    movedObligationPolicy.operationAdditionalRequirements
+      .find((entry) => entry.operationId === 'sys.thread.Thread#function:sendMessage')
+      .operationId = 'Sys#function:putEnv'
+    movedObligationPolicy.operationAdditionalRequirements.sort((left, right) => left.operationId.localeCompare(right.operationId))
+    const movedObligationManifest = applyCheckedPolicy(structuredClone(canonical), repoRoot, movedObligationPolicy)
+    assert.throws(
+      () => buildOperationCoverage(movedObligationManifest, repoRoot, movedObligationPolicy),
+      /Sys#function:putEnv additional requirement targets an excluded or inactive operation/
+    )
 
     console.log('[semantic-confidence-operation-coverage-test] OK')
   } finally {

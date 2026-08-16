@@ -59,7 +59,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--failed", action="store_true", help="Re-run only previously failing cases")
     parser.add_argument("--timeout", type=int, default=180, help="Timeout per command in seconds")
     parser.add_argument("--lock-timeout", type=int, default=30, help="Seconds to wait for harness lock (0 = fail fast)")
-    return parser.parse_args()
+    parser.add_argument(
+        "--evidence-case",
+        default="",
+        help="Run exactly one canonical core case as registered operation evidence",
+    )
+    args = parser.parse_args()
+    if args.evidence_case:
+        if args.suite != "core" or args.list or args.case or args.pattern or args.changed or args.failed:
+            parser.error("--evidence-case cannot be combined with suite, list, case, pattern, changed, or failed filters")
+        args.case = [args.evidence_case]
+    return args
 
 
 def run_lock_for_suite(suite: str) -> Path:

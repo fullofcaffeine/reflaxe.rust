@@ -424,6 +424,59 @@
       "target_runtime_failure",
       "lifecycle_subprocess"
     ],
+    "evidenceExecutions": [
+      {
+        "evidenceId": "file:test/semantic_diff/int64_parity",
+        "command": [
+          "python3",
+          "test/run-semantic-diff.py",
+          "--evidence-case",
+          "int64_parity"
+        ]
+      },
+      {
+        "evidenceId": "file:test/semantic_diff/json_stringify_replacer",
+        "command": [
+          "python3",
+          "test/run-semantic-diff.py",
+          "--evidence-case",
+          "json_stringify_replacer"
+        ]
+      },
+      {
+        "evidenceId": "file:test/semantic_diff/sys_getenv_null",
+        "command": [
+          "python3",
+          "test/run-semantic-diff.py",
+          "--evidence-case",
+          "sys_getenv_null"
+        ]
+      },
+      {
+        "evidenceId": "test:portable-sys-failures",
+        "command": [
+          "npm",
+          "run",
+          "test:portable-sys-failures"
+        ]
+      },
+      {
+        "evidenceId": "test:public-compatibility",
+        "command": [
+          "npm",
+          "run",
+          "test:public-compatibility"
+        ]
+      },
+      {
+        "evidenceId": "test:thread-event-loop-lifecycle",
+        "command": [
+          "npm",
+          "run",
+          "test:thread-event-loop-lifecycle"
+        ]
+      }
+    ],
     "counts": {
       "operations": 603,
       "covered": 73,

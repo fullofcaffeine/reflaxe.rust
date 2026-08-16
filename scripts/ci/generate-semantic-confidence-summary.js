@@ -605,6 +605,14 @@ function renderMarkdown(report) {
       .join(', ')}`
   )
   lines.push('')
+  lines.push('## Checked Evidence Commands')
+  lines.push('')
+  lines.push('These exact commands are owned by the evidence adapters. Package script bodies must match the checked runner commands before any operation can be covered.')
+  lines.push('')
+  for (const execution of report.operationCoverage.evidenceExecutions) {
+    lines.push(`- \`${execution.evidenceId}\`: \`${execution.command.join(' ')}\``)
+  }
+  lines.push('')
   lines.push('## Compile / Inventory Closure')
   lines.push('')
   for (const bucket of report.buckets.filter((bucket) => bucket.class === 'compile_inventory')) {

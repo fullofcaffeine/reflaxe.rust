@@ -35,6 +35,13 @@ const fixedAdapters = new Map([
   }]
 ])
 
+const checkedScriptCommands = new Map([
+  ['test:portable-sys-failures', 'python3 scripts/ci/check-portable-sys-failures.py'],
+  ['test:public-compatibility', 'node test/scripts/public-compatibility-manifest.test.js'],
+  ['test:semantic-diff', 'python3 test/run-semantic-diff.py'],
+  ['test:thread-event-loop-lifecycle', 'python3 scripts/ci/check-thread-event-loop-lifecycle.py']
+])
+
 function fail(message) {
   throw new Error(message)
 }
@@ -69,9 +76,9 @@ function requireCanonicalSemanticCase(caseId) {
   return caseId
 }
 
-function readCheckedPolicy(repoRoot) {
+function readCheckedPolicy(repoRoot, policyOverride) {
   const policyPath = path.join(repoRoot, checkedPolicyRelativePath)
-  const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'))
+  const policy = policyOverride || JSON.parse(fs.readFileSync(policyPath, 'utf8'))
   if (policy.schemaVersion !== 1) fail(`${checkedPolicyRelativePath} must use schemaVersion 1`)
   for (const field of [
     'contractRequirements',
@@ -95,6 +102,23 @@ function indexOperations(manifest) {
   return operations
 }
 
+function indexOperationOwners(manifest) {
+  const owners = new Map()
+  for (const type of manifest.haxeTypes) {
+    for (const operation of type.operations || []) owners.set(`${type.name}#${operation.id}`, type)
+  }
+  return owners
+}
+
+function validateAdapterCommands(packageJson) {
+  if (packageJson == null || typeof packageJson !== 'object' || packageJson.scripts == null) {
+    fail('package.json must contain scripts for checked evidence adapters')
+  }
+  for (const [script, command] of checkedScriptCommands) {
+    if (packageJson.scripts[script] !== command) fail(`${script} command does not match checked adapter`)
+  }
+}
+
 /**
  * Why:
  * A public manifest is easy to refresh and review, but coordinated edits inside that one file must
@@ -109,8 +133,8 @@ function indexOperations(manifest) {
  * Refresh callers use this function to generate those fields. Validation separately compares the
  * checked projection byte-for-byte, so hand edits to the generated manifest fail closed.
  */
-function applyCheckedPolicy(manifest, repoRoot) {
-  const policy = readCheckedPolicy(repoRoot)
+function applyCheckedPolicy(manifest, repoRoot, policyOverride) {
+  const policy = readCheckedPolicy(repoRoot, policyOverride)
   const contracts = new Map(manifest.contracts.map((entry) => [entry.id, entry]))
   const types = new Map(manifest.haxeTypes.map((entry) => [entry.name, entry]))
   const evidence = new Map(manifest.evidence.map((entry) => [entry.id, entry]))
@@ -196,12 +220,13 @@ function applyCheckedPolicy(manifest, repoRoot) {
   return manifest
 }
 
-function validateCheckedPolicyProjection(manifest, repoRoot) {
-  const policy = readCheckedPolicy(repoRoot)
+function validateCheckedPolicyProjection(manifest, repoRoot, policyOverride) {
+  const policy = readCheckedPolicy(repoRoot, policyOverride)
   const contracts = new Map(manifest.contracts.map((entry) => [entry.id, entry]))
   const types = new Map(manifest.haxeTypes.map((entry) => [entry.name, entry]))
   const evidence = new Map(manifest.evidence.map((entry) => [entry.id, entry]))
   const operations = indexOperations(manifest)
+  const operationOwners = indexOperationOwners(manifest)
 
   const policyContractIds = new Set()
   for (const requirement of policy.contractRequirements) {
@@ -226,6 +251,9 @@ function validateCheckedPolicyProjection(manifest, repoRoot) {
     policyTypeNames.add(membership.typeName)
     const type = types.get(membership.typeName)
     if (type == null) fail(`checked portable type ${membership.typeName} is missing`)
+    if (!policyContractIds.has(membership.contractId)) {
+      fail(`${membership.typeName} checked membership contract ${membership.contractId} is not active and proof-bearing`)
+    }
     requirePolicyMatch(type.contract, membership.contractId, `${membership.typeName} contract`)
   }
   for (const type of manifest.haxeTypes) {
@@ -257,6 +285,16 @@ function validateCheckedPolicyProjection(manifest, repoRoot) {
   for (const requirement of policy.operationAdditionalRequirements) {
     if (additionalByOperation.has(requirement.operationId)) fail(`duplicate checked additional requirement ${requirement.operationId}`)
     requireSortedUniqueStrings(requirement.requiredProofClasses, `${requirement.operationId} checked additionalProofClasses`)
+    const operation = operations.get(requirement.operationId)
+    const owner = operationOwners.get(requirement.operationId)
+    const effectiveContract = operation == null ? null : contracts.get(operation.contract)
+    if (owner == null
+      || !policyTypeNames.has(owner.name)
+      || effectiveContract == null
+      || !policyContractIds.has(effectiveContract.id)
+      || !portableContract(effectiveContract)) {
+      fail(`${requirement.operationId} additional requirement targets an excluded or inactive operation`)
+    }
     additionalByOperation.set(requirement.operationId, requirement.requiredProofClasses)
   }
   for (const [operationId, operation] of operations) {
@@ -295,7 +333,8 @@ function validateAdapter(entry, repoRoot) {
     }
     return {
       proofClasses: ['target_runtime_behavior', 'haxe_semantic_oracle'],
-      operationIds: declaration.operationIds
+      operationIds: declaration.operationIds,
+      command: ['python3', 'test/run-semantic-diff.py', '--evidence-case', declaration.case]
     }
   }
 
@@ -308,7 +347,11 @@ function validateAdapter(entry, repoRoot) {
     || entry.script !== adapter.script) {
     fail(`evidence ${entry.id} does not match fixed adapter ${declaration.adapter}`)
   }
-  return { proofClasses: adapter.proofClasses, operationIds: declaration.operationIds }
+  return {
+    proofClasses: adapter.proofClasses,
+    operationIds: declaration.operationIds,
+    command: ['npm', 'run', adapter.script]
+  }
 }
 
 /**
@@ -327,16 +370,18 @@ function validateAdapter(entry, repoRoot) {
  * with reasons. Contract proof sets are always retained; operation proof sets can only add
  * independent obligations. Qualification is copied as a boundary note and never satisfies proof.
  */
-function buildOperationCoverage(manifest, repoRoot) {
+function buildOperationCoverage(manifest, repoRoot, policyOverride) {
   if (manifest.schemaVersion !== 2) fail('public compatibility manifest must use schemaVersion 2')
   if (!Array.isArray(manifest.contracts) || !Array.isArray(manifest.haxeTypes) || !Array.isArray(manifest.evidence)) {
     fail('public compatibility manifest must contain contracts, haxeTypes, and evidence arrays')
   }
 
-  validateCheckedPolicyProjection(manifest, repoRoot)
+  validateAdapterCommands(JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')))
+  const checkedPolicy = validateCheckedPolicyProjection(manifest, repoRoot, policyOverride)
   const contractsById = new Map(manifest.contracts.map((entry) => [entry.id, entry]))
   const portableContracts = manifest.contracts.filter(portableContract)
   const portableContractIds = new Set(portableContracts.map((entry) => entry.id))
+  const portableTypeNames = new Set(checkedPolicy.portableTypeContracts.map((entry) => entry.typeName))
 
   for (const contract of portableContracts) {
     const required = contract.operationEvidenceRequirement?.requiredProofClasses
@@ -390,8 +435,9 @@ function buildOperationCoverage(manifest, repoRoot) {
 
   const operations = []
   const seen = new Set()
+  const consumedAdditionalRequirements = new Set()
   for (const type of manifest.haxeTypes) {
-    if (!portableContractIds.has(type.contract)) continue
+    if (!portableTypeNames.has(type.name)) continue
     const sourceContract = contractsById.get(type.contract)
     for (const operation of type.operations || []) {
       const id = `${type.name}#${operation.id}`
@@ -428,6 +474,7 @@ function buildOperationCoverage(manifest, repoRoot) {
       const requiredProofClasses = [...targetContract.operationEvidenceRequirement.requiredProofClasses]
       if (operation.additionalProofClasses != null) {
         requireSortedUniqueStrings(operation.additionalProofClasses, `${id}.additionalProofClasses`)
+        consumedAdditionalRequirements.add(id)
       }
       for (const proofClass of operation.additionalProofClasses || []) {
         if (!proofClasses.has(proofClass)) fail(`${id} has invalid additional proof class ${proofClass}`)
@@ -487,6 +534,11 @@ function buildOperationCoverage(manifest, repoRoot) {
   for (const exception of exceptionByOperation.values()) {
     if (!exception.used) fail(`${exception.sourceContract}.operationContractExceptions contains stale ${exception.operationId}`)
   }
+  for (const requirement of checkedPolicy.operationAdditionalRequirements) {
+    if (!consumedAdditionalRequirements.has(requirement.operationId)) {
+      fail(`${requirement.operationId} checked additional requirement was not consumed by coverage`)
+    }
+  }
   for (const [operationId, evidenceIds] of claimsByOperation) {
     if (!seen.has(operationId)) fail(`operation evidence ${evidenceIds.join(', ')} claims ${operationId}, which is outside portable type coverage`)
   }
@@ -528,6 +580,10 @@ function buildOperationCoverage(manifest, repoRoot) {
 
   return {
     proofClasses: Array.from(proofClasses),
+    evidenceExecutions: Array.from(claimsByEvidence, ([evidenceId, claim]) => ({
+      evidenceId,
+      command: claim.command
+    })).sort((left, right) => left.evidenceId.localeCompare(right.evidenceId)),
     counts: {
       operations: operations.length,
       covered: operations.filter((entry) => entry.status === 'covered').length,
@@ -544,5 +600,7 @@ module.exports = {
   applyCheckedPolicy,
   buildOperationCoverage,
   proofClasses,
-  requireCanonicalSemanticCase
+  requireCanonicalSemanticCase,
+  validateAdapterCommands,
+  validateCheckedPolicyProjection
 }

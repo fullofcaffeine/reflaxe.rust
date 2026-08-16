@@ -43,6 +43,17 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 - Included roots: `Std`, `StringTools`, `Math`, `Date`, `haxe.`, `sys.`
 - Excluded target-specific prefixes: `cpp.`, `cs.`, `hl.`, `java.`, `js.`, `jvm.`, `lua.`, `neko.`, `php.`, `python.`, `rust.`
 
+## Checked Evidence Commands
+
+These exact commands are owned by the evidence adapters. Package script bodies must match the checked runner commands before any operation can be covered.
+
+- `file:test/semantic_diff/int64_parity`: `python3 test/run-semantic-diff.py --evidence-case int64_parity`
+- `file:test/semantic_diff/json_stringify_replacer`: `python3 test/run-semantic-diff.py --evidence-case json_stringify_replacer`
+- `file:test/semantic_diff/sys_getenv_null`: `python3 test/run-semantic-diff.py --evidence-case sys_getenv_null`
+- `test:portable-sys-failures`: `npm run test:portable-sys-failures`
+- `test:public-compatibility`: `npm run test:public-compatibility`
+- `test:thread-event-loop-lifecycle`: `npm run test:thread-event-loop-lifecycle`
+
 ## Compile / Inventory Closure
 
 ### Portable stdlib inventory closure
