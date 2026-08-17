@@ -13,6 +13,7 @@ const requiredTestsPath = path.join(exampleDir, 'required-rust-tests.txt')
 const weeklyPath = path.join(root, '.github', 'workflows', 'weekly-ci-evidence.yml')
 const portableSysScript = path.join(root, 'scripts', 'ci', 'check-portable-sys-failures.py')
 const portableSysFixture = path.join(root, 'test', 'runtime_e2e', 'portable_sys_failures', 'Main.hx')
+const portableSysRuntime = path.join(root, 'runtime', 'hxrt', 'src', 'sys.rs')
 const lockReentrancyScript = path.join(root, 'scripts', 'ci', 'check-native-lock-reentrancy.py')
 const lockReentrancyFixture = path.join(root, 'test', 'runtime_e2e', 'native_lock_reentrancy', 'Main.hx')
 const threadLifecycleScript = path.join(root, 'scripts', 'ci', 'check-thread-event-loop-lifecycle.py')
@@ -20,8 +21,9 @@ const threadLifecycleFixture = path.join(root, 'test', 'runtime_e2e', 'thread_ev
 const semanticDiffRunner = path.join(root, 'test', 'run-semantic-diff.py')
 const pythonToolCommands = path.join(root, 'scripts', 'ci', 'python_tool_commands.py')
 const windowsSmokePath = path.join(root, 'scripts', 'ci', 'windows-smoke.sh')
-const portableSysRunnerSha256 = '78e5980c9c4aeb01aba0cd48f78ebac6adeb9160eaa3e37687c4f0dfcdf4755d'
+const portableSysRunnerSha256 = '25bd8f8976f1484fe02aa71c5379bfef8de2a822ddc09c2185aeaac26bb6485c'
 const portableSysFixtureSha256 = 'b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e'
+const portableSysRuntimeSha256 = '5968cc5516e315a35c738c3dda2dd065926dfc0758b9802a5c6107223ed53150'
 
 const requireMatch = (text, pattern, message) => {
   assert(pattern.test(text), message)
@@ -179,13 +181,17 @@ const replaceHaxeFunction = (source, name, replacement, message) => {
   return replaceUnique(source, haxeFunctionSource(mainClass, name, message), replacement, message)
 }
 
-const assertPortableSysModuleEnvelopes = (contract, fixtureSource) => {
-  const message = 'portable Sys evidence must bind the complete runner and fixture modules'
+const assertPortableSysModuleEnvelopes = (contract, fixtureSource, runtimeSource) => {
+  const message = 'portable Sys evidence must bind the complete runner, fixture, and runtime modules'
   assert.strictEqual(sourceSha256(contract), portableSysRunnerSha256, message)
   assert.strictEqual(sourceSha256(fixtureSource), portableSysFixtureSha256, message)
+  assert.strictEqual(sourceSha256(runtimeSource), portableSysRuntimeSha256, message)
   const declaredFixtureHash = contract.match(/EXPECTED_MAIN_SHA256\s*=\s*["']([0-9a-f]{64})["']/)
+  const declaredRuntimeHash = contract.match(/EXPECTED_SYS_RS_SHA256\s*=\s*["']([0-9a-f]{64})["']/)
   assert(declaredFixtureHash, message)
+  assert(declaredRuntimeHash, message)
   assert.strictEqual(declaredFixtureHash[1], portableSysFixtureSha256, message)
+  assert.strictEqual(declaredRuntimeHash[1], portableSysRuntimeSha256, message)
 }
 
 const assertPortableSysHermeticSource = (contract, fixtureSource) => {
@@ -218,11 +224,13 @@ const assertPortableSysHermeticSource = (contract, fixtureSource) => {
   requireMatch(contract, /expected_sys\s*=\s*\(ROOT \/ ["']std["'] \/ ["']rust["'] \/ ["']_std["'] \/ ["']Sys\.hx["']\)\.resolve\(\)/, message)
   assert(!/import\.hx|ForgedSys\.hx/.test(contract), message)
   requireExactFunctionHashes(contract, pythonFunctionSource, {
+    project_haxe_command: 'afeb22861bff19e1cda067132b445bb50509e37d85ff7081e22f9a14a0f7894a',
     run_checked: 'b4092eeb8f1b64398c783f09da94556faf4e9cbe6e1a3f4ee4e9912653a61616',
     run_with_closed_pipe: '52774e7e600126036fdafa48a87a9b169bddc2e54806e561a1ac1406cf23287f',
     prepare_fixture_source: '0f47204ad76b90011626267a338cccf656553d06fd62889546479088107783df',
     assert_compiler_source_origins: 'ed8b8731a324e9e2e2340ebb02985e5e8d711c513abb96a8fdb441af4a250f1e',
-    main: 'dfcf32700557bcd4a1d643ca7444cd5808ba791d13eec17b9deaa7d979044f19',
+    assert_runtime_and_cargo_origin: 'b828c10ee2e51141f9e2ce12617963c6f2936cdf170086b7ff22c8e5111137a6',
+    main: 'b9abbfeea8cc32098a0f17e245d125ef31b003f972f80001c75632e34685bdfe',
   }, message)
 }
 
@@ -357,6 +365,7 @@ const main = () => {
   const lockContract = fs.readFileSync(lockReentrancyScript, 'utf8')
   const portableSysContract = fs.readFileSync(portableSysScript, 'utf8')
   const portableSysFixtureSource = fs.readFileSync(portableSysFixture, 'utf8')
+  const portableSysRuntimeSource = fs.readFileSync(portableSysRuntime, 'utf8')
   requireMatch(lockContract, /TIMEOUT_SECONDS\s*=\s*5/, 'native lock reentrancy cases require a hard process timeout')
   requireMatch(lockContract, /HXRT-LOCK-REENTRANCY/, 'native lock reentrancy must assert the stable runtime error identifier')
   const threadLifecycleContract = fs.readFileSync(threadLifecycleScript, 'utf8')
@@ -396,7 +405,7 @@ const main = () => {
     'portable Sys operation evidence must fail instead of succeeding after a non-POSIX skip'
   )
   assertPortableSysHermeticSource(portableSysContract, portableSysFixtureSource)
-  assertPortableSysModuleEnvelopes(portableSysContract, portableSysFixtureSource)
+  assertPortableSysModuleEnvelopes(portableSysContract, portableSysFixtureSource, portableSysRuntimeSource)
   assertPortableSysProcessOutputs(portableSysContract)
   requireMatch(
     portableSysFixtureSource,
@@ -599,9 +608,31 @@ const main = () => {
     mutationMessage
   )
   assert.throws(
-    () => assertPortableSysModuleEnvelopes(reboundPythonMain, portableSysFixtureSource),
+    () => assertPortableSysModuleEnvelopes(reboundPythonMain, portableSysFixtureSource, portableSysRuntimeSource),
     /portable Sys evidence/,
     'portable Sys evidence must reject rebinding the checked Python entrypoint'
+  )
+  const reintroducedLauncherImport = replaceUnique(
+    portableSysContract,
+    'import tempfile\n',
+    'import tempfile\nfrom python_tool_commands import project_haxe_command\n',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysModuleEnvelopes(reintroducedLauncherImport, portableSysFixtureSource, portableSysRuntimeSource),
+    /portable Sys evidence/,
+    'portable Sys evidence must reject reintroducing an external launcher binding'
+  )
+  const forgedRuntimeFailure = replaceUnique(
+    portableSysRuntimeSource,
+    'PortableFailure::System("Sys.setCwd").resolve(std::env::set_current_dir(path.as_ref()));',
+    'PortableFailure::System("Sys.setCwd").raise("forced evidence failure");',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysModuleEnvelopes(portableSysContract, portableSysFixtureSource, forgedRuntimeFailure),
+    /portable Sys evidence/,
+    'portable Sys evidence must reject a direct runtime failure that bypasses set_current_dir'
   )
   const removedStdoutComparison = replaceUnique(
     portableSysContract,
@@ -767,7 +798,7 @@ const main = () => {
     mutationMessage
   )
   assert.throws(
-    () => assertPortableSysModuleEnvelopes(portableSysContract, preCallTranscript),
+    () => assertPortableSysModuleEnvelopes(portableSysContract, preCallTranscript, portableSysRuntimeSource),
     /portable Sys evidence/,
     'portable Sys evidence must reject a helper transcript that exits before credited stream calls'
   )

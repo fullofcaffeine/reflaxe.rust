@@ -30,19 +30,32 @@ from compiler or macro code that deliberately forges its own diagnostics and gen
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
-
-from python_tool_commands import project_haxe_command
 
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "test" / "runtime_e2e" / "portable_sys_failures"
 EXPECTED_MAIN_SHA256 = "b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e"
+EXPECTED_SYS_RS_SHA256 = "5968cc5516e315a35c738c3dda2dd065926dfc0758b9802a5c6107223ed53150"
+
+
+def project_haxe_command(root: Path, arguments: list[str]) -> list[str]:
+    node = shutil.which("node")
+    if node is None:
+        raise AssertionError("project Haxe command requires Node on PATH")
+
+    shim = root / "node_modules" / "lix" / "bin" / "haxeshim.js"
+    if not shim.is_file():
+        raise AssertionError(f"project Lix Haxe shim is missing: {shim}")
+
+    return [node, str(shim), *arguments]
 
 
 def run_checked(
@@ -176,17 +189,59 @@ def assert_compiler_source_origins(haxe_result: subprocess.CompletedProcess[str]
         raise AssertionError(f"portable Sys compiler did not select the Rust std override: {expected_sys}")
 
 
+def assert_runtime_and_cargo_origin(generated: Path) -> None:
+    local_runtime_source = ROOT / "runtime" / "hxrt" / "src" / "sys.rs"
+    generated_runtime_source = generated / "hxrt" / "src" / "sys.rs"
+    for label, source in (
+        ("reviewed", local_runtime_source),
+        ("generated", generated_runtime_source),
+    ):
+        if not source.is_file():
+            raise AssertionError(f"portable Sys {label} runtime source is missing: {source}")
+        actual_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
+        if actual_sha256 != EXPECTED_SYS_RS_SHA256:
+            raise AssertionError(
+                f"portable Sys {label} runtime source changed: "
+                f"expected={EXPECTED_SYS_RS_SHA256} actual={actual_sha256}"
+            )
+
+    runtime_source = local_runtime_source.read_text(encoding="utf-8")
+    for banned in (r"\.unwrap\(", r"\.ok\(\)"):
+        if re.search(banned, runtime_source):
+            raise AssertionError(f"portable Sys runtime contains a normal-failure bypass matching {banned}")
+
+    metadata_result = run_checked(
+        ["cargo", "metadata", "--format-version", "1", "--manifest-path", str(generated / "Cargo.toml")],
+        cwd=ROOT,
+    )
+    metadata = json.loads(metadata_result.stdout)
+    expected_manifest = (generated / "hxrt" / "Cargo.toml").resolve()
+    hxrt_packages = [
+        package
+        for package in metadata["packages"]
+        if package["name"] == "hxrt" and Path(package["manifest_path"]).resolve() == expected_manifest
+    ]
+    if len(hxrt_packages) != 1:
+        raise AssertionError(
+            "portable Sys Cargo metadata did not resolve exactly the generated hxrt manifest: "
+            f"expected={expected_manifest} matches={len(hxrt_packages)}"
+        )
+
+    root_id = metadata["resolve"]["root"]
+    root_nodes = [node for node in metadata["resolve"]["nodes"] if node["id"] == root_id]
+    if len(root_nodes) != 1 or not any(
+        dependency["name"] == "hxrt" and dependency["pkg"] == hxrt_packages[0]["id"]
+        for dependency in root_nodes[0]["deps"]
+    ):
+        raise AssertionError("portable Sys generated crate does not resolve its hxrt dependency to the reviewed copy")
+
+
 def main() -> int:
     if os.name != "posix":
         raise AssertionError(
             "portable Sys failure evidence is authoritative only on the POSIX lane; "
             "a skipped descriptor matrix cannot count as operation proof"
         )
-
-    runtime_source = (ROOT / "runtime" / "hxrt" / "src" / "sys.rs").read_text(encoding="utf-8")
-    for banned in (r"\.unwrap\(", r"\.ok\(\)"):
-        if re.search(banned, runtime_source):
-            raise AssertionError(f"portable Sys runtime contains a normal-failure bypass matching {banned}")
 
     with tempfile.TemporaryDirectory(prefix="reflaxe-rust-portable-sys-") as temporary:
         temp_root = Path(temporary)
@@ -214,6 +269,7 @@ def main() -> int:
         ])
         haxe_result = run_checked(haxe_command, cwd=ROOT)
         assert_compiler_source_origins(haxe_result, fixture_source / "Main.hx")
+        assert_runtime_and_cargo_origin(generated)
 
         cargo_env = os.environ.copy()
         cargo_env["CARGO_TARGET_DIR"] = str(target)
