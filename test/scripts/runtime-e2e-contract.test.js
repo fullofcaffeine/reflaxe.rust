@@ -20,6 +20,8 @@ const threadLifecycleFixture = path.join(root, 'test', 'runtime_e2e', 'thread_ev
 const semanticDiffRunner = path.join(root, 'test', 'run-semantic-diff.py')
 const pythonToolCommands = path.join(root, 'scripts', 'ci', 'python_tool_commands.py')
 const windowsSmokePath = path.join(root, 'scripts', 'ci', 'windows-smoke.sh')
+const portableSysRunnerSha256 = '78e5980c9c4aeb01aba0cd48f78ebac6adeb9160eaa3e37687c4f0dfcdf4755d'
+const portableSysFixtureSha256 = 'b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e'
 
 const requireMatch = (text, pattern, message) => {
   assert(pattern.test(text), message)
@@ -175,6 +177,15 @@ const haxeFunctionSource = (source, name, message) => {
 const replaceHaxeFunction = (source, name, replacement, message) => {
   const mainClass = haxeMainClassSource(source, message)
   return replaceUnique(source, haxeFunctionSource(mainClass, name, message), replacement, message)
+}
+
+const assertPortableSysModuleEnvelopes = (contract, fixtureSource) => {
+  const message = 'portable Sys evidence must bind the complete runner and fixture modules'
+  assert.strictEqual(sourceSha256(contract), portableSysRunnerSha256, message)
+  assert.strictEqual(sourceSha256(fixtureSource), portableSysFixtureSha256, message)
+  const declaredFixtureHash = contract.match(/EXPECTED_MAIN_SHA256\s*=\s*["']([0-9a-f]{64})["']/)
+  assert(declaredFixtureHash, message)
+  assert.strictEqual(declaredFixtureHash[1], portableSysFixtureSha256, message)
 }
 
 const assertPortableSysHermeticSource = (contract, fixtureSource) => {
@@ -385,6 +396,7 @@ const main = () => {
     'portable Sys operation evidence must fail instead of succeeding after a non-POSIX skip'
   )
   assertPortableSysHermeticSource(portableSysContract, portableSysFixtureSource)
+  assertPortableSysModuleEnvelopes(portableSysContract, portableSysFixtureSource)
   assertPortableSysProcessOutputs(portableSysContract)
   requireMatch(
     portableSysFixtureSource,
@@ -580,6 +592,17 @@ const main = () => {
       `portable Sys evidence must reject ${label}`
     )
   }
+  const reboundPythonMain = replaceUnique(
+    portableSysContract,
+    'if __name__ == "__main__":',
+    'main = lambda: 0\n\n\nif __name__ == "__main__":',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysModuleEnvelopes(reboundPythonMain, portableSysFixtureSource),
+    /portable Sys evidence/,
+    'portable Sys evidence must reject rebinding the checked Python entrypoint'
+  )
   const removedStdoutComparison = replaceUnique(
     portableSysContract,
     '    if actual_stdout != expected_stdout:\n',
@@ -728,6 +751,26 @@ const main = () => {
       `portable Sys evidence must reject a hard-coded ${label} transcript`
     )
   }
+  const preCallTranscript = replaceHaxeFunction(
+    portableSysFixtureSource,
+    'closedPipePayload',
+    `static function closedPipePayload():String {
+\t\tvar mode = Sys.args()[0];
+\t\tif (mode == "broken-stderr-write-bytes") {
+\t\t\tprintOutcome(Sys.stdout(), "broken_stderr_write_bytes", "io_custom");
+\t\t} else {
+\t\t\tprintOutcome(Sys.stderr(), mode == "broken-sys-print" ? "broken_sys_print" : "broken_stdout_write_bytes", "io_custom");
+\t\t}
+\t\tSys.exit(0);
+\t\treturn "";
+\t}`,
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysModuleEnvelopes(portableSysContract, preCallTranscript),
+    /portable Sys evidence/,
+    'portable Sys evidence must reject a helper transcript that exits before credited stream calls'
+  )
   assert.throws(
     () => assertPortableIoClassification(broadenedClassifier),
     /portable stream evidence/,
