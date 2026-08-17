@@ -89,6 +89,28 @@ def project_haxe_command(root: Path, arguments: list[str]) -> list[str]:
     return [node, str(shim), *arguments]
 
 
+def canonical_temporary_root(temporary: str) -> Path:
+    """Return the physical temporary root used by every generated and Cargo path.
+
+    Why
+    ---
+    A caller can point `TMPDIR` through a symlink. Cargo searches configuration through the physical
+    working-directory ancestry, so a lexical path scan can miss a wrapper configuration beside the
+    symlink target.
+
+    What
+    ----
+    The runner resolves the directory created by `TemporaryDirectory` before it derives any source,
+    Cargo-home, target, manifest, digest, executable, or working-directory path.
+
+    How
+    ---
+    Strict resolution requires the owned temporary directory to exist and removes every symlink
+    component. The Cargo-config guard resolves its inputs again to keep the invariant local.
+    """
+    return Path(temporary).resolve(strict=True)
+
+
 def run_checked(
     command: list[str], *, cwd: Path, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -362,7 +384,11 @@ def assert_no_ambient_cargo_config(generated: Path, cargo_home: Path) -> None:
     runner owns an empty Cargo home, and this check fails if a temporary-directory ancestor could
     contribute `.cargo/config` or `.cargo/config.toml` before Cargo starts.
     """
-    if cargo_home.is_symlink() or not cargo_home.is_dir() or any(cargo_home.iterdir()):
+    if generated.is_symlink() or cargo_home.is_symlink():
+        raise AssertionError("portable Sys generated or Cargo-home path is a symlink")
+    generated = generated.resolve(strict=True)
+    cargo_home = cargo_home.resolve(strict=True)
+    if not cargo_home.is_dir() or any(cargo_home.iterdir()):
         raise AssertionError(f"portable Sys Cargo home is not a fresh real directory: {cargo_home}")
     for directory in (generated, *generated.parents):
         for filename in ("config", "config.toml"):
@@ -502,7 +528,7 @@ def assert_cargo_environment_isolation() -> int:
             raise AssertionError(f"Cargo isolation control requires inherited {required_override}")
 
     with tempfile.TemporaryDirectory(prefix="reflaxe-rust-cargo-isolation-") as temporary:
-        temp_root = Path(temporary)
+        temp_root = canonical_temporary_root(temporary)
         generated = temp_root / "generated"
         cargo_home = temp_root / "cargo-home"
         target = temp_root / "target"
@@ -523,6 +549,27 @@ def assert_cargo_environment_isolation() -> int:
     return 0
 
 
+def assert_cargo_physical_ancestry() -> int:
+    inherited_tmpdir = os.environ.get("TMPDIR")
+    if inherited_tmpdir is None or not Path(inherited_tmpdir).is_symlink():
+        raise AssertionError("physical Cargo ancestry control requires a symlinked TMPDIR")
+    with tempfile.TemporaryDirectory(prefix="reflaxe-rust-cargo-ancestry-") as temporary:
+        temp_root = canonical_temporary_root(temporary)
+        generated = temp_root / "generated"
+        cargo_home = temp_root / "cargo-home"
+        generated.mkdir()
+        cargo_home.mkdir()
+        try:
+            assert_no_ambient_cargo_config(generated, cargo_home)
+        except AssertionError as error:
+            if "ambient Cargo configuration" not in str(error):
+                raise
+        else:
+            raise AssertionError("portable Sys missed physical-ancestor Cargo configuration")
+    print("[portable-sys-failures] physical Cargo ancestry rejected")
+    return 0
+
+
 def main() -> int:
     if os.name != "posix":
         raise AssertionError(
@@ -531,7 +578,7 @@ def main() -> int:
         )
 
     with tempfile.TemporaryDirectory(prefix="reflaxe-rust-portable-sys-") as temporary:
-        temp_root = Path(temporary)
+        temp_root = canonical_temporary_root(temporary)
         generated = temp_root / "generated"
         target = temp_root / "target"
         cargo_home = temp_root / "cargo-home"
@@ -702,6 +749,8 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["--assert-cargo-environment-isolation"]:
             raise SystemExit(assert_cargo_environment_isolation())
+        if sys.argv[1:] == ["--assert-cargo-physical-ancestry"]:
+            raise SystemExit(assert_cargo_physical_ancestry())
         if sys.argv[1:]:
             raise AssertionError(f"unknown portable Sys failure-contract arguments: {sys.argv[1:]!r}")
         raise SystemExit(main())
