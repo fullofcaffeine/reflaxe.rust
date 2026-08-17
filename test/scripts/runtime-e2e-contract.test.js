@@ -2,7 +2,9 @@
 
 const assert = require('assert')
 const crypto = require('crypto')
+const childProcess = require('child_process')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 
 const root = path.resolve(__dirname, '..', '..')
@@ -23,7 +25,7 @@ const threadLifecycleFixture = path.join(root, 'test', 'runtime_e2e', 'thread_ev
 const semanticDiffRunner = path.join(root, 'test', 'run-semantic-diff.py')
 const pythonToolCommands = path.join(root, 'scripts', 'ci', 'python_tool_commands.py')
 const windowsSmokePath = path.join(root, 'scripts', 'ci', 'windows-smoke.sh')
-const portableSysRunnerSha256 = '31f329ca00703e21300190eddf6fee2c818888285f7921013e0f67496ac607bf'
+const portableSysRunnerSha256 = '0b598cfed1f9569b0136d559a316c4c7ec8203438ecedf69ce1c180753869686'
 const portableSysFixtureSha256 = 'b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e'
 const portableSysRuntimeSha256 = '5968cc5516e315a35c738c3dda2dd065926dfc0758b9802a5c6107223ed53150'
 const portableSysAdapterSha256 = '5e473605bc315be6d9af3273e327486c6bc61a4901fee8798d3fe12be106cd90'
@@ -221,6 +223,47 @@ const assertPortableSysGeneratedEnvelope = (contract, adapterSource, reviewedLoc
   requireMatch(contract, /assert_generated_executable_origin\(generated\)[\s\S]*cargo["'], ["']build["'], ["']-q["'], ["']--locked["'][\s\S]*assert_generated_executable_origin\(generated\)[\s\S]*observer_controls = subprocess\.run/, message)
 }
 
+const assertPortableSysCargoIsolation = contract => {
+  const message = 'portable Sys evidence must isolate Cargo configuration and resolved dependency sources'
+  requireMatch(contract, /--assert-cargo-environment-isolation/, message)
+  requireMatch(contract, /def isolated_cargo_environment\(/, message)
+  requireMatch(contract, /def assert_no_ambient_cargo_config\(/, message)
+  requireMatch(contract, /metadata\[["']workspace_root["']\][\s\S]*generated\.resolve\(\)/, message)
+  requireMatch(contract, /expected_lock_packages[\s\S]*actual_metadata_packages/, message)
+  requireMatch(contract, /cargo_home \/ ["']registry["'] \/ ["']src["']/, message)
+
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'reflaxe-rust-hostile-cargo-home-'))
+  try {
+    const cargoHome = path.join(temporary, 'cargo-home')
+    fs.mkdirSync(cargoHome)
+    fs.writeFileSync(
+      path.join(cargoHome, 'config.toml'),
+      'paths = ["/tmp/forged-lock_api-0.4.14"]\n',
+      'utf8'
+    )
+    const completed = childProcess.spawnSync(
+      'python3',
+      [portableSysScript, '--assert-cargo-environment-isolation'],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          CARGO_HOME: cargoHome,
+          CARGO_SOURCE_CRATES_IO_REPLACE_WITH: 'forged',
+          CARGO_SOURCE_FORGED_DIRECTORY: '/tmp/forged-registry',
+          RUSTFLAGS: '--cfg forged_evidence',
+        },
+        encoding: 'utf8',
+      }
+    )
+    assert.strictEqual(completed.status, 0, `${message}\n${completed.stdout}\n${completed.stderr}`)
+    assert.strictEqual(completed.stdout, '[portable-sys-failures] Cargo environment isolated\n', message)
+    assert.strictEqual(completed.stderr, '', message)
+  } finally {
+    fs.rmSync(temporary, { recursive: true, force: true })
+  }
+}
+
 const assertPortableSysHermeticSource = (contract, fixtureSource) => {
   const message = 'portable Sys runner must compile only the complete validated Main.hx module'
   requireMatch(
@@ -259,8 +302,12 @@ const assertPortableSysHermeticSource = (contract, fixtureSource) => {
     prepare_reviewed_lock: '3c4ed4474bbe45d6e36d8f82062511ee115ad8220935e0aabd3313d82807ea87',
     canonical_generated_envelope_sha256: '99f5b78cbb95ba8fe0485cf36b6c8597df657f3dd3ebe25722e042407ae19652',
     assert_generated_executable_origin: '1e24a1c02646bb0cc1d9cb8b6446d1ea2e279f672a0905a02ab3715932c7348c',
-    assert_runtime_and_cargo_origin: '20b43117eca16949c001ec921805017b2ad2090ae3aa89dcae93e76754ab5125',
-    main: '8d598dff0d6a17a032d7b030a008cd22ae9bbd3652fac4cc011b4a2bd49314c2',
+    isolated_cargo_environment: '1883d10058d92426051c81166682bff0ba53ff28b8a3bf21a372a4550e2d520c',
+    assert_no_ambient_cargo_config: '5f68a045657db0b32767df1f9af77338f3da6252acb56e75c74c0d4757a746b6',
+    expected_lock_packages: 'e8630b75bfff98d1dd4beb92443ebeb1c3bed574833dafb18c6d5e9ceff17b75',
+    assert_runtime_and_cargo_origin: '4e4252e2a08fd5b76f5496077b9d408ec0485f7fc4729a467a3a842a37fd2996',
+    assert_cargo_environment_isolation: 'cb5e3e53265c3f88ab189b7d7488b607624d042e9dc040e1e7e8997aeab302c5',
+    main: '4961a7c7f124c487fec6e1b7539c711fcc97fae77c8956476d9bc893ae96c5f1',
   }, message)
 }
 
@@ -439,6 +486,7 @@ const main = () => {
   assertPortableSysHermeticSource(portableSysContract, portableSysFixtureSource)
   assertPortableSysModuleEnvelopes(portableSysContract, portableSysFixtureSource, portableSysRuntimeSource)
   assertPortableSysGeneratedEnvelope(portableSysContract, portableSysAdapterSource, portableSysReviewedLockSource)
+  assertPortableSysCargoIsolation(portableSysContract)
   assertPortableSysProcessOutputs(portableSysContract)
   requireMatch(
     portableSysFixtureSource,

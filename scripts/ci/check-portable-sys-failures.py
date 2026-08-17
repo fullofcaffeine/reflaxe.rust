@@ -20,7 +20,9 @@ On POSIX, the child receives a pipe end that cannot perform the requested operat
 catches the failure and writes its continuation marker through the unaffected standard stream.
 The CPU-time disposition check is platform-independent. Before Cargo runs, the harness installs the
 reviewed portable lockfile and hashes every path and byte in the generated crate. It checks the same
-digest again after the locked build and before any subprocess result receives evidence credit.
+digest again after the locked build and before any subprocess result receives evidence credit. Cargo
+runs with a fresh home and a small explicit environment, and its complete resolved package set must
+match the reviewed lock with registry sources located under that fresh home.
 
 Trust boundary
 --------------
@@ -31,6 +33,7 @@ from compiler or macro code that deliberately forges its own diagnostics and gen
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 import json
 import os
@@ -40,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +53,28 @@ EXPECTED_SYS_RS_SHA256 = "5968cc5516e315a35c738c3dda2dd065926dfc0758b9802a5c6107
 EXPECTED_SYS_HX_SHA256 = "5e473605bc315be6d9af3273e327486c6bc61a4901fee8798d3fe12be106cd90"
 EXPECTED_REVIEWED_LOCK_SHA256 = "fb1b6ae633a16dd3ca8953514c1f331ad7818184974f2f01dd78cc21c2a781d0"
 EXPECTED_GENERATED_ENVELOPE_SHA256 = "d8449c87d33970da6cde8a19f26b21123feb40d29e2f165dd9164659cd3e7526"
+CARGO_ENVIRONMENT_PASSTHROUGH = (
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "SYSTEMROOT",
+    "WINDIR",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+)
 
 
 def project_haxe_command(root: Path, arguments: list[str]) -> list[str]:
@@ -296,7 +322,81 @@ def assert_generated_executable_origin(generated: Path) -> None:
         )
 
 
-def assert_runtime_and_cargo_origin(generated: Path) -> None:
+def isolated_cargo_environment(
+    source_environment: Mapping[str, str], cargo_home: Path, target: Path
+) -> dict[str, str]:
+    """Create the complete environment shared by Cargo metadata and build.
+
+    Why
+    ---
+    Cargo accepts source replacements and build changes from `CARGO_*`, `RUSTFLAGS`, wrappers, and
+    the caller's Cargo home. A replacement dependency can run before `Main` and forge every accepted
+    transcript without changing the reviewed lock or generated crate.
+
+    What
+    ----
+    Only operating-system, network, certificate, and rustup discovery values cross the boundary.
+    Cargo home and target paths are replaced with fresh runner-owned directories. No caller Cargo,
+    rustc, wrapper, or compiler-flag override survives.
+
+    How
+    ---
+    An allowlist constructs a new mapping rather than trying to enumerate every unsafe Cargo key.
+    Both metadata and build receive the same immutable mapping.
+    """
+    environment = {
+        name: source_environment[name]
+        for name in CARGO_ENVIRONMENT_PASSTHROUGH
+        if name in source_environment
+    }
+    environment["CARGO_HOME"] = str(cargo_home)
+    environment["CARGO_TARGET_DIR"] = str(target)
+    environment["CARGO_TERM_COLOR"] = "never"
+    return environment
+
+
+def assert_no_ambient_cargo_config(generated: Path, cargo_home: Path) -> None:
+    """Reject Cargo configuration outside the hashed generated crate.
+
+    Cargo searches its current directory, every ancestor, and Cargo home for configuration. The
+    runner owns an empty Cargo home, and this check fails if a temporary-directory ancestor could
+    contribute `.cargo/config` or `.cargo/config.toml` before Cargo starts.
+    """
+    if cargo_home.is_symlink() or not cargo_home.is_dir() or any(cargo_home.iterdir()):
+        raise AssertionError(f"portable Sys Cargo home is not a fresh real directory: {cargo_home}")
+    for directory in (generated, *generated.parents):
+        for filename in ("config", "config.toml"):
+            candidate = directory / ".cargo" / filename
+            if candidate.exists() or candidate.is_symlink():
+                raise AssertionError(f"portable Sys found ambient Cargo configuration: {candidate}")
+
+
+def expected_lock_packages(generated: Path) -> set[tuple[str, str, str | None]]:
+    lock = tomllib.loads((generated / "Cargo.lock").read_text(encoding="utf-8"))
+    packages = lock.get("package")
+    if not isinstance(packages, list):
+        raise AssertionError("portable Sys reviewed Cargo.lock has no package list")
+    expected: set[tuple[str, str, str | None]] = set()
+    for package in packages:
+        if not isinstance(package, dict):
+            raise AssertionError("portable Sys reviewed Cargo.lock contains a malformed package")
+        name = package.get("name")
+        version = package.get("version")
+        source = package.get("source")
+        if not isinstance(name, str) or not isinstance(version, str):
+            raise AssertionError("portable Sys reviewed Cargo.lock contains an untyped package identity")
+        if source is not None and not isinstance(source, str):
+            raise AssertionError("portable Sys reviewed Cargo.lock contains an untyped package source")
+        identity = (name, version, source)
+        if identity in expected:
+            raise AssertionError(f"portable Sys reviewed Cargo.lock repeats package {identity!r}")
+        expected.add(identity)
+    return expected
+
+
+def assert_runtime_and_cargo_origin(
+    generated: Path, cargo_home: Path, cargo_environment: dict[str, str]
+) -> None:
     local_runtime_source = ROOT / "runtime" / "hxrt" / "src" / "sys.rs"
     generated_runtime_source = generated / "hxrt" / "src" / "sys.rs"
     for label, source in (
@@ -318,20 +418,66 @@ def assert_runtime_and_cargo_origin(generated: Path) -> None:
             raise AssertionError(f"portable Sys runtime contains a normal-failure bypass matching {banned}")
 
     metadata_result = run_checked(
-        ["cargo", "metadata", "--locked", "--format-version", "1", "--manifest-path", str(generated / "Cargo.toml")],
+        [
+            "cargo",
+            "metadata",
+            "--locked",
+            "--format-version",
+            "1",
+            "--manifest-path",
+            str(generated / "Cargo.toml"),
+        ],
         cwd=generated,
+        env=cargo_environment,
     )
     metadata = json.loads(metadata_result.stdout)
-    expected_manifest = (generated / "hxrt" / "Cargo.toml").resolve()
+    if Path(metadata["workspace_root"]).resolve() != generated.resolve():
+        raise AssertionError("portable Sys generated package is not its own Cargo workspace root")
+
+    expected_root_manifest = (generated / "Cargo.toml").resolve()
+    expected_hxrt_manifest = (generated / "hxrt" / "Cargo.toml").resolve()
+    expected_path_manifests = {expected_root_manifest, expected_hxrt_manifest}
+    path_packages = [package for package in metadata["packages"] if package["source"] is None]
+    actual_path_manifests = {Path(package["manifest_path"]).resolve() for package in path_packages}
+    if actual_path_manifests != expected_path_manifests:
+        raise AssertionError(
+            "portable Sys Cargo metadata resolved unexpected path packages: "
+            f"expected={sorted(map(str, expected_path_manifests))!r} "
+            f"actual={sorted(map(str, actual_path_manifests))!r}"
+        )
+
+    expected_packages = expected_lock_packages(generated)
+    actual_metadata_packages = {
+        (package["name"], package["version"], package["source"])
+        for package in metadata["packages"]
+    }
+    if actual_metadata_packages != expected_packages:
+        raise AssertionError(
+            "portable Sys Cargo metadata package set differs from the reviewed lock: "
+            f"missing={sorted(expected_packages - actual_metadata_packages)!r} "
+            f"extra={sorted(actual_metadata_packages - expected_packages)!r}"
+        )
+
+    registry_source_root = (cargo_home / "registry" / "src").resolve()
+    for package in metadata["packages"]:
+        if package["source"] is None:
+            continue
+        manifest_path = Path(package["manifest_path"]).resolve()
+        if not manifest_path.is_relative_to(registry_source_root):
+            raise AssertionError(
+                "portable Sys Cargo metadata resolved a registry package outside the fresh Cargo home: "
+                f"{manifest_path}"
+            )
+
     hxrt_packages = [
         package
         for package in metadata["packages"]
-        if package["name"] == "hxrt" and Path(package["manifest_path"]).resolve() == expected_manifest
+        if package["name"] == "hxrt" and Path(package["manifest_path"]).resolve() == expected_hxrt_manifest
     ]
     if len(hxrt_packages) != 1:
         raise AssertionError(
             "portable Sys Cargo metadata did not resolve exactly the generated hxrt manifest: "
-            f"expected={expected_manifest} matches={len(hxrt_packages)}"
+            f"expected={expected_hxrt_manifest} matches={len(hxrt_packages)}"
         )
 
     root_id = metadata["resolve"]["root"]
@@ -341,6 +487,40 @@ def assert_runtime_and_cargo_origin(generated: Path) -> None:
         for dependency in root_nodes[0]["deps"]
     ):
         raise AssertionError("portable Sys generated crate does not resolve its hxrt dependency to the reviewed copy")
+
+
+def assert_cargo_environment_isolation() -> int:
+    inherited_home_value = os.environ.get("CARGO_HOME")
+    if inherited_home_value is None:
+        raise AssertionError("Cargo isolation control requires an inherited CARGO_HOME")
+    inherited_home = Path(inherited_home_value)
+    config = inherited_home / "config.toml"
+    if not config.is_file() or "paths =" not in config.read_text(encoding="utf-8"):
+        raise AssertionError("Cargo isolation control requires an inherited path-override config")
+    for required_override in ("CARGO_SOURCE_CRATES_IO_REPLACE_WITH", "CARGO_SOURCE_FORGED_DIRECTORY", "RUSTFLAGS"):
+        if required_override not in os.environ:
+            raise AssertionError(f"Cargo isolation control requires inherited {required_override}")
+
+    with tempfile.TemporaryDirectory(prefix="reflaxe-rust-cargo-isolation-") as temporary:
+        temp_root = Path(temporary)
+        generated = temp_root / "generated"
+        cargo_home = temp_root / "cargo-home"
+        target = temp_root / "target"
+        generated.mkdir()
+        cargo_home.mkdir()
+        assert_no_ambient_cargo_config(generated, cargo_home)
+        environment = isolated_cargo_environment(os.environ, cargo_home, target)
+        if environment["CARGO_HOME"] == str(inherited_home):
+            raise AssertionError("portable Sys Cargo isolation retained the caller's Cargo home")
+        for rejected in (
+            "CARGO_SOURCE_CRATES_IO_REPLACE_WITH",
+            "CARGO_SOURCE_FORGED_DIRECTORY",
+            "RUSTFLAGS",
+        ):
+            if rejected in environment:
+                raise AssertionError(f"portable Sys Cargo isolation retained {rejected}")
+    print("[portable-sys-failures] Cargo environment isolated")
+    return 0
 
 
 def main() -> int:
@@ -354,6 +534,8 @@ def main() -> int:
         temp_root = Path(temporary)
         generated = temp_root / "generated"
         target = temp_root / "target"
+        cargo_home = temp_root / "cargo-home"
+        cargo_home.mkdir()
         fixture_source = prepare_fixture_source(temp_root)
         haxe_command = project_haxe_command(ROOT, [
             "-v",
@@ -378,10 +560,10 @@ def main() -> int:
         assert_compiler_source_origins(haxe_result, fixture_source / "Main.hx")
         prepare_reviewed_lock(generated)
         assert_generated_executable_origin(generated)
-        assert_runtime_and_cargo_origin(generated)
+        assert_no_ambient_cargo_config(generated, cargo_home)
+        cargo_env = isolated_cargo_environment(os.environ, cargo_home, target)
+        assert_runtime_and_cargo_origin(generated, cargo_home, cargo_env)
 
-        cargo_env = os.environ.copy()
-        cargo_env["CARGO_TARGET_DIR"] = str(target)
         run_checked(
             ["cargo", "build", "-q", "--locked", "--manifest-path", str(generated / "Cargo.toml")],
             cwd=generated,
@@ -518,6 +700,10 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1:] == ["--assert-cargo-environment-isolation"]:
+            raise SystemExit(assert_cargo_environment_isolation())
+        if sys.argv[1:]:
+            raise AssertionError(f"unknown portable Sys failure-contract arguments: {sys.argv[1:]!r}")
         raise SystemExit(main())
     except (AssertionError, subprocess.TimeoutExpired) as error:
         print(f"[portable-sys-failures] ERROR: {error}", file=sys.stderr)
