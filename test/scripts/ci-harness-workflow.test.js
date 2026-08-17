@@ -1,9 +1,40 @@
 const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 
 const root = path.resolve(__dirname, '..', '..')
 const workflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8')
+const harness = fs.readFileSync(path.join(root, 'scripts', 'ci', 'harness.sh'), 'utf8')
+
+assert.match(
+  harness,
+  /^export PYTHONDONTWRITEBYTECODE=1$/m,
+  'the harness must prevent its Python stages from creating package-input bytecode'
+)
+
+const pythonFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-python-bytecode-'))
+try {
+  fs.copyFileSync(
+    path.join(root, 'scripts', 'ci', 'python_tool_commands.py'),
+    path.join(pythonFixture, 'python_tool_commands.py')
+  )
+  const environment = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
+  delete environment.PYTHONPYCACHEPREFIX
+  execFileSync('python3', ['-c', 'import python_tool_commands'], {
+    cwd: pythonFixture,
+    env: environment,
+    stdio: 'pipe'
+  })
+  assert.deepStrictEqual(
+    fs.readdirSync(pythonFixture).sort(),
+    ['python_tool_commands.py'],
+    'the harness bytecode setting must prevent the reproduced Python import artifact'
+  )
+} finally {
+  fs.rmSync(pythonFixture, { recursive: true, force: true })
+}
 
 function jobBody(jobId, nextJobId) {
   const start = workflow.indexOf(`  ${jobId}:\n`)
