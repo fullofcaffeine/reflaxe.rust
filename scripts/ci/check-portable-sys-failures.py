@@ -18,7 +18,9 @@ How
 ---
 On POSIX, the child receives a pipe end that cannot perform the requested operation. The program
 catches the failure and writes its continuation marker through the unaffected standard stream.
-The CPU-time disposition check is platform-independent.
+The CPU-time disposition check is platform-independent. Before Cargo runs, the harness installs the
+reviewed portable lockfile and hashes every path and byte in the generated crate. It checks the same
+digest again after the locked build and before any subprocess result receives evidence credit.
 
 Trust boundary
 --------------
@@ -44,6 +46,9 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "test" / "runtime_e2e" / "portable_sys_failures"
 EXPECTED_MAIN_SHA256 = "b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e"
 EXPECTED_SYS_RS_SHA256 = "5968cc5516e315a35c738c3dda2dd065926dfc0758b9802a5c6107223ed53150"
+EXPECTED_SYS_HX_SHA256 = "5e473605bc315be6d9af3273e327486c6bc61a4901fee8798d3fe12be106cd90"
+EXPECTED_REVIEWED_LOCK_SHA256 = "fb1b6ae633a16dd3ca8953514c1f331ad7818184974f2f01dd78cc21c2a781d0"
+EXPECTED_GENERATED_ENVELOPE_SHA256 = "d8449c87d33970da6cde8a19f26b21123feb40d29e2f165dd9164659cd3e7526"
 
 
 def project_haxe_command(root: Path, arguments: list[str]) -> list[str]:
@@ -187,6 +192,108 @@ def assert_compiler_source_origins(haxe_result: subprocess.CompletedProcess[str]
     expected_sys = (ROOT / "std" / "rust" / "_std" / "Sys.hx").resolve()
     if expected_sys not in parsed_sources:
         raise AssertionError(f"portable Sys compiler did not select the Rust std override: {expected_sys}")
+    actual_sys_sha256 = hashlib.sha256(expected_sys.read_bytes()).hexdigest()
+    if actual_sys_sha256 != EXPECTED_SYS_HX_SHA256:
+        raise AssertionError(
+            "portable Sys target adapter changed without review: "
+            f"expected={EXPECTED_SYS_HX_SHA256} actual={actual_sys_sha256}"
+        )
+
+
+def prepare_reviewed_lock(generated: Path) -> None:
+    """Install the reviewed dependency solution under the generated crate's exact package name.
+
+    Why
+    ---
+    Cargo creates or updates a lockfile during metadata and build commands. That would change the
+    executable tree after its first digest and could silently select newer dependency code.
+
+    What
+    ----
+    The generated evidence crate receives the repository's reviewed portable lockfile, with only
+    the root package name changed from the baseline fixture name to this contract's package name.
+
+    How
+    ---
+    Exact source bytes and a one-occurrence replacement make the transformation closed and
+    reviewable. Later Cargo commands use `--locked`, so they cannot rewrite the selected graph.
+    """
+    reviewed_lock = (
+        ROOT
+        / "test"
+        / "compatibility-baselines"
+        / "fresh-cargo-resolution"
+        / "portable"
+        / "Cargo.lock"
+    )
+    reviewed_lock_bytes = reviewed_lock.read_bytes()
+    actual_sha256 = hashlib.sha256(reviewed_lock_bytes).hexdigest()
+    if actual_sha256 != EXPECTED_REVIEWED_LOCK_SHA256:
+        raise AssertionError(
+            "portable Sys reviewed Cargo.lock changed: "
+            f"expected={EXPECTED_REVIEWED_LOCK_SHA256} actual={actual_sha256}"
+        )
+    baseline_name = b'name = "hx_app"\n'
+    generated_name = b'name = "portable_sys_failure_contract"\n'
+    if reviewed_lock_bytes.count(baseline_name) != 1:
+        raise AssertionError("portable Sys reviewed Cargo.lock has an unexpected root package identity")
+    generated_lock_bytes = reviewed_lock_bytes.replace(baseline_name, generated_name)
+    (generated / "Cargo.lock").write_bytes(generated_lock_bytes)
+
+
+def canonical_generated_envelope_sha256(generated: Path) -> str:
+    """Hash every path and byte that Cargo can consume from the generated crate.
+
+    Why
+    ---
+    A valid `hxrt` dependency edge does not prove that a generated call site reaches the reviewed
+    runtime function. A same-path adapter could instead emit a direct failure with the accepted
+    transcript while other operations keep `hxrt` present in the package graph.
+
+    What
+    ----
+    The envelope covers the root manifest, reviewed lock, all generated Rust, the complete copied
+    `hxrt` package, and generator metadata. Any added, removed, renamed, or changed file changes the
+    digest. Symlinks and special filesystem entries are rejected rather than followed.
+
+    How
+    ---
+    Sorted POSIX relative paths and exact file bytes are length-delimited before hashing. This makes
+    path/content boundaries unambiguous and keeps the digest independent of temporary directories.
+    """
+    if generated.is_symlink() or not generated.is_dir():
+        raise AssertionError(f"portable Sys generated crate root is not a real directory: {generated}")
+    files: list[Path] = []
+    for entry in generated.rglob("*"):
+        relative = entry.relative_to(generated)
+        if entry.is_symlink():
+            raise AssertionError(f"portable Sys generated crate contains a symlink: {relative.as_posix()}")
+        if entry.is_dir():
+            continue
+        if not entry.is_file():
+            raise AssertionError(
+                f"portable Sys generated crate contains a non-file input: {relative.as_posix()}"
+            )
+        files.append(relative)
+
+    digest = hashlib.sha256(b"reflaxe.rust generated executable envelope v1\0")
+    for relative in sorted(files, key=lambda path: path.as_posix()):
+        path_bytes = relative.as_posix().encode("utf-8")
+        contents = (generated / relative).read_bytes()
+        digest.update(len(path_bytes).to_bytes(8, "big"))
+        digest.update(path_bytes)
+        digest.update(len(contents).to_bytes(8, "big"))
+        digest.update(contents)
+    return digest.hexdigest()
+
+
+def assert_generated_executable_origin(generated: Path) -> None:
+    actual_sha256 = canonical_generated_envelope_sha256(generated)
+    if actual_sha256 != EXPECTED_GENERATED_ENVELOPE_SHA256:
+        raise AssertionError(
+            "portable Sys generated executable envelope changed: "
+            f"expected={EXPECTED_GENERATED_ENVELOPE_SHA256} actual={actual_sha256}"
+        )
 
 
 def assert_runtime_and_cargo_origin(generated: Path) -> None:
@@ -211,8 +318,8 @@ def assert_runtime_and_cargo_origin(generated: Path) -> None:
             raise AssertionError(f"portable Sys runtime contains a normal-failure bypass matching {banned}")
 
     metadata_result = run_checked(
-        ["cargo", "metadata", "--format-version", "1", "--manifest-path", str(generated / "Cargo.toml")],
-        cwd=ROOT,
+        ["cargo", "metadata", "--locked", "--format-version", "1", "--manifest-path", str(generated / "Cargo.toml")],
+        cwd=generated,
     )
     metadata = json.loads(metadata_result.stdout)
     expected_manifest = (generated / "hxrt" / "Cargo.toml").resolve()
@@ -269,11 +376,18 @@ def main() -> int:
         ])
         haxe_result = run_checked(haxe_command, cwd=ROOT)
         assert_compiler_source_origins(haxe_result, fixture_source / "Main.hx")
+        prepare_reviewed_lock(generated)
+        assert_generated_executable_origin(generated)
         assert_runtime_and_cargo_origin(generated)
 
         cargo_env = os.environ.copy()
         cargo_env["CARGO_TARGET_DIR"] = str(target)
-        run_checked(["cargo", "build", "-q", "--manifest-path", str(generated / "Cargo.toml")], cwd=ROOT, env=cargo_env)
+        run_checked(
+            ["cargo", "build", "-q", "--locked", "--manifest-path", str(generated / "Cargo.toml")],
+            cwd=generated,
+            env=cargo_env,
+        )
+        assert_generated_executable_origin(generated)
 
         executable = target / "debug" / ("portable_sys_failure_contract.exe" if os.name == "nt" else "portable_sys_failure_contract")
         if not executable.is_file():
