@@ -34,6 +34,27 @@ const replaceUnique = (source, target, replacement, message) => {
   return result
 }
 
+const sourceSha256 = source => crypto.createHash('sha256').update(source).digest('hex')
+
+const pythonFunctionSource = (source, name, message) => {
+  const lines = source.split('\n')
+  const starts = lines
+    .map((line, index) => line.startsWith(`def ${name}(`) ? index : -1)
+    .filter(index => index >= 0)
+  assert.strictEqual(starts.length, 1, message)
+  const start = starts[0]
+  let end = start + 1
+  while (end < lines.length && !lines[end - 1].trimEnd().endsWith(':')) end += 1
+  while (end < lines.length && (lines[end].trim() === '' || /^\s/.test(lines[end]))) end += 1
+  return lines.slice(start, end).join('\n').trimEnd()
+}
+
+const requireExactFunctionHashes = (source, extractor, expected, message) => {
+  for (const [name, expectedHash] of Object.entries(expected)) {
+    assert.strictEqual(sourceSha256(extractor(source, name, message)), expectedHash, message)
+  }
+}
+
 const maskHaxeTrivia = source => {
   const masked = source.split('')
   let state = 'code'
@@ -151,6 +172,11 @@ const haxeFunctionSource = (source, name, message) => {
   assert.fail(message)
 }
 
+const replaceHaxeFunction = (source, name, replacement, message) => {
+  const mainClass = haxeMainClassSource(source, message)
+  return replaceUnique(source, haxeFunctionSource(mainClass, name, message), replacement, message)
+}
+
 const assertPortableSysHermeticSource = (contract, fixtureSource) => {
   const message = 'portable Sys runner must compile only the complete validated Main.hx module'
   requireMatch(
@@ -180,6 +206,13 @@ const assertPortableSysHermeticSource = (contract, fixtureSource) => {
   requireMatch(contract, /main_sources\s*=\s*\[path for path in parsed_sources if path\.name == ["']Main\.hx["']\]/, message)
   requireMatch(contract, /expected_sys\s*=\s*\(ROOT \/ ["']std["'] \/ ["']rust["'] \/ ["']_std["'] \/ ["']Sys\.hx["']\)\.resolve\(\)/, message)
   assert(!/import\.hx|ForgedSys\.hx/.test(contract), message)
+  requireExactFunctionHashes(contract, pythonFunctionSource, {
+    run_checked: 'b4092eeb8f1b64398c783f09da94556faf4e9cbe6e1a3f4ee4e9912653a61616',
+    run_with_closed_pipe: '52774e7e600126036fdafa48a87a9b169bddc2e54806e561a1ac1406cf23287f',
+    prepare_fixture_source: '0f47204ad76b90011626267a338cccf656553d06fd62889546479088107783df',
+    assert_compiler_source_origins: 'ed8b8731a324e9e2e2340ebb02985e5e8d711c513abb96a8fdb441af4a250f1e',
+    main: 'dfcf32700557bcd4a1d643ca7444cd5808ba791d13eec17b9deaa7d979044f19',
+  }, message)
 }
 
 const assertPortableSysProcessOutputs = contract => {
@@ -191,6 +224,9 @@ const assertPortableSysProcessOutputs = contract => {
   )
   requireMatch(contract, /actual_stdout\s*=\s*completed\.stdout\.decode\([\s\S]*if actual_stdout != expected_stdout:/, message)
   requireMatch(contract, /actual_stderr\s*=\s*completed\.stderr\.decode\([\s\S]*if actual_stderr != expected_stderr:/, message)
+  requireExactFunctionHashes(contract, pythonFunctionSource, {
+    assert_process: '566d65432d992902db2bf5ca484298062e19d952df57b35441aff71827de058e',
+  }, message)
 }
 
 const assertPortableIoClassification = source => {
@@ -214,6 +250,15 @@ const assertPortableIoClassification = source => {
     /^static function stdinRead\(label:String\):Void\s*\{\s*var stdin = Sys\.stdin\(\);\s*var outcome = ["']byte["'];\s*try\s*\{\s*stdin\.readByte\(\);\s*\}\s*catch \(_:Eof\)\s*\{\s*outcome = ["']eof["'];\s*\}\s*catch \(error:Error\)\s*\{\s*outcome = classifyIo\(error\);\s*\}\s*catch \(_:Dynamic\)\s*\{\s*outcome = ["']wrong_error["'];\s*\}\s*printOutcome\(Sys\.stdout\(\), label, outcome\);\s*\}$/,
     message
   )
+  requireExactFunctionHashes(mainClass, haxeFunctionSource, {
+    brokenStdoutWriteBytes: '624a3d43b0f86907dc5ff6d6c2144feda39806d8c8f7be7328195d8196d26d3d',
+    brokenSysPrint: '557e831c30b033e31c97a8dafafe260faaea03fa0941fdc0f645e2a2f4613d4a',
+    brokenStderrWriteBytes: 'bc0bfc5ac057082d4a5986034c0b783cff4fa7bf23e64613058da960df2689d0',
+    invalidSetCwd: 'a815f3ac2dcf22ec3f92cc5360093c8bfb903869153b60808a2f152b3339a357',
+    missingDirectCommand: '0120c5e2ef9f246a187d77b7ccdafca5b4b52f42b982b91e06095d7433db4d2d',
+    invalidEnvironmentName: '25451468cdbc8d5c1cbcaa54d2f0965c781d8f2eff3163e8a369ba2197ed5902',
+    stdinRead: '1c3764aa5c3170c0d0cf69853a0b220cad9e9dcae2dfc02a3103e397015de2f4',
+  }, message)
   const observerControls = haxeFunctionSource(mainClass, 'observerControls', message)
   assert.strictEqual(observerControls, `static function observerControls():Void {
 \t\tvar stdout = Sys.stdout();
@@ -481,6 +526,60 @@ const main = () => {
     /portable Sys runner/,
     'portable Sys evidence must observe the compiler-selected Main and Sys source files'
   )
+  const pythonGuardMutations = [
+    [
+      'an early fixture-source return',
+      replaceUnique(
+        portableSysContract,
+        '    fixture_entries = {path.name for path in FIXTURE.iterdir()}',
+        '    return temp_root\n    fixture_entries = {path.name for path in FIXTURE.iterdir()}',
+        mutationMessage
+      ),
+    ],
+    [
+      'an early compiler-origin return',
+      replaceUnique(
+        portableSysContract,
+        '    compiler_output = "\\n".join',
+        '    return\n    compiler_output = "\\n".join',
+        mutationMessage
+      ),
+    ],
+    [
+      'a successful command fabrication',
+      replaceUnique(
+        portableSysContract,
+        '    completed = subprocess.run(command, cwd=cwd, env=env, text=True, capture_output=True)',
+        '    return subprocess.CompletedProcess(command, 0, "", "")\n    completed = subprocess.run(command, cwd=cwd, env=env, text=True, capture_output=True)',
+        mutationMessage
+      ),
+    ],
+    [
+      'a closed-pipe result fabrication',
+      replaceUnique(
+        portableSysContract,
+        '    read_fd, write_fd = os.pipe()',
+        '    return subprocess.CompletedProcess([], 0, b"", b"")\n    read_fd, write_fd = os.pipe()',
+        mutationMessage
+      ),
+    ],
+    [
+      'a mode-result fabrication',
+      replaceUnique(
+        portableSysContract,
+        '        observer_controls = subprocess.run(',
+        '        observer_controls = subprocess.CompletedProcess([], 0, b"", b"") if True else subprocess.run(',
+        mutationMessage
+      ),
+    ],
+  ]
+  for (const [label, mutation] of pythonGuardMutations) {
+    assert.throws(
+      () => assertPortableSysHermeticSource(mutation, portableSysFixtureSource),
+      /portable Sys runner/,
+      `portable Sys evidence must reject ${label}`
+    )
+  }
   const removedStdoutComparison = replaceUnique(
     portableSysContract,
     '    if actual_stdout != expected_stdout:\n',
@@ -503,6 +602,132 @@ const main = () => {
     /portable Sys process evidence/,
     'portable Sys evidence must reject removal of its stderr comparison'
   )
+  const unreachableProcessComparisons = replaceUnique(
+    portableSysContract,
+    '        )\n    actual_stdout = completed.stdout.decode',
+    '        )\n    return\n    actual_stdout = completed.stdout.decode',
+    mutationMessage
+  )
+  assert.throws(
+    () => assertPortableSysProcessOutputs(unreachableProcessComparisons),
+    /portable Sys process evidence/,
+    'portable Sys evidence must reject unreachable output comparisons'
+  )
+  const processGuardMutations = [
+    [
+      'stdout expectation reassignment',
+      replaceUnique(
+        portableSysContract,
+        '    actual_stdout = completed.stdout.decode',
+        '    expected_stdout = completed.stdout.decode("utf-8")\n    actual_stdout = completed.stdout.decode',
+        mutationMessage
+      ),
+    ],
+    [
+      'stderr expectation reassignment',
+      replaceUnique(
+        portableSysContract,
+        '    actual_stderr = completed.stderr.decode',
+        '    expected_stderr = completed.stderr.decode("utf-8")\n    actual_stderr = completed.stderr.decode',
+        mutationMessage
+      ),
+    ],
+    [
+      'return-code bypass',
+      replaceUnique(
+        portableSysContract,
+        ') -> None:\n    if completed.returncode != 0:',
+        ') -> None:\n    if False:',
+        mutationMessage
+      ),
+    ],
+    [
+      'stdout self-comparison',
+      replaceUnique(
+        portableSysContract,
+        '    if actual_stdout != expected_stdout:',
+        '    if actual_stdout != actual_stdout:',
+        mutationMessage
+      ),
+    ],
+    [
+      'stderr self-comparison',
+      replaceUnique(
+        portableSysContract,
+        '    if actual_stderr != expected_stderr:',
+        '    if actual_stderr != actual_stderr:',
+        mutationMessage
+      ),
+    ],
+  ]
+  for (const [label, mutation] of processGuardMutations) {
+    assert.throws(
+      () => assertPortableSysProcessOutputs(mutation),
+      /portable Sys process evidence/,
+      `portable Sys evidence must reject ${label}`
+    )
+  }
+  const hardCodedCreditedCalls = [
+    [
+      'stdout writeBytes',
+      'brokenStdoutWriteBytes',
+      `static function brokenStdoutWriteBytes():Void {
+\t\tprintOutcome(Sys.stderr(), "broken_stdout_write_bytes", "io_custom");
+\t}`,
+    ],
+    [
+      'Sys.print',
+      'brokenSysPrint',
+      `static function brokenSysPrint():Void {
+\t\tprintOutcome(Sys.stderr(), "broken_sys_print", "io_custom");
+\t}`,
+    ],
+    [
+      'stderr writeBytes',
+      'brokenStderrWriteBytes',
+      `static function brokenStderrWriteBytes():Void {
+\t\tprintOutcome(Sys.stdout(), "broken_stderr_write_bytes", "io_custom");
+\t}`,
+    ],
+    [
+      'Sys.setCwd',
+      'invalidSetCwd',
+      `static function invalidSetCwd(path:String):Void {
+\t\tSys.println("set_cwd=caught");
+\t\tSys.println("set_cwd_unchanged=true");
+\t\tSys.println("set_cwd_continued=true");
+\t}`,
+    ],
+    [
+      'Sys.command',
+      'missingDirectCommand',
+      `static function missingDirectCommand(path:String):Void {
+\t\tprintOutcome(Sys.stdout(), "missing_direct_command", "caught");
+\t}`,
+    ],
+    [
+      'Sys.getEnv and putEnv',
+      'invalidEnvironmentName',
+      `static function invalidEnvironmentName():Void {
+\t\tprintOutcome(Sys.stdout(), "invalid_get_env", "caught");
+\t\tprintOutcome(Sys.stdout(), "invalid_put_env", "caught");
+\t\tprintOutcome(Sys.stdout(), "invalid_put_env_value", "caught");
+\t}`,
+    ],
+  ]
+  for (const [label, functionName, hardCodedBody] of hardCodedCreditedCalls) {
+    const mutation = replaceHaxeFunction(
+      portableSysFixtureSource,
+      functionName,
+      hardCodedBody,
+      mutationMessage
+    )
+    assert.throws(
+      () => assertPortableIoClassification(mutation),
+      /portable stream evidence/,
+      `portable Sys evidence must reject a hard-coded ${label} transcript`
+    )
+  }
   assert.throws(
     () => assertPortableIoClassification(broadenedClassifier),
     /portable stream evidence/,
