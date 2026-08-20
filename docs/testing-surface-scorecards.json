@@ -28,6 +28,7 @@
       {"prefixes": ["runtime/hxrt/", "std/hxrt/"], "surfaces": ["runtime"], "reason": "Runtime storage and helpers own Haxe behavior that exists at run time."},
       {"prefixes": ["std/rust/"], "surfaces": ["representation-metal", "no-hxrt"], "reason": "Rust-native facades affect metal representation and dependency-free eligibility."},
       {"prefixes": ["test/semantic_diff/", "test/run-semantic-diff.py"], "surfaces": ["portable-compiler", "runtime"], "reason": "Semantic comparisons observe both portable compilation and generated runtime behavior."},
+      {"prefixes": ["docs/official-haxe-portable-qualification.json", "scripts/ci/official-haxe-portable-qualification.js", "test/official_haxe_portable/", "test/scripts/official-haxe-portable-qualification.test.js"], "surfaces": ["portable-compiler"], "reason": "The pinned official Haxe smoke qualifies only the portable compiler surface."},
       {"prefixes": ["test/runtime_e2e/"], "surfaces": ["runtime"], "reason": "Runtime end-to-end fixtures exercise isolated generated programs."},
       {"prefixes": ["test/negative/representation_", "test/positive/representation_", "test/scripts/rust-representation-"], "surfaces": ["representation-metal", "no-hxrt"], "reason": "Representation fixtures cover ownership decisions and early no-hxrt rejection."},
       {"prefixes": ["test/positive/rust_source_map", "test/scripts/rust-source-map", "test/scripts/diagnostic-contract", "scripts/ci/check-diagnostic-contract"], "surfaces": ["diagnostics-source-maps"], "reason": "These contracts own exact diagnostics and deterministic source mapping."},
@@ -100,15 +101,16 @@
       ],
       "verticalOwners": [
         {"path": "test/semantic_diff", "command": "npm run test:semantic-diff", "observer": "Haxe --interp compared with generated Rust run"},
-        {"path": "test/run-upstream-stdlib-sweep.sh", "command": "npm run test:upstream-stdlib", "observer": "generated Cargo check across the Tier1 portable module inventory"}
+        {"path": "test/run-upstream-stdlib-sweep.sh", "command": "npm run test:upstream-stdlib", "observer": "generated Cargo check across the Tier1 portable module inventory"},
+        {"path": "scripts/ci/official-haxe-portable-qualification.js", "command": "npm run test:official-haxe-portable", "observer": "three digest-pinned official Haxe 4.3.7 sources through installed-package compilation, rustfmt, and locked Cargo check/build; two sources run assertions, followed by an exact runtime failure injection"}
       ],
       "systemOwners": [
         {"path": "scripts/ci/windows-smoke.sh", "command": "npm run test:windows-smoke", "observer": "Windows runner"}
       ],
       "examples": ["hello", "bytes_ops", "chat_loopback", "profile_storyboard", "serde_json", "sys_file_io", "sys_net_loopback", "sys_process", "sys_thread_smoke", "thread_pool_smoke", "tui_todo"],
       "fullBackstop": "npm run test:all",
-      "lastCleanProof": ".audit/haxe-rust-oo3.98.3.2-oracle-c1c95fbe.tsv row 65",
-      "residualRisks": ["A pinned official Haxe target-qualification checkout is not yet integrated; haxe.rust-oo3.102 owns that bounded smoke."]
+      "lastCleanProof": ".audit/haxe_rust-oo3.102.tsv row 4",
+      "residualRisks": ["The official Haxe lane covers three named sources only. The common source is compile-only because its upstream test method is private; the manifest does not present this smoke as full-suite qualification."]
     },
     {
       "id": "representation-metal",

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "contract": "haxe-rust-official-haxe-portable-qualification",
+  "upstream": {
+    "repository": "https://github.com/HaxeFoundation/haxe.git",
+    "tag": "4.3.7",
+    "revision": "e0b355c6be312c1b17382603f018cf52522ec651"
+  },
+  "scope": [
+    {
+      "category": "common",
+      "path": "tests/unit/src/unit/TestNull.hx",
+      "sha256": "b112edc990b6b2626f03e39c335d8d414540211c00c61041b976455a929b0779",
+      "observedLevel": "compile",
+      "reason": "Exercises ordinary target-independent nullable field typing from the official unit suite. Its private upstream test method is compiled but not called by the narrow adapter."
+    },
+    {
+      "category": "unitstd",
+      "path": "tests/unit/src/unitstd/Float.unit.hx",
+      "sha256": "cef03736627801148fb79366953ae3b1a02aca8c569bd05a3e909bd4250e6300",
+      "observedLevel": "runtime",
+      "reason": "Exercises official target-independent NaN and infinity comparison specifications through a narrow macro adapter."
+    },
+    {
+      "category": "issues",
+      "path": "tests/unit/src/unit/issues/Issue6299.hx",
+      "sha256": "1e17159a94ed0dc3a5df2d07ceefd3ef932ecd5b02ee266329d31e3f00d8136b",
+      "observedLevel": "runtime",
+      "reason": "Exercises an official regression that keeps a recursively defined enum constructor type reachable."
+    }
+  ],
+  "runner": {
+    "sourceRoot": "test/official_haxe_portable/src",
+    "main": "Main",
+    "expectedStdout": "official-haxe-portable: 3 scopes passed\n"
+  },
+  "claimBoundary": {
+    "surface": "portable-compiler",
+    "proves": "Three pinned official Haxe sources compile through the packaged portable target and pass Cargo formatting, checking, and building. The unitstd and issue sources also pass runtime assertions.",
+    "doesNotProve": ["the complete official Haxe suite", "metal behavior", "no-hxrt behavior", "runtime-wide parity", "source-map behavior", "package compatibility beyond this installed-package tracer"]
+  },
+  "deviations": [
+    "The upstream runner depends on utest and expands every unitstd and issue file. This bounded lane supplies a small assertion base, instantiates the common class, invokes the named public issue test, and macro-expands one named unitstd specification without changing upstream source bytes.",
+    "The selected common class has a private upstream test method. The adapter proves that the complete class compiles but does not claim its two private assertions ran; the manifest marks that source compile-only.",
+    "Only the three listed sources are admitted. Every other upstream test is out of scope, not skipped evidence."
+  ]
+}

@@ -22,7 +22,7 @@ This page says what each test group can actually prove. A green result for one r
 
 | Surface | Status | Official Haxe qualification | Focused owners | Real vertical owners | Full backstop |
 | --- | --- | --- | ---: | ---: | --- |
-| Portable regular-Haxe compiler behavior | partial | applies | 2 | 2 | `npm run test:all` |
+| Portable regular-Haxe compiler behavior | partial | applies | 2 | 3 | `npm run test:all` |
 | Representation, lowering, ownership, borrowing, traits, and metal | partial | does-not-apply | 2 | 2 | `npm run test:all` |
 | Runtime-backed Haxe behavior | partial | does-not-apply | 2 | 2 | `npm run test:all` |
 | No-hxrt eligibility and emitted dependency absence | partial | does-not-apply | 2 | 2 | `npm run test:all` |
@@ -45,16 +45,17 @@ This page says what each test group can actually prove. A green result for one r
 
 - `npm run test:semantic-diff` — Haxe --interp compared with generated Rust run
 - `npm run test:upstream-stdlib` — generated Cargo check across the Tier1 portable module inventory
+- `npm run test:official-haxe-portable` — three digest-pinned official Haxe 4.3.7 sources through installed-package compilation, rustfmt, and locked Cargo check/build; two sources run assertions, followed by an exact runtime failure injection
 
 **Downstream or platform owners**
 
 - `npm run test:windows-smoke` — Windows runner
 
-Last clean proof: .audit/haxe-rust-oo3.98.3.2-oracle-c1c95fbe.tsv row 65.
+Last clean proof: .audit/haxe_rust-oo3.102.tsv row 4.
 
 **Remaining limits**
 
-- A pinned official Haxe target-qualification checkout is not yet integrated; haxe.rust-oo3.102 owns that bounded smoke.
+- The official Haxe lane covers three named sources only. The common source is compile-only because its upstream test method is private; the manifest does not present this smoke as full-suite qualification.
 
 ### Representation, lowering, ownership, borrowing, traits, and metal
 
@@ -206,6 +207,7 @@ Full comparison: All required pull-request jobs continue to run; the report comp
 | `runtime/hxrt/`, `std/hxrt/` | runtime | Runtime storage and helpers own Haxe behavior that exists at run time. |
 | `std/rust/` | representation-metal, no-hxrt | Rust-native facades affect metal representation and dependency-free eligibility. |
 | `test/semantic_diff/`, `test/run-semantic-diff.py` | portable-compiler, runtime | Semantic comparisons observe both portable compilation and generated runtime behavior. |
+| `docs/official-haxe-portable-qualification.json`, `scripts/ci/official-haxe-portable-qualification.js`, `test/official_haxe_portable/`, `test/scripts/official-haxe-portable-qualification.test.js` | portable-compiler | The pinned official Haxe smoke qualifies only the portable compiler surface. |
 | `test/runtime_e2e/` | runtime | Runtime end-to-end fixtures exercise isolated generated programs. |
 | `test/negative/representation_`, `test/positive/representation_`, `test/scripts/rust-representation-` | representation-metal, no-hxrt | Representation fixtures cover ownership decisions and early no-hxrt rejection. |
 | `test/positive/rust_source_map`, `test/scripts/rust-source-map`, `test/scripts/diagnostic-contract`, `scripts/ci/check-diagnostic-contract` | diagnostics-source-maps | These contracts own exact diagnostics and deterministic source mapping. |

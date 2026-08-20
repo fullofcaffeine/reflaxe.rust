@@ -510,6 +510,20 @@ jobs:
           set -euo pipefail
           bash scripts/ci/package-smoke.sh
 
+      - name: Qualify pinned official Haxe portable sources
+        env:
+          OFFICIAL_HAXE_PACKAGE_ZIP: dist/reflaxe.rust-audit.zip
+        run: npm run test:official-haxe-portable
+
+      - name: Upload official Haxe portable qualification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: official-haxe-portable-qualification
+          path: .cache/official-haxe-portable-qualification
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Free runner disk space (before harness)
         run: |
           set -euo pipefail

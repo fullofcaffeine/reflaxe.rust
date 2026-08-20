@@ -50,6 +50,7 @@
     "test:architecture-capability": "node test/scripts/architecture-capability-manifest.test.js",
     "test:testing-surface-scorecards": "node test/scripts/testing-surface-scorecards.test.js",
     "test:affected-test-observer": "node test/scripts/affected-test-observer.test.js",
+    "test:official-haxe-portable": "node test/scripts/official-haxe-portable-qualification.test.js && node scripts/ci/official-haxe-portable-qualification.js --run",
     "test:public-compatibility": "node test/scripts/public-compatibility-manifest.test.js",
     "test:generated-consumer-contract": "node test/scripts/generated-consumer-contract.test.js",
     "test:diagnostic-contract": "node test/scripts/diagnostic-contract.test.js",
