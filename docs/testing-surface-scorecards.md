@@ -13,9 +13,9 @@ This page says what each test group can actually prove. A green result for one r
 | independent source for expected results | partial | Portable semantic comparisons use Haxe --interp, important generated shapes use reviewed contracts, and snapshots require review. Older fixtures do not all carry an explicit expected-result note. |
 | one vertical tracer bullet before permutations | satisfied | The immutable rust.Ref<T> to Dynamic route is checked from typed Haxe analysis through generated Rust, Cargo, and runtime output before its negative permutation matrix. |
 | focused regression plus real-boundary proof | satisfied | Representation, runtime, source-map, semantic-diff, package, example, Windows, and consumer lanes combine focused owners with real Cargo or system observers. |
-| surface-specific portfolio review | partial | The scorecards below separate claims, but complete unique-owner ratios and failure-yield measurements remain report-only follow-up work. |
+| surface-specific portfolio review | partial | The report now publishes complete unique-owner ratios per surface. Failure yield and timing are explicitly unavailable until measured selected and full results are supplied; these observations are not quotas. |
 | examples execute at the level they advertise | satisfied | Every tracked example is classified below; CI compiles authored Haxe and runs Cargo tests and the generated program for the claim-bearing matrix. |
-| R0-R5 feedback rings with safe affected selection | partial | Focused, hook, PR, extended, weekly, and release paths exist. Semantic-owner affected selection is not yet allowed to remove PR checks; haxe.rust-oo3.101 owns observation mode first. |
+| R0-R5 feedback rings with safe affected selection | satisfied | Focused, hook, PR, extended, weekly, and release paths exist. CI now uploads a report-only semantic-owner suggestion, while unknown paths fall back to all surfaces and every broad PR check remains required. |
 | separate high-risk review pass | satisfied | thinking:xhigh work requires a second pass, normally an exact-commit Oracle review, and the checklist below challenges test sensitivity and claim boundaries. |
 
 ## Independent product surfaces
@@ -185,6 +185,39 @@ Last clean proof: .audit/haxe-rust-p6hs.13.tsv rows 28-29.
 
 - Professional legal approval is separate from engineering release-integrity checks.
 
+## Affected-test observation
+
+Mode: **report-only**. Selection effect: **none**.
+
+The CI report explains which product surfaces and unique owner commands match each changed path. It does not remove, condition, or replace any required pull-request test. An unknown path selects all surfaces.
+
+Full comparison: All required pull-request jobs continue to run; the report compares the suggested unique owners with the complete owner inventory and records result and timing data only when supplied.
+
+**Always-run sentinels**
+
+- `npm run guard:testing-surface-scorecards` — Fail closed when the shared owner inventory or observation policy is invalid.
+- `npm run test:affected-test-observer` — Protect explanations, conservative fallback, deterministic output, and comparison arithmetic.
+
+**Conservative path rules**
+
+| Path prefixes | Suggested surfaces | Reason |
+| --- | --- | --- |
+| `src/reflaxe/rust/`, `vendor/reflaxe/` | portable-compiler, representation-metal, diagnostics-source-maps | Compiler and framework lowering can change portable behavior, Rust representation, or source locations. |
+| `runtime/hxrt/`, `std/hxrt/` | runtime | Runtime storage and helpers own Haxe behavior that exists at run time. |
+| `std/rust/` | representation-metal, no-hxrt | Rust-native facades affect metal representation and dependency-free eligibility. |
+| `test/semantic_diff/`, `test/run-semantic-diff.py` | portable-compiler, runtime | Semantic comparisons observe both portable compilation and generated runtime behavior. |
+| `test/runtime_e2e/` | runtime | Runtime end-to-end fixtures exercise isolated generated programs. |
+| `test/negative/representation_`, `test/positive/representation_`, `test/scripts/rust-representation-` | representation-metal, no-hxrt | Representation fixtures cover ownership decisions and early no-hxrt rejection. |
+| `test/positive/rust_source_map`, `test/scripts/rust-source-map`, `test/scripts/diagnostic-contract`, `scripts/ci/check-diagnostic-contract` | diagnostics-source-maps | These contracts own exact diagnostics and deterministic source mapping. |
+| `Cargo.toml`, `Cargo.lock`, `.github/`, `scripts/ci/`, `scripts/release/`, `test/scripts/release-`, `package.json`, `package-lock.json` | cargo-package-platform | Build, workflow, package, and release changes affect Cargo or platform delivery. |
+| `examples/` | portable-compiler, representation-metal, runtime, no-hxrt, cargo-package-platform | Examples span several advertised profiles, so observation stays broad. |
+| `docs/testing-surface-scorecards.json`, `scripts/ci/affected-test-observer.js`, `test/scripts/affected-test-observer.test.js` | portable-compiler, representation-metal, runtime, no-hxrt, diagnostics-source-maps, cargo-package-platform | Changes to the selector authority or implementation require a complete self-observation. |
+
+**Known non-product paths**
+
+- `.audit/`, `.beads/`, `.beads.gate.lock` — Decision trails and issue bookkeeping describe work but do not change a product surface.
+- `README.md`, `docs/` — Documentation changes keep the sentinels active but do not by themselves select a product test owner.
+
 ## Feedback rings
 
 | Ring | Purpose | Current command/owner | Selection | Cache rule |
@@ -192,7 +225,7 @@ Last clean proof: .audit/haxe-rust-p6hs.13.tsv rows 28-29.
 | R0 | focused owner | npm run test:rust-representation-plan (or the named smallest owner) | manual exact command | Warm reuse is allowed for iteration, but not for no-hxrt or release proof. |
 | R1 | local smoke and pre-commit | installed scripts/hooks/pre-commit plus npm run hooks:check | path triggers with fail-closed freshness checks | Developer caches are allowed; generated evidence must remain byte-identical. |
 | R2 | required pull request | .github/workflows/ci.yml harness and policy jobs | broad required shards; no semantic test is removed by an affected selector | Tool downloads may be cached; product outputs are regenerated. |
-| R3 | extended | npm run test:upstream-stdlib:tier2 plus PR performance and platform jobs | currently broad rather than affected; observation-mode semantic selection is deferred to haxe.rust-oo3.101 | Selector misses cannot hide because the broad job remains active. |
+| R3 | extended | npm run test:upstream-stdlib:tier2 plus PR performance and platform jobs | broad execution remains active; CI separately uploads a report-only semantic-owner observation | Selector misses cannot hide because the broad job remains active. |
 | R4 | full and weekly | npm run ci:local and .github/workflows/weekly-ci-evidence.yml | always-run backstop | Caches may speed tools; immutable reports and clean generated outputs remain separate. |
 | R5 | release | .github/workflows/ci.yml release job and npm run test:release | release policy only; never affected-path selection | Cold exact-profile proof is required; a warm compiler cache cannot prove no-hxrt or release behavior. |
 
@@ -278,4 +311,4 @@ For representation, runtime, ABI, package, security, migration, source-location,
 
 Review each product surface separately. These are planning ranges, not quotas, and static policy checks are outside the denominator.
 
-The repository has strong focused and vertical owners, but it does not yet publish a complete unique-owner count per surface. haxe.rust-oo3.101 tracks report-only measurement and affected-test observation.
+The affected-test report publishes unique-owner counts and ratios per surface. Timing and failure yield remain unavailable until real selected and full results are supplied; no quota or PR test removal follows from these observations.

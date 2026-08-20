@@ -20,6 +20,46 @@ env:
   HAXE_VERSION: "4.3.7"
 
 jobs:
+  affected-test-observation:
+    name: Affected-test observation (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout complete comparison history
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup exact Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Explain affected semantic owners without selecting tests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          mkdir -p .cache/affected-test-observation
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            git diff --name-only "$BASE_SHA" "$HEAD_SHA" > .cache/affected-test-observation/changed-files.txt
+          else
+            git show --pretty=format: --name-only "$HEAD_SHA" > .cache/affected-test-observation/changed-files.txt
+          fi
+          node scripts/ci/affected-test-observer.js \
+            --changed-files .cache/affected-test-observation/changed-files.txt \
+            --output .cache/affected-test-observation/report.json
+          npm run guard:testing-surface-scorecards
+          npm run test:affected-test-observer
+
+      - name: Archive report-only affected-test evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: affected-test-observation
+          path: .cache/affected-test-observation
+          if-no-files-found: error
+          retention-days: 14
+
   security:
     name: Release dependency + secret audit
     runs-on: ubuntu-latest

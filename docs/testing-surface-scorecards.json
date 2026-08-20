@@ -7,8 +7,34 @@
     "verticalIntegrationRange": "25-40%",
     "downstreamSystemRange": "small remainder",
     "interpretation": "Review each product surface separately. These are planning ranges, not quotas, and static policy checks are outside the denominator.",
-    "currentMeasurement": "partial",
-    "note": "The repository has strong focused and vertical owners, but it does not yet publish a complete unique-owner count per surface. haxe.rust-oo3.101 tracks report-only measurement and affected-test observation."
+    "currentMeasurement": "report-only",
+    "note": "The affected-test report publishes unique-owner counts and ratios per surface. Timing and failure yield remain unavailable until real selected and full results are supplied; no quota or PR test removal follows from these observations."
+  },
+  "affectedTestObservation": {
+    "mode": "report-only",
+    "selectionEffect": "none",
+    "unknownPathFallback": "all-surfaces",
+    "fullComparison": "All required pull-request jobs continue to run; the report compares the suggested unique owners with the complete owner inventory and records result and timing data only when supplied.",
+    "alwaysRunSentinels": [
+      {"command": "npm run guard:testing-surface-scorecards", "reason": "Fail closed when the shared owner inventory or observation policy is invalid."},
+      {"command": "npm run test:affected-test-observer", "reason": "Protect explanations, conservative fallback, deterministic output, and comparison arithmetic."}
+    ],
+    "nonProductPathRules": [
+      {"prefixes": [".audit/", ".beads/", ".beads.gate.lock"], "reason": "Decision trails and issue bookkeeping describe work but do not change a product surface."},
+      {"prefixes": ["README.md", "docs/"], "reason": "Documentation changes keep the sentinels active but do not by themselves select a product test owner."}
+    ],
+    "pathRules": [
+      {"prefixes": ["src/reflaxe/rust/", "vendor/reflaxe/"], "surfaces": ["portable-compiler", "representation-metal", "diagnostics-source-maps"], "reason": "Compiler and framework lowering can change portable behavior, Rust representation, or source locations."},
+      {"prefixes": ["runtime/hxrt/", "std/hxrt/"], "surfaces": ["runtime"], "reason": "Runtime storage and helpers own Haxe behavior that exists at run time."},
+      {"prefixes": ["std/rust/"], "surfaces": ["representation-metal", "no-hxrt"], "reason": "Rust-native facades affect metal representation and dependency-free eligibility."},
+      {"prefixes": ["test/semantic_diff/", "test/run-semantic-diff.py"], "surfaces": ["portable-compiler", "runtime"], "reason": "Semantic comparisons observe both portable compilation and generated runtime behavior."},
+      {"prefixes": ["test/runtime_e2e/"], "surfaces": ["runtime"], "reason": "Runtime end-to-end fixtures exercise isolated generated programs."},
+      {"prefixes": ["test/negative/representation_", "test/positive/representation_", "test/scripts/rust-representation-"], "surfaces": ["representation-metal", "no-hxrt"], "reason": "Representation fixtures cover ownership decisions and early no-hxrt rejection."},
+      {"prefixes": ["test/positive/rust_source_map", "test/scripts/rust-source-map", "test/scripts/diagnostic-contract", "scripts/ci/check-diagnostic-contract"], "surfaces": ["diagnostics-source-maps"], "reason": "These contracts own exact diagnostics and deterministic source mapping."},
+      {"prefixes": ["Cargo.toml", "Cargo.lock", ".github/", "scripts/ci/", "scripts/release/", "test/scripts/release-", "package.json", "package-lock.json"], "surfaces": ["cargo-package-platform"], "reason": "Build, workflow, package, and release changes affect Cargo or platform delivery."},
+      {"prefixes": ["examples/"], "surfaces": ["portable-compiler", "representation-metal", "runtime", "no-hxrt", "cargo-package-platform"], "reason": "Examples span several advertised profiles, so observation stays broad."},
+      {"prefixes": ["docs/testing-surface-scorecards.json", "scripts/ci/affected-test-observer.js", "test/scripts/affected-test-observer.test.js"], "surfaces": ["portable-compiler", "representation-metal", "runtime", "no-hxrt", "diagnostics-source-maps", "cargo-package-platform"], "reason": "Changes to the selector authority or implementation require a complete self-observation."}
+    ]
   },
   "conclusionAudit": [
     {
@@ -39,7 +65,7 @@
     {
       "conclusion": "surface-specific portfolio review",
       "status": "partial",
-      "currentEvidence": "The scorecards below separate claims, but complete unique-owner ratios and failure-yield measurements remain report-only follow-up work."
+      "currentEvidence": "The report now publishes complete unique-owner ratios per surface. Failure yield and timing are explicitly unavailable until measured selected and full results are supplied; these observations are not quotas."
     },
     {
       "conclusion": "examples execute at the level they advertise",
@@ -48,8 +74,8 @@
     },
     {
       "conclusion": "R0-R5 feedback rings with safe affected selection",
-      "status": "partial",
-      "currentEvidence": "Focused, hook, PR, extended, weekly, and release paths exist. Semantic-owner affected selection is not yet allowed to remove PR checks; haxe.rust-oo3.101 owns observation mode first."
+      "status": "satisfied",
+      "currentEvidence": "Focused, hook, PR, extended, weekly, and release paths exist. CI now uploads a report-only semantic-owner suggestion, while unknown paths fall back to all surfaces and every broad PR check remains required."
     },
     {
       "conclusion": "separate high-risk review pass",
@@ -243,7 +269,7 @@
       "name": "extended",
       "currentCommand": "npm run test:upstream-stdlib:tier2 plus PR performance and platform jobs",
       "claim": "Broader inventory, performance, and platform pressure tests the required path.",
-      "selection": "currently broad rather than affected; observation-mode semantic selection is deferred to haxe.rust-oo3.101",
+      "selection": "broad execution remains active; CI separately uploads a report-only semantic-owner observation",
       "cacheRule": "Selector misses cannot hide because the broad job remains active."
     },
     {
