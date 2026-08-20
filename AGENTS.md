@@ -31,6 +31,13 @@ Before committing bead status changes, run `bd export -o .beads/issues.jsonl` an
   Dependency direction gotcha: `bd create --deps blocks:OTHER` means the new issue blocks `OTHER`,
   so the new issue must close before `OTHER`. To model "this issue waits for OTHER", use the
   appropriate depends-on edge instead of `blocks:OTHER`.
+- Embedded-Dolt merge gotcha: `.beads/*.jsonl` files are exports for review, not the live database,
+  and the pinned Beads 1.1 client has no legacy `bd merge` Git-driver command. Do not add
+  `merge=beads` attributes or configure a `bd merge` driver. Before a branch integration, complete
+  the normal read-only preflight and verify that the live embedded database contains both issue sets.
+  After the integration, run `bd export -o .beads/issues.jsonl` and review the union before staging it.
+  If the live database does not contain both sides, stop and use the `$beads` recovery workflow; do
+  not silently take either JSONL side.
 
 Milestone plan lives in Beads under epic `haxe.rust-oo3` (see `bd graph haxe.rust-oo3 --compact`).
 

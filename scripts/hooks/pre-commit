@@ -39,6 +39,11 @@ if grep -Eq '^(docs/|README\.md$|\.beads/issues\.jsonl$|scripts/docs/)' <<<"$STA
   "$ROOT_DIR/scripts/docs/check-progress-tracker.sh"
 fi
 
+if grep -Eq '^(\.gitattributes$|AGENTS\.md$|package\.json$|scripts/hooks/pre-commit$|test/scripts/(beads-git-export|pre-commit-evidence-wiring)\.test\.js$)' <<<"$STAGED_FILES"; then
+  echo "[pre-commit] Running Beads Git-export contract..."
+  npm --prefix "$ROOT_DIR" run test:beads-git-export
+fi
+
 if grep -Eq '^(test/semantic_diff/|test/semantic_diff_lanes/|test/snapshot/|scripts/ci/generate-semantic-confidence-summary\.js$|docs/semantic-confidence-summary\.(json|md)$)' <<<"$STAGED_FILES"; then
   echo "[pre-commit] Running semantic-confidence evidence drift check..."
   for artifact in docs/semantic-confidence-summary.json docs/semantic-confidence-summary.md; do

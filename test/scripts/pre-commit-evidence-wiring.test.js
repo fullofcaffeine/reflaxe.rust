@@ -47,6 +47,8 @@ requireFragment('ci-supply-chain-policy\\.json', 'CI supply-chain policy trigger
 requireFragment('guard:ci-supply-chain', 'CI action pin guard')
 requireFragment('test:ci-supply-chain-policy', 'CI supply-chain mutation contract')
 requireFragment('test:install-gitleaks', 'downloaded-tool checksum contract')
+requireFragment('test:beads-git-export', 'Beads Git-export contract')
+requireFragment('beads-git-export|pre-commit-evidence-wiring', 'Beads Git-export trigger')
 requireFragment('rust-representation-policy\\.json', 'representation-plan single-source policy trigger')
 requireFragment('rust-representation-policy\\.js', 'representation-plan generator trigger')
 requireFragment('runtime-plan-v4', 'runtime-plan reason vocabulary trigger')

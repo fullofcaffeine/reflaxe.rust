@@ -1,6 +1,6 @@
-# Use bd merge for beads JSONL files
-.beads/issues.jsonl merge=beads text eol=lf
-.beads/interactions.jsonl merge=beads text eol=lf
+# Beads JSONL files are viewer exports from embedded Dolt. The pinned client has no legacy
+# `bd merge` command, so keep ordinary text handling and export the reviewed database state.
+.beads/*.jsonl text eol=lf
 
 # Release policy, workflow, documentation, and package inputs compare bytes across platforms.
 *.cjs text eol=lf
@@ -11,6 +11,10 @@
 *.sh text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
+
+# Cargo verifies the exact upstream bytes in this generated vendor tree. Keep
+# those bytes opaque and do not apply this repository's whitespace policy.
+tools/support-crate-admission-helper/vendor/** -text -whitespace
 
 # This is an exact upstream-to-vendor patch. Its added lines preserve upstream
 # whitespace byte-for-byte, so the outer repository must not reinterpret them.
