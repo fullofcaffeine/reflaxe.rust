@@ -15,6 +15,17 @@ The implemented architecture disproves the old claim that a usable Haxe-to-Rust 
 Review the exact evidence, exclusions, and blocking Beads in the [generated architecture capability claims](architecture-capability.md); this summary does not authorize stable 1.0 or an unqualified “all Haxe to handwritten-quality Rust” claim.
 <!-- END GENERATED ARCHITECTURE CAPABILITY SUMMARY -->
 
+## How much of the portable API has executable proof?
+
+The current report inventories `603` operations from portable candidate and admitted types.
+Executable tests prove `73` operations. `528` operations still lack one or more required proof
+classes, and `2` operations remain explicit exclusions.
+
+Compile coverage is broader than runtime proof. An operation can compile and still lack a focused
+test for errors, lifecycle behavior, platform differences, or exact Haxe semantics. The
+[semantic confidence summary](semantic-confidence-summary.md) lists the current counts, proof
+commands, qualifications, and remaining gaps.
+
 ## Is there garbage collection support?
 
 There is no always-on tracing garbage collector in the normal generated Rust output.
@@ -434,22 +445,22 @@ See [Async contract](async-contract.md), [Async/Await guide](async-await.md), an
 
 ## Is this production ready?
 
-Use it for controlled production on validated lanes, with app-specific smoke tests for the runtime
-paths your application actually touches.
+Use it for controlled production only on paths that your application tests. Add smoke tests for each
+runtime, operating-system, and external-service boundary that your application uses.
 
-Do not read "production-ready" as "every possible Haxe/std/sys edge is proven on every host." The
-support matrix, semantic-confidence evidence, and your own app tests define the real production
-surface.
+Do not read "production-ready" as proof for every Haxe, standard-library, or system operation on
+every host. The support matrix, semantic confidence report, and your application tests define the
+real production surface.
 
-Core portable `Sys` and standard-stream failures now enter Haxe `try/catch`: invalid cwd and direct
-spawn failures are catchable, broken stdout is a typed `haxe.io.Error`, and stdin errors are not
-reported as EOF. `Sys.cpuTime` is the explicit exception: it remains experimental and throws rather
-than returning the incorrect wall-clock placeholder used by older releases.
+Core portable `Sys` and standard-stream failures now enter Haxe `try/catch`. Invalid cwd and direct
+spawn errors are catchable. Broken stdout produces a typed `haxe.io.Error`, and stdin errors are not
+reported as EOF. `Sys.cpuTime` remains experimental. It throws instead of returning the incorrect
+wall-clock placeholder from older releases.
 
-`Sys.putEnv` is also experimental for stable admission. It remains usable during single-threaded
-startup, and Windows permits concurrent process-environment mutation, but Rust cannot guarantee
-safe process-wide mutation on non-Windows hosts after threads or foreign environment readers exist.
-Use child-process-specific environment configuration in concurrent production programs.
+`Sys.putEnv` is also experimental for stable admission. Use it during single-threaded startup.
+Windows permits concurrent process-environment mutation. On non-Windows hosts, Rust cannot guarantee
+safe mutation after threads or foreign environment readers exist. Use child-process-specific
+environment configuration in concurrent production programs.
 
 See [Production Readiness](production-readiness.md), [Feature support matrix](feature-support-matrix.md),
 and [Semantic confidence summary](semantic-confidence-summary.md).

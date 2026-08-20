@@ -14,19 +14,22 @@ This project lets you write Haxe and ship native Rust binaries, with a path for 
 Release policy and maturity are documented in [SemVer And Release Posture](docs/semver-release-posture.md);
 the exact current version is the latest immutable GitHub Release tag.
 
-Architecture and contract confidence is strong, and the validated implementation baseline is broad
-and evidence-backed.
+The repository has broad compile coverage, but runtime proof varies by operation. The generated
+evidence report tracks `603` portable operations. Executable tests prove `73`, while `528` still
+lack required proof and `2` remain explicit exclusions.
 
-Production shorthand: use it for controlled production on validated lanes, not as a blanket promise
-that every arbitrary Haxe/std/sys edge behaves identically on every platform. If your app touches
-networking, TLS, DB, processes, or threading, add app-specific smoke tests around those paths.
-Portable core `Sys`/standard-stream failures are Haxe-catchable on the validated lane; `Sys.cpuTime`
-remains explicitly experimental rather than pretending wall time is CPU time, and `Sys.putEnv`
-remains experimental outside a provably single-threaded process-startup boundary on non-Windows.
-The independent 2026-07-13 review rates current bounded production
-`READY_WITH_BOUNDED_SCOPE` and stable `1.0` `NOT_READY`; the verified findings and narrow closure
-program are recorded in the
+Use `reflaxe.rust` for controlled production only on paths that your application tests. Do not treat
+compile coverage as proof that every Haxe, standard-library, or system operation behaves identically
+on every platform. If your application uses networking, TLS, databases, processes, or threads, add
+application-specific smoke tests for those paths.
+Portable core `Sys` and standard-stream failures are Haxe-catchable on the validated path.
+`Sys.cpuTime` stays experimental because wall time is not CPU time. `Sys.putEnv` stays experimental
+outside a proven single-threaded startup boundary on non-Windows hosts.
+The independent 2026-07-13 review rates bounded production `READY_WITH_BOUNDED_SCOPE`. It rates
+stable `1.0` `NOT_READY`. The verified findings and narrow closure program are recorded in the
 [production-readiness audit disposition](docs/production-readiness-audit-2026-07-13.md).
+Read the exact operation counts and proof classes in the
+[semantic confidence summary](docs/semantic-confidence-summary.md).
 
 <!-- BEGIN GENERATED ARCHITECTURE CAPABILITY SUMMARY -->
 Architecture-claim status: **3 closed**, **7 qualified**, **1 open**.
