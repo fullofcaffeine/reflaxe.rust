@@ -8,10 +8,12 @@ const { execFileSync } = require('node:child_process')
 
 const root = path.resolve(__dirname, '..', '..')
 const attributes = fs.readFileSync(path.join(root, '.gitattributes'), 'utf8')
+const ignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8')
 const instructions = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')
 
 assert.match(attributes, /^\.beads\/\*\.jsonl text eol=lf$/m)
 assert.doesNotMatch(attributes, /merge=beads/)
+assert.match(ignore, /^\.beads\.gate\.lock$/m)
 assert.match(instructions, /pinned Beads 1\.1 client has no legacy `bd merge` Git-driver command/)
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-beads-git-export-'))
