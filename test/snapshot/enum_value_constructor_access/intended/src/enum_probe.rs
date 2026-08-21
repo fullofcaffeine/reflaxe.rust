@@ -12,6 +12,20 @@ pub(crate) fn __hx_static_set_selected(value: u32) {
     *__hx_static_cell_selected().borrow_mut() = value;
 }
 
+static __HX_STATIC_DYNAMIC_SELECTED: std::sync::OnceLock<
+    hxrt::cell::HxCell<hxrt::dynamic::Dynamic>,
+> = std::sync::OnceLock::new();
+fn __hx_static_cell_dynamic_selected() -> &'static hxrt::cell::HxCell<hxrt::dynamic::Dynamic> {
+    __HX_STATIC_DYNAMIC_SELECTED
+        .get_or_init(|| hxrt::cell::HxCell::new(hxrt::dynamic::from(0xe4239e24u32)))
+}
+pub(crate) fn __hx_static_get_dynamic_selected() -> hxrt::dynamic::Dynamic {
+    __hx_static_cell_dynamic_selected().borrow().clone()
+}
+pub(crate) fn __hx_static_set_dynamic_selected(value: hxrt::dynamic::Dynamic) {
+    *__hx_static_cell_dynamic_selected().borrow_mut() = value;
+}
+
 pub const __HX_TYPE_ID: u32 = 0x2231687eu32;
 
 #[derive(Debug)]
@@ -24,6 +38,18 @@ impl EnumProbe {
     }
 
     pub(crate) fn check(_self_: &crate::HxRefCell<EnumProbe>) -> bool {
-        return true;
+        {
+            let __tmp = hxrt::string::HxString::from("dynamic");
+            crate::enum_probe::__hx_static_set_dynamic_selected(hxrt::dynamic::from(__tmp.clone()));
+            __tmp
+        };
+        return hxrt::dynamic::eq(
+            &crate::enum_probe::__hx_static_get_dynamic_selected(),
+            &hxrt::dynamic::from(hxrt::string::HxString::from("dynamic")),
+        );
+    }
+
+    fn untouched(_self_: &crate::HxRefCell<EnumProbe>) -> bool {
+        return false;
     }
 }

@@ -24,7 +24,7 @@ impl CallStackImpl {
         return String::from("");
     }
 
-    pub(crate) fn exception_to_string(e: crate::HxRef<crate::haxe_exception::Exception>) -> String {
+    fn exception_to_string(e: crate::HxRef<crate::haxe_exception::Exception>) -> String {
         return format!(
             "{}{}{}",
             "Exception: ",
@@ -55,7 +55,7 @@ impl CallStackImpl {
         return this1.get_unchecked(index as usize);
     }
 
-    pub(crate) fn as_array(
+    fn as_array(
         this1: hxrt::array::Array<crate::haxe_stack_item::StackItem>,
     ) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
         return this1;

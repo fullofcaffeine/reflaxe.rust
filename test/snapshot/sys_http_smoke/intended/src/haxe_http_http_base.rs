@@ -5,11 +5,11 @@ pub const __HX_TYPE_ID: u32 = 0xf37438f4u32;
 pub struct HttpBase {
     pub url: hxrt::string::HxString,
     pub response_bytes: crate::HxRef<hxrt::bytes::Bytes>,
-    response_as_string: hxrt::string::HxString,
-    post_data: hxrt::string::HxString,
-    post_bytes: crate::HxRef<hxrt::bytes::Bytes>,
-    headers: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>,
-    params: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>,
+    pub(crate) response_as_string: hxrt::string::HxString,
+    pub(crate) post_data: hxrt::string::HxString,
+    pub(crate) post_bytes: crate::HxRef<hxrt::bytes::Bytes>,
+    pub(crate) headers: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>,
+    pub(crate) params: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>,
     empty_on_data: crate::HxDynRef<dyn Fn(hxrt::string::HxString) + Send + Sync>,
     pub(crate) __hx_dyn_on_data: crate::HxDynRef<dyn Fn(hxrt::string::HxString) + Send + Sync>,
     pub(crate) __hx_dyn_on_bytes:
@@ -352,7 +352,10 @@ impl HttpBase {
         );
     }
 
-    fn success(self_: &crate::HxRefCell<HttpBase>, data: crate::HxRef<hxrt::bytes::Bytes>) {
+    pub(crate) fn success(
+        self_: &crate::HxRefCell<HttpBase>,
+        data: crate::HxRef<hxrt::bytes::Bytes>,
+    ) {
         let __hx_this: crate::HxRef<crate::haxe_http_http_base::HttpBase> = self_.self_ref();
         {
             let __tmp = data.clone();

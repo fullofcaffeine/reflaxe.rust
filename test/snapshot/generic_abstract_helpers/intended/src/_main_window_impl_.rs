@@ -23,6 +23,58 @@ impl WindowImpl {
         }
     }
 
+    pub fn map_values<T: Clone>(this1: hxrt::array::Array<T>) -> hxrt::array::Array<T> {
+        {
+            let values: hxrt::array::Array<T> = {
+                let __hx_array_source = this1.clone();
+                let __hx_array_callback = {
+                    let __rc: crate::HxRc<dyn Fn(T) -> T + Send + Sync> =
+                        crate::HxRc::new(move |value: T| {
+                            return value;
+                        });
+                    crate::HxDynRef::new(__rc)
+                };
+                let __hx_array_output: hxrt::array::Array<T> = hxrt::array::Array::<T>::new();
+                let mut __hx_array_index: usize = 0;
+                while __hx_array_index < __hx_array_source.len() {
+                    let __hx_array_value = __hx_array_source.get_unchecked(__hx_array_index);
+                    __hx_array_index = __hx_array_index + 1;
+                    __hx_array_output.push(__hx_array_callback(__hx_array_value));
+                }
+                __hx_array_output
+            };
+            let this1_2: hxrt::array::Array<T> = values;
+            return this1_2;
+        }
+    }
+
+    pub fn filter_values<T: Clone>(this1: hxrt::array::Array<T>) -> hxrt::array::Array<T> {
+        {
+            let values: hxrt::array::Array<T> = {
+                let __hx_array_source = this1.clone();
+                let __hx_array_callback = {
+                    let __rc: crate::HxRc<dyn Fn(T) -> bool + Send + Sync> =
+                        crate::HxRc::new(move |_: T| {
+                            return true;
+                        });
+                    crate::HxDynRef::new(__rc)
+                };
+                let __hx_array_output: hxrt::array::Array<T> = hxrt::array::Array::<T>::new();
+                let mut __hx_array_index: usize = 0;
+                while __hx_array_index < __hx_array_source.len() {
+                    let __hx_array_value = __hx_array_source.get_unchecked(__hx_array_index);
+                    __hx_array_index = __hx_array_index + 1;
+                    if __hx_array_callback(__hx_array_value.clone()) {
+                        __hx_array_output.push(__hx_array_value);
+                    }
+                }
+                __hx_array_output
+            };
+            let this1_2: hxrt::array::Array<T> = values;
+            return this1_2;
+        }
+    }
+
     pub fn array<T>(this1: hxrt::array::Array<T>) -> hxrt::array::Array<T> {
         return this1;
     }

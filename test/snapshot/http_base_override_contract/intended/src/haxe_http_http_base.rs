@@ -352,7 +352,10 @@ impl HttpBase {
         );
     }
 
-    fn success(self_: &crate::HxRefCell<HttpBase>, data: crate::HxRef<hxrt::bytes::Bytes>) {
+    pub(crate) fn success(
+        self_: &crate::HxRefCell<HttpBase>,
+        data: crate::HxRef<hxrt::bytes::Bytes>,
+    ) {
         let __hx_this: crate::HxRef<crate::haxe_http_http_base::HttpBase> = self_.self_ref();
         {
             let __tmp = data.clone();

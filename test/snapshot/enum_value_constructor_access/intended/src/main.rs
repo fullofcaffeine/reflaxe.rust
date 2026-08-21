@@ -9,6 +9,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod _enum_probe_feature_state;
+mod accesscase_imported_target;
 mod enum_probe;
 mod fp_helper;
 mod haxe_call_stack_call_stack_impl_;
@@ -60,8 +61,16 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
     }
 }
 
+fn local_only() -> bool {
+    return true;
+}
+
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(crate::enum_probe::EnumProbe::check(
-        &*crate::enum_probe::EnumProbe::new(),
-    )));
+    crate::sys::Sys::println(hxrt::dynamic::from(
+        crate::enum_probe::EnumProbe::check(&*crate::enum_probe::EnumProbe::new())
+            && crate::accesscase_imported_target::ImportedTarget::secret(
+                &*crate::accesscase_imported_target::ImportedTarget::new(),
+            ) == 7
+            && local_only(),
+    ));
 }

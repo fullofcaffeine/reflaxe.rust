@@ -64,7 +64,7 @@ fn main() {
             .next();
     let shifted: Option<i32> = hxrt::array::Array::<i32>::from_vec(vec![1]).shift();
     let mapped: hxrt::array::Array<i32> = {
-        let __hx_array_source = hxrt::array::Array::<i32>::from_vec(vec![1]);
+        let __hx_array_source = hxrt::array::Array::<i32>::from_vec(vec![1]).clone();
         let __hx_array_callback = {
             let __rc: crate::HxRc<dyn Fn(i32) -> i32 + Send + Sync> =
                 crate::HxRc::new(move |value: i32| {
@@ -73,13 +73,16 @@ fn main() {
             crate::HxDynRef::new(__rc)
         };
         let __hx_array_output: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
-        for __hx_array_value in __hx_array_source.iter_borrowed() {
+        let mut __hx_array_index: usize = 0;
+        while __hx_array_index < __hx_array_source.len() {
+            let __hx_array_value = __hx_array_source.get_unchecked(__hx_array_index);
+            __hx_array_index = __hx_array_index + 1;
             __hx_array_output.push(__hx_array_callback(__hx_array_value));
         }
         __hx_array_output
     };
     let filtered: hxrt::array::Array<i32> = {
-        let __hx_array_source = hxrt::array::Array::<i32>::from_vec(vec![1, 2]);
+        let __hx_array_source = hxrt::array::Array::<i32>::from_vec(vec![1, 2]).clone();
         let __hx_array_callback = {
             let __rc: crate::HxRc<dyn Fn(i32) -> bool + Send + Sync> =
                 crate::HxRc::new(move |value: i32| {
@@ -88,7 +91,10 @@ fn main() {
             crate::HxDynRef::new(__rc)
         };
         let __hx_array_output: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
-        for __hx_array_value in __hx_array_source.iter_borrowed() {
+        let mut __hx_array_index: usize = 0;
+        while __hx_array_index < __hx_array_source.len() {
+            let __hx_array_value = __hx_array_source.get_unchecked(__hx_array_index);
+            __hx_array_index = __hx_array_index + 1;
             if __hx_array_callback(__hx_array_value) {
                 __hx_array_output.push(__hx_array_value);
             }
@@ -98,8 +104,83 @@ fn main() {
     let joined: hxrt::string::HxString = hxrt::string::HxString::from(
         hxrt::array::Array::<i32>::from_vec(vec![1, 2]).join(hxrt::string::HxString::from(",")),
     );
+    let filtered_string: hxrt::string::HxString = hxrt::string::HxString::from(
+        ({
+            let __hx_array_source = hxrt::array::Array::<hxrt::string::HxString>::from_vec(vec![
+                hxrt::string::HxString::from("a"),
+            ])
+            .clone();
+            let __hx_array_callback = {
+                let __rc: crate::HxRc<dyn Fn(hxrt::string::HxString) -> bool + Send + Sync> =
+                    crate::HxRc::new(move |_: hxrt::string::HxString| {
+                        return true;
+                    });
+                crate::HxDynRef::new(__rc)
+            };
+            let __hx_array_output: hxrt::array::Array<hxrt::string::HxString> =
+                hxrt::array::Array::<hxrt::string::HxString>::new();
+            let mut __hx_array_index: usize = 0;
+            while __hx_array_index < __hx_array_source.len() {
+                let __hx_array_value = __hx_array_source.get_unchecked(__hx_array_index);
+                __hx_array_index = __hx_array_index + 1;
+                if __hx_array_callback(__hx_array_value.clone()) {
+                    __hx_array_output.push(__hx_array_value);
+                }
+            }
+            __hx_array_output
+        })
+        .get_unchecked(0 as usize),
+    );
+    let map_source: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1]);
+    let live_mapped: hxrt::array::Array<i32> = {
+        let __hx_array_source = map_source.clone();
+        let __hx_array_callback = {
+            let map_source = map_source.clone();
+            let __rc: crate::HxRc<dyn Fn(i32) -> i32 + Send + Sync> =
+                crate::HxRc::new(move |value: i32| {
+                    if value == 1 {
+                        map_source.push(2);
+                    }
+                    return value;
+                });
+            crate::HxDynRef::new(__rc)
+        };
+        let __hx_array_output: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
+        let mut __hx_array_index: usize = 0;
+        while __hx_array_index < __hx_array_source.len() {
+            let __hx_array_value = __hx_array_source.get_unchecked(__hx_array_index);
+            __hx_array_index = __hx_array_index + 1;
+            __hx_array_output.push(__hx_array_callback(__hx_array_value));
+        }
+        __hx_array_output
+    };
+    let filter_source: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1]);
+    let live_filtered: hxrt::array::Array<i32> = {
+        let __hx_array_source = filter_source.clone();
+        let __hx_array_callback = {
+            let filter_source = filter_source.clone();
+            let __rc: crate::HxRc<dyn Fn(i32) -> bool + Send + Sync> =
+                crate::HxRc::new(move |value: i32| {
+                    if value == 1 {
+                        filter_source.push(2);
+                    }
+                    return true;
+                });
+            crate::HxDynRef::new(__rc)
+        };
+        let __hx_array_output: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
+        let mut __hx_array_index: usize = 0;
+        while __hx_array_index < __hx_array_source.len() {
+            let __hx_array_value = __hx_array_source.get_unchecked(__hx_array_index);
+            __hx_array_index = __hx_array_index + 1;
+            if __hx_array_callback(__hx_array_value) {
+                __hx_array_output.push(__hx_array_value);
+            }
+        }
+        __hx_array_output
+    };
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         "",
         hxrt::dynamic::from(iterated).to_haxe_string(),
         ":",
@@ -116,6 +197,12 @@ fn main() {
         ":",
         hxrt::dynamic::from(filtered.get_unchecked(0 as usize)).to_haxe_string(),
         ":",
-        &joined
+        &joined,
+        ":",
+        &filtered_string,
+        ":",
+        live_mapped.join(hxrt::string::HxString::from(",")),
+        ":",
+        live_filtered.join(hxrt::string::HxString::from(","))
     ))));
 }

@@ -62,13 +62,15 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn main() {
     let values: hxrt::array::Array<i32> =
         crate::_main_window_impl_::WindowImpl::array(crate::_main_window_impl_::WindowImpl::slice(
-            {
-                let this1: hxrt::array::Array<i32> =
-                    hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3]);
-                this1
-            },
-            1,
-            Some(2),
+            crate::_main_window_impl_::WindowImpl::filter_values(
+                crate::_main_window_impl_::WindowImpl::map_values({
+                    let this1: hxrt::array::Array<i32> =
+                        hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3]);
+                    this1
+                }),
+            ),
+            0,
+            Some(1),
         ));
     crate::sys::Sys::println(hxrt::dynamic::from(values.get_unchecked(0 as usize)));
 }

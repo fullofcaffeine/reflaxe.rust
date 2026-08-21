@@ -26,7 +26,7 @@ impl MainLoop {
         return crate::haxe_entry_point::__hx_static_get_thread_count();
     }
 
-    pub(crate) fn stamp() -> f64 {
+    fn stamp() -> f64 {
         return crate::sys::Sys::time();
     }
 
@@ -90,7 +90,7 @@ impl MainLoop {
         return e;
     }
 
-    pub(crate) fn sort_events() {
+    fn sort_events() {
         let mut list: crate::HxRef<crate::haxe_main_event::MainEvent> =
             crate::haxe_main_loop::__hx_static_get_pending();
         if list.is_null() {

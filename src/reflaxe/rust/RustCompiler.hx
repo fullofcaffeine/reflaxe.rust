@@ -355,9 +355,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// Haxe's after-typing callback is the last stable owner of complete ClassField bodies. Keep the
 	// module references until `onCompileStart` can filter them with initialized source roots.
 	var typedModuleSnapshotByIdentity:Map<String, ModuleType> = [];
-	// Caller-side `@:access(Target)` metadata grants legal Haxe access to Target's private members.
-	// Rust modules need the detached target set after typed module bodies have been released.
-	var haxeAccessTargetKeys:Map<String, Bool> = [];
+	// Haxe-accepted cross-class private accesses need crate visibility in generated Rust modules.
+	// Retain exact detached owner/field keys after typed module bodies have been released.
+	var haxeCrateVisibleFieldKeys:Map<String, Bool> = [];
 	// Haxe can remove metadata from typed expression types after onAfterTyping.
 	// Parse it there and retain only detached facts. Stage 2A never stores source
 	// bytes, hashes, resolved paths, or generated-output state.
@@ -2125,7 +2125,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// request's ClassField bodies for the next compilation.
 		var completeTypedModules = snapshotTypedModuleTypes();
 		typedModuleSnapshotByIdentity = [];
-		haxeAccessTargetKeys = collectHaxeAccessTargetKeys(completeTypedModules);
+		haxeCrateVisibleFieldKeys = collectHaxeCrateVisibleFieldKeys(completeTypedModules);
 		var supportCratePlanIdentities = [for (identity in supportCratePlanByIdentity.keys()) identity];
 		supportCratePlanIdentities.sort(compareStrings);
 		var capturedSupportCratePlans = [for (identity in supportCratePlanIdentities) supportCratePlanByIdentity.get(identity)];
@@ -4046,7 +4046,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				structFields.push({
 					name: rustFieldName(classType, cf),
 					ty: ty,
-					isPub: cf.isPublic
+					isPub: cf.isPublic,
+					vis: (!cf.isPublic && needsCrateVisibility(spec.owner, cf)) ? RustVisibility.VPubCrate : null
 				});
 			}
 			for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType)) {
@@ -5343,18 +5344,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  cell disagrees with the initializer and every runtime type API.
 
 		What
-		- Uses `u32` only for a transparent wrapper around a typed class, enum, or abstract type expression.
+		- Uses `u32` only when the field-bound initializer is still an uncoerced `TTypeExpr`.
 		- Leaves all ordinary static fields on the canonical `toRustType(...)` path.
 
 		How
-		- Inspects the typed initializer before expression lowering and peels only metadata,
-		  parentheses, and casts that do not change the represented type value.
+		- Peels metadata and parentheses, but deliberately stops at every typed cast. Haxe inserts that
+		  boundary when a declared carrier such as `Dynamic` differs from the type-expression shape.
+		- The cast carrier therefore follows `toRustType(cf.type, ...)`; only the uncoerced inferred
+		  type-expression field uses the backend's stable `u32` id.
 	**/
 	function rustStaticStorageValueType(cf:ClassField, initExpr:Null<TypedExpr>):RustType {
 		function isTypeValue(expr:TypedExpr):Bool {
 			var current = unwrapMetaParen(expr);
 			return switch (current.expr) {
-				case TCast(inner, _): isTypeValue(inner);
 				case TTypeExpr(_): true;
 				case _: false;
 			}
@@ -5378,86 +5380,84 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return false;
 	}
 
+	/** Builds the detached identity used for one Haxe-accepted private field access. */
+	function haxeCrateVisibleFieldKey(owner:ClassType, field:ClassField):String {
+		return classKey(owner) + "#" + field.getHaxeName();
+	}
+
 	/**
-		Collects the private-member targets named by caller-side `@:access(...)` metadata.
+		Collects exact private fields that are legally accessed from another Haxe class.
 
 		Why
-		- Haxe attaches `@:access(Target)` to the caller, not to `Target` or its private field.
-		- Rust enforces privacy again at module boundaries, after Haxe has already accepted the call.
-		- Looking only at the target declaration therefore emits a legal Haxe call to a private Rust item.
+		- Haxe validates `@:access(...)`, `@:allow(...)`, imports, aliases, and module subtype names before
+		  this backend runs. Re-parsing metadata text loses that resolved owner/member identity.
+		- Widening a whole caller or target class exposes unrelated private Rust items inside the crate.
 
 		What
-		- Resolves each metadata type path through Haxe's type context and stores only generated class keys.
-		- Ignores malformed, non-type, and non-class parameters; Haxe remains the authority that validates
-		  whether the metadata grants source access.
+		- Records only non-public `FInstance`, `FStatic`, and `FClosure` fields whose typed owner differs
+		  from the class containing the accepted access.
+		- Stores detached owner/member keys; no typed expression survives compilation startup.
 
 		How
-		- Runs once from the complete after-typing snapshot before that graph is released.
-		- Method emission consults the detached set and uses `pub(crate)`, which stays private outside the
-		  generated crate while permitting the cross-module call Haxe already approved.
+		- Scans complete typed field, constructor, and class-initializer bodies before Reflaxe releases them.
+		- Replaces the complete map at every compile start, so a warm compiler server cannot reuse a prior
+		  request's access authority.
 	**/
-	function collectHaxeAccessTargetKeys(moduleTypes:Array<ModuleType>):Map<String, Bool> {
-		var targets:Map<String, Bool> = [];
+	function collectHaxeCrateVisibleFieldKeys(moduleTypes:Array<ModuleType>):Map<String, Bool> {
+		var visible:Map<String, Bool> = [];
 
-		function typePath(expr:Expr):Null<String> {
-			return switch (expr.expr) {
-				case EConst(CIdent(name)): name;
-				case EField(owner, name): {
-						var prefix = typePath(owner);
-						prefix == null ? null : (prefix + "." + name);
-					}
-				case EParenthesis(inner): typePath(inner);
-				case _: null;
-			}
+		function record(caller:ClassType, owner:Null<ClassType>, field:Null<ClassField>):Void {
+			if (owner == null || field == null || field.isPublic || classKey(owner) == classKey(caller))
+				return;
+			visible.set(haxeCrateVisibleFieldKey(owner, field), true);
 		}
 
-		function record(meta:haxe.macro.Type.MetaAccess):Void {
-			if (meta == null)
-				return;
-			for (entry in meta.get()) {
-				if (!metaNameEquals(entry.name, "access") || entry.params == null)
-					continue;
-				for (parameter in entry.params) {
-					var path = typePath(parameter);
-					if (path == null)
-						continue;
-					try {
-						switch (Context.getType(path)) {
-							case TInst(classRef, _): {
-									var classType = classRef.get();
-									if (classType != null)
-										targets.set(classKey(classType), true);
-								}
-							case _:
-						}
-					} catch (_:haxe.Exception) {}
-				}
+		function scanExpression(caller:ClassType, expression:TypedExpr):Void {
+			switch (expression.expr) {
+				case TField(_, FInstance(ownerRef, _, fieldRef)):
+					record(caller, ownerRef.get(), fieldRef.get());
+				case TField(_, FStatic(ownerRef, fieldRef)):
+					record(caller, ownerRef.get(), fieldRef.get());
+				case TField(_, FClosure(ownerAndParams, fieldRef)):
+					record(caller, ownerAndParams == null ? null : ownerAndParams.c.get(), fieldRef.get());
+				case _:
 			}
+			TypedExprTools.iter(expression, child -> scanExpression(caller, child));
+		}
+
+		function scanField(caller:ClassType, field:ClassField):Void {
+			var expression:Null<TypedExpr> = null;
+			try
+				expression = field.expr()
+			catch (_:haxe.Exception) {}
+			if (expression != null)
+				scanExpression(caller, expression);
 		}
 
 		for (moduleType in moduleTypes) {
 			switch (moduleType) {
 				case TClassDecl(classRef): {
-						var classType = classRef.get();
-						if (classType == null)
+						var caller = classRef.get();
+						if (caller == null)
 							continue;
-						record(classType.meta);
-						for (field in classType.fields.get())
-							record(field.meta);
-						for (field in classType.statics.get())
-							record(field.meta);
+						if (caller.init != null)
+							scanExpression(caller, caller.init);
+						if (caller.constructor != null)
+							scanField(caller, caller.constructor.get());
+						for (field in caller.fields.get())
+							scanField(caller, field);
+						for (field in caller.statics.get())
+							scanField(caller, field);
 					}
 				case _:
 			}
 		}
-		return targets;
+		return visible;
 	}
 
-	/** Returns whether a Haxe-private member must remain callable across generated Rust modules. */
+	/** Returns whether one exact Haxe-private member is used across generated Rust modules. */
 	function needsCrateVisibility(cls:ClassType, cf:ClassField):Bool {
-		return haxeAccessTargetKeys.exists(classKey(cls))
-			|| (cls.meta != null && (cls.meta.has(":allow") || cls.meta.has(":access")))
-			|| (cf.meta != null && (cf.meta.has(":allow") || cf.meta.has(":access")));
+		return haxeCrateVisibleFieldKeys.exists(haxeCrateVisibleFieldKey(cls, cf));
 	}
 
 	/**
@@ -8249,7 +8249,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		How
 		- Scans the typed method body before lowering consumes it.
-		- Matches the closed Haxe Array operations whose current direct Rust carriers clone elements.
+		- Uses the shared structural Array recovery path before matching the closed Haxe Array operations
+		  whose current direct Rust carriers clone elements.
 		- Merges the structural bound once per affected parameter.
 	**/
 	function inferFunctionGenericBoundsFromBody(body:Null<TypedExpr>, methodParams:Map<String, Bool>, bounds:Map<String, Array<RustGenericBound>>):Void {
@@ -8267,25 +8268,36 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		function scan(expr:TypedExpr):Void {
 			switch (unwrapMetaParen(expr).expr) {
 				case TCall(callExpr, _): {
-						switch (unwrapMetaParen(callExpr).expr) {
-							case TField(receiver, fieldAccess) if (isArrayType(receiver.t)): {
-									var fieldName:Null<String> = switch (fieldAccess) {
-										case FInstance(_, _, fieldRef) | FAnon(fieldRef): {
+						var receiver:Null<TypedExpr> = null;
+						var fieldName:Null<String> = null;
+						var structural = structuralArrayFieldCall(callExpr);
+						if (structural != null) {
+							receiver = structural.source;
+							fieldName = structural.field.getHaxeName();
+						} else {
+							switch (unwrapMetaParen(callExpr).expr) {
+								case TField(arrayReceiver, fieldAccess) if (isArrayType(arrayReceiver.t)): {
+										receiver = arrayReceiver;
+										fieldName = switch (fieldAccess) {
+											case FInstance(_, _, fieldRef) | FAnon(fieldRef): {
 												var field = fieldRef.get();
 												field == null ? null : field.getHaxeName();
 											}
-										case _: null;
-									}
-									if (fieldName == "concat" || fieldName == "copy" || fieldName == "slice" || fieldName == "iterator") {
-										for (name in methodParams.keys()) {
-											var candidate:Map<String, Bool> = [];
-											candidate.set(name, true);
-											if (haxeTypeContainsClassTypeParam(receiver.t, candidate))
-												addClone(name);
+											case _: null;
 										}
 									}
-								}
-							case _:
+								case _:
+							}
+						}
+						if (receiver != null
+							&& (fieldName == "concat" || fieldName == "copy" || fieldName == "slice" || fieldName == "iterator"
+								|| fieldName == "map" || fieldName == "filter")) {
+							for (name in methodParams.keys()) {
+								var candidate:Map<String, Bool> = [];
+								candidate.set(name, true);
+								if (haxeTypeContainsClassTypeParam(receiver.t, candidate))
+									addClone(name);
+							}
 						}
 					}
 				case _:
@@ -13263,6 +13275,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Recovers a typed Array receiver hidden by an anonymous method-shaped cast.
+
+		Why / What / How
+		- Structural Array calls arrive as `FAnon`, while the visible receiver type is the anonymous cast.
+		- Lowering and generic-bound inference must agree on the same original Array and selected field.
+		- Peel only transparent structural wrappers, then return the pair when the original type is Array.
+	**/
+	function structuralArrayFieldCall(callExpr:TypedExpr):Null<{source:TypedExpr, field:ClassField}> {
+		return switch (unwrapMetaParen(callExpr).expr) {
+			case TField(receiver, FAnon(fieldRef)): {
+					var source = unwrapStructuralSourceExpr(receiver);
+					var field = fieldRef.get();
+					field != null && isArrayType(source.t) ? {source: source, field: field} : null;
+				}
+			case _: null;
+		}
+	}
+
+	/**
 		Finds the concrete emitted class behind a structural source expression.
 
 		Why / What / How
@@ -14601,14 +14632,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			};
 		}
 
-		var structuralArrayCall:Null<{source:TypedExpr, field:ClassField}> = switch (callExpr.expr) {
-			case TField(obj, FAnon(fieldRef)): {
-					var source = unwrapStructuralSourceExpr(obj);
-					var field = fieldRef.get();
-					field != null && isArrayType(source.t) ? {source: source, field: field} : null;
-				}
-			case _: null;
-		}
+		var structuralArrayCall = structuralArrayFieldCall(callExpr);
 
 		function specializedCalledFieldType(field:ClassField):Type {
 			var specialized = field.type;
@@ -14636,8 +14660,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			How
 			- Evaluates receiver and callback once, in Haxe order.
-			- Iterates with the existing borrow-safe Array iterator and emits typed callback, condition,
-			  and push expressions in Rust AST. No runtime helper or target-text rewriting is involved.
+			- Clones only the shared Array handle, then rechecks live length through an index loop. The index
+			  advances before each callback, matching `ArrayIterator.next()` when an alias mutates the source.
+			- Emits typed callback, condition, and push expressions in Rust AST. No runtime helper or
+			  target-text rewriting is involved.
 		**/
 		function compileStructuralArraySpecialCall():Null<RustExpr> {
 			if (structuralArrayCall == null)
@@ -14667,35 +14693,45 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var sourceType:Type = source.t;
 			var sourceElement = arrayElementType(sourceType);
 			var outputElement = methodName == "map" ? arrayElementType(fullExpr.t) : sourceElement;
+			// Emit and account for the receiver before the callback, matching Haxe call evaluation order.
+			// Array methods borrow their receiver, so the local binding clones only the shared carrier handle.
+			var sourceValue = ECall(rustField(compileExpr(source), "clone"), []);
 			var callback = compileExprWithExpectedFunction(args[0], callbackType);
 			callback = coerceArgForParam(callback, args[0], callbackType);
 
 			var sourceName = "__hx_array_source";
 			var callbackName = "__hx_array_callback";
 			var outputName = "__hx_array_output";
+			var indexName = "__hx_array_index";
 			var valueName = "__hx_array_value";
-			var iterator = ECall(rustField(rustSingleExpr(sourceName), "iter_borrowed"), []);
+			var readValue = ECall(rustField(rustSingleExpr(sourceName), "get_unchecked"), [rustSingleExpr(indexName)]);
 			var callbackArg:RustExpr = rustSingleExpr(valueName);
 			if (methodName == "filter" && !isCopyType(sourceElement))
 				callbackArg = ECall(rustField(callbackArg, "clone"), []);
 			var callbackCall = ECall(rustSingleExpr(callbackName), [callbackArg]);
 			var pushedValue = methodName == "map" ? callbackCall : rustSingleExpr(valueName);
 			var push = ECall(rustField(rustSingleExpr(outputName), "push"), [pushedValue]);
+			var loopPrefix:Array<RustStmt> = [
+				RLet(valueName, false, null, readValue),
+				RSemi(EAssign(rustSingleExpr(indexName), EBinary("+", rustSingleExpr(indexName), ELitInt(1))))
+			];
 			var loopBody:RustBlock = methodName == "map" ? {
-				stmts: [RSemi(push)],
+				stmts: loopPrefix.concat([RSemi(push)]),
 				tail: null
 			} : {
-				stmts: [RExpr(EIf(callbackCall, EBlock({stmts: [RSemi(push)], tail: null}), null), false)],
+				stmts: loopPrefix.concat([RExpr(EIf(callbackCall, EBlock({stmts: [RSemi(push)], tail: null}), null), false)]),
 				tail: null
 			};
+			var hasNext = EBinary("<", rustSingleExpr(indexName), ECall(rustField(rustSingleExpr(sourceName), "len"), []));
 
 			return EBlock({
 				stmts: [
-					RLet(sourceName, false, null, compileExpr(source)),
+					RLet(sourceName, false, null, sourceValue),
 					RLet(callbackName, false, null, callback),
 					RLet(outputName, false, rustRelativeType(["hxrt", "array", "Array"], [toRustType(outputElement, fullExpr.pos)]),
 						ECall(rustArrayMemberExpr(toRustType(outputElement, fullExpr.pos), "new"), [])),
-					RFor(valueName, iterator, loopBody)
+					RLet(indexName, true, rustNamedType("usize"), ELitInt(0)),
+					RWhile(hasNext, loopBody)
 				],
 				tail: rustSingleExpr(outputName)
 			});

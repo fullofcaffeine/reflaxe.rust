@@ -6,7 +6,7 @@ pub struct Socket {
     pub input: Option<crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>>,
     pub output: Option<crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>>,
     pub custom: hxrt::dynamic::Dynamic,
-    handle: crate::HxRef<hxrt::net::SocketHandle>,
+    pub(crate) handle: crate::HxRef<hxrt::net::SocketHandle>,
 }
 
 impl Socket {

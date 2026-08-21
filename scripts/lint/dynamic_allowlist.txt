@@ -14,10 +14,10 @@ src/reflaxe/rust/RustCompiler.hx:2800
 src/reflaxe/rust/RustCompiler.hx:2807
 src/reflaxe/rust/RustCompiler.hx:2810
 src/reflaxe/rust/RustCompiler.hx:2818
-src/reflaxe/rust/RustCompiler.hx:11073
-src/reflaxe/rust/RustCompiler.hx:13827
-src/reflaxe/rust/RustCompiler.hx:13846
-src/reflaxe/rust/RustCompiler.hx:20042
+src/reflaxe/rust/RustCompiler.hx:11085
+src/reflaxe/rust/RustCompiler.hx:13858
+src/reflaxe/rust/RustCompiler.hx:13877
+src/reflaxe/rust/RustCompiler.hx:20078
 src/reflaxe/rust/RustSourceMap.hx:419
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:77
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:81
@@ -106,6 +106,7 @@ test/semantic_diff/sys_net_failure_paths/Main.hx # FILE_SCOPE_JUSTIFICATION: Sem
 test/semantic_diff/sys_process_failure_paths/Main.hx # FILE_SCOPE_JUSTIFICATION: Semantic diff fixture intentionally uses Dynamic catch-all handling for process failure boundary coverage.
 test/semantic_diff/typed_catch_subclass/Main.hx # FILE_SCOPE_JUSTIFICATION: Semantic diff fixture intentionally mixes typed catches with Dynamic fallback at the exception boundary.
 test/snapshot/catch_dynamic/Main.hx # FILE_SCOPE_JUSTIFICATION: Snapshot fixture intentionally validates Dynamic throw/catch and reflection behavior.
+test/snapshot/enum_value_constructor_access/EnumProbe.hx:3
 test/snapshot/json_parse_value_boundary/Main.hx # FILE_SCOPE_JUSTIFICATION: Snapshot fixture intentionally validates the JSON parse Dynamic boundary before returning to typed code.
 test/snapshot/reflect_basic/Main.hx # FILE_SCOPE_JUSTIFICATION: Snapshot fixture intentionally validates Reflect behavior over Dynamic JSON values.
 test/snapshot/throw_tail_nonvoid/Main.hx:12
