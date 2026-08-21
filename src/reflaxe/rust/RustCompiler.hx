@@ -65,6 +65,7 @@ import reflaxe.rust.ast.RustAST.RustUseDeclaration;
 import reflaxe.rust.ast.RustAST.RustUseMember;
 import reflaxe.rust.ast.RustAST.RustVisibility;
 import reflaxe.rust.ast.RustAST.RustWhereClause;
+import reflaxe.rust.ast.RustAST.RustWherePredicate;
 import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.MetalIslandAnalyzer;
@@ -8165,6 +8166,97 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Builds one shared generic contract for a virtual class-method family.
+
+		Why
+		- Rust requires a trait declaration and every trait implementation to use compatible method
+		  bounds. Haxe permits an override body to use an operation that the base body does not use.
+		- If only the child inherent method infers that bound, its base-trait forwarding method cannot
+		  call it. For example, a child `left != right` body needs `T: PartialEq` even when the base body
+		  returns a constant.
+
+		What
+		- Starts with the method contract on the class that owns the generated trait.
+		- Merges bounds from every direct override in an emitted descendant, by method type-parameter
+		  position. The base spelling remains authoritative when an override renames `T` to `U`.
+
+		How
+		- Uses typed class fields and the existing signature/body inference for each family member.
+		- Keeps inherent methods minimal. Only the structural trait and its implementations use the
+		  family-wide union required for valid virtual forwarding.
+	**/
+	function rustGenericParamsForClassTraitMethod(traitOwner:ClassType, field:ClassField, argTypes:Array<Type>, ret:Type,
+			body:Null<TypedExpr>):RustGenericParameters {
+		var contracts:Array<RustGenericParameters> = [rustGenericParamsForFieldSignature(field, argTypes, ret, body)];
+		var methodName = field.getHaxeName();
+		var argumentCount = argTypes.length;
+
+		for (candidateClass in getEmittedClassesForTypeIdRegistry()) {
+			if (classKey(candidateClass) == classKey(traitOwner) || resolvedAncestorTypeArgs(candidateClass, traitOwner) == null)
+				continue;
+			for (candidateField in candidateClass.fields.get()) {
+				if (candidateField.getHaxeName() != methodName)
+					continue;
+				switch (candidateField.kind) {
+					case FMethod(_):
+					case _:
+						continue;
+				}
+				var candidateSignature = switch (followType(candidateField.type)) {
+					case TFun(candidateArgs, candidateRet) if (candidateArgs.length == argumentCount):
+						{args: candidateArgs, ret: candidateRet};
+					case _:
+						null;
+				};
+				if (candidateSignature == null)
+					continue;
+				var candidateExpr = candidateField.expr();
+				if (candidateExpr == null)
+					continue;
+				contracts.push(rustGenericParamsForFieldSignature(candidateField, [for (arg in candidateSignature.args) arg.t],
+					candidateSignature.ret, unwrapFieldFunctionBody(candidateExpr)));
+			}
+		}
+
+		var base = contracts[0];
+		var merged:Array<RustGenericParameter> = [];
+		var baseTypeIndex = 0;
+		for (baseParameter in base) {
+			switch (baseParameter) {
+				case GenericTypeParam(name, baseBounds, defaultType):
+					{
+						var combined = baseBounds.copy();
+						for (contractIndex in 1...contracts.length) {
+							var candidateTypeIndex = 0;
+							for (candidateParameter in contracts[contractIndex]) {
+								switch (candidateParameter) {
+									case GenericTypeParam(_, candidateBounds, _):
+										if (candidateTypeIndex == baseTypeIndex) {
+											for (bound in candidateBounds) {
+												var duplicate = false;
+												for (existing in combined)
+													if (rustGenericBoundsEqual(existing, bound)) duplicate = true;
+												if (!duplicate)
+													combined.push(bound);
+											}
+											break;
+										}
+										candidateTypeIndex++;
+									case _:
+								}
+							}
+						}
+						merged.push(GenericTypeParam(name, combined, defaultType));
+						baseTypeIndex++;
+					}
+				case _:
+					merged.push(baseParameter);
+			}
+		}
+		return RustGenericParameters.of(merged);
+	}
+
+	/**
 		Infers Rust method generic declarations from the typed Haxe signature.
 
 		Why
@@ -8254,10 +8346,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Recovering the missing parameter fixes free `T` names, but applying `Clone` to every helper
 		  would reject valid construction and identity operations for non-clone native values.
 		- Some Array operations really do duplicate elements and therefore require Rust's `Clone` bound.
+		- Direct equality on an open method parameter emits Rust `==` or `!=`, which requires
+		  `PartialEq`; the bound must follow the method into inherited shims and structural traits.
 
 		What
 		- Adds `Clone` only when a typed Array operation with copy semantics uses the open parameter in
 		  its receiver type.
+		- Adds `PartialEq` only for direct, non-null, non-dynamic equality whose operands use the open
+		  parameter. Identity-based Array/reference comparisons keep their existing lowering.
 		- Keeps signature-based generated-class bounds and explicit `@:rustGeneric` metadata unchanged.
 
 		How
@@ -8269,17 +8365,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function inferFunctionGenericBoundsFromBody(body:Null<TypedExpr>, methodParams:Map<String, Bool>, bounds:Map<String, Array<RustGenericBound>>):Void {
 		if (body == null)
 			return;
-		function addClone(name:String):Void {
-			var existing = bounds.exists(name) ? bounds.get(name) : [];
-			var cloneBound = GenericTraitBound(RustPath.single("Clone"));
-			for (bound in existing)
-				if (rustGenericBoundsEqual(bound, cloneBound))
-					return;
-			existing.push(cloneBound);
-			bounds.set(name, existing);
+		function addBound(name:String, traitName:String):Void {
+			addRustGenericBound(bounds, name, GenericTraitBound(RustPath.single(traitName)));
 		}
 		function scan(expr:TypedExpr):Void {
 			switch (unwrapMetaParen(expr).expr) {
+				case TBinop(OpEq | OpNotEq, left, right)
+					if (!isNullConstExpr(left) && !isNullConstExpr(right)
+						&& !mapsToRustDynamic(followType(left.t), left.pos) && !mapsToRustDynamic(followType(right.t), right.pos)
+						&& !(isArrayType(left.t) && isArrayType(right.t))
+						&& !(isRcBackedType(left.t) && isRcBackedType(right.t))): {
+						var used:Map<String, Bool> = [];
+						collectMethodTypeParamsInType(left.t, methodParams, used);
+						collectMethodTypeParamsInType(right.t, methodParams, used);
+						for (name in used.keys())
+							addBound(name, "PartialEq");
+					}
 				case TCall(callExpr, _): {
 						var receiver:Null<TypedExpr> = null;
 						var fieldName:Null<String> = null;
@@ -8309,7 +8410,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var candidate:Map<String, Bool> = [];
 								candidate.set(name, true);
 								if (haxeTypeContainsClassTypeParam(receiver.t, candidate))
-									addClone(name);
+									addBound(name, "Clone");
 							}
 						}
 					}
@@ -17908,11 +18009,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  contract. Keeping that shape here prevents a later emitter from quietly rebuilding signatures
 		  as text. Callers provide typed parameters, an optional explicit return annotation, and either a
 		  typed body or `null` for a trait signature.
+		- A generic class-trait declaration uses `Self: Sized`. Rust can then still build a trait object
+		  for the class and dispatch its non-generic methods; generic methods remain available on concrete
+		  self/subclass cells, where Rust can monomorphize them.
 	**/
 	function borrowedAssociatedMethod(name:String, parameters:Array<RustFunctionParameter>, returnType:Null<RustType>,
-			body:Null<RustBlock>):RustAssociatedItem {
-		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, name, false, RustGenericParameters.empty(), ReceiverBorrowed(false, null),
-			parameters, returnType, RustWhereClause.empty(), body));
+			body:Null<RustBlock>, ?generics:RustGenericParameters, ?requiresSizedSelf:Bool):RustAssociatedItem {
+		var methodGenerics = generics != null ? generics : RustGenericParameters.empty();
+		var whereClause = requiresSizedSelf == true && methodGenerics.count > 0 ? RustWhereClause.of([
+			RustWherePredicate.typeBounds(RNamed(RustPath.typeSelf([])), [GenericTraitBound(RustPath.single("Sized"))])
+		]) : RustWhereClause.empty();
+		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, name, false,
+			methodGenerics, ReceiverBorrowed(false, null), parameters, returnType, whereClause, body));
 	}
 
 	/**
@@ -17989,7 +18097,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null)
 				continue;
 			var arguments = structuralClassMethodArguments(f);
-			associated.push(borrowedAssociatedMethod(rustMethodName(classType, f.field), arguments.parameters, toRustType(f.ret, f.field.pos), null));
+			associated.push(borrowedAssociatedMethod(rustMethodName(classType, f.field), arguments.parameters, toRustType(f.ret, f.field.pos), null,
+				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr), true));
 		}
 		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
 		return RustTraitDeclaration.named(VPub, rustTypeNameForClass(classType) + "Trait", rustGenericDeclsForClass(classType),
@@ -18046,7 +18155,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var arguments = structuralClassMethodArguments(f);
 			var rustName = rustMethodName(classType, f.field);
 			var call = ECall(rustRelativeMemberExpr([rustTypeNameForClass(classType)], genericArguments, rustName), arguments.callArguments);
-			associated.push(borrowedAssociatedMethod(rustName, arguments.parameters, toRustType(f.ret, f.field.pos), {stmts: [], tail: call}));
+			associated.push(borrowedAssociatedMethod(rustName, arguments.parameters, toRustType(f.ret, f.field.pos), {stmts: [], tail: call},
+				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr)));
 		}
 		var typeIdPath = rustModuleSegmentsForClass(classType);
 		typeIdPath.push("__HX_TYPE_ID");
@@ -18307,7 +18417,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var body:RustBlock = baseRetIsTrait && overrideRetIsHxRef ?
 							{stmts: [], tail: EBlock(structuralCovariantUpcast(call, rustReturnType))} :
 							{stmts: [], tail: call};
-						associated.push(borrowedAssociatedMethod(rustMethodName(baseType, cf), parameters, rustReturnType, body));
+						var declaredBody = cf.expr();
+						var baseTraitSignature = switch (followType(specializeAncestorType(baseType, spec.owner, cf.type))) {
+							case TFun(baseArgs, baseRet): {args: baseArgs, ret: baseRet};
+							case _: {args: args, ret: retTy};
+						};
+						var traitMethodGenerics = rustGenericParamsForClassTraitMethod(baseType, cf,
+							[for (arg in baseTraitSignature.args) arg.t], baseTraitSignature.ret,
+							declaredBody == null ? null : unwrapFieldFunctionBody(declaredBody));
+						associated.push(borrowedAssociatedMethod(rustMethodName(baseType, cf), parameters, rustReturnType, body,
+							traitMethodGenerics));
 					}
 				case _:
 			}

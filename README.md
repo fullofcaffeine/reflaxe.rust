@@ -65,6 +65,9 @@ Review the exact evidence, exclusions, and blocking Beads in the [generated arch
 - Generic helper methods propagate generated class payload bounds in their Rust signatures, so a
   helper returning `Payload<T>` emits the same `T: Clone + Send + Sync` contract required by
   `Payload<T>` instead of relying on runtime indirection.
+- Generic methods keep their type parameters and operation-specific Rust bounds when subclasses
+  inherit them. For example, `a != b` on `T` emits `T: PartialEq`. Generated class traits preserve
+  these signatures without making unrelated polymorphic methods unavailable through base-class values.
 - Rust-native systems facades are growing beside portable `sys.*` APIs. Current slices include
   `rust.fs.NativeFiles` for typed no-hxrt file/path work and `rust.process.NativeCommands` for a
   narrow owned-command process subset with `rust.process.CommandOutput`, `rust.process.CommandSpec`,

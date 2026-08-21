@@ -94,6 +94,11 @@ Generic helper signatures are part of that output-quality contract. When a helpe
 a generated class payload such as `Payload<T>`, the compiler should propagate the payload's Rust
 trait bounds into the helper signature at compile time instead of adding an `hxrt` workaround.
 
+Generic instance methods follow the same rule across inheritance. The compiler keeps each method's
+type parameters and inferred bounds on concrete class methods and generated trait implementations.
+The generated Rust currently requires a concrete class value for a generic method. Other methods on
+the same trait remain available through polymorphic base-class values.
+
 The project tracks this with snapshot tests, generated output review, `rustfmt`, warning controls,
 performance/HXRT overhead benchmarks, profile contract reports, and a metal idiom count guard that
 tracks selected clone/borrow/runtime-reference counters for curated output-shape fixtures.

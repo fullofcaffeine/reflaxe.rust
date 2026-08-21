@@ -5,19 +5,19 @@
 
 # Rust compiler dynamic bridge points (line-scoped; see docs/dynamic-boundaries.md)
 src/reflaxe/rust/DynamicBoundary.hx:23
-src/reflaxe/rust/RustCompiler.hx:1183
-src/reflaxe/rust/RustCompiler.hx:1886
-src/reflaxe/rust/RustCompiler.hx:2008
-src/reflaxe/rust/RustCompiler.hx:2503
-src/reflaxe/rust/RustCompiler.hx:2799
+src/reflaxe/rust/RustCompiler.hx:1184
+src/reflaxe/rust/RustCompiler.hx:1887
+src/reflaxe/rust/RustCompiler.hx:2009
+src/reflaxe/rust/RustCompiler.hx:2504
 src/reflaxe/rust/RustCompiler.hx:2800
-src/reflaxe/rust/RustCompiler.hx:2807
-src/reflaxe/rust/RustCompiler.hx:2810
-src/reflaxe/rust/RustCompiler.hx:2818
-src/reflaxe/rust/RustCompiler.hx:11098
-src/reflaxe/rust/RustCompiler.hx:13871
-src/reflaxe/rust/RustCompiler.hx:13890
-src/reflaxe/rust/RustCompiler.hx:20091
+src/reflaxe/rust/RustCompiler.hx:2801
+src/reflaxe/rust/RustCompiler.hx:2808
+src/reflaxe/rust/RustCompiler.hx:2811
+src/reflaxe/rust/RustCompiler.hx:2819
+src/reflaxe/rust/RustCompiler.hx:11199
+src/reflaxe/rust/RustCompiler.hx:13972
+src/reflaxe/rust/RustCompiler.hx:13991
+src/reflaxe/rust/RustCompiler.hx:20210
 src/reflaxe/rust/RustSourceMap.hx:419
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:77
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:81
