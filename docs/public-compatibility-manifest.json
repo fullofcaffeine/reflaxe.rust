@@ -35316,6 +35316,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:of",
+          "kind": "function",
+          "name": "of",
+          "signature": "public static function of < T > (values : Array < T >) : Vec < T >",
+          "contract": "rust-values-qualified",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:push",
           "kind": "function",
           "name": "push",

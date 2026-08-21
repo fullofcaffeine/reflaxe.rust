@@ -464,6 +464,15 @@ class RepresentationDecisionAnalyzer {
 							&& intrinsicOwner.name == "Std" && intrinsicField.name == "isOfType";
 						var traceCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.join(".") == "haxe"
 							&& intrinsicOwner.name == "Log" && intrinsicField.name == "trace";
+						// The exact `rust.Vec.of([...])` intrinsic consumes only the array-literal elements and
+						// lowers them directly to `vec![...]`. The Haxe Array wrapper never materializes and
+						// therefore must not create a false Haxe Array representation or no-hxrt requirement.
+						var rustVecLiteralCall = intrinsicOwner != null
+							&& intrinsicField != null
+							&& intrinsicOwner.isExtern
+							&& intrinsicOwner.name == "Vec"
+							&& (intrinsicOwner.pack.join(".") == "rust" || intrinsicOwner.module == "rust.Vec")
+							&& intrinsicField.getHaxeName() == "of";
 						var directReflectField:Null<ClassField> = null;
 						var reflectOperation = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.length == 0
 							&& intrinsicOwner.name == "Reflect" ? intrinsicField.name : "";
@@ -521,6 +530,24 @@ class RepresentationDecisionAnalyzer {
 						}
 						for (index in 0...arguments.length) {
 							var argument = arguments[index];
+							if (rustVecLiteralCall) {
+								var restValues:Null<Array<TypedExpr>> = switch (unwrapMetaParen(argument).expr) {
+									case TArrayDecl(values): values;
+									case _: null;
+								}
+								if (restValues != null) {
+									var elementType = switch (TypeTools.follow(current.t)) {
+										case TInst(_, parameters) if (parameters.length == 1): parameters[0];
+										case _: null;
+									}
+									for (value in restValues) {
+										if (elementType != null)
+											addCrossing(modulePath, "rust-vec-literal-element-boundary", value, elementType, relatedModulePath);
+										visit(value, false, false, true, expectedReturn);
+									}
+									continue;
+								}
+							}
 							// Haxe adds a compiler-created `{fileName, lineNumber, ...}` argument to `haxe.Log.trace`.
 							// Rust trace lowering consumes the source position directly and never constructs that record.
 							if (traceCall && index > 0)

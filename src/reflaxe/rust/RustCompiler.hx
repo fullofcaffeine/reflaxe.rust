@@ -14900,6 +14900,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (structuralArraySpecial != null)
 			return structuralArraySpecial;
 
+		// Special-case: `rust.Vec.of([a, b])` -> `vec![a, b]`.
+		//
+		// The exact typed facade is deliberate: recognizing arbitrary `Vec::new` plus `push` statement
+		// sequences would require escape and control-flow proofs. At this call site Haxe has already
+		// unified every array-literal value with the result's element type, so the backend can preserve the
+		// ordinary coercion and reuse rules while emitting one structural Rust macro expression.
+		switch (callExpr.expr) {
+			case TField(_, FStatic(clsRef, fieldRef)):
+				var cls = clsRef.get();
+				var field = fieldRef.get();
+				if (cls != null
+					&& field != null
+					&& cls.isExtern
+					&& cls.name == "Vec"
+					&& (cls.pack.join(".") == "rust" || cls.module == "rust.Vec")
+					&& field.getHaxeName() == "of") {
+					var literalArguments:Null<Array<TypedExpr>> = null;
+					if (args.length == 1) {
+						switch (unwrapMetaParen(args[0]).expr) {
+							case TArrayDecl(arrayValues): literalArguments = arrayValues;
+							case _:
+						}
+					}
+					if (literalArguments == null) {
+						#if eval
+						Context.error("`rust.Vec.of(...)` requires an array literal such as `Vec.of([a, b])`. Use `VecTools.fromArray(...)` for a stored Haxe Array.",
+							fullExpr.pos);
+						#end
+						return unsupportedFallbackExpression(fullExpr.pos);
+					}
+					var elementType:Type = switch (followType(fullExpr.t)) {
+						case TInst(_, parameters) if (parameters.length == 1): parameters[0];
+						case _: fullExpr.t;
+					}
+					var elementRustType = toRustType(elementType, fullExpr.pos);
+					var values:Array<RustExpr> = [];
+					for (arg in literalArguments) {
+						var compiled = maybeCloneForReuseValue(compileExprWithExpectedFunction(arg, elementType), arg);
+						var sourceRustType = toRustType(arg.t, arg.pos);
+						var materializedHxStringLocal = isLocalExpr(arg)
+							&& rustTypeIsNullableStringCarrier(elementRustType)
+							&& rustTypeIsNullableStringCarrier(sourceRustType);
+						values.push(materializedHxStringLocal ? compiled : coerceExprToExpected(compiled, arg, elementType));
+					}
+					return EMacroCall("vec", values);
+				}
+			case _:
+		}
+
 		// Special-case: super(...) in constructors.
 		// Current behavior: support `super()` as a no-op (base init semantics will be expanded later).
 		switch (callExpr.expr) {

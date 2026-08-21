@@ -222,6 +222,8 @@ Rule of thumb:
   shipped `haxe.*` or `rust.*` surfaces that match your portability intent.
 - Use `rust.*`/`rust.metal.*` when the source itself should be Rust-native. Treat awkward source
   code written only to appease current codegen as a compiler/API gap to report or fixture.
+- Use `rust.Vec.of([first, second])` for a typed native vector literal. The Metal backend emits
+  `vec![first, second]` directly and does not create a Haxe `Array` value.
 - Use scoped borrow helpers (`Borrow.withRef/withMut`, slice/str helpers) for Rust-like borrowed
   views; direct token escapes, first-wave alias escapes, escaped wrappers/throws, and overlapping
   local mutable scopes are diagnosed before Rust code is emitted.

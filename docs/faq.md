@@ -246,6 +246,10 @@ The `rust.*` API surface exposes Rust-shaped concepts such as references, mutabl
 borrows, vectors, maps, slices, `Option`, `Result`, paths, and selected native/system concepts.
 These are best used at typed native boundaries, in `metal`, or in clearly marked Rust-first modules.
 
+Use `rust.Vec.of([first, second])` when all native vector values are present at one call site. The
+Metal backend emits `vec![first, second]` directly. The source array literal does not create a Haxe
+`Array` value or require `hxrt`. Use `VecTools.fromArray` to convert a stored Haxe `Array` explicitly.
+
 For Haxe `Array<T>` values in metal code, `SliceTools.with(...)` and `MutSliceTools.with(...)` borrow
 the underlying storage as scoped Rust slice views instead of cloning the array into a temporary
 `Vec<T>`.

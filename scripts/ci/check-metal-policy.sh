@@ -2430,8 +2430,9 @@ run_current_process_binary_io_case() {
 		echo "[metal-policy] error: a direct Vec operation pulled the hxrt-backed VecTools helper into ${failure_label}."
 		exit 1
 	fi
-	if ! match_regex '\.is_empty\(\)' "$main_rs" || ! match_regex 'Vec::<i32>::new\(\)' "$main_rs"; then
-		echo "[metal-policy] error: current-process Haxe source did not lower to direct native Vec operations for ${failure_label}."
+	if ! match_regex '\.is_empty\(\)' "$main_rs" || ! match_regex 'vec!\[-1\]' "$main_rs" \
+		|| ! match_regex 'vec!\[67, 83, 84, 82, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0\]' "$main_rs"; then
+		echo "[metal-policy] error: current-process Haxe source did not lower typed Vec literals to direct native vec! expressions for ${failure_label}."
 		sed "s|$root_dir|.|g" "$main_rs"
 		exit 1
 	fi
@@ -2464,7 +2465,7 @@ run_current_process_binary_io_case() {
 		echo "[metal-policy] error: current-process fixture contains hxrt in its dependency tree for ${failure_label}."
 		exit 1
 	fi
-	if ! (cd "$out_dir" && cargo clippy --all-targets -- -D warnings -A clippy::needless-return -A clippy::single-match -A clippy::vec-init-then-push); then
+	if ! (cd "$out_dir" && cargo clippy --all-targets -- -D warnings -A clippy::needless-return -A clippy::single-match); then
 		echo "[metal-policy] error: current-process fixture failed Clippy for ${failure_label}."
 		exit 1
 	fi
@@ -3116,6 +3117,10 @@ run_negative_case "test/negative/metal_fs_raw_escape" 'Strict mode forbids `__ru
 	'raw std::fs escape in app code must use typed rust.fs facade'
 run_negative_case "test/negative/metal_process_raw_escape" 'Strict mode forbids `__rust__\(\)` code injection in application code' \
 	'raw std::process escape in app code must use typed rust.process facade'
+run_negative_case "test/negative/metal_vec_literal_type_mismatch" 'String should be Int' \
+	'typed rust.Vec literal rejects incompatible element values'
+run_negative_case "test/negative/metal_vec_literal_nonliteral" '`rust\.Vec\.of\(\.\.\.\)` requires an array literal.*Use `VecTools\.fromArray\(\.\.\.\)`' \
+	'typed rust.Vec literal rejects stored Haxe arrays'
 run_negative_case "test/negative/metal_stringly_dsl_app_api" '`rust\.metal\.Code\.expr` is a controlled raw Rust escape hatch' \
 	'stringly rust.metal.Code app API requires scoped raw authority'
 run_negative_case "test/negative/metal_reflect" 'metal profile forbids reflection/runtime-introspection modules' \
