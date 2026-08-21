@@ -164,6 +164,22 @@ class RustStructuralItemPassContract {
 	public static function run():Void {
 		var raw = RustRawCode.targetCodeInjectionAt("first();  \n\n\nsecond(); \t", Context.currentPos());
 		var nestedItems:Array<RustItem> = [
+			attributedFunction("condition_nested", [
+				RExpr(EIf(EBinary("==", local("count"), ELitInt(0)), EBlock({stmts: [], tail: null}),
+					EBlock({stmts: [RSemi(ECall(local("reject"), []))], tail: null})), false)
+			]),
+			attributedFunction("condition_neighbor", [
+				RExpr(EIf(local("ready"), EBlock({stmts: [RSemi(ECall(local("accept"), []))], tail: null}),
+					EBlock({stmts: [RSemi(ECall(local("reject"), []))], tail: null})), false)
+			]),
+			attributedFunction("condition_ordering", [
+				RExpr(EIf(EBinary("<", local("left"), local("right")), EBlock({stmts: [], tail: null}),
+					EBlock({stmts: [RSemi(ECall(local("reject"), []))], tail: null})), false)
+			]),
+			attributedFunction("condition_not", [
+				RExpr(EIf(EUnary("!", local("ready")), EBlock({stmts: [], tail: null}),
+					EBlock({stmts: [RSemi(ECall(local("accept"), []))], tail: null})), false)
+			]),
 			attributedFunction("borrow_nested", [
 				RLet("alias", false, null, ECall(EField(local("owner"), RustMember.plain("borrow")), [])),
 				RSemi(call("consume", local("alias")))
@@ -215,6 +231,18 @@ class RustStructuralItemPassContract {
 		var lifecycleOutput = printFunction(transformed, "lifecycle_nested");
 		expect(lifecycleOutput.indexOf("let _guard = acquire_guard();") != -1,
 			"statement cleanup changed an intentional underscore binding into an immediate-drop wildcard");
+		var conditionOutput = printFunction(transformed, "condition_nested");
+		expect(conditionOutput.indexOf("if count != 0 {") != -1 && conditionOutput.indexOf("else") == -1,
+			"statement cleanup did not turn an empty then/non-empty else into a direct one-sided condition");
+		var conditionNeighborOutput = printFunction(transformed, "condition_neighbor");
+		expect(conditionNeighborOutput.indexOf("if ready {") != -1 && conditionNeighborOutput.indexOf("else") != -1,
+			"statement cleanup changed an if whose then and else branches are both non-empty");
+		var conditionOrderingOutput = printFunction(transformed, "condition_ordering");
+		expect(conditionOrderingOutput.indexOf("if !(left < right) {") != -1,
+			"statement cleanup replaced a negated ordering comparison with a NaN-unsafe complement");
+		var conditionNotOutput = printFunction(transformed, "condition_not");
+		expect(conditionNotOutput.indexOf("if ready {") != -1 && conditionNotOutput.indexOf("else") == -1,
+			"statement cleanup retained a redundant double negation");
 
 		var transformedOutput = RustASTPrinter.printFile(transformed);
 		expect(transformedOutput.indexOf("#[cfg(test)]\nmod outer {") != -1,

@@ -2436,6 +2436,11 @@ run_current_process_binary_io_case() {
 		sed "s|$root_dir|.|g" "$main_rs"
 		exit 1
 	fi
+	if ! match_regex 'if count != 0' "$main_rs" || match_regex 'if count == 0' "$main_rs"; then
+		echo "[metal-policy] error: an empty guarded arm did not lower to a direct one-sided condition for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
 	if match_regex 'return vec!\[67, 83, 84, 82' "$main_rs"; then
 		echo "[metal-policy] error: the final greeting value remained an explicit Rust return for ${failure_label}."
 		sed "s|$root_dir|.|g" "$main_rs"

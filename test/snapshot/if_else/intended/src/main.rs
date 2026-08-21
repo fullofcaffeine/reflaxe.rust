@@ -58,7 +58,72 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
     }
 }
 
+static __HX_STATIC_CONDITION_CALLS: std::sync::OnceLock<hxrt::cell::HxCell<i32>> =
+    std::sync::OnceLock::new();
+fn __hx_static_cell_condition_calls() -> &'static hxrt::cell::HxCell<i32> {
+    __HX_STATIC_CONDITION_CALLS.get_or_init(|| hxrt::cell::HxCell::new(0))
+}
+pub(crate) fn __hx_static_get_condition_calls() -> i32 {
+    __hx_static_cell_condition_calls().borrow().clone()
+}
+pub(crate) fn __hx_static_set_condition_calls(value: i32) {
+    *__hx_static_cell_condition_calls().borrow_mut() = value;
+}
+
+static __HX_STATIC_WORK_CALLS: std::sync::OnceLock<hxrt::cell::HxCell<i32>> =
+    std::sync::OnceLock::new();
+fn __hx_static_cell_work_calls() -> &'static hxrt::cell::HxCell<i32> {
+    __HX_STATIC_WORK_CALLS.get_or_init(|| hxrt::cell::HxCell::new(0))
+}
+pub(crate) fn __hx_static_get_work_calls() -> i32 {
+    __hx_static_cell_work_calls().borrow().clone()
+}
+pub(crate) fn __hx_static_set_work_calls(value: i32) {
+    *__hx_static_cell_work_calls().borrow_mut() = value;
+}
+
+fn condition(result: bool) -> bool {
+    {
+        let __old = crate::__hx_static_get_condition_calls();
+        let __new = __old + 1;
+        crate::__hx_static_set_condition_calls(__new);
+        __old
+    };
+    result
+}
+
+fn work() {
+    {
+        let __old = crate::__hx_static_get_work_calls();
+        let __new = __old + 1;
+        crate::__hx_static_set_work_calls(__new);
+        __old
+    };
+}
+
 fn main() {
     let x: i32 = 10;
     println!("{}", hxrt::dynamic::from(x));
+    if !condition(true) {
+        work();
+    }
+    if !condition(false) {
+        work();
+    }
+    {
+        let count: i32 = 1;
+        if count != 0 {
+            work();
+        }
+    }
+    println!(
+        "{}",
+        hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+            "{}{}{}{}",
+            "",
+            hxrt::dynamic::from(crate::__hx_static_get_condition_calls()).to_haxe_string(),
+            ":",
+            hxrt::dynamic::from(crate::__hx_static_get_work_calls()).to_haxe_string()
+        )))
+    );
 }
