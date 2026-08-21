@@ -57,6 +57,10 @@ Notes:
   and lowers to `Iter<HxRef<Anon>>`, so Rust cannot infer `T` from the argument alone. In that bounded
   case the compiler recovers Haxe's already-specialized call type and emits an explicit Rust type
   argument. This is compile-time lowering; it does not add a phantom payload or runtime type carrier.
+- Generic abstract methods are static helper fields in Haxe's typed output. At each call, the compiler
+  applies the concrete abstract-owner types before it lowers callback arguments.
+- The same call can contain abstract-owner parameters and method-owned parameters. The compiler
+  resolves both groups from Haxe's specialized call type.
 
 Evidence:
 
@@ -65,6 +69,8 @@ Evidence:
   class payload propagate the payload bounds into the Rust helper signature.
 - `test/snapshot/inherited_generic_method_bounds` proves inherited and overridden methods preserve
   generic parameters and the bounds required by their typed bodies.
+- `test/snapshot/generic_abstract_callback_specialization` proves concrete owner and method types
+  reach callback inputs and results without free Rust type names.
 - `test/semantic_diff/array_key_value_iterator_boundary` proves an erased structural parameter still
   preserves the concrete generic call specialization and runtime semantics.
 

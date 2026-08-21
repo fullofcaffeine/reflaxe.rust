@@ -14567,41 +14567,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		Why
 		- Haxe resolves generic calls before backend lowering, so `callExpr.t` contains concrete types.
+		- Generic abstract helpers store owner parameters on the abstract and method parameters on the
+		  generated field. Both groups can appear in one callback signature.
 		- Some valid public shapes intentionally erase a source generic from their Rust representation;
 		  for example, `KeyValueIterator<K,V>` yields shared anonymous records and therefore lowers to
 		  `Iter<HxRef<Anon>>` without mentioning `K` or `V`.
 		- Rust cannot infer a function type parameter that disappeared from every argument type.
 
 		What
-		- Matches the function declaration type against the specialized call-expression type and returns
-		  one concrete type for every declared function type parameter.
+		- Matches one supplied parameter list and declaration type against the specialized call type.
+		- Returns each owner or method parameter that Haxe resolves from the call.
+		- In partial mode, keeps the original type for a parameter that the declaration does not use.
 
 		How
 		- Instantiates the declaration with fresh Haxe compiler monomorphs and asks Haxe's own typed
-		  unifier to match the specialized call expression. Unresolved or incompatible inference fails
-		  closed so ordinary Rust inference remains the fallback; no parallel type matcher, runtime type
-		  carrier, or generated phantom value is introduced.
+		  unifier to match the specialized call expression.
+		- Default mode rejects an unresolved parameter. Partial call-site mode retains its original type,
+		  but still rejects an incompatible call.
+		- This path adds no parallel type matcher, runtime type carrier, or generated phantom value.
 	**/
-	function inferAppliedFunctionTypeArguments(field:ClassField, appliedType:Type):Null<Array<Type>> {
-		if (field == null || field.params == null || field.params.length == 0)
+	function inferAppliedTypeArguments(parameters:Array<TypeParameter>, declarationType:Type, appliedType:Type,
+		?preserveUnresolved:Bool = false):Null<Array<Type>> {
+		if (parameters == null || parameters.length == 0)
 			return [];
 
-		var monomorphs:Array<Type> = [for (_ in field.params) Context.makeMonomorph()];
-		var declaration = TypeTools.applyTypeParameters(field.type, field.params, monomorphs);
+		var monomorphs:Array<Type> = [for (_ in parameters) Context.makeMonomorph()];
+		var declaration = TypeTools.applyTypeParameters(declarationType, parameters, monomorphs);
 		if (!Context.unify(declaration, appliedType))
 			return null;
 
 		var result:Array<Type> = [];
-		for (monomorph in monomorphs) {
+		for (index in 0...monomorphs.length) {
+			var monomorph = monomorphs[index];
 			var resolved = TypeTools.follow(monomorph);
 			switch (resolved) {
 				case TMono(ref) if (ref.get() == null):
-				return null;
+					if (!preserveUnresolved)
+						return null;
+					result.push(parameters[index].t);
 				case _:
 					result.push(resolved);
 			}
 		}
 		return result;
+	}
+
+	function inferAppliedFunctionTypeArguments(field:ClassField, appliedType:Type):Null<Array<Type>> {
+		if (field == null)
+			return null;
+		return inferAppliedTypeArguments(field.params, field.type, appliedType);
 	}
 
 	function compileCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
@@ -14748,12 +14762,43 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		var structuralArrayCall = structuralArrayFieldCall(callExpr);
 
-		function specializedCalledFieldType(field:ClassField):Type {
+		/**
+			Specializes one known field signature with Haxe's typed call result.
+
+			Why
+			- A generic abstract method is stored as a static field on its synthetic implementation class.
+			- Its owner parameters belong to the abstract, not to `ClassField.params`.
+			- Without owner substitution, a concrete callback can become `Fn(i32) -> T` in generated Rust.
+
+			What
+			- Applies both abstract-owner and method-owned parameters to the declared field type.
+			- Leaves ordinary anonymous and static fields on their existing typed path.
+
+			How
+			- Recovers concrete arguments by unifying the declaration with `callExpr.t`.
+			- Retains unused owner parameters, so they cannot block substitution of parameters that the field uses.
+		**/
+		function specializedCalledFieldType(field:ClassField, ?owner:ClassType):Type {
 			var specialized = field.type;
-			if (field.params != null && field.params.length > 0) {
-				var applied = inferAppliedFunctionTypeArguments(field, callExpr.t);
-				if (applied != null && applied.length == field.params.length)
-					specialized = TypeTools.applyTypeParameters(specialized, field.params, applied);
+			var parameters:Array<TypeParameter> = [];
+			if (owner != null) {
+				switch (owner.kind) {
+					case KAbstractImpl(abstractRef): {
+							var abstractType = abstractRef.get();
+							if (abstractType != null && abstractType.params != null)
+								for (parameter in abstractType.params)
+									parameters.push(parameter);
+						}
+					case _:
+				}
+			}
+			if (field.params != null)
+				for (parameter in field.params)
+					parameters.push(parameter);
+			if (parameters.length > 0) {
+				var applied = inferAppliedTypeArguments(parameters, field.type, callExpr.t, true);
+				if (applied != null && applied.length == parameters.length)
+					specialized = TypeTools.applyTypeParameters(specialized, parameters, applied);
 			}
 			return specialized;
 		}
@@ -16230,23 +16275,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// `Ref<Vec<T>>` and must lower to `&Vec<T>` at call sites.
 		if (nullableFnInner == null) {
 			switch (callExpr.expr) {
-				case TField(_, FStatic(_, fieldRef)):
+				case TField(_, FStatic(clsRef, fieldRef)):
 					{
 						var cf = fieldRef.get();
 						if (cf != null) {
-							var specialized = cf.type;
+							var specialized = specializedCalledFieldType(cf, clsRef.get());
 							// Why: generic Haxe calls are already specialized in `callExpr.t`, but the
 							// declaration preserves its method-owned type parameters. Argument coercion must
 							// see the same concrete types used by explicit Rust generic emission.
 							// What: apply the Haxe-unifier result to the declared parameter/return shape.
 							// How: reuse the fail-closed typed inference helper; unresolved calls retain the
 							// declaration and ordinary Rust inference behavior.
-							if (cf.params != null && cf.params.length > 0) {
-								var applied = inferAppliedFunctionTypeArguments(cf, callExpr.t);
-								if (applied != null && applied.length == cf.params.length) {
-									specialized = TypeTools.applyTypeParameters(specialized, cf.params, applied);
-								}
-							}
 							fnTypeForParams = specialized;
 						}
 					}
