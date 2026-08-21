@@ -67,7 +67,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn local_only() -> bool {
-    return true;
+    true
 }
 
 fn main() {

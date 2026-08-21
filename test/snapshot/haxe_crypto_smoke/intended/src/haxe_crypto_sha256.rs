@@ -319,7 +319,7 @@ impl Sha256 {
                 i
             };
         }
-        return hash;
+        hash
     }
 
     fn hex(
@@ -333,7 +333,7 @@ impl Sha256 {
                 str = hxrt::string::HxString::from(format!("{}{}", str, __tmp));
             }
         }
-        return hxrt::string::HxString::from(hxrt::string::to_lower_case(str.as_str()));
+        hxrt::string::HxString::from(hxrt::string::to_lower_case(str.as_str()))
     }
 
     pub fn encode(s: hxrt::string::HxString) -> hxrt::string::HxString {
@@ -344,10 +344,7 @@ impl Sha256 {
             crate::haxe_crypto_sha256::Sha256::str2blks(hxrt::string::HxString::from(s.clone())),
             hxrt::string::len(s.as_str()) * 8,
         );
-        return hxrt::string::HxString::from(crate::haxe_crypto_sha256::Sha256::hex(
-            &*sh,
-            h.clone(),
-        ));
+        hxrt::string::HxString::from(crate::haxe_crypto_sha256::Sha256::hex(&*sh, h.clone()))
     }
 
     fn str2blks(s: hxrt::string::HxString) -> hxrt::array::Array<i32> {
@@ -406,6 +403,6 @@ impl Sha256 {
             blks.set_haxe((nblk * 16 - 1) as usize, __tmp, move || 0);
             __tmp
         };
-        return blks;
+        blks
     }
 }

@@ -69,7 +69,7 @@ fn pick(
         hxrt::string::HxString::from(fallback.clone())
     });
     let preserved: hxrt::string::HxString = hxrt::string::HxString::from(fallback);
-    return hxrt::string::HxString::from(format!("{}{}{}", &selected, ":", &preserved));
+    hxrt::string::HxString::from(format!("{}{}{}", &selected, ":", &preserved))
 }
 
 fn main() {

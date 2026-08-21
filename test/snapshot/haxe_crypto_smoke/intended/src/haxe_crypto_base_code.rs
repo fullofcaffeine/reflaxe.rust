@@ -107,6 +107,6 @@ impl BaseCode {
                 base.borrow().get(buf << nbits - curbits & mask),
             );
         }
-        return out;
+        out
     }
 }

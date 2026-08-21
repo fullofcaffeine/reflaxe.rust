@@ -17,7 +17,7 @@ impl GenericChild {
         expected: U,
         actual: U,
     ) -> bool {
-        return expected != actual;
+        expected != actual
     }
 
     pub fn differs<T: PartialEq>(
@@ -25,15 +25,15 @@ impl GenericChild {
         expected: T,
         actual: T,
     ) -> bool {
-        return expected != actual;
+        expected != actual
     }
 
     pub fn label(_self_: &crate::HxRefCell<GenericChild>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("base");
+        hxrt::string::HxString::from("base")
     }
 
     pub fn identity<T>(_self_: &crate::HxRefCell<GenericChild>, value: T) -> T {
-        return value;
+        value
     }
 }
 

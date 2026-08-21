@@ -216,7 +216,7 @@ impl Unserializer {
                 k
             };
         }
-        return k;
+        k
     }
 
     fn read_float(self_: &crate::HxRefCell<Unserializer>) -> f64 {
@@ -252,7 +252,7 @@ impl Unserializer {
                 break;
             }
         }
-        return hxrt::string::parse_float(
+        hxrt::string::parse_float(
             ({
                 let s: hxrt::string::HxString = hxrt::string::HxString::from({
                     let __b = __hx_this.borrow();
@@ -265,7 +265,7 @@ impl Unserializer {
                 hxrt::string::HxString::from(hxrt::string::substr(s.as_str(), p1, Some(length)))
             })
             .as_str(),
-        );
+        )
     }
 
     fn unserialize_object(
@@ -394,12 +394,12 @@ impl Unserializer {
                 &*__hx_this,
             ));
         }
-        return {
+        {
             let _ = edecl;
             let _ = tag;
             let _ = args;
             crate::__hx_unsupported_reflection::<T>(hxrt::string::HxString::from("Type.createEnum is unavailable in the current experimental dynamic-reflection path"))
-        };
+        }
     }
 
     pub fn unserialize(self_: &crate::HxRefCell<Unserializer>) -> hxrt::dynamic::Dynamic {
@@ -1652,12 +1652,12 @@ impl Unserializer {
                 };
             }
         }
-        return codes;
+        codes
     }
 
     pub fn run(v: hxrt::string::HxString) -> hxrt::dynamic::Dynamic {
-        return crate::haxe_unserializer::Unserializer::unserialize(
+        crate::haxe_unserializer::Unserializer::unserialize(
             &*crate::haxe_unserializer::Unserializer::new(hxrt::string::HxString::from(v)),
-        );
+        )
     }
 }

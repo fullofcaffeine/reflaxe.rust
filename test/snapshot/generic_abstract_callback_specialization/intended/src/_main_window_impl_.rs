@@ -8,7 +8,7 @@ pub struct WindowImpl {}
 impl WindowImpl {
     pub fn _new<T>(values: hxrt::array::Array<T>) -> hxrt::array::Array<T> {
         let this1: hxrt::array::Array<T> = values;
-        return this1;
+        this1
     }
 
     pub fn map_values<T: Clone>(
@@ -37,7 +37,7 @@ impl WindowImpl {
         this1: hxrt::array::Array<T>,
         convert: crate::HxDynRef<dyn Fn(T) -> Result + Send + Sync>,
     ) -> hxrt::array::Array<Result> {
-        return {
+        {
             let __hx_array_source = this1.clone();
             let __hx_array_callback = convert.clone();
             let __hx_array_output: hxrt::array::Array<Result> = hxrt::array::Array::<Result>::new();
@@ -48,10 +48,10 @@ impl WindowImpl {
                 __hx_array_output.push(__hx_array_callback(__hx_array_value));
             }
             __hx_array_output
-        };
+        }
     }
 
     pub fn array<T>(this1: hxrt::array::Array<T>) -> hxrt::array::Array<T> {
-        return this1;
+        this1
     }
 }

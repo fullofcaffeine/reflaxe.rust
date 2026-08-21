@@ -37,11 +37,11 @@ fn next(expected: i32) -> i32 {
             }
         }
     }
-    return 48 + expected;
+    48 + expected
 }
 
 fn pair<T>(left: T, right: T) -> Vec<T> {
-    return vec![left, right];
+    vec![left, right]
 }
 
 fn write(values: Vec<i32>) {

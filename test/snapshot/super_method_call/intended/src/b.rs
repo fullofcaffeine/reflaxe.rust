@@ -20,28 +20,28 @@ impl B {
 
     pub fn get_x(self_: &crate::HxRefCell<B>) -> i32 {
         let __hx_this: crate::HxRef<crate::b::B> = self_.self_ref();
-        return crate::b::B::__hx_super_a_get_x(&*self_) + 10;
+        crate::b::B::__hx_super_a_get_x(&*self_) + 10
     }
 
     pub fn set_x(self_: &crate::HxRefCell<B>, v: i32) -> i32 {
         let __hx_this: crate::HxRef<crate::b::B> = self_.self_ref();
-        return crate::b::B::__hx_super_a_set_x(&*self_, v + 10);
+        crate::b::B::__hx_super_a_set_x(&*self_, v + 10)
     }
 
     pub fn sound(_self_: &crate::HxRefCell<B>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("B.sound");
+        hxrt::string::HxString::from("B.sound")
     }
 
     pub fn foo(_self_: &crate::HxRefCell<B>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("A.foo");
+        hxrt::string::HxString::from("A.foo")
     }
 
     fn __hx_super_a_get_x(self_: &crate::HxRefCell<B>) -> i32 {
         let __hx_this: crate::HxRef<crate::b::B> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._x
-        };
+        }
     }
 
     fn __hx_super_a_set_x(self_: &crate::HxRefCell<B>, v: i32) -> i32 {
@@ -51,7 +51,7 @@ impl B {
             __hx_this.borrow_mut()._x = __tmp;
             __tmp
         };
-        return v;
+        v
     }
 }
 

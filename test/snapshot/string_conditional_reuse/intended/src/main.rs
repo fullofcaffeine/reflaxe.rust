@@ -79,10 +79,10 @@ fn render(
         } else {
             hxrt::string::HxString::from("empty")
         });
-    return hxrt::string::HxString::from(format!(
+    hxrt::string::HxString::from(format!(
         "{}{}{}{}{}{}{}",
         &final_text, "|", &last_text, "|", &notification, "|", &message
-    ));
+    ))
 }
 
 fn main() {

@@ -22,12 +22,12 @@ impl Lock {
 
     pub fn wait(self_: &crate::HxRefCell<Lock>, timeout: Option<f64>) -> bool {
         let __hx_this: crate::HxRef<crate::sys_thread_lock::Lock> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._h.clone()
         }
         .borrow()
-        .wait(timeout);
+        .wait(timeout)
     }
 
     pub fn release(self_: &crate::HxRefCell<Lock>) {

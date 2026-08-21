@@ -20,7 +20,7 @@
     "portableCandidateMissingFromTier2": 0,
     "portableSemanticDiffCases": 36,
     "laneSemanticDiffCases": 2,
-    "snapshotCases": 145,
+    "snapshotCases": 146,
     "bucketsByClass": {
       "compile_inventory": 2,
       "targeted_semantic_parity": 8,

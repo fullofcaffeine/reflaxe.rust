@@ -67,7 +67,7 @@ fn describe(
     if service.is_null() {
         return hxrt::string::HxString::from("none");
     }
-    return hxrt::string::HxString::from(format!("{}{}", "service:", service.name()));
+    hxrt::string::HxString::from(format!("{}{}", "service:", service.name()))
 }
 
 fn main() {

@@ -15,10 +15,10 @@ impl A {
 
     pub fn get_x(self_: &crate::HxRefCell<A>) -> i32 {
         let __hx_this: crate::HxRef<crate::a::A> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._x
-        };
+        }
     }
 
     pub fn set_x(self_: &crate::HxRefCell<A>, v: i32) -> i32 {
@@ -28,15 +28,15 @@ impl A {
             __hx_this.borrow_mut()._x = __tmp;
             __tmp
         };
-        return v;
+        v
     }
 
     pub fn foo(_self_: &crate::HxRefCell<A>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("A.foo");
+        hxrt::string::HxString::from("A.foo")
     }
 
     pub fn sound(_self_: &crate::HxRefCell<A>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("A.sound");
+        hxrt::string::HxString::from("A.sound")
     }
 }
 

@@ -17,15 +17,15 @@ impl GenericBase {
         expected: T,
         actual: T,
     ) -> bool {
-        return expected != actual;
+        expected != actual
     }
 
     pub fn label(_self_: &crate::HxRefCell<GenericBase>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("base");
+        hxrt::string::HxString::from("base")
     }
 
     pub fn identity<T>(_self_: &crate::HxRefCell<GenericBase>, value: T) -> T {
-        return value;
+        value
     }
 
     pub fn child_comparison<T>(
@@ -33,7 +33,7 @@ impl GenericBase {
         _expected: T,
         _actual: T,
     ) -> bool {
-        return true;
+        true
     }
 }
 

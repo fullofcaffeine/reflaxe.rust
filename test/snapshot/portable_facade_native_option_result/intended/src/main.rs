@@ -24,7 +24,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn option_score(value: Option<i32>) -> i32 {
-    return match value {
+    match value {
         Option::Some(__p) => {
             let _g: i32 = __p;
             {
@@ -33,11 +33,11 @@ fn option_score(value: Option<i32>) -> i32 {
             }
         }
         Option::None => 0,
-    };
+    }
 }
 
 fn result_score(value: Result<i32, i32>) -> i32 {
-    return match value {
+    match value {
         Result::Ok(__p) => {
             let _g: i32 = __p;
             {
@@ -52,7 +52,7 @@ fn result_score(value: Result<i32, i32>) -> i32 {
                 -e
             }
         }
-    };
+    }
 }
 
 fn main() {

@@ -8,7 +8,7 @@ pub struct MetersImpl {}
 impl MetersImpl {
     pub fn _new(v: i32) -> i32 {
         let this1: i32 = v;
-        return this1 as i32;
+        this1 as i32
     }
 
     pub fn from_float(v: f64) -> i32 {

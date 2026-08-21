@@ -68,19 +68,19 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn consume_ref(_value: &String) -> i32 {
-    return 1;
+    1
 }
 
 fn consume_mut_ref(_value: &mut Vec<i32>) -> i32 {
-    return 2;
+    2
 }
 
 fn consume_slice(_value: &[i32]) -> i32 {
-    return 4;
+    4
 }
 
 fn consume_mut_slice(_value: &mut [i32]) -> i32 {
-    return 8;
+    8
 }
 
 fn observe_score(_value: i32) {}

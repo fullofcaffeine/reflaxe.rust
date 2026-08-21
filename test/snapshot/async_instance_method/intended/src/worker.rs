@@ -17,10 +17,10 @@ impl Worker {
         let __hx_this: crate::HxRef<crate::worker::Worker> = self_.self_ref();
         return Box::pin(async move {
             hxrt::async_::sleep_ms(1).await;
-            return ({
+            ({
                 let __b = __hx_this.borrow();
                 __b.base
-            }) + delta;
+            }) + delta
         });
     }
 
@@ -38,10 +38,10 @@ impl Worker {
                 __tmp
             };
             hxrt::async_::sleep_ms(1).await;
-            return {
+            {
                 let __b = __hx_this.borrow();
                 __b.base
-            };
+            }
         });
     }
 }

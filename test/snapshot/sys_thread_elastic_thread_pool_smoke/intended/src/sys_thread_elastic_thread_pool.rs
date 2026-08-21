@@ -47,10 +47,10 @@ impl ElasticThreadPool {
     pub fn get_is_shutdown(self_: &crate::HxRefCell<ElasticThreadPool>) -> bool {
         let __hx_this: crate::HxRef<crate::sys_thread_elastic_thread_pool::ElasticThreadPool> =
             self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._is_shutdown
-        };
+        }
     }
 
     pub fn run(
@@ -224,7 +224,7 @@ impl ElasticThreadPool {
                 }
             }
         }
-        return result;
+        result
     }
 }
 

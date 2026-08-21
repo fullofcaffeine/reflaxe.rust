@@ -9,11 +9,11 @@ impl Mysql {
     pub fn connect(
         params: crate::HxRef<hxrt::anon::Anon>,
     ) -> crate::HxRc<dyn crate::sys_db_connection::Connection + Send + Sync> {
-        return {
+        {
             let __tmp = crate::sys_db_mysql_mysql_connection::MysqlConnection::new(params.clone());
             let __up: crate::HxRc<dyn crate::sys_db_connection::Connection + Send + Sync> =
                 __tmp.as_arc_opt().unwrap().clone();
             __up
-        };
+        }
     }
 }

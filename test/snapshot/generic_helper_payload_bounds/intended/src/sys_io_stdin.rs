@@ -22,7 +22,7 @@ impl Stdin {
                 0xaa32ee11u32,
             ));
         }
-        return c;
+        c
     }
 
     pub fn read_bytes(
@@ -40,7 +40,7 @@ impl Stdin {
         if len == 0 {
             return 0;
         }
-        return hxrt::sys::stdin_read_bytes(s.clone(), pos, len);
+        hxrt::sys::stdin_read_bytes(s.clone(), pos, len)
     }
 
     pub fn close(_self_: &crate::HxRefCell<Stdin>) {}
@@ -52,7 +52,7 @@ impl Stdin {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn read_all(
@@ -96,7 +96,7 @@ impl Stdin {
                 Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
             },
         };
-        return crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*total);
+        crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*total)
     }
 
     pub fn read_full_bytes(
@@ -151,7 +151,7 @@ impl Stdin {
                 remaining
             };
         }
-        return s;
+        s
     }
 
     pub fn read_until(self_: &crate::HxRefCell<Stdin>, end: i32) -> hxrt::string::HxString {
@@ -216,23 +216,23 @@ impl Stdin {
 
     pub fn read_float(self_: &crate::HxRefCell<Stdin>) -> f64 {
         let __hx_this: crate::HxRef<crate::sys_io_stdin::Stdin> = self_.self_ref();
-        return crate::haxe_io_fp_helper::FPHelper::i32_to_float(
-            crate::sys_io_stdin::Stdin::read_int32(&*__hx_this),
-        );
+        crate::haxe_io_fp_helper::FPHelper::i32_to_float(crate::sys_io_stdin::Stdin::read_int32(
+            &*__hx_this,
+        ))
     }
 
     pub fn read_double(self_: &crate::HxRefCell<Stdin>) -> f64 {
         let __hx_this: crate::HxRef<crate::sys_io_stdin::Stdin> = self_.self_ref();
         let i1: i32 = crate::sys_io_stdin::Stdin::read_int32(&*__hx_this);
         let i2: i32 = crate::sys_io_stdin::Stdin::read_int32(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             crate::haxe_io_fp_helper::FPHelper::i64_to_double(i2, i1)
         } else {
             crate::haxe_io_fp_helper::FPHelper::i64_to_double(i1, i2)
-        };
+        }
     }
 
     pub fn read_int8(self_: &crate::HxRefCell<Stdin>) -> i32 {
@@ -241,7 +241,7 @@ impl Stdin {
         if n >= 128 {
             return n - 256;
         }
-        return n;
+        n
     }
 
     pub fn read_int16(self_: &crate::HxRefCell<Stdin>) -> i32 {
@@ -259,21 +259,21 @@ impl Stdin {
         if n >= 32768 {
             return n - 65536;
         }
-        return n;
+        n
     }
 
     pub fn read_u_int16(self_: &crate::HxRefCell<Stdin>) -> i32 {
         let __hx_this: crate::HxRef<crate::sys_io_stdin::Stdin> = self_.self_ref();
         let ch1: i32 = crate::sys_io_stdin::Stdin::read_byte(&*__hx_this);
         let ch2: i32 = crate::sys_io_stdin::Stdin::read_byte(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             ch1 << 8 | ch2
         } else {
             ch1 | ch2 << 8
-        };
+        }
     }
 
     pub fn read_int24(self_: &crate::HxRefCell<Stdin>) -> i32 {
@@ -292,7 +292,7 @@ impl Stdin {
         if n >= 8388608 {
             return n - 16777216;
         }
-        return n;
+        n
     }
 
     pub fn read_u_int24(self_: &crate::HxRefCell<Stdin>) -> i32 {
@@ -300,14 +300,14 @@ impl Stdin {
         let ch1: i32 = crate::sys_io_stdin::Stdin::read_byte(&*__hx_this);
         let ch2: i32 = crate::sys_io_stdin::Stdin::read_byte(&*__hx_this);
         let ch3: i32 = crate::sys_io_stdin::Stdin::read_byte(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             ch1 << 16 | ch2 << 8 | ch3
         } else {
             ch1 | ch2 << 8 | ch3 << 16
-        };
+        }
     }
 
     pub fn read_int32(self_: &crate::HxRefCell<Stdin>) -> i32 {
@@ -316,14 +316,14 @@ impl Stdin {
         let ch2: i32 = crate::sys_io_stdin::Stdin::read_byte(&*__hx_this);
         let ch3: i32 = crate::sys_io_stdin::Stdin::read_byte(&*__hx_this);
         let ch4: i32 = crate::sys_io_stdin::Stdin::read_byte(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             ch4 | ch3 << 8 | ch2 << 16 | ch1 << 24
         } else {
             ch1 | ch2 << 8 | ch3 << 16 | ch4 << 24
-        };
+        }
     }
 
     pub fn read_string(

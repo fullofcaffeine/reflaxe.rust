@@ -12,7 +12,7 @@ impl Impl {
     }
 
     pub fn say(_self_: &crate::HxRefCell<Impl>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("hi");
+        hxrt::string::HxString::from("hi")
     }
 }
 

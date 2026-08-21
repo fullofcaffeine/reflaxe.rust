@@ -8,14 +8,14 @@ pub struct ProjectorImpl {}
 impl ProjectorImpl {
     pub fn _new<Source>(values: hxrt::array::Array<Source>) -> hxrt::array::Array<Source> {
         let this1: hxrt::array::Array<Source> = values;
-        return this1;
+        this1
     }
 
     pub fn project<Source: Clone, Target>(
         this1: hxrt::array::Array<Source>,
         convert: crate::HxDynRef<dyn Fn(Source) -> Target + Send + Sync>,
     ) -> hxrt::array::Array<Target> {
-        return {
+        {
             let __hx_array_source = this1.clone();
             let __hx_array_callback = convert.clone();
             let __hx_array_output: hxrt::array::Array<Target> = hxrt::array::Array::<Target>::new();
@@ -26,6 +26,6 @@ impl ProjectorImpl {
                 __hx_array_output.push(__hx_array_callback(__hx_array_value));
             }
             __hx_array_output
-        };
+        }
     }
 }

@@ -44,7 +44,7 @@ impl SocketOutput {
         if len == 0 {
             return 0;
         }
-        return crate::socket_native::write_bytes(
+        crate::socket_native::write_bytes(
             &({
                 let __b = __hx_this.borrow();
                 __b.handle.clone()
@@ -52,7 +52,7 @@ impl SocketOutput {
             &s,
             pos,
             len,
-        );
+        )
     }
 
     pub fn close(self_: &crate::HxRefCell<SocketOutput>) {
@@ -75,7 +75,7 @@ impl SocketOutput {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn write(self_: &crate::HxRefCell<SocketOutput>, s: crate::HxRef<hxrt::bytes::Bytes>) {

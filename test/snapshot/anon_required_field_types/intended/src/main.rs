@@ -62,20 +62,20 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn build_number(seed: i32) -> i32 {
-    return seed * 10 + 2;
+    seed * 10 + 2
 }
 
 fn build_mode(n: i32) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(if n > 10 {
+    hxrt::string::HxString::from(if n > 10 {
         hxrt::string::HxString::from("run")
     } else {
         hxrt::string::HxString::from("stop")
-    });
+    })
 }
 
 fn make_payload(seed: i32) -> crate::HxRef<hxrt::anon::Anon> {
     let n: i32 = build_number(seed);
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -92,11 +92,11 @@ fn make_payload(seed: i32) -> crate::HxRef<hxrt::anon::Anon> {
             __b.set_dyn("functionNumber", hxrt::dynamic::from(n));
         };
         __o
-    };
+    }
 }
 
 fn forward(seed: i32) -> crate::HxRef<hxrt::anon::Anon> {
-    return make_payload(seed);
+    make_payload(seed)
 }
 
 fn describe(p: crate::HxRef<hxrt::anon::Anon>) -> hxrt::string::HxString {
@@ -114,7 +114,7 @@ fn optional_field(
     object: crate::haxe_json_value::Value,
     name: hxrt::string::HxString,
 ) -> crate::haxe_json_value::Value {
-    return if (match object.clone() {
+    if (match object.clone() {
         crate::haxe_json_value::Value::JString(__p) => 3,
         crate::haxe_json_value::Value::JObject(__p0, __p1) => 4,
         crate::haxe_json_value::Value::JNumber(__p) => 2,
@@ -149,7 +149,7 @@ fn optional_field(
         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
             "expected object",
         )));
-    };
+    }
 }
 
 fn string_field(
@@ -249,7 +249,7 @@ fn mode_field(
 }
 
 fn payload_from_value(value: crate::haxe_json_value::Value) -> crate::HxRef<hxrt::anon::Anon> {
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -287,15 +287,15 @@ fn payload_from_value(value: crate::haxe_json_value::Value) -> crate::HxRef<hxrt
             );
         };
         __o
-    };
+    }
 }
 
 fn make_binding_from_payload() -> crate::HxRef<crate::binding::Binding> {
-    return crate::binding::Binding::new(forward(4));
+    crate::binding::Binding::new(forward(4))
 }
 
 fn make_binding_from_literal() -> crate::HxRef<crate::binding::Binding> {
-    return crate::binding::Binding::new({
+    crate::binding::Binding::new({
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -311,7 +311,7 @@ fn make_binding_from_literal() -> crate::HxRef<crate::binding::Binding> {
             __b.set_dyn("functionNumber", hxrt::dynamic::from(-1));
         };
         __o
-    });
+    })
 }
 
 fn make_binding_from_json_value() -> crate::HxRef<crate::binding::Binding> {
@@ -319,7 +319,7 @@ fn make_binding_from_json_value() -> crate::HxRef<crate::binding::Binding> {
         crate::haxe_json::Json::parse_value(hxrt::string::HxString::from(
             "{\"enabled\":true,\"label\":\"json\",\"mode\":\"run\",\"functionNumber\":12}",
         ));
-    return crate::binding::Binding::new(payload_from_value(value.clone()));
+    crate::binding::Binding::new(payload_from_value(value.clone()))
 }
 
 fn main() {

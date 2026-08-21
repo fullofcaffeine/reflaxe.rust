@@ -13,11 +13,11 @@ impl InheritedChild {
     }
 
     pub(crate) fn hidden(_self_: &crate::HxRefCell<InheritedChild>) -> i32 {
-        return 11;
+        11
     }
 
     fn untouched(_self_: &crate::HxRefCell<InheritedChild>) -> i32 {
-        return 13;
+        13
     }
 }
 

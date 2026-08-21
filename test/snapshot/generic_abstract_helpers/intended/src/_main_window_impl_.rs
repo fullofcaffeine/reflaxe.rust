@@ -8,7 +8,7 @@ pub struct WindowImpl {}
 impl WindowImpl {
     pub fn _new<T>(values: hxrt::array::Array<T>) -> hxrt::array::Array<T> {
         let this1: hxrt::array::Array<T> = values;
-        return this1;
+        this1
     }
 
     pub fn slice<T: Clone>(
@@ -76,6 +76,6 @@ impl WindowImpl {
     }
 
     pub fn array<T>(this1: hxrt::array::Array<T>) -> hxrt::array::Array<T> {
-        return this1;
+        this1
     }
 }

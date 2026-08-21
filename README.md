@@ -224,6 +224,8 @@ Rule of thumb:
   code written only to appease current codegen as a compiler/API gap to report or fixture.
 - Use `rust.Vec.of([first, second])` for a typed native vector literal. The Metal backend emits
   `vec![first, second]` directly and does not create a Haxe `Array` value.
+- Write a normal final `return value` when that is clearest in Haxe. For non-`Void` functions, the
+  backend emits the value as the Rust block tail while it keeps early returns explicit.
 - Use scoped borrow helpers (`Borrow.withRef/withMut`, slice/str helpers) for Rust-like borrowed
   views; direct token escapes, first-wave alias escapes, escaped wrappers/throws, and overlapping
   local mutable scopes are diagnosed before Rust code is emitted.

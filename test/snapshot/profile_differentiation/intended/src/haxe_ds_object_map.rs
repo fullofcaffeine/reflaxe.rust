@@ -26,9 +26,9 @@ impl<
     }
 
     fn key_id(_self_: &crate::HxRefCell<ObjectMap<K, V>>, key: K) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from(
+        hxrt::string::HxString::from(
             crate::map_storage_tools_nullable::MapStorageTools::objectMapKeyId(&key),
-        );
+        )
     }
 
     pub fn set(self_: &crate::HxRefCell<ObjectMap<K, V>>, key: K, value: V) {
@@ -49,10 +49,10 @@ impl<
         let id: hxrt::string::HxString = hxrt::string::HxString::from(
             crate::map_storage_tools_nullable::MapStorageTools::objectMapKeyId(&key),
         );
-        return crate::map_storage_tools_nullable::MapStorageTools::objectMapGetCloned(
+        crate::map_storage_tools_nullable::MapStorageTools::objectMapGetCloned(
             __hx_this.clone(),
             hxrt::string::HxString::from(id),
-        );
+        )
     }
 
     pub fn exists(self_: &crate::HxRefCell<ObjectMap<K, V>>, key: K) -> bool {
@@ -60,10 +60,10 @@ impl<
         let id: hxrt::string::HxString = hxrt::string::HxString::from(
             crate::map_storage_tools_nullable::MapStorageTools::objectMapKeyId(&key),
         );
-        return crate::map_storage_tools_nullable::MapStorageTools::objectMapExists(
+        crate::map_storage_tools_nullable::MapStorageTools::objectMapExists(
             __hx_this.clone(),
             hxrt::string::HxString::from(id),
-        );
+        )
     }
 
     pub fn remove(self_: &crate::HxRefCell<ObjectMap<K, V>>, key: K) -> bool {
@@ -71,33 +71,29 @@ impl<
         let id: hxrt::string::HxString = hxrt::string::HxString::from(
             crate::map_storage_tools_nullable::MapStorageTools::objectMapKeyId(&key),
         );
-        return crate::map_storage_tools_nullable::MapStorageTools::objectMapRemoveExists(
+        crate::map_storage_tools_nullable::MapStorageTools::objectMapRemoveExists(
             __hx_this.clone(),
             hxrt::string::HxString::from(id),
-        );
+        )
     }
 
     pub fn keys(self_: &crate::HxRefCell<ObjectMap<K, V>>) -> hxrt::iter::Iter<K> {
         let __hx_this: crate::HxRef<crate::haxe_ds_object_map::ObjectMap<K, V>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::objectMapKeysOwned(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools_nullable::MapStorageTools::objectMapKeysOwned(__hx_this.clone())
     }
 
     pub fn iterator(self_: &crate::HxRefCell<ObjectMap<K, V>>) -> hxrt::iter::Iter<V> {
         let __hx_this: crate::HxRef<crate::haxe_ds_object_map::ObjectMap<K, V>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::objectMapValuesOwned(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools_nullable::MapStorageTools::objectMapValuesOwned(__hx_this.clone())
     }
 
     pub fn key_value_iterator(
         self_: &crate::HxRefCell<ObjectMap<K, V>>,
     ) -> hxrt::iter::Iter<crate::HxRef<hxrt::anon::Anon>> {
         let __hx_this: crate::HxRef<crate::haxe_ds_object_map::ObjectMap<K, V>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::objectMapKeyValuesOwned(
+        crate::map_storage_tools_nullable::MapStorageTools::objectMapKeyValuesOwned(
             __hx_this.clone(),
-        );
+        )
     }
 
     pub fn copy(
@@ -110,16 +106,16 @@ impl<
             out.clone(),
             __hx_this.clone(),
         );
-        return out;
+        out
     }
 
     pub fn to_string(self_: &crate::HxRefCell<ObjectMap<K, V>>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::haxe_ds_object_map::ObjectMap<K, V>> = self_.self_ref();
-        return hxrt::string::HxString::from(
+        hxrt::string::HxString::from(
             crate::map_storage_tools_nullable::MapStorageTools::objectMapDebugString(
                 __hx_this.clone(),
             ),
-        );
+        )
     }
 
     pub fn clear(self_: &crate::HxRefCell<ObjectMap<K, V>>) {

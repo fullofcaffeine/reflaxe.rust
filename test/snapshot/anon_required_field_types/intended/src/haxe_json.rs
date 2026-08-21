@@ -7,13 +7,13 @@ pub struct Json {}
 
 impl Json {
     pub fn parse(text: hxrt::string::HxString) -> hxrt::dynamic::Dynamic {
-        return hxrt::json::parse(&text);
+        hxrt::json::parse(&text)
     }
 
     pub fn parse_value(text: hxrt::string::HxString) -> crate::haxe_json_value::Value {
-        return crate::haxe_json::Json::dynamic_to_value(crate::haxe_json::Json::parse(
+        crate::haxe_json::Json::dynamic_to_value(crate::haxe_json::Json::parse(
             hxrt::string::HxString::from(text),
-        ));
+        ))
     }
 
     pub fn stringify(
@@ -44,7 +44,7 @@ impl Json {
                 &space,
             ));
         }
-        return hxrt::string::HxString::from(hxrt::json::stringify(value.clone()));
+        hxrt::string::HxString::from(hxrt::json::stringify(value.clone()))
     }
 
     fn dynamic_to_value(value: hxrt::dynamic::Dynamic) -> crate::haxe_json_value::Value {

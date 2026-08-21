@@ -82,12 +82,12 @@ impl Serializer {
 
     pub fn to_string(self_: &crate::HxRefCell<Serializer>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::haxe_serializer::Serializer> = self_.self_ref();
-        return hxrt::string::HxString::from(crate::string_buf::StringBuf::to_string(
+        hxrt::string::HxString::from(crate::string_buf::StringBuf::to_string(
             &*({
                 let __b = __hx_this.borrow();
                 __b.buf.clone()
             }),
-        ));
+        ))
     }
 
     fn serialize_string(self_: &crate::HxRefCell<Serializer>, s: hxrt::string::HxString) {
@@ -213,7 +213,7 @@ impl Serializer {
             __b.cache.clone()
         })
         .push(v.clone());
-        return false;
+        false
     }
 
     fn serialize_fields(self_: &crate::HxRefCell<Serializer>, v: crate::HxRef<hxrt::anon::Anon>) {
@@ -1375,6 +1375,6 @@ impl Serializer {
         let s: crate::HxRef<crate::haxe_serializer::Serializer> =
             crate::haxe_serializer::Serializer::new();
         crate::haxe_serializer::Serializer::serialize(&*s, v.clone());
-        return hxrt::string::HxString::from(crate::haxe_serializer::Serializer::to_string(&*s));
+        hxrt::string::HxString::from(crate::haxe_serializer::Serializer::to_string(&*s))
     }
 }

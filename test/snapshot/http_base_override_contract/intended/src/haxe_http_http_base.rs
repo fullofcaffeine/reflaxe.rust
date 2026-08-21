@@ -339,7 +339,7 @@ impl HttpBase {
 
     fn has_on_data(self_: &crate::HxRefCell<HttpBase>) -> bool {
         let __hx_this: crate::HxRef<crate::haxe_http_http_base::HttpBase> = self_.self_ref();
-        return !({
+        !({
             let __hx_dyn_recv = __hx_this.clone();
             let __hx_dyn = __hx_dyn_recv.borrow().__hx_dyn_on_data.clone();
             __hx_dyn
@@ -349,13 +349,10 @@ impl HttpBase {
                 let __b = __hx_this.borrow();
                 __b.empty_on_data.clone()
             }),
-        );
+        )
     }
 
-    pub(crate) fn success(
-        self_: &crate::HxRefCell<HttpBase>,
-        data: crate::HxRef<hxrt::bytes::Bytes>,
-    ) {
+    fn success(self_: &crate::HxRefCell<HttpBase>, data: crate::HxRef<hxrt::bytes::Bytes>) {
         let __hx_this: crate::HxRef<crate::haxe_http_http_base::HttpBase> = self_.self_ref();
         {
             let __tmp = data.clone();
@@ -417,10 +414,10 @@ impl HttpBase {
                 __tmp
             };
         }
-        return hxrt::string::HxString::from({
+        hxrt::string::HxString::from({
             let __b = __hx_this.borrow();
             __b.response_as_string.clone()
-        });
+        })
     }
 }
 

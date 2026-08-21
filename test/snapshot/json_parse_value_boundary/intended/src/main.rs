@@ -78,7 +78,7 @@ fn find_field(
 fn object_fields(
     value: crate::haxe_json_value::Value,
 ) -> hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> {
-    return if (match value.clone() {
+    if (match value.clone() {
         crate::haxe_json_value::Value::JString(__p) => 3,
         crate::haxe_json_value::Value::JObject(__p0, __p1) => 4,
         crate::haxe_json_value::Value::JNumber(__p) => 2,
@@ -130,11 +130,11 @@ fn object_fields(
         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
             "expected object",
         )));
-    };
+    }
 }
 
 fn render_value(value: crate::haxe_json_value::Value) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match value {
+    hxrt::string::HxString::from(match value {
         crate::haxe_json_value::Value::JNull => hxrt::string::HxString::from("null"),
         crate::haxe_json_value::Value::JBool(__p) => {
             let _g: bool = __p;
@@ -203,7 +203,7 @@ fn render_value(value: crate::haxe_json_value::Value) -> hxrt::string::HxString 
                 ))
             })
         }
-    });
+    })
 }
 
 fn main() {

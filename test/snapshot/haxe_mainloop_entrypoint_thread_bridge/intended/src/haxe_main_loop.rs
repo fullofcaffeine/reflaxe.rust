@@ -23,11 +23,11 @@ pub struct MainLoop {}
 
 impl MainLoop {
     pub fn get_thread_count() -> i32 {
-        return crate::haxe_entry_point::__hx_static_get_thread_count();
+        crate::haxe_entry_point::__hx_static_get_thread_count()
     }
 
     fn stamp() -> f64 {
-        return crate::sys::Sys::time();
+        crate::sys::Sys::time()
     }
 
     pub fn has_events() -> bool {
@@ -45,7 +45,7 @@ impl MainLoop {
                 __b.next.clone()
             };
         }
-        return false;
+        false
     }
 
     pub fn add_thread(f: crate::HxDynRef<dyn Fn() + Send + Sync>) {
@@ -87,7 +87,7 @@ impl MainLoop {
             __tmp
         };
         crate::haxe_entry_point::EntryPoint::wakeup();
-        return e;
+        e
     }
 
     fn sort_events() {
@@ -272,6 +272,6 @@ impl MainLoop {
             }
             e = next.clone();
         }
-        return wait;
+        wait
     }
 }

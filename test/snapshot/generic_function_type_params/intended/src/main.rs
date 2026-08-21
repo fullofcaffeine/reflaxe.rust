@@ -62,7 +62,7 @@ fn option_map<T, U>(
     value: Option<T>,
     f: crate::HxDynRef<dyn Fn(T) -> U + Send + Sync>,
 ) -> Option<U> {
-    return match value {
+    match value {
         Option::Some(__p) => {
             let _g: T = __p;
             {
@@ -71,17 +71,17 @@ fn option_map<T, U>(
             }
         }
         Option::None => Option::None,
-    };
+    }
 }
 
 fn render<T>(value: Option<T>) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match value {
+    hxrt::string::HxString::from(match value {
         Option::Some(__p) => {
             let _ = __p;
             hxrt::string::HxString::from("some")
         }
         Option::None => hxrt::string::HxString::from("none"),
-    });
+    })
 }
 
 fn main() {

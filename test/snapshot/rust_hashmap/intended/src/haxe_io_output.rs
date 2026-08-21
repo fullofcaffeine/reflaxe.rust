@@ -37,7 +37,7 @@ impl Output {
             p = p + 1;
             k = k - 1;
         }
-        return len;
+        len
     }
 
     pub fn flush(_self_: &crate::HxRefCell<Output>) {}
@@ -51,7 +51,7 @@ impl Output {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn write(self_: &crate::HxRefCell<Output>, s: crate::HxRef<hxrt::bytes::Bytes>) {

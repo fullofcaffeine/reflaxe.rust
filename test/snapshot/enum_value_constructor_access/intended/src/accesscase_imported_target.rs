@@ -13,10 +13,10 @@ impl ImportedTarget {
     }
 
     pub(crate) fn secret(_self_: &crate::HxRefCell<ImportedTarget>) -> i32 {
-        return 7;
+        7
     }
 
     fn untouched(_self_: &crate::HxRefCell<ImportedTarget>) -> i32 {
-        return 9;
+        9
     }
 }

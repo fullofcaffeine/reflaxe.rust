@@ -215,7 +215,7 @@ fn run_request(
         __hx_value
     })();
     crate::sys_thread_lock::Lock::wait(&*done, None);
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -235,7 +235,7 @@ fn run_request(
             );
         };
         __o
-    };
+    }
 }
 
 fn read_request(
@@ -297,7 +297,7 @@ fn read_request(
             .read_full_bytes(bytes.clone(), 0, content_length);
         body = hxrt::string::HxString::from(bytes.borrow().to_string());
     }
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -306,25 +306,25 @@ fn read_request(
             __b.set_dyn("body", hxrt::dynamic::from(body));
         };
         __o
-    };
+    }
 }
 
 fn join_header_values(
     values: hxrt::array::Array<hxrt::string::HxString>,
 ) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(if values.is_null() {
+    hxrt::string::HxString::from(if values.is_null() {
         hxrt::string::HxString::from("null")
     } else {
         hxrt::string::HxString::from(values.join(hxrt::string::HxString::from("|")))
-    });
+    })
 }
 
 fn stringify_null(value: hxrt::string::HxString) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(if value.is_null() {
+    hxrt::string::HxString::from(if value.is_null() {
         hxrt::string::HxString::from("null")
     } else {
         hxrt::string::HxString::from(value)
-    });
+    })
 }
 
 fn extract_boundary(content_type: hxrt::string::HxString) -> hxrt::string::HxString {
@@ -340,11 +340,11 @@ fn extract_boundary(content_type: hxrt::string::HxString) -> hxrt::string::HxStr
     if boundary_index < 0 {
         return hxrt::string::HxString::null();
     }
-    return hxrt::string::HxString::from(hxrt::string::substr(
+    hxrt::string::HxString::from(hxrt::string::substr(
         content_type.as_str(),
         boundary_index + hxrt::string::len(marker.as_str()),
         None,
-    ));
+    ))
 }
 
 fn parse_decimal_int(text: hxrt::string::HxString) -> i32 {
@@ -377,7 +377,7 @@ fn parse_decimal_int(text: hxrt::string::HxString) -> i32 {
             value = value * 10 + numeric;
         }
     }
-    return value;
+    value
 }
 
 fn main() {

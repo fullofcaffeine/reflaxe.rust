@@ -354,7 +354,7 @@ impl Int64Helper {
                 };
             }
         }
-        return current;
+        current
     }
 
     pub fn from_float(f: f64) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
@@ -485,6 +485,6 @@ impl Int64Helper {
                 this1_6
             };
         }
-        return result;
+        result
     }
 }

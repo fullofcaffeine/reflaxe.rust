@@ -22,10 +22,10 @@ impl FileOutput {
 
     fn get_handle(self_: &crate::HxRefCell<FileOutput>) -> crate::HxRef<hxrt::fs::FileHandle> {
         let __hx_this: crate::HxRef<crate::sys_io_file_output::FileOutput> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b.handle.clone()
-        };
+        }
     }
 
     pub fn close(self_: &crate::HxRefCell<FileOutput>) {
@@ -63,7 +63,7 @@ impl FileOutput {
         if len == 0 {
             return 0;
         }
-        return crate::file_native::FileNative::writeBytes(
+        crate::file_native::FileNative::writeBytes(
             {
                 let __b = __hx_this.borrow();
                 __b.handle.clone()
@@ -71,7 +71,7 @@ impl FileOutput {
             s.clone(),
             pos,
             len,
-        );
+        )
     }
 
     pub fn flush(self_: &crate::HxRefCell<FileOutput>) {
@@ -107,10 +107,10 @@ impl FileOutput {
 
     pub fn tell(self_: &crate::HxRefCell<FileOutput>) -> i32 {
         let __hx_this: crate::HxRef<crate::sys_io_file_output::FileOutput> = self_.self_ref();
-        return crate::file_native::FileNative::tell({
+        crate::file_native::FileNative::tell({
             let __b = __hx_this.borrow();
             __b.handle.clone()
-        });
+        })
     }
 
     pub fn set_big_endian(self_: &crate::HxRefCell<FileOutput>, b: bool) -> bool {
@@ -120,7 +120,7 @@ impl FileOutput {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn write(self_: &crate::HxRefCell<FileOutput>, s: crate::HxRef<hxrt::bytes::Bytes>) {

@@ -59,7 +59,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn make_missing() -> crate::HxRef<hxrt::anon::Anon> {
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -69,11 +69,11 @@ fn make_missing() -> crate::HxRef<hxrt::anon::Anon> {
             );
         };
         __o
-    };
+    }
 }
 
 fn make_present() -> crate::HxRef<hxrt::anon::Anon> {
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -88,11 +88,11 @@ fn make_present() -> crate::HxRef<hxrt::anon::Anon> {
             __b.set_dyn("enabled", hxrt::dynamic::from(Some(true)));
         };
         __o
-    };
+    }
 }
 
 fn make_explicit_null() -> crate::HxRef<hxrt::anon::Anon> {
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -110,7 +110,7 @@ fn make_explicit_null() -> crate::HxRef<hxrt::anon::Anon> {
             });
         };
         __o
-    };
+    }
 }
 
 fn describe(p: crate::HxRef<hxrt::anon::Anon>) -> hxrt::string::HxString {

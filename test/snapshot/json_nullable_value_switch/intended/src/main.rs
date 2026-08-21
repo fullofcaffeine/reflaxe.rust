@@ -63,7 +63,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn object_fields(
     value: crate::haxe_json_value::Value,
 ) -> hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> {
-    return if (match value.clone() {
+    if (match value.clone() {
         crate::haxe_json_value::Value::JString(__p) => 3,
         crate::haxe_json_value::Value::JObject(__p0, __p1) => 4,
         crate::haxe_json_value::Value::JNumber(__p) => 2,
@@ -115,7 +115,7 @@ fn object_fields(
         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
             "expected object",
         )));
-    };
+    }
 }
 
 fn read_optional_field(
@@ -127,7 +127,7 @@ fn read_optional_field(
             return Some(field.borrow().get::<crate::haxe_json_value::Value>("value"));
         }
     }
-    return None;
+    None
 }
 
 fn describe_optional_field(

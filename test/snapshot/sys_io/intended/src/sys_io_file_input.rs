@@ -22,10 +22,10 @@ impl FileInput {
 
     fn get_handle(self_: &crate::HxRefCell<FileInput>) -> crate::HxRef<hxrt::fs::FileHandle> {
         let __hx_this: crate::HxRef<crate::sys_io_file_input::FileInput> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b.handle.clone()
-        };
+        }
     }
 
     pub fn close(self_: &crate::HxRefCell<FileInput>) {
@@ -48,7 +48,7 @@ impl FileInput {
                 0xaa32ee11u32,
             ));
         }
-        return v;
+        v
     }
 
     pub fn read_bytes(
@@ -82,7 +82,7 @@ impl FileInput {
                 0xaa32ee11u32,
             ));
         }
-        return out;
+        out
     }
 
     pub fn seek(
@@ -110,18 +110,18 @@ impl FileInput {
 
     pub fn tell(self_: &crate::HxRefCell<FileInput>) -> i32 {
         let __hx_this: crate::HxRef<crate::sys_io_file_input::FileInput> = self_.self_ref();
-        return crate::file_native::FileNative::tell({
+        crate::file_native::FileNative::tell({
             let __b = __hx_this.borrow();
             __b.handle.clone()
-        });
+        })
     }
 
     pub fn eof(self_: &crate::HxRefCell<FileInput>) -> bool {
         let __hx_this: crate::HxRef<crate::sys_io_file_input::FileInput> = self_.self_ref();
-        return crate::file_native::FileNative::eof({
+        crate::file_native::FileNative::eof({
             let __b = __hx_this.borrow();
             __b.handle.clone()
-        });
+        })
     }
 
     pub fn set_big_endian(self_: &crate::HxRefCell<FileInput>, b: bool) -> bool {
@@ -131,7 +131,7 @@ impl FileInput {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn read_all(
@@ -179,7 +179,7 @@ impl FileInput {
                 Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
             },
         };
-        return crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*total);
+        crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*total)
     }
 
     pub fn read_full_bytes(
@@ -242,7 +242,7 @@ impl FileInput {
                 remaining
             };
         }
-        return s;
+        s
     }
 
     pub fn read_until(self_: &crate::HxRefCell<FileInput>, end: i32) -> hxrt::string::HxString {
@@ -307,23 +307,23 @@ impl FileInput {
 
     pub fn read_float(self_: &crate::HxRefCell<FileInput>) -> f64 {
         let __hx_this: crate::HxRef<crate::sys_io_file_input::FileInput> = self_.self_ref();
-        return crate::haxe_io_fp_helper::FPHelper::i32_to_float(
+        crate::haxe_io_fp_helper::FPHelper::i32_to_float(
             crate::sys_io_file_input::FileInput::read_int32(&*__hx_this),
-        );
+        )
     }
 
     pub fn read_double(self_: &crate::HxRefCell<FileInput>) -> f64 {
         let __hx_this: crate::HxRef<crate::sys_io_file_input::FileInput> = self_.self_ref();
         let i1: i32 = crate::sys_io_file_input::FileInput::read_int32(&*__hx_this);
         let i2: i32 = crate::sys_io_file_input::FileInput::read_int32(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             crate::haxe_io_fp_helper::FPHelper::i64_to_double(i2, i1)
         } else {
             crate::haxe_io_fp_helper::FPHelper::i64_to_double(i1, i2)
-        };
+        }
     }
 
     pub fn read_int8(self_: &crate::HxRefCell<FileInput>) -> i32 {
@@ -332,7 +332,7 @@ impl FileInput {
         if n >= 128 {
             return n - 256;
         }
-        return n;
+        n
     }
 
     pub fn read_int16(self_: &crate::HxRefCell<FileInput>) -> i32 {
@@ -350,21 +350,21 @@ impl FileInput {
         if n >= 32768 {
             return n - 65536;
         }
-        return n;
+        n
     }
 
     pub fn read_u_int16(self_: &crate::HxRefCell<FileInput>) -> i32 {
         let __hx_this: crate::HxRef<crate::sys_io_file_input::FileInput> = self_.self_ref();
         let ch1: i32 = crate::sys_io_file_input::FileInput::read_byte(&*__hx_this);
         let ch2: i32 = crate::sys_io_file_input::FileInput::read_byte(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             ch1 << 8 | ch2
         } else {
             ch1 | ch2 << 8
-        };
+        }
     }
 
     pub fn read_int24(self_: &crate::HxRefCell<FileInput>) -> i32 {
@@ -383,7 +383,7 @@ impl FileInput {
         if n >= 8388608 {
             return n - 16777216;
         }
-        return n;
+        n
     }
 
     pub fn read_u_int24(self_: &crate::HxRefCell<FileInput>) -> i32 {
@@ -391,14 +391,14 @@ impl FileInput {
         let ch1: i32 = crate::sys_io_file_input::FileInput::read_byte(&*__hx_this);
         let ch2: i32 = crate::sys_io_file_input::FileInput::read_byte(&*__hx_this);
         let ch3: i32 = crate::sys_io_file_input::FileInput::read_byte(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             ch1 << 16 | ch2 << 8 | ch3
         } else {
             ch1 | ch2 << 8 | ch3 << 16
-        };
+        }
     }
 
     pub fn read_int32(self_: &crate::HxRefCell<FileInput>) -> i32 {
@@ -407,14 +407,14 @@ impl FileInput {
         let ch2: i32 = crate::sys_io_file_input::FileInput::read_byte(&*__hx_this);
         let ch3: i32 = crate::sys_io_file_input::FileInput::read_byte(&*__hx_this);
         let ch4: i32 = crate::sys_io_file_input::FileInput::read_byte(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             ch4 | ch3 << 8 | ch2 << 16 | ch1 << 24
         } else {
             ch1 | ch2 << 8 | ch3 << 16 | ch4 << 24
-        };
+        }
     }
 
     pub fn read_string(

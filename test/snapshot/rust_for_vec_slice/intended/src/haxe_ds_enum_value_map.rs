@@ -41,44 +41,33 @@ impl<
         let __hx_this: crate::HxRef<crate::haxe_ds_enum_value_map::EnumValueMap<K, V>> =
             self_.self_ref();
         let id: String = format!("{:?}", key);
-        return crate::map_storage_tools::MapStorageTools::enumValueMapGetCloned(
-            __hx_this.clone(),
-            id,
-        );
+        crate::map_storage_tools::MapStorageTools::enumValueMapGetCloned(__hx_this.clone(), id)
     }
 
     pub fn exists(self_: &crate::HxRefCell<EnumValueMap<K, V>>, key: K) -> bool {
         let __hx_this: crate::HxRef<crate::haxe_ds_enum_value_map::EnumValueMap<K, V>> =
             self_.self_ref();
         let id: String = format!("{:?}", key);
-        return crate::map_storage_tools::MapStorageTools::enumValueMapExists(
-            __hx_this.clone(),
-            id,
-        );
+        crate::map_storage_tools::MapStorageTools::enumValueMapExists(__hx_this.clone(), id)
     }
 
     pub fn remove(self_: &crate::HxRefCell<EnumValueMap<K, V>>, key: K) -> bool {
         let __hx_this: crate::HxRef<crate::haxe_ds_enum_value_map::EnumValueMap<K, V>> =
             self_.self_ref();
         let id: String = format!("{:?}", key);
-        return crate::map_storage_tools::MapStorageTools::enumValueMapRemoveExists(
-            __hx_this.clone(),
-            id,
-        );
+        crate::map_storage_tools::MapStorageTools::enumValueMapRemoveExists(__hx_this.clone(), id)
     }
 
     pub fn keys(self_: &crate::HxRefCell<EnumValueMap<K, V>>) -> hxrt::iter::Iter<K> {
         let __hx_this: crate::HxRef<crate::haxe_ds_enum_value_map::EnumValueMap<K, V>> =
             self_.self_ref();
-        return crate::map_storage_tools::MapStorageTools::enumValueMapKeysOwned(__hx_this.clone());
+        crate::map_storage_tools::MapStorageTools::enumValueMapKeysOwned(__hx_this.clone())
     }
 
     pub fn iterator(self_: &crate::HxRefCell<EnumValueMap<K, V>>) -> hxrt::iter::Iter<V> {
         let __hx_this: crate::HxRef<crate::haxe_ds_enum_value_map::EnumValueMap<K, V>> =
             self_.self_ref();
-        return crate::map_storage_tools::MapStorageTools::enumValueMapValuesOwned(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools::MapStorageTools::enumValueMapValuesOwned(__hx_this.clone())
     }
 
     pub fn key_value_iterator(
@@ -86,9 +75,7 @@ impl<
     ) -> hxrt::iter::Iter<crate::HxRef<hxrt::anon::Anon>> {
         let __hx_this: crate::HxRef<crate::haxe_ds_enum_value_map::EnumValueMap<K, V>> =
             self_.self_ref();
-        return crate::map_storage_tools::MapStorageTools::enumValueMapKeyValuesOwned(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools::MapStorageTools::enumValueMapKeyValuesOwned(__hx_this.clone())
     }
 
     pub fn copy(
@@ -102,15 +89,13 @@ impl<
             out.clone(),
             __hx_this.clone(),
         );
-        return out;
+        out
     }
 
     pub fn to_string(self_: &crate::HxRefCell<EnumValueMap<K, V>>) -> String {
         let __hx_this: crate::HxRef<crate::haxe_ds_enum_value_map::EnumValueMap<K, V>> =
             self_.self_ref();
-        return crate::map_storage_tools::MapStorageTools::enumValueMapDebugString(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools::MapStorageTools::enumValueMapDebugString(__hx_this.clone())
     }
 
     pub fn clear(self_: &crate::HxRefCell<EnumValueMap<K, V>>) {

@@ -7,9 +7,9 @@ pub struct File {}
 
 impl File {
     pub fn get_content(path: hxrt::string::HxString) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from(crate::file_native::FileNative::getContent(
+        hxrt::string::HxString::from(crate::file_native::FileNative::getContent(
             hxrt::string::HxString::from(path),
-        ));
+        ))
     }
 
     pub fn save_content(path: hxrt::string::HxString, content: hxrt::string::HxString) {
@@ -20,7 +20,7 @@ impl File {
     }
 
     pub fn get_bytes(path: hxrt::string::HxString) -> crate::HxRef<hxrt::bytes::Bytes> {
-        return crate::file_native::FileNative::getBytes(hxrt::string::HxString::from(path));
+        crate::file_native::FileNative::getBytes(hxrt::string::HxString::from(path))
     }
 
     pub fn save_bytes(path: hxrt::string::HxString, bytes: crate::HxRef<hxrt::bytes::Bytes>) {
@@ -37,7 +37,7 @@ impl File {
         let _ = binary;
         let fh: crate::HxRef<hxrt::fs::FileHandle> =
             crate::file_native::FileNative::openRead(hxrt::string::HxString::from(path));
-        return crate::sys_io_file_input::FileInput::new(fh.clone());
+        crate::sys_io_file_input::FileInput::new(fh.clone())
     }
 
     pub fn write(
@@ -47,7 +47,7 @@ impl File {
         let _ = binary;
         let fh: crate::HxRef<hxrt::fs::FileHandle> =
             crate::file_native::FileNative::openWriteTruncate(hxrt::string::HxString::from(path));
-        return crate::sys_io_file_output::FileOutput::new(fh.clone());
+        crate::sys_io_file_output::FileOutput::new(fh.clone())
     }
 
     pub fn append(
@@ -57,7 +57,7 @@ impl File {
         let _ = binary;
         let fh: crate::HxRef<hxrt::fs::FileHandle> =
             crate::file_native::FileNative::openAppend(hxrt::string::HxString::from(path));
-        return crate::sys_io_file_output::FileOutput::new(fh.clone());
+        crate::sys_io_file_output::FileOutput::new(fh.clone())
     }
 
     pub fn update(
@@ -67,7 +67,7 @@ impl File {
         let _ = binary;
         let fh: crate::HxRef<hxrt::fs::FileHandle> =
             crate::file_native::FileNative::openUpdate(hxrt::string::HxString::from(path));
-        return crate::sys_io_file_output::FileOutput::new(fh.clone());
+        crate::sys_io_file_output::FileOutput::new(fh.clone())
     }
 
     pub fn copy(src_path: hxrt::string::HxString, dst_path: hxrt::string::HxString) {

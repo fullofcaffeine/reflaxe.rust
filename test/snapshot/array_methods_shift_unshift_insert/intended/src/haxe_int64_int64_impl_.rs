@@ -10,7 +10,7 @@ impl Int64Impl {
         x: crate::HxRef<crate::haxe_int64_int64::Int64>,
     ) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
         let this1: crate::HxRef<crate::haxe_int64_int64::Int64> = x;
-        return this1;
+        this1
     }
 
     pub fn copy(
@@ -63,14 +63,14 @@ impl Int64Impl {
                 "Overflow",
             )));
         }
-        return {
+        {
             let __b = x.borrow();
             __b.low.clone()
-        };
+        }
     }
 
     pub fn is(val: hxrt::dynamic::Dynamic) -> bool {
-        return {
+        {
             let __dyn = val;
             match __dyn.type_id() {
                 Some(__actual_type_id) => {
@@ -78,11 +78,11 @@ impl Int64Impl {
                 }
                 None => false,
             }
-        };
+        }
     }
 
     pub fn is_int64(val: hxrt::dynamic::Dynamic) -> bool {
-        return {
+        {
             let __dyn = val;
             match __dyn.type_id() {
                 Some(__actual_type_id) => {
@@ -90,29 +90,29 @@ impl Int64Impl {
                 }
                 None => false,
             }
-        };
+        }
     }
 
     pub fn get_high(x: crate::HxRef<crate::haxe_int64_int64::Int64>) -> i32 {
-        return {
+        {
             let __b = x.borrow();
             __b.high.clone()
-        };
+        }
     }
 
     pub fn get_low(x: crate::HxRef<crate::haxe_int64_int64::Int64>) -> i32 {
-        return {
+        {
             let __b = x.borrow();
             __b.low.clone()
-        };
+        }
     }
 
     pub fn is_neg(x: crate::HxRef<crate::haxe_int64_int64::Int64>) -> bool {
-        return (({
+        (({
             let __b = x.borrow();
             __b.high.clone()
         }) as i32)
-            < 0;
+            < 0
     }
 
     pub fn is_zero(x: crate::HxRef<crate::haxe_int64_int64::Int64>) -> bool {
@@ -158,7 +158,7 @@ impl Int64Impl {
             };
             crate::int32_tools::Int32Tools::ucompare(a_3, b_3)
         };
-        return if (({
+        if (({
             let __b = a.borrow();
             __b.high.clone()
         }) as i32)
@@ -185,7 +185,7 @@ impl Int64Impl {
             } else {
                 1
             }
-        };
+        }
     }
 
     pub fn ucompare(
@@ -203,7 +203,7 @@ impl Int64Impl {
             };
             crate::int32_tools::Int32Tools::ucompare(a_2, b_2)
         };
-        return if v != 0 {
+        if v != 0 {
             v
         } else {
             let a_3: i32 = {
@@ -215,13 +215,13 @@ impl Int64Impl {
                 __b.low.clone()
             };
             crate::int32_tools::Int32Tools::ucompare(a_3, b_3)
-        };
+        }
     }
 
     pub fn to_str(x: crate::HxRef<crate::haxe_int64_int64::Int64>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from(crate::haxe_int64_int64_impl_::Int64Impl::to_string(
+        hxrt::string::HxString::from(crate::haxe_int64_int64_impl_::Int64Impl::to_string(
             x.clone(),
-        ));
+        ))
     }
 
     pub fn to_string(
@@ -352,19 +352,17 @@ impl Int64Impl {
         if neg {
             str = hxrt::string::HxString::from(format!("{}{}", "-", &str));
         }
-        return hxrt::string::HxString::from(str);
+        hxrt::string::HxString::from(str)
     }
 
     pub fn parse_string(
         s_param: hxrt::string::HxString,
     ) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
-        return crate::haxe_int64_helper::Int64Helper::parse_string(hxrt::string::HxString::from(
-            s_param,
-        ));
+        crate::haxe_int64_helper::Int64Helper::parse_string(hxrt::string::HxString::from(s_param))
     }
 
     pub fn from_float(f: f64) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
-        return crate::haxe_int64_helper::Int64Helper::from_float(f);
+        crate::haxe_int64_helper::Int64Helper::from_float(f)
     }
 
     pub fn div_mod(
@@ -920,7 +918,7 @@ impl Int64Impl {
                 this1_23
             };
         }
-        return {
+        {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -934,7 +932,7 @@ impl Int64Impl {
                 );
             };
             __o
-        };
+        }
     }
 
     pub fn neg(
@@ -998,7 +996,7 @@ impl Int64Impl {
                 __tmp
             };
         }
-        return this1;
+        this1
     }
 
     fn post_increment(
@@ -1040,7 +1038,7 @@ impl Int64Impl {
                 };
             }
         }
-        return ret;
+        ret
     }
 
     fn pre_decrement(
@@ -1079,7 +1077,7 @@ impl Int64Impl {
             __hx_obj.borrow_mut().low = __tmp - 1;
             __tmp
         };
-        return this1;
+        this1
     }
 
     fn post_decrement(
@@ -1121,7 +1119,7 @@ impl Int64Impl {
                 __tmp
             };
         }
-        return ret;
+        ret
     }
 
     pub fn add(
@@ -1646,7 +1644,7 @@ impl Int64Impl {
         a: crate::HxRef<crate::haxe_int64_int64::Int64>,
         b: crate::HxRef<crate::haxe_int64_int64::Int64>,
     ) -> bool {
-        return ({
+        ({
             let __b = a.borrow();
             __b.high.clone()
         }) == ({
@@ -1658,7 +1656,7 @@ impl Int64Impl {
         }) == ({
             let __b = b.borrow();
             __b.low.clone()
-        });
+        })
     }
 
     fn eq_int(a: crate::HxRef<crate::haxe_int64_int64::Int64>, b: i32) -> bool {
@@ -1680,7 +1678,7 @@ impl Int64Impl {
         a: crate::HxRef<crate::haxe_int64_int64::Int64>,
         b: crate::HxRef<crate::haxe_int64_int64::Int64>,
     ) -> bool {
-        return ({
+        ({
             let __b = a.borrow();
             __b.high.clone()
         }) != ({
@@ -1692,7 +1690,7 @@ impl Int64Impl {
         }) != ({
             let __b = b.borrow();
             __b.low.clone()
-        });
+        })
     }
 
     fn neq_int(a: crate::HxRef<crate::haxe_int64_int64::Int64>, b: i32) -> bool {
@@ -1714,7 +1712,7 @@ impl Int64Impl {
         a: crate::HxRef<crate::haxe_int64_int64::Int64>,
         b: crate::HxRef<crate::haxe_int64_int64::Int64>,
     ) -> bool {
-        return ({
+        ({
             let mut v: i32 = {
                 let a_2: i32 = {
                     let __b = a.borrow();
@@ -1767,7 +1765,7 @@ impl Int64Impl {
                     1
                 }
             }
-        }) < 0;
+        }) < 0
     }
 
     fn lt_int(a: crate::HxRef<crate::haxe_int64_int64::Int64>, b: i32) -> bool {
@@ -1869,7 +1867,7 @@ impl Int64Impl {
         a: crate::HxRef<crate::haxe_int64_int64::Int64>,
         b: crate::HxRef<crate::haxe_int64_int64::Int64>,
     ) -> bool {
-        return ({
+        ({
             let mut v: i32 = {
                 let a_2: i32 = {
                     let __b = a.borrow();
@@ -1922,7 +1920,7 @@ impl Int64Impl {
                     1
                 }
             }
-        }) <= 0;
+        }) <= 0
     }
 
     fn lte_int(a: crate::HxRef<crate::haxe_int64_int64::Int64>, b: i32) -> bool {
@@ -2024,7 +2022,7 @@ impl Int64Impl {
         a: crate::HxRef<crate::haxe_int64_int64::Int64>,
         b: crate::HxRef<crate::haxe_int64_int64::Int64>,
     ) -> bool {
-        return ({
+        ({
             let mut v: i32 = {
                 let a_2: i32 = {
                     let __b = a.borrow();
@@ -2077,7 +2075,7 @@ impl Int64Impl {
                     1
                 }
             }
-        }) > 0;
+        }) > 0
     }
 
     fn gt_int(a: crate::HxRef<crate::haxe_int64_int64::Int64>, b: i32) -> bool {
@@ -2179,7 +2177,7 @@ impl Int64Impl {
         a: crate::HxRef<crate::haxe_int64_int64::Int64>,
         b: crate::HxRef<crate::haxe_int64_int64::Int64>,
     ) -> bool {
-        return ({
+        ({
             let mut v: i32 = {
                 let a_2: i32 = {
                     let __b = a.borrow();
@@ -2232,7 +2230,7 @@ impl Int64Impl {
                     1
                 }
             }
-        }) >= 0;
+        }) >= 0
     }
 
     fn gte_int(a: crate::HxRef<crate::haxe_int64_int64::Int64>, b: i32) -> bool {
@@ -2436,7 +2434,7 @@ impl Int64Impl {
             b = b & 63;
             b
         };
-        return if b == 0 {
+        if b == 0 {
             let high: i32 = {
                 let __b = a.borrow();
                 __b.high.clone()
@@ -2478,7 +2476,7 @@ impl Int64Impl {
                 let this1_3: crate::HxRef<crate::haxe_int64_int64::Int64> = x_3;
                 this1_3
             }
-        };
+        }
     }
 
     pub fn shr(
@@ -2490,7 +2488,7 @@ impl Int64Impl {
             b = b & 63;
             b
         };
-        return if b == 0 {
+        if b == 0 {
             let high: i32 = {
                 let __b = a.borrow();
                 __b.high.clone()
@@ -2536,7 +2534,7 @@ impl Int64Impl {
                 let this1_3: crate::HxRef<crate::haxe_int64_int64::Int64> = x_3;
                 this1_3
             }
-        };
+        }
     }
 
     pub fn ushr(
@@ -2548,7 +2546,7 @@ impl Int64Impl {
             b = b & 63;
             b
         };
-        return if b == 0 {
+        if b == 0 {
             let high: i32 = {
                 let __b = a.borrow();
                 __b.high.clone()
@@ -2592,20 +2590,20 @@ impl Int64Impl {
                 let this1_3: crate::HxRef<crate::haxe_int64_int64::Int64> = x_3;
                 this1_3
             }
-        };
+        }
     }
 
     pub fn get_high_2(this1: crate::HxRef<crate::haxe_int64_int64::Int64>) -> i32 {
-        return {
+        {
             let __b = this1.borrow();
             __b.high.clone()
-        };
+        }
     }
 
     pub fn get_low_2(this1: crate::HxRef<crate::haxe_int64_int64::Int64>) -> i32 {
-        return {
+        {
             let __b = this1.borrow();
             __b.low.clone()
-        };
+        }
     }
 }

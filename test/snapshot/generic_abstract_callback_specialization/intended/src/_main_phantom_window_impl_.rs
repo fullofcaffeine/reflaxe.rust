@@ -8,14 +8,14 @@ pub struct PhantomWindowImpl {}
 impl PhantomWindowImpl {
     pub fn _new<Value>(values: hxrt::array::Array<Value>) -> hxrt::array::Array<Value> {
         let this1: hxrt::array::Array<Value> = values;
-        return this1;
+        this1
     }
 
     pub fn map_values<Value: Clone>(
         this1: hxrt::array::Array<Value>,
         convert: crate::HxDynRef<dyn Fn(Value) -> Value + Send + Sync>,
     ) -> hxrt::array::Array<Value> {
-        return {
+        {
             let __hx_array_source = this1.clone();
             let __hx_array_callback = convert.clone();
             let __hx_array_output: hxrt::array::Array<Value> = hxrt::array::Array::<Value>::new();
@@ -26,6 +26,6 @@ impl PhantomWindowImpl {
                 __hx_array_output.push(__hx_array_callback(__hx_array_value));
             }
             __hx_array_output
-        };
+        }
     }
 }

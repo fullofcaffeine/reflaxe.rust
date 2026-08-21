@@ -7,6 +7,6 @@ pub struct GreeterRunner {}
 
 impl GreeterRunner {
     pub fn run(greeter: crate::HxRc<dyn crate::greeter::Greeter + Send + Sync>) -> String {
-        return greeter.greet();
+        greeter.greet()
     }
 }

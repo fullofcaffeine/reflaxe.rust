@@ -20,7 +20,7 @@ impl Accumulator {
         value: hxrt::string::HxString,
     ) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::accumulator::Accumulator> = self_.self_ref();
-        return hxrt::string::HxString::from({
+        hxrt::string::HxString::from({
             let __rhs = value;
             let __tmp = {
                 let __b = self_.borrow();
@@ -28,6 +28,6 @@ impl Accumulator {
             };
             self_.borrow_mut().text = __tmp.clone();
             __tmp
-        });
+        })
     }
 }

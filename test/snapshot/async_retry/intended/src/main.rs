@@ -61,7 +61,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn next_value(value: i32) -> hxrt::async_::HxFuture<i32> {
     return Box::pin(async move {
         hxrt::async_::sleep_ms(1).await;
-        return value + 1;
+        value + 1
     });
 }
 
@@ -69,7 +69,7 @@ fn compute() -> hxrt::async_::HxFuture<String> {
     return Box::pin(async move {
         let a: i32 = next_value(40).await;
         let b: i32 = next_value(a).await;
-        return format!("{}{}", "value=", hxrt::dynamic::from(b).to_haxe_string());
+        format!("{}{}", "value=", hxrt::dynamic::from(b).to_haxe_string())
     });
 }
 

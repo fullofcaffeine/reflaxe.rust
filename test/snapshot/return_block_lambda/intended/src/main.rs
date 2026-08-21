@@ -59,13 +59,13 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn make() -> crate::HxDynRef<dyn Fn() -> i32 + Send + Sync> {
-    return {
+    {
         let __rc: crate::HxRc<dyn Fn() -> i32 + Send + Sync> = crate::HxRc::new(move || {
             let x: i32 = 1;
             return x + 2;
         });
         crate::HxDynRef::new(__rc)
-    };
+    }
 }
 
 fn main() {

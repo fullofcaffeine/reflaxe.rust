@@ -7900,7 +7900,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				});
 			}
 			if (isAsyncMethod) {
-				var innerBody = compileFunctionBody(f.expr, asyncInnerRet, true);
+				var innerBody = compileFunctionBody(f.expr, asyncInnerRet, true, true);
 				var prefix:Array<RustStmt> = [];
 				if (selfName == "self_") {
 					var thisTy = rustHxRefClassInstType(classType);
@@ -7911,7 +7911,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					tail: null
 				};
 			} else {
-				body = compileFunctionBody(f.expr, f.ret, true);
+				body = compileFunctionBody(f.expr, f.ret, true, true);
 				if (selfName == "self_") {
 					var thisTy = rustHxRefClassInstType(classType);
 					body.stmts.unshift(RLet("__hx_this", false, thisTy, ECall(rustField(rustSingleExpr(selfName), "self_ref"), [])));
@@ -8060,13 +8060,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				});
 			}
 			if (isAsyncMethod) {
-				var innerBody = compileFunctionBody(f.expr, asyncInnerRet, true);
+				var innerBody = compileFunctionBody(f.expr, asyncInnerRet, true, true);
 				body = {
 					stmts: [RReturn(EPinAsyncMove(innerBody))],
 					tail: null
 				};
 			} else {
-				body = compileFunctionBody(f.expr, f.ret, true);
+				body = compileFunctionBody(f.expr, f.ret, true, true);
 			}
 		}, isAsyncMethod);
 		currentMethodField = prevField;
@@ -8141,7 +8141,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var prevThisIdent = currentThisIdent;
 			if (selfName == "self_")
 				currentThisIdent = "__hx_this";
-			body = compileFunctionBody(bodyExpr, sig.ret, true);
+			body = compileFunctionBody(bodyExpr, sig.ret, true, true);
 			if (selfName == "self_") {
 				var thisTy = rustHxRefClassInstType(classType);
 				body.stmts.unshift(RLet("__hx_this", false, thisTy, ECall(rustField(rustSingleExpr(selfName), "self_ref"), [])));
@@ -8816,13 +8816,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		What:
 		- `includeArgRebinds = true` is only for actual function/closure/method entry bodies.
+		- `promoteFinalReturn = true` is only for a declared function boundary. It turns a final
+		  `return value` into the Rust block tail without touching early returns in nested blocks.
 		- Nested expression blocks should use the default `false`.
 
 		How:
-		- Function-context callers pass `true`.
+		- Declared function/method callers pass both flags as `true`.
 		- Expression-position helpers such as switch arms and branch blocks keep the default.
 	 */
-	function compileFunctionBody(e:TypedExpr, expectedReturn:Null<Type> = null, includeArgRebinds:Bool = false):RustBlock {
+	function compileFunctionBody(e:TypedExpr, expectedReturn:Null<Type> = null, includeArgRebinds:Bool = false,
+			promoteFinalReturn:Bool = false):RustBlock {
 		var allowTail = true;
 		if (expectedReturn != null && TypeHelper.isVoid(expectedReturn)) {
 			allowTail = false;
@@ -8837,6 +8840,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						{stmts: [], tail: RustOriginTools.sourceExpression(coerceExprToExpected(compileExprWithExpectedFunction(e, expectedReturn), e, expectedReturn), e.pos)} else {stmts: [compileStmt(e)], tail: null};
 				}
 		};
+
+		if (promoteFinalReturn && allowTail && out.tail == null && out.stmts.length > 0) {
+			var finalStatement = out.stmts[out.stmts.length - 1];
+			switch (RustOriginTools.withoutStatementOrigin(finalStatement)) {
+				case RReturn(value) if (value != null && !rustExprContainsBorrowGuardCall(value)):
+					out.stmts.pop();
+					out.tail = RustOriginTools.transferStatementOriginsToExpression(finalStatement, value);
+				case _:
+			}
+		}
 
 		// Rust function parameters are immutable by default. Haxe code (including upstream std)
 		// occasionally assigns to arguments (e.g. `s = urlEncode(s)`), which requires `mut`.
@@ -8858,6 +8871,74 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		return out;
+	}
+
+	/**
+		Reports whether a candidate tail value creates an HxRef borrow guard.
+
+		Why
+		- Rust drops temporaries in a block tail after local bindings in that block.
+		- Moving `return local.borrow().owned_value()` to the tail can therefore keep the guard alive
+		  until after `local` starts to drop, which Rust rejects with E0597.
+
+		What
+		- Finds exact structural `.borrow()` and `.borrow_mut()` calls in the value that would move.
+		- Does not inspect closure or async bodies because their guards are created when those bodies run,
+		  not while the outer tail value is evaluated.
+
+		How
+		- Walks compiler Rust AST nodes and compares validated member identifiers.
+		- A matching value keeps its explicit return statement, whose semicolon drops guard temporaries
+		  before the function's local bindings.
+	 */
+	function rustExprContainsBorrowGuardCall(expr:RustExpr):Bool {
+		return switch (RustOriginTools.withoutExpressionOrigin(expr)) {
+			case ECall(functionExpression, args):
+				var isBorrowCall = switch (RustOriginTools.withoutExpressionOrigin(functionExpression)) {
+					case EField(_, member):
+						RustPathAnalysis.matchesPlainMember(member, "borrow") || RustPathAnalysis.matchesPlainMember(member, "borrow_mut");
+					case _: false;
+				};
+				isBorrowCall || rustExprContainsBorrowGuardCall(functionExpression)
+					|| Lambda.exists(args, rustExprContainsBorrowGuardCall);
+			case EMacroCall(_, args): Lambda.exists(args, rustExprContainsBorrowGuardCall);
+			case EBinary(_, left, right) | EAssign(left, right) | EIndex(left, right) | ERange(left, right):
+				rustExprContainsBorrowGuardCall(left) || rustExprContainsBorrowGuardCall(right);
+			case EUnary(_, inner) | ECast(inner, _) | EAwait(inner): rustExprContainsBorrowGuardCall(inner);
+			case EStructLit(_, fields): Lambda.exists(fields, field -> rustExprContainsBorrowGuardCall(field.expr));
+			// Statement temporaries and named guards drop inside this nested block. Only its own tail can
+			// extend a temporary to the enclosing function tail.
+			case EBlock(block): block.tail != null && rustExprContainsBorrowGuardCall(block.tail);
+			case EIf(condition, thenExpression, elseExpression):
+				rustExprContainsBorrowGuardCall(condition) || rustExprContainsBorrowGuardCall(thenExpression)
+					|| (elseExpression != null && rustExprContainsBorrowGuardCall(elseExpression));
+			case EMatch(scrutinee, arms):
+				rustExprContainsBorrowGuardCall(scrutinee) || Lambda.exists(arms, arm -> rustExprContainsBorrowGuardCall(arm.expr));
+			case EField(receiver, _): rustExprContainsBorrowGuardCall(receiver);
+			case EClosure(_, _, _) | EPinAsyncMove(_): false;
+			case ERaw(_) | ESelf | ELitUnit | ELitInt(_) | ELitUInt32(_) | ELitFloat(_) | ELitBool(_) | ELitString(_) | EPath(_): false;
+			case EOrigin(_, _): false;
+		};
+	}
+
+	function rustBlockContainsBorrowGuardCall(block:RustBlock):Bool {
+		for (statement in block.stmts) {
+			if (rustStatementContainsBorrowGuardCall(statement))
+				return true;
+		}
+		return block.tail != null && rustExprContainsBorrowGuardCall(block.tail);
+	}
+
+	function rustStatementContainsBorrowGuardCall(statement:RustStmt):Bool {
+		return switch (RustOriginTools.withoutStatementOrigin(statement)) {
+			case RLet(_, _, _, value) | RReturn(value): value != null && rustExprContainsBorrowGuardCall(value);
+			case RSemi(value) | RExpr(value, _): rustExprContainsBorrowGuardCall(value);
+			case RWhile(condition, body): rustExprContainsBorrowGuardCall(condition) || rustBlockContainsBorrowGuardCall(body);
+			case RLoop(body): rustBlockContainsBorrowGuardCall(body);
+			case RFor(_, iterator, body): rustExprContainsBorrowGuardCall(iterator) || rustBlockContainsBorrowGuardCall(body);
+			case RBreak | RContinue: false;
+			case SOrigin(_, _): false;
+		};
 	}
 
 	function compileBlock(exprs:Array<TypedExpr>, allowTail:Bool = true, expectedTail:Null<Type> = null):RustBlock {

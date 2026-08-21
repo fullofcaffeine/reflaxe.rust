@@ -17,13 +17,13 @@ impl StringBuf {
 
     pub fn get_length(self_: &crate::HxRefCell<StringBuf>) -> i32 {
         let __hx_this: crate::HxRef<crate::string_buf::StringBuf> = self_.self_ref();
-        return hxrt::string::len(
+        hxrt::string::len(
             ({
                 let __b = __hx_this.borrow();
                 __b.b.clone()
             })
             .as_str(),
-        );
+        )
     }
 
     pub fn add(self_: &crate::HxRefCell<StringBuf>, x: hxrt::dynamic::Dynamic) {
@@ -67,9 +67,9 @@ impl StringBuf {
 
     pub fn to_string(self_: &crate::HxRefCell<StringBuf>) -> String {
         let __hx_this: crate::HxRef<crate::string_buf::StringBuf> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b.b.clone()
-        };
+        }
     }
 }

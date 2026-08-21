@@ -96,7 +96,7 @@ fn decode_todo(row: hxrt::dynamic::Dynamic) -> crate::HxRef<hxrt::anon::Anon> {
             "invalid sqlite todo row",
         )));
     }
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -128,7 +128,7 @@ fn decode_todo(row: hxrt::dynamic::Dynamic) -> crate::HxRef<hxrt::anon::Anon> {
             );
         };
         __o
-    };
+    }
 }
 
 fn main() {

@@ -16,10 +16,10 @@ impl<T: std::fmt::Display + Clone + Send + Sync> BoundedBox<T> {
 
     pub fn clone_value(self_: &crate::HxRefCell<BoundedBox<T>>) -> T {
         let __hx_this: crate::HxRef<crate::bounded_box::BoundedBox<T>> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b.value.clone()
-        };
+        }
     }
 }
 

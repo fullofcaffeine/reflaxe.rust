@@ -33,7 +33,7 @@ impl Stderr {
         if len == 0 {
             return 0;
         }
-        return hxrt::sys::stderr_write_bytes(s.clone(), pos, len);
+        hxrt::sys::stderr_write_bytes(s.clone(), pos, len)
     }
 
     pub fn flush(_self_: &crate::HxRefCell<Stderr>) {
@@ -49,7 +49,7 @@ impl Stderr {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn write(self_: &crate::HxRefCell<Stderr>, s: crate::HxRef<hxrt::bytes::Bytes>) {

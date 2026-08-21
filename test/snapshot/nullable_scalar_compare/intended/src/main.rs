@@ -69,11 +69,15 @@ fn assert_eq(label: hxrt::string::HxString, actual: bool, expected: bool) {
 }
 
 fn parsed(value: hxrt::string::HxString) -> Option<i32> {
-    return hxrt::string::parse_int(value.as_str());
+    hxrt::string::parse_int(value.as_str())
 }
 
 fn maybe_float(value: bool) -> Option<f64> {
-    return if value { Some(1.5) } else { None };
+    if value {
+        Some(1.5)
+    } else {
+        None
+    }
 }
 
 fn main() {

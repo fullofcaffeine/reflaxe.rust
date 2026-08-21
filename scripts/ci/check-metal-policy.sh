@@ -2436,6 +2436,11 @@ run_current_process_binary_io_case() {
 		sed "s|$root_dir|.|g" "$main_rs"
 		exit 1
 	fi
+	if match_regex 'return vec!\[67, 83, 84, 82' "$main_rs"; then
+		echo "[metal-policy] error: the final greeting value remained an explicit Rust return for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
 	if ! match_regex 'std::io::stdin\(\)' "$helper_rs" || ! match_regex 'std::io::stdout\(\)' "$helper_rs" || ! match_regex 'std::io::stderr\(\)' "$helper_rs"; then
 		echo "[metal-policy] error: current-process helper did not use direct Rust standard streams for ${failure_label}."
 		sed "s|$root_dir|.|g" "$helper_rs"
@@ -2465,7 +2470,7 @@ run_current_process_binary_io_case() {
 		echo "[metal-policy] error: current-process fixture contains hxrt in its dependency tree for ${failure_label}."
 		exit 1
 	fi
-	if ! (cd "$out_dir" && cargo clippy --all-targets -- -D warnings -A clippy::needless-return -A clippy::single-match); then
+	if ! (cd "$out_dir" && cargo clippy --all-targets -- -D warnings -A clippy::single-match); then
 		echo "[metal-policy] error: current-process fixture failed Clippy for ${failure_label}."
 		exit 1
 	fi

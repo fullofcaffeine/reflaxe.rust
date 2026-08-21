@@ -18,10 +18,10 @@ impl Thread {
         self_: &crate::HxRefCell<Thread>,
     ) -> crate::HxRef<crate::sys_thread_event_loop::EventLoop> {
         let __hx_this: crate::HxRef<crate::sys_thread_thread::Thread> = self_.self_ref();
-        return crate::sys_thread_event_loop::EventLoop::_from_thread_id({
+        crate::sys_thread_event_loop::EventLoop::_from_thread_id({
             let __b = __hx_this.borrow();
             __b._id
-        });
+        })
     }
 
     pub fn send_message(self_: &crate::HxRefCell<Thread>, msg: hxrt::dynamic::Dynamic) {
@@ -37,14 +37,14 @@ impl Thread {
 
     pub fn current() -> crate::HxRef<crate::sys_thread_thread::Thread> {
         let id: i32 = hxrt::thread::thread_current_id();
-        return crate::sys_thread_thread::Thread::new(id);
+        crate::sys_thread_thread::Thread::new(id)
     }
 
     pub fn create(
         job: crate::HxDynRef<dyn Fn() + Send + Sync>,
     ) -> crate::HxRef<crate::sys_thread_thread::Thread> {
         let id: i32 = hxrt::thread::thread_spawn(job.clone());
-        return crate::sys_thread_thread::Thread::new(id);
+        crate::sys_thread_thread::Thread::new(id)
     }
 
     pub fn run_with_event_loop(job: crate::HxDynRef<dyn Fn() + Send + Sync>) {
@@ -57,11 +57,11 @@ impl Thread {
         job: crate::HxDynRef<dyn Fn() + Send + Sync>,
     ) -> crate::HxRef<crate::sys_thread_thread::Thread> {
         let id: i32 = hxrt::thread::thread_spawn_with_event_loop(job.clone());
-        return crate::sys_thread_thread::Thread::new(id);
+        crate::sys_thread_thread::Thread::new(id)
     }
 
     pub fn read_message(block: bool) -> hxrt::dynamic::Dynamic {
-        return hxrt::thread::thread_read_message(block);
+        hxrt::thread::thread_read_message(block)
     }
 
     pub fn read_message_as<T>(
@@ -72,7 +72,7 @@ impl Thread {
         if raw.is_null() {
             return None;
         }
-        return decode(raw.clone());
+        decode(raw.clone())
     }
 
     pub fn read_message_string(block: bool) -> hxrt::string::HxString {
@@ -97,7 +97,7 @@ impl Thread {
                 }
             });
         }
-        return hxrt::string::HxString::null();
+        hxrt::string::HxString::null()
     }
 
     fn process_events() {

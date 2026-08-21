@@ -44,22 +44,22 @@ impl SqliteConnection {
             }),
             &sql,
         );
-        return {
+        {
             let __tmp = crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet::new(res.clone());
             let __up: crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> =
                 __tmp.as_arc_opt().unwrap().clone();
             __up
-        };
+        }
     }
 
     pub fn escape(
         _self_: &crate::HxRefCell<SqliteConnection>,
         s: hxrt::string::HxString,
     ) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from(
+        hxrt::string::HxString::from(
             hxrt::string::split_hx(s.as_str(), hxrt::string::HxString::from("'").as_str())
                 .join(hxrt::string::HxString::from("''")),
-        );
+        )
     }
 
     pub fn quote(
@@ -68,7 +68,7 @@ impl SqliteConnection {
     ) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_connection::SqliteConnection> =
             self_.self_ref();
-        return hxrt::string::HxString::from(format!(
+        hxrt::string::HxString::from(format!(
             "{}{}{}",
             "'",
             crate::sys_db_sqlite_sqlite_connection::SqliteConnection::escape(
@@ -76,7 +76,7 @@ impl SqliteConnection {
                 hxrt::string::HxString::from(s)
             ),
             "'"
-        ));
+        ))
     }
 
     pub fn add_value(
@@ -93,16 +93,16 @@ impl SqliteConnection {
     pub fn last_insert_id(self_: &crate::HxRefCell<SqliteConnection>) -> i32 {
         let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_connection::SqliteConnection> =
             self_.self_ref();
-        return crate::db_sqlite_driver::last_insert_id(
+        crate::db_sqlite_driver::last_insert_id(
             &({
                 let __b = __hx_this.borrow();
                 __b.handle.clone()
             }),
-        );
+        )
     }
 
     pub fn db_name(_self_: &crate::HxRefCell<SqliteConnection>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("SQLite");
+        hxrt::string::HxString::from("SQLite")
     }
 
     pub fn start_transaction(self_: &crate::HxRefCell<SqliteConnection>) {

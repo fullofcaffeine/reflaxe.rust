@@ -62,13 +62,13 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn take(
     items: hxrt::array::Array<crate::HxRef<crate::box_::Box>>,
 ) -> crate::HxRef<crate::box_::Box> {
-    return {
+    {
         let __hx_opt = items.shift();
         match __hx_opt {
             Some(__v) => __v,
             None => crate::HxRef::null(),
         }
-    };
+    }
 }
 
 fn main() {

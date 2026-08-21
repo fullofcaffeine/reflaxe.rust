@@ -7,18 +7,18 @@ pub struct ReflaxeStdAdapters {}
 
 impl ReflaxeStdAdapters {
     pub fn to_rust_option<T>(value: Option<T>) -> Option<T> {
-        return value;
+        value
     }
 
     pub fn from_rust_option<T>(value: Option<T>) -> Option<T> {
-        return value;
+        value
     }
 
     pub fn to_rust_result<T, E>(value: Result<T, E>) -> Result<T, E> {
-        return value;
+        value
     }
 
     pub fn from_rust_result<T, E>(value: Result<T, E>) -> Result<T, E> {
-        return value;
+        value
     }
 }

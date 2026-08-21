@@ -64,7 +64,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn nullable_index(values: hxrt::array::Array<Option<i32>>, index: i32) -> Option<i32> {
-    return values.get(index as usize).flatten();
+    values.get(index as usize).flatten()
 }
 
 fn main() {

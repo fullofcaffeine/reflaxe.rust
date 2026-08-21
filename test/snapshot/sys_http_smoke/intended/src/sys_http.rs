@@ -5,11 +5,11 @@ pub const __HX_TYPE_ID: u32 = 0x76d977f8u32;
 pub struct Http {
     pub url: hxrt::string::HxString,
     pub response_bytes: crate::HxRef<hxrt::bytes::Bytes>,
-    pub(crate) response_as_string: hxrt::string::HxString,
-    pub(crate) post_data: hxrt::string::HxString,
-    pub(crate) post_bytes: crate::HxRef<hxrt::bytes::Bytes>,
-    pub(crate) headers: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>,
-    pub(crate) params: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>,
+    response_as_string: hxrt::string::HxString,
+    post_data: hxrt::string::HxString,
+    post_bytes: crate::HxRef<hxrt::bytes::Bytes>,
+    headers: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>,
+    params: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>,
     empty_on_data: crate::HxDynRef<dyn Fn(hxrt::string::HxString) + Send + Sync>,
     pub no_shutdown: bool,
     pub cnx_timeout: f64,
@@ -294,11 +294,11 @@ impl Http {
                 }),
                 hxrt::string::HxString::from(key.clone()),
             ));
-        return if single.is_null() {
+        if single.is_null() {
             hxrt::array::Array::<hxrt::string::HxString>::null()
         } else {
             hxrt::array::Array::<hxrt::string::HxString>::from_vec(vec![single])
-        };
+        }
     }
 
     pub fn custom_request(
@@ -718,7 +718,7 @@ impl Http {
                 )));
             }
         }
-        return hxrt::string::HxString::from(encoded.join(hxrt::string::HxString::from("&")));
+        hxrt::string::HxString::from(encoded.join(hxrt::string::HxString::from("&")))
     }
 
     fn build_multipart_prefix(
@@ -818,11 +818,11 @@ impl Http {
             &*b,
             hxrt::dynamic::from(hxrt::string::HxString::from("\r\n\r\n")),
         );
-        return hxrt::string::HxString::from(crate::string_buf::StringBuf::to_string(&*b));
+        hxrt::string::HxString::from(crate::string_buf::StringBuf::to_string(&*b))
     }
 
     fn create_boundary(_self_: &crate::HxRefCell<Http>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("---------------------------reflaxe-rust-boundary");
+        hxrt::string::HxString::from("---------------------------reflaxe-rust-boundary")
     }
 
     fn has_header(self_: &crate::HxRefCell<Http>, name: hxrt::string::HxString) -> bool {
@@ -838,7 +838,7 @@ impl Http {
                 }
             }
         }
-        return false;
+        false
     }
 
     fn create_socket(
@@ -877,7 +877,7 @@ impl Http {
             let __b = __hx_this.borrow();
             __b.cnx_timeout
         });
-        return sock;
+        sock
     }
 
     fn perform_request(
@@ -1467,7 +1467,7 @@ impl Http {
 
     fn has_on_data(self_: &crate::HxRefCell<Http>) -> bool {
         let __hx_this: crate::HxRef<crate::sys_http::Http> = self_.self_ref();
-        return !({
+        !({
             let __hx_dyn_recv = __hx_this.clone();
             let __hx_dyn = __hx_dyn_recv.borrow().__hx_dyn_on_data.clone();
             __hx_dyn
@@ -1477,7 +1477,7 @@ impl Http {
                 let __b = __hx_this.borrow();
                 __b.empty_on_data.clone()
             }),
-        );
+        )
     }
 
     fn success(self_: &crate::HxRefCell<Http>, data: crate::HxRef<hxrt::bytes::Bytes>) {
@@ -1541,10 +1541,10 @@ impl Http {
                 __tmp
             };
         }
-        return hxrt::string::HxString::from({
+        hxrt::string::HxString::from({
             let __b = __hx_this.borrow();
             __b.response_as_string.clone()
-        });
+        })
     }
 
     fn parse_url(url: hxrt::string::HxString) -> crate::HxRef<hxrt::anon::Anon> {
@@ -1671,7 +1671,7 @@ impl Http {
                 __o
             };
         }
-        return {
+        {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -1681,15 +1681,15 @@ impl Http {
                 __b.set_dyn("path", hxrt::dynamic::from(path));
             };
             __o
-        };
+        }
     }
 
     fn parse_dec_int(s: hxrt::string::HxString) -> i32 {
-        return s.parse::<i32>().unwrap_or(-1);
+        s.parse::<i32>().unwrap_or(-1)
     }
 
     fn parse_hex_int(s: hxrt::string::HxString) -> i32 {
-        return i32::from_str_radix(s.trim(), 16).unwrap_or(-1);
+        i32::from_str_radix(s.trim(), 16).unwrap_or(-1)
     }
 
     fn parse_status(line: hxrt::string::HxString) -> i32 {
@@ -1722,7 +1722,7 @@ impl Http {
                 "Response status error",
             )));
         }
-        return n;
+        n
     }
 
     pub fn request_url(url: hxrt::string::HxString) -> hxrt::string::HxString {

@@ -43,13 +43,13 @@ impl EnumProbe {
             crate::enum_probe::__hx_static_set_dynamic_selected(hxrt::dynamic::from(__tmp.clone()));
             __tmp
         };
-        return hxrt::dynamic::eq(
+        hxrt::dynamic::eq(
             &crate::enum_probe::__hx_static_get_dynamic_selected(),
             &hxrt::dynamic::from(hxrt::string::HxString::from("dynamic")),
-        );
+        )
     }
 
     fn untouched(_self_: &crate::HxRefCell<EnumProbe>) -> bool {
-        return false;
+        false
     }
 }

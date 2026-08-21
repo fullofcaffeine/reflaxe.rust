@@ -44,7 +44,7 @@ impl SystemTimeTools {
                 }
             }
         };
-        return crate::duration_tools::DurationTools::asMillis(duration);
+        crate::duration_tools::DurationTools::asMillis(duration)
     }
 
     pub fn now_unix_millis() -> f64 {

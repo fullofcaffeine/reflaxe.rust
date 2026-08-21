@@ -22,7 +22,7 @@ impl StringKeyValueIterator {
         let __hx_this: crate::HxRef<
             crate::haxe_iterators_string_key_value_iterator::StringKeyValueIterator,
         > = self_.self_ref();
-        return ({
+        ({
             let __b = __hx_this.borrow();
             __b.offset
         }) < hxrt::string::len(
@@ -31,7 +31,7 @@ impl StringKeyValueIterator {
                 __b.s.clone()
             })
             .as_str(),
-        );
+        )
     }
 
     pub fn next(
@@ -40,7 +40,7 @@ impl StringKeyValueIterator {
         let __hx_this: crate::HxRef<
             crate::haxe_iterators_string_key_value_iterator::StringKeyValueIterator,
         > = self_.self_ref();
-        return {
+        {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -67,6 +67,6 @@ impl StringKeyValueIterator {
                 );
             };
             __o
-        };
+        }
     }
 }

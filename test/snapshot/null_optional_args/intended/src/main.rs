@@ -88,18 +88,22 @@ fn count_if(
             }
         }
     }
-    return n;
+    n
 }
 
 fn ret_null(ok: bool) -> Option<i32> {
     if ok {
         return Some(1);
     }
-    return None;
+    None
 }
 
 fn tail_null(ok: bool) -> Option<i32> {
-    return if ok { Some(2) } else { None };
+    if ok {
+        Some(2)
+    } else {
+        None
+    }
 }
 
 fn main() {

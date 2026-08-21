@@ -62,7 +62,7 @@ fn describe(value: Option<i32>) -> hxrt::string::HxString {
     if value.is_none() {
         return hxrt::string::HxString::from("none");
     }
-    return hxrt::string::HxString::from(format!(
+    hxrt::string::HxString::from(format!(
         "{}{}",
         "value:",
         ({
@@ -73,15 +73,15 @@ fn describe(value: Option<i32>) -> hxrt::string::HxString {
             }
         })
         .to_haxe_string()
-    ));
+    ))
 }
 
 fn same_as_seven(value: Option<i32>) -> bool {
-    return value == Some(7);
+    value == Some(7)
 }
 
 fn not_seven(value: Option<i32>) -> bool {
-    return value != Some(7);
+    value != Some(7)
 }
 
 fn quote(value: hxrt::string::HxString) -> hxrt::string::HxString {
@@ -138,7 +138,7 @@ fn quote(value: hxrt::string::HxString) -> hxrt::string::HxString {
             }
         }
     }
-    return hxrt::string::HxString::from(format!("{}{}", &out, "\""));
+    hxrt::string::HxString::from(format!("{}{}", &out, "\""))
 }
 
 fn parse_hex_byte(value: hxrt::string::HxString) -> i32 {
@@ -148,7 +148,7 @@ fn parse_hex_byte(value: hxrt::string::HxString) -> i32 {
     if parsed.is_none() {
         return -1;
     }
-    return if hxrt::string::len(value.as_str()) == 2 {
+    if hxrt::string::len(value.as_str()) == 2 {
         let __hx_opt = parsed;
         match __hx_opt {
             Some(__v) => __v,
@@ -163,7 +163,7 @@ fn parse_hex_byte(value: hxrt::string::HxString) -> i32 {
             }
         }) as f64
             / 257 as f64) as i32
-    };
+    }
 }
 
 fn digit_value(value: hxrt::string::HxString) -> i32 {
@@ -194,7 +194,7 @@ fn digit_value(value: hxrt::string::HxString) -> i32 {
             }
         }) - 48;
     }
-    return -1;
+    -1
 }
 
 fn main() {

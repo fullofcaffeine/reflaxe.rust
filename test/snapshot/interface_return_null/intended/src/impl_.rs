@@ -12,7 +12,7 @@ impl Impl {
     }
 
     pub fn name(_self_: &crate::HxRefCell<Impl>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("impl");
+        hxrt::string::HxString::from("impl")
     }
 }
 

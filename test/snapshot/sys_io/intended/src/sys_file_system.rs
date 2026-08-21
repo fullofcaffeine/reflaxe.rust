@@ -7,7 +7,7 @@ pub struct FileSystem {}
 
 impl FileSystem {
     pub fn exists(path: hxrt::string::HxString) -> bool {
-        return std::path::Path::new(path.as_str()).exists();
+        std::path::Path::new(path.as_str()).exists()
     }
 
     pub fn rename(path: hxrt::string::HxString, new_path: hxrt::string::HxString) {
@@ -178,7 +178,7 @@ impl FileSystem {
                 0i32
             }
         };
-        return {
+        {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -213,18 +213,18 @@ impl FileSystem {
                 __b.set_dyn("mode", hxrt::dynamic::from(mode));
             };
             __o
-        };
+        }
     }
 
     pub fn full_path(rel_path: hxrt::string::HxString) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from(match std::fs::canonicalize(rel_path.as_str()) {
+        hxrt::string::HxString::from(match std::fs::canonicalize(rel_path.as_str()) {
             Ok(p) => p.to_string_lossy().to_string(),
             Err(e) => hxrt::exception::throw(hxrt::dynamic::from(format!("{}", e))),
-        });
+        })
     }
 
     pub fn absolute_path(rel_path: hxrt::string::HxString) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from({
+        hxrt::string::HxString::from({
             let p = std::path::Path::new(rel_path.as_str());
             let out = if p.is_absolute() {
                 p.to_path_buf()
@@ -236,14 +236,14 @@ impl FileSystem {
                 cwd.join(p)
             };
             out.to_string_lossy().to_string()
-        });
+        })
     }
 
     pub fn is_directory(path: hxrt::string::HxString) -> bool {
-        return match std::fs::metadata(path.as_str()) {
+        match std::fs::metadata(path.as_str()) {
             Ok(m) => m.is_dir(),
             Err(e) => hxrt::exception::throw(hxrt::dynamic::from(format!("{}", e))),
-        };
+        }
     }
 
     pub fn create_directory(path: hxrt::string::HxString) {
@@ -270,7 +270,7 @@ impl FileSystem {
     pub fn read_directory(
         path: hxrt::string::HxString,
     ) -> hxrt::array::Array<hxrt::string::HxString> {
-        return {
+        {
             let mut out: Vec<String> = Vec::new();
             let rd = match std::fs::read_dir(path.as_str()) {
                 Ok(r) => r,
@@ -289,6 +289,6 @@ impl FileSystem {
                     .map(hxrt::string::HxString::from)
                     .collect::<Vec<hxrt::string::HxString>>(),
             )
-        };
+        }
     }
 }

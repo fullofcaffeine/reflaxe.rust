@@ -71,7 +71,7 @@ pub(crate) fn __hx_static_set_counter(value: i32) {
 }
 
 fn label_2() -> hxrt::string::HxString {
-    return hxrt::string::HxString::from("static-final");
+    hxrt::string::HxString::from("static-final")
 }
 
 fn next() -> i32 {
@@ -80,7 +80,7 @@ fn next() -> i32 {
         crate::__hx_static_set_counter(__tmp);
         __tmp
     };
-    return crate::__hx_static_get_counter();
+    crate::__hx_static_get_counter()
 }
 
 fn main() {

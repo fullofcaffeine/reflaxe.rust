@@ -7,13 +7,13 @@ pub struct Helpers {}
 
 impl Helpers {
     pub fn make<T: Clone + Send + Sync>(value: T) -> crate::HxRef<crate::payload::Payload<T>> {
-        return crate::payload::Payload::<T>::new(value);
+        crate::payload::Payload::<T>::new(value)
     }
 
     pub fn read<T: Clone + Send + Sync>(payload: crate::HxRef<crate::payload::Payload<T>>) -> T {
-        return {
+        {
             let __b = payload.borrow();
             __b.value.clone()
-        };
+        }
     }
 }

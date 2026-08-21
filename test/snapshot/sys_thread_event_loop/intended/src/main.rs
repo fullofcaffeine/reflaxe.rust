@@ -62,7 +62,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn describe(time: crate::sys_thread_next_event_time::NextEventTime) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match time {
+    hxrt::string::HxString::from(match time {
         crate::sys_thread_next_event_time::NextEventTime::Now => {
             hxrt::string::HxString::from("now")
         }
@@ -81,7 +81,7 @@ fn describe(time: crate::sys_thread_next_event_time::NextEventTime) -> hxrt::str
             let _ = __p;
             hxrt::string::HxString::from("at")
         }
-    });
+    })
 }
 
 fn main() {

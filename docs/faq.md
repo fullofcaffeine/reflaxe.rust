@@ -97,6 +97,10 @@ trait bounds into the helper signature at compile time instead of adding an `hxr
 Generic abstract calls also keep the concrete owner types that Haxe selected. A callback on
 `Window<Int>` therefore uses `Fn(i32) -> i32`, with no unresolved Rust `T` at the call.
 
+A final Haxe `return value` in a non-`Void` function becomes the Rust block's tail value. Early
+returns and `return;` still use explicit Rust return statements because they control when the
+function stops.
+
 Generic instance methods follow the same rule across inheritance. The compiler keeps each method's
 type parameters and inferred bounds on concrete class methods and generated trait implementations.
 The generated Rust currently requires a concrete class value for a generic method. Other methods on

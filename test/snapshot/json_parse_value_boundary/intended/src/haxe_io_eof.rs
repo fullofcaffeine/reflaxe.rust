@@ -12,6 +12,6 @@ impl Eof {
     }
 
     fn to_string(_self_: &crate::HxRefCell<Eof>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("Eof");
+        hxrt::string::HxString::from("Eof")
     }
 }

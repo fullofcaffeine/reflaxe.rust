@@ -37,10 +37,10 @@ impl BytesBuffer {
 
     pub fn get_length(self_: &crate::HxRefCell<BytesBuffer>) -> i32 {
         let __hx_this: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._length
-        };
+        }
     }
 
     pub fn add_byte(self_: &crate::HxRefCell<BytesBuffer>, byte: i32) {
@@ -232,6 +232,6 @@ impl BytesBuffer {
             __hx_this.borrow_mut().chunks = __tmp.clone();
             __tmp
         };
-        return out;
+        out
     }
 }

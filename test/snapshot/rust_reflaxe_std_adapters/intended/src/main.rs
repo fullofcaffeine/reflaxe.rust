@@ -60,7 +60,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn option_label(value: Option<i32>) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match value {
+    hxrt::string::HxString::from(match value {
         Option::Some(__p) => {
             let _g: i32 = __p;
             hxrt::string::HxString::from({
@@ -73,11 +73,11 @@ fn option_label(value: Option<i32>) -> hxrt::string::HxString {
             })
         }
         Option::None => hxrt::string::HxString::from("none"),
-    });
+    })
 }
 
 fn result_label(value: Result<i32, hxrt::string::HxString>) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match value {
+    hxrt::string::HxString::from(match value {
         Result::Ok(__p) => {
             let _g: i32 = __p;
             hxrt::string::HxString::from({
@@ -96,7 +96,7 @@ fn result_label(value: Result<i32, hxrt::string::HxString>) -> hxrt::string::HxS
                 hxrt::string::HxString::from(format!("{}{}", "err:", &e))
             })
         }
-    });
+    })
 }
 
 fn main() {

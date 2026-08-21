@@ -20,12 +20,12 @@ impl BytesOutput {
 
     pub fn get_length(self_: &crate::HxRefCell<BytesOutput>) -> i32 {
         let __hx_this: crate::HxRef<crate::haxe_io_bytes_output::BytesOutput> = self_.self_ref();
-        return crate::haxe_io_bytes_buffer::BytesBuffer::get_length(
+        crate::haxe_io_bytes_buffer::BytesBuffer::get_length(
             &*({
                 let __b = __hx_this.borrow();
                 __b.b.clone()
             }),
-        );
+        )
     }
 
     pub fn write_byte(self_: &crate::HxRefCell<BytesOutput>, c: i32) {
@@ -61,19 +61,19 @@ impl BytesOutput {
             pos,
             len,
         );
-        return len;
+        len
     }
 
     pub fn prepare(_self_: &crate::HxRefCell<BytesOutput>, _size: i32) {}
 
     pub fn get_bytes(self_: &crate::HxRefCell<BytesOutput>) -> crate::HxRef<hxrt::bytes::Bytes> {
         let __hx_this: crate::HxRef<crate::haxe_io_bytes_output::BytesOutput> = self_.self_ref();
-        return crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(
+        crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(
             &*({
                 let __b = __hx_this.borrow();
                 __b.b.clone()
             }),
-        );
+        )
     }
 
     pub fn flush(_self_: &crate::HxRefCell<BytesOutput>) {}
@@ -87,7 +87,7 @@ impl BytesOutput {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn write(self_: &crate::HxRefCell<BytesOutput>, s: crate::HxRef<hxrt::bytes::Bytes>) {
