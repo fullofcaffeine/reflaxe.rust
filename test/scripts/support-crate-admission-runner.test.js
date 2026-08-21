@@ -98,9 +98,12 @@ test('stdout above the fixed response limit is rejected', () => {
   runProbe('dd if=/dev/zero bs=1048576 count=41 2>/dev/null', 'ProtocolRejected', 15000)
 })
 
-test('helper admission requires an exact digest and owner-executable mode', () => {
+test('helper admission requires an exact digest and a closed executable or Haxelib-installed mode', () => {
   runHelperValidation({}, 'HelperValid')
+  runHelperValidation({ mode: 0o644 }, 'HelperMaterialized')
   runHelperValidation({ expectedSha256: '0'.repeat(64) }, 'HelperInvalid')
+  runHelperValidation({ mode: 0o600 }, 'HelperInvalid')
+  runHelperValidation({ mode: 0o664 }, 'HelperInvalid')
   runHelperValidation({ mode: 0o770 }, 'HelperInvalid')
 })
 

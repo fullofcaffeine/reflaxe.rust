@@ -22591,6 +22591,205 @@
       ]
     },
     {
+      "name": "reflaxe.rust.emit.SupportCrateProjectEmitter",
+      "source": "src/reflaxe/rust/emit/SupportCrateProjectEmitter.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateProjectEmitter",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry",
+        "reflaxe.rust.SupportCratePlan.SupportCrateSourceFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateDeclarationOwner",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateUnsafePolicy",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+      ],
+      "operations": [
+        {
+          "id": "function:build",
+          "kind": "function",
+          "name": "build",
+          "signature": "public static function build (plan : SupportCratePlan, applicationCrateName : String, structuredApplicationDependencies : Array < String >) : SupportCratePublication",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCratePlan",
+            "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication",
+      "source": "src/reflaxe/rust/emit/SupportCrateProjectEmitter.hx",
+      "kind": "class",
+      "signature": "final class SupportCratePublication",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+      ],
+      "operations": [
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (files : Array < SupportCratePublishedFile >, dependencyLines : Array < String >, workspaceMembers : Array < String >)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+          ]
+        },
+        {
+          "id": "function:empty",
+          "kind": "function",
+          "name": "empty",
+          "signature": "public static function empty () : SupportCratePublication",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isEmpty",
+          "kind": "function",
+          "name": "isEmpty",
+          "signature": "public function isEmpty () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:files",
+          "kind": "function",
+          "name": "files",
+          "signature": "public function files () : Array < SupportCratePublishedFile >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+          ]
+        },
+        {
+          "id": "function:dependencyLines",
+          "kind": "function",
+          "name": "dependencyLines",
+          "signature": "public function dependencyLines () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:workspaceMembers",
+          "kind": "function",
+          "name": "workspaceMembers",
+          "signature": "public function workspaceMembers () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublicationFailure",
+      "source": "src/reflaxe/rust/emit/SupportCrateProjectEmitter.hx",
+      "kind": "class",
+      "signature": "final class SupportCratePublicationFailure extends Exception",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.Exception"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.CallStack",
+        "haxe.CallStack.StackItem",
+        "haxe.Exception"
+      ],
+      "operations": []
+    },
+    {
+      "name": "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile",
+      "source": "src/reflaxe/rust/emit/SupportCrateProjectEmitter.hx",
+      "kind": "class",
+      "signature": "final class SupportCratePublishedFile",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:relativePath",
+          "kind": "field",
+          "name": "relativePath",
+          "signature": "public final relativePath : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:content",
+          "kind": "field",
+          "name": "content",
+          "signature": "public final content : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (relativePath : String, content : String)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.lower.StringLowering",
       "source": "src/reflaxe/rust/lower/StringLowering.hx",
       "kind": "class",
@@ -22806,6 +23005,28 @@
           "kind": "function",
           "name": "renderDependencyLines",
           "signature": "public static function renderDependencyLines () : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:dependencyNames",
+          "kind": "function",
+          "name": "dependencyNames",
+          "signature": "public static function dependencyNames () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:hasRawDependencyLines",
+          "kind": "function",
+          "name": "hasRawDependencyLines",
+          "signature": "public static function hasRawDependencyLines () : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -28135,6 +28356,28 @@
           "typeReferences": [
             "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry"
           ]
+        },
+        {
+          "id": "function:empty",
+          "kind": "function",
+          "name": "empty",
+          "signature": "public static function empty () : SupportCratePlan",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isEmpty",
+          "kind": "function",
+          "name": "isEmpty",
+          "signature": "public function isEmpty () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -40352,8 +40595,8 @@
     },
     {
       "name": "rustSupportCrate",
-      "contract": "metadata-reserved",
-      "grammar": "exact five-field object on an extern class; valid declarations stop before source admission and every other typed placement is rejected",
+      "contract": "metadata-experimental",
+      "grammar": "exact five-field object on an extern class; supported hosts admit and publish the closed source bundle, unsupported hosts fail closed, and every other typed placement is rejected",
       "default": "absent",
       "evidenceIds": [
         "test:public-compatibility"

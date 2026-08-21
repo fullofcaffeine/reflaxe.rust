@@ -126,11 +126,15 @@ import reflaxe.rust.SupportCrateAdmissionHelperLocator.SupportCrateAdmissionHelp
 import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionResponse;
 import reflaxe.rust.SupportCrateAdmissionRunner.SupportCrateAdmissionRunResult;
 import reflaxe.rust.SupportCrateAdmissionValidator.SupportCrateAdmissionValidationFailure;
+import reflaxe.rust.SupportCratePlan.SupportCratePlan;
 import reflaxe.rust.compiler.RustBuildContext;
 import reflaxe.rust.compiler.RustClassContext;
 import reflaxe.rust.compiler.RustFuncContext;
 import reflaxe.rust.emit.ProjectEmitter;
 import reflaxe.rust.emit.ProjectEmitter.HxrtFeatureSelection;
+import reflaxe.rust.emit.SupportCrateProjectEmitter;
+import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication;
+import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublicationFailure;
 import reflaxe.rust.lower.StringLowering;
 
 using reflaxe.helpers.BaseTypeHelper;
@@ -363,6 +367,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// Parse it there and retain only detached facts. Stage 2A never stores source
 	// bytes, hashes, resolved paths, or generated-output state.
 	var supportCrateRequestPlan:SupportCrateRequestPlan = SupportCrateRequestPlan.empty();
+	var supportCratePlan:SupportCratePlan = SupportCratePlan.empty();
+	var supportCratePublication:SupportCratePublication = SupportCratePublication.empty();
+	var supportCrateExtraFilePaths:Array<String> = [];
 	var supportCratePlanByIdentity:Map<String, SupportCrateRequestPlan> = [];
 	var supportCrateFailureByIdentity:Map<String, SupportCratePlanningFailure> = [];
 	var typedNoHxrtOperationsByIdentity:Map<String, Array<RuntimeRequirementEntry>> = [];
@@ -2121,6 +2128,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	override public function onCompileStart() {
+		// Extra files live on the compiler instance across warm requests. Remove the exact support
+		// paths registered by the previous request before any validation can stop this one.
+		for (path in supportCrateExtraFilePaths)
+			extraFiles.remove(path);
+		supportCrateExtraFilePaths = [];
+		supportCratePlan = SupportCratePlan.empty();
+		supportCratePublication = SupportCratePublication.empty();
+		crateName = "hx_app";
+
 		// Capture and release the complete typed graphs before any validation can
 		// abort this request. A warm compiler server must never retain a failed
 		// request's ClassField bodies for the next compilation.
@@ -2191,7 +2207,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		supportCrateRequestPlan = parsedSupportCrates;
 		if (!parsedSupportCrates.isEmpty()) {
 			var owner = parsedSupportCrates.firstOwner();
-			var admitted = false;
+			var admittedPlan:Null<SupportCratePlan> = null;
 			var detail = switch SupportCrateAdmissionHelperLocator.locate(supportCrateAdmissionPackageRoot) {
 				case Unavailable(_):
 					"This host has no reviewed package-owned source-admission helper.";
@@ -2199,27 +2215,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					switch SupportCrateAdmissionRunner.run(location, parsedSupportCrates, Context.getClassPath()) {
 						case Failed(_):
 							"The package-owned source-admission helper did not produce a valid complete response.";
-						case Completed(Rejected(value)):
-							"The package-owned source-admission helper rejected the request with closed category "
-							+ Std.string(value.code) + ".";
+					case Completed(Rejected(value)):
+						"The package-owned source-admission helper rejected the request with closed category "
+							+ Std.string(value.code) + " (declaration " + value.declarationRef + ", classpath "
+							+ value.classpathRef + ", component " + value.componentIndex + ").";
 						case Completed(Accepted(value)):
 							try {
-								SupportCrateAdmissionValidator.validate(parsedSupportCrates, value);
-								admitted = true;
+								admittedPlan = SupportCrateAdmissionValidator.validate(parsedSupportCrates, value);
 								"";
 							} catch (_:SupportCrateAdmissionValidationFailure) {
 								"The helper response failed independent Haxe source-bundle validation.";
 							}
 					}
 			};
-			if (admitted)
-				RustDiagnostic.error(RustDiagnosticId.SupportCrateEmissionDisabled,
-					"Exact support-crate source bytes were admitted and independently validated, but Stage 3 output integration is disabled. "
-					+ "No Cargo or Rust output was changed; see docs/support-crate-facility.md.",
+			if (admittedPlan == null) {
+				RustDiagnostic.error(RustDiagnosticId.SupportCrateSourceAdmissionUnavailable,
+					detail + " No Cargo or Rust output was changed; see docs/support-crate-facility.md.",
 					owner == null ? Context.currentPos() : owner.pos);
-			RustDiagnostic.error(RustDiagnosticId.SupportCrateSourceAdmissionUnavailable,
-				detail + " No Cargo or Rust output was changed; see docs/support-crate-facility.md.",
-				owner == null ? Context.currentPos() : owner.pos);
+			} else {
+				supportCratePlan = admittedPlan;
+			}
 		}
 
 		// Collect Cargo dependencies declared via `@:rustCargo(...)` metadata.
@@ -2239,6 +2254,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var v = Context.definedValue("rust_crate");
 		if (v != null && v.length > 0)
 			crateName = v;
+
+		prepareSupportCratePublication();
 
 		// Compute this library's framework-owned source roots. Haxe exposes source ownership to
 		// macros as file paths, so emission and diagnostics need path-root classification to avoid
@@ -2389,6 +2406,39 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		extraRustSrcFiles.sort((a, b) -> compareStrings(a.module, b.module));
 	}
 
+	/**
+		Prevalidates the complete support-crate output before Rust generation begins.
+
+		Why / What / How
+		- Opaque Cargo text cannot be checked for dependency or output collisions, so it cannot coexist
+		  with compiler-owned support crates.
+		- Structured dependency names and the immutable admitted-byte plan are sufficient to build every
+		  later project file without another fallible semantic decision.
+		- Any rejection is reported at the first owning Haxe declaration before Reflaxe writes public
+		  output. `onCompileEnd` only registers this prevalidated publication with the normal writer.
+	**/
+	function prepareSupportCratePublication():Void {
+		if (supportCratePlan.isEmpty())
+			return;
+		var owner = supportCrateRequestPlan.firstOwner();
+		var pos = owner == null ? Context.currentPos() : owner.pos;
+		for (defineName in ["rust_cargo_toml", "rust_cargo_deps", "rust_cargo_deps_file"]) {
+			if (Context.defined(defineName)) {
+				RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict,
+					"Compiler-owned support crates cannot be combined with opaque `-D " + defineName + "` Cargo input.", pos);
+			}
+		}
+		if (CargoMetaRegistry.hasRawDependencyLines()) {
+			RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict,
+				"Compiler-owned support crates cannot be combined with raw-string `@:rustCargo` metadata. Use the structured object form.", pos);
+		}
+		try {
+			supportCratePublication = SupportCrateProjectEmitter.build(supportCratePlan, crateName, CargoMetaRegistry.dependencyNames());
+		} catch (failure:SupportCratePublicationFailure) {
+			RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict, failure.message, pos);
+		}
+	}
+
 	override public function onCompileEnd() {
 		enforceInternalFrameworkHelperBoundary();
 		enforceNoHxrtEligibility();
@@ -2401,6 +2451,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!didEmitMain) {
 			// No main class emitted; don't generate Cargo.toml.
 			return;
+		}
+
+		// Register support files with Reflaxe's ordinary generated-file owner. No authored path is
+		// reopened here; every byte and relative path came from the prevalidated publication plan.
+		for (file in supportCratePublication.files()) {
+			setExtraFile(OutputPath.fromStr(file.relativePath), file.content);
+			supportCrateExtraFilePaths.push(file.relativePath);
 		}
 
 		// Rust project hygiene (SCM-friendly) for the generated crate.
@@ -2473,20 +2530,31 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			appendDepLine(renderHxrtDependencyLine());
 		}
 		appendDepLine(CargoMetaRegistry.renderDependencyLines());
+		for (line in supportCratePublication.dependencyLines())
+			appendDepLine(line);
 		appendDepLine(depsExtra);
 		var deps = depLines.join("\n");
 
-		var cargo = [
+		var cargoLines = [
 			"[package]",
 			'name = "' + crateName + '"',
 			'version = "0.0.1"',
 			'edition = "2021"',
-			'rust-version = "' + RustToolchainPolicy.GENERATED_CARGO_RUST_VERSION + '"',
-			'resolver = "' + RustToolchainPolicy.GENERATED_CARGO_RESOLVER_VERSION + '"',
-			"",
-			"[dependencies]",
-			deps
-		].join("\n");
+			'rust-version = "' + RustToolchainPolicy.GENERATED_CARGO_RUST_VERSION + '"'
+		];
+		var workspaceMembers = supportCratePublication.workspaceMembers();
+		if (workspaceMembers.length == 0) {
+			cargoLines.push('resolver = "' + RustToolchainPolicy.GENERATED_CARGO_RESOLVER_VERSION + '"');
+		} else {
+			cargoLines.push("");
+			cargoLines.push("[workspace]");
+			cargoLines.push('members = [' + [for (member in workspaceMembers) '"' + member + '"'].join(", ") + ']');
+			cargoLines.push('resolver = "' + RustToolchainPolicy.GENERATED_CARGO_RESOLVER_VERSION + '"');
+		}
+		cargoLines.push("");
+		cargoLines.push("[dependencies]");
+		cargoLines.push(deps);
+		var cargo = cargoLines.join("\n");
 		if (!StringTools.endsWith(cargo, "\n"))
 			cargo += "\n";
 		setExtraFile(OutputPath.fromStr("Cargo.toml"), cargo);
@@ -3892,7 +3960,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				&& otherUserClasses.length == 0
 				&& otherUserEnums.length == 0
 				&& extraRustSrcFiles.length == 0;
-			if (Context.defined("rust_forbid_unsafe")) {
+			if (Context.defined("rust_forbid_unsafe") || !supportCratePublication.isEmpty()) {
 				items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["forbid"]), [rustRelativePath(["unsafe_code"])])));
 			}
 			if (Context.defined("rust_deny_warnings")) {

@@ -15,6 +15,7 @@ may improve without a SemVer break. A tool must not infer an identifier from Eng
 - An active identifier is not silently repurposed for a different trigger or severity.
 - A new identifier may be added when a genuinely new admitted failure is introduced.
 - A deprecated identifier and its documented replacement coexist for the remainder of the current major.
+- A retired identifier stays reserved when successful behavior removes the old error. Its replacement can be `null`.
 - Removal occurs no earlier than the next major. The manifest records the replacement before removal.
 - If one old trigger is split, the old identifier remains as a migration alias where practical and
   release notes explain the more specific replacements.

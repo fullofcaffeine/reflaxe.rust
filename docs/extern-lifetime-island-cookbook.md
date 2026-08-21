@@ -57,10 +57,9 @@ does not expose the lifetime parameter to Haxe.
 `@:rustExtraSrc` copies this module into the generated application crate. If that crate contains
 `#![forbid(unsafe_code)]`, the copied module cannot contain unsafe code.
 
-Use a separately reviewed Cargo crate when an implementation needs bounded unsafe code today. The
-planned [`@:rustSupportCrate` facility](support-crate-facility.md) will make that separate crate
-content-bound and packageable. The compiler currently reserves and rejects this metadata. Do not
-disable the application's unsafe prohibition to make a copied helper compile.
+Use [`@:rustSupportCrate`](support-crate-facility.md) when an implementation needs bounded unsafe
+code on a supported host. This facility makes the separate crate content-bound and packageable. Do
+not disable the application's unsafe prohibition to make a copied helper compile.
 
 ## Metadata Checklist
 

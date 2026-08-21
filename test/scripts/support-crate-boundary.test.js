@@ -21,6 +21,7 @@ const defaultHaxe = path.join(
 )
 const haxe = process.env.HAXE_BIN || defaultHaxe
 const haxeServer = process.env.HAXE_SERVER_BIN || haxe
+const cargo = process.env.CARGO_BIN || 'cargo'
 
 function compile(hxml, outputName) {
   return spawnSync(haxe, [hxml, '-D', `rust_output=${outputName}`], {
@@ -103,15 +104,17 @@ function compileThroughServer(port, fixtureRoot, reserved) {
   })
 }
 
-function compileAdmittedSourceThroughServer(port, callerRoot, sourceRoot, shadowRoot) {
+function compileAdmittedSourceThroughServer(port, callerRoot, sourceRoot, shadowRoot, extraArgs = []) {
   return spawnSync(haxe, [
     '--connect', String(port),
     '-cp', shadowRoot,
     '-cp', sourceRoot,
     '-lib', 'reflaxe.rust',
     '-D', 'reflaxe_rust_profile=metal',
+    '-D', 'rust_no_hxrt',
     '-D', 'rust_no_build',
     '-D', `rust_output=${path.join(callerRoot, 'out')}`,
+    ...extraArgs,
     '-main', 'supportcrateadmitted.Main'
   ], {
     cwd: callerRoot,
@@ -452,10 +455,12 @@ test('a repeated declaration must be exactly equal after normalization', () => {
   assert.match(transcript(result), /\[HXRS-METADATA-VALUE\].*Conflicting `@:rustSupportCrate` declaration/)
 })
 
-test('a complete source bundle reaches the Stage 3 emission stop on macOS arm64', { skip: process.platform !== 'darwin' || process.arch !== 'arm64' }, () => {
+test('a complete source bundle is published and called through generated Cargo output on macOS arm64', { skip: process.platform !== 'darwin' || process.arch !== 'arm64' }, () => {
   const fixtureRoot = path.join(repoRoot, 'test', 'contract', 'support_crate_admitted_source')
   const output = path.join(fixtureRoot, 'out')
+  const repeatOutput = path.join(fixtureRoot, 'out_repeat')
   fs.rmSync(output, { recursive: true, force: true })
+  fs.rmSync(repeatOutput, { recursive: true, force: true })
   try {
     const result = spawnSync(haxe, ['compile.hxml'], {
       cwd: fixtureRoot,
@@ -463,14 +468,145 @@ test('a complete source bundle reaches the Stage 3 emission stop on macOS arm64'
       env: process.env
     })
     assert.ifError(result.error)
-    assert.notEqual(result.status, 0, 'Stage 3 output unexpectedly became enabled')
-    assert.match(transcript(result), /\[HXRS-SUPPORT-CRATE-EMISSION-DISABLED\]/)
+    assert.equal(result.status, 0, transcript(result))
     assert.doesNotMatch(transcript(result), /\/private\/|\/Users\//,
-      'the admission diagnostic leaked a machine-local source path')
-    assert.equal(fs.existsSync(output), false, 'admission created Cargo or Rust output')
+      'support-crate publication leaked a machine-local source path')
+
+    const rootManifest = fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8')
+    const mainSource = fs.readFileSync(path.join(output, 'src', 'main.rs'), 'utf8')
+    assert.match(rootManifest, /sample_support = \{ path = "support-crates\/sample_support" \}/)
+    assert.match(rootManifest, /\[workspace\][\s\S]*members = \["support-crates\/sample_support"\]/)
+    assert.match(rootManifest, /\[workspace\][\s\S]*resolver = "3"/)
+    assert.match(mainSource, /#!\[forbid\(unsafe_code\)\]/)
+
+    for (const relative of ['Cargo.toml', 'src/platform/mod.rs']) {
+      assert.deepEqual(
+        fs.readFileSync(path.join(output, 'support-crates', 'sample_support', relative)),
+        fs.readFileSync(path.join(fixtureRoot, 'native', 'sample_support', relative)),
+        `published ${relative} did not match the admitted source bytes`
+      )
+    }
+    assert.deepEqual(
+      fs.readFileSync(path.join(output, 'support-crates', 'sample_support', 'src/lib.rs')),
+      Buffer.concat([
+        Buffer.from('#![allow(unsafe_code)]\n'),
+        fs.readFileSync(path.join(fixtureRoot, 'native', 'sample_support', 'src/lib.rs'))
+      ]),
+      'published lib.rs did not apply the compiler-owned unsafe policy to the admitted bytes'
+    )
+
+    const planBytes = fs.readFileSync(path.join(output, 'support-crates', 'plan.json'))
+    const plan = JSON.parse(planBytes)
+    assert.equal(plan.schemaVersion, 1)
+    assert.deepEqual(plan.crates.map(crate => crate.name), ['sample_support'])
+    assert.deepEqual(plan.crates[0].owners, ['supportcrateadmitted.SampleSupportApi'])
+    assert.deepEqual(plan.crates[0].targets, ['*'])
+    assert.equal(plan.crates[0].unsafePolicy, 'audited')
+    assert.match(plan.crates[0].contentIdentity, /^sha256:[0-9a-f]{64}$/)
+    assert.deepEqual(plan.crates[0].files.map(file => file.path), [
+      'Cargo.toml',
+      'src/lib.rs',
+      'src/platform/mod.rs'
+    ])
+    for (const file of plan.crates[0].files) {
+      const sourceBytes = fs.readFileSync(path.join(fixtureRoot, 'native', 'sample_support', file.path))
+      const emittedBytes = fs.readFileSync(path.join(output, 'support-crates', 'sample_support', file.path))
+      assert.equal(file.sourceSize, sourceBytes.length)
+      assert.equal(file.sourceSha256, crypto.createHash('sha256').update(sourceBytes).digest('hex'))
+      assert.equal(file.emittedSize, emittedBytes.length)
+      assert.equal(file.emittedSha256, crypto.createHash('sha256').update(emittedBytes).digest('hex'))
+    }
+    assert.doesNotMatch(planBytes.toString('utf8'), /\/private\/|\/Users\//)
+
+    const generatedFiles = fs.readFileSync(path.join(output, '_GeneratedFiles.json'), 'utf8')
+    assert.match(generatedFiles, /support-crates\/sample_support\/src\/lib\.rs/)
+    assert.match(generatedFiles, /support-crates\/plan\.json/)
+
+    const repeated = spawnSync(haxe, ['compile.hxml', '-D', 'rust_output=out_repeat'], {
+      cwd: fixtureRoot,
+      encoding: 'utf8',
+      env: process.env
+    })
+    assert.ifError(repeated.error)
+    assert.equal(repeated.status, 0, transcript(repeated))
+    assert.deepEqual(
+      snapshotTree(repeatOutput, true),
+      snapshotTree(output, true),
+      'two cold compilers produced different support-crate projects'
+    )
+
+    const formatResult = spawnSync(cargo, [
+      'fmt',
+      '--manifest-path', path.join(output, 'Cargo.toml'),
+      '--all',
+      '--',
+      '--check'
+    ], {
+      cwd: fixtureRoot,
+      encoding: 'utf8',
+      env: process.env
+    })
+    assert.ifError(formatResult.error)
+    assert.equal(formatResult.status, 0, transcript(formatResult))
+
+    for (const [subcommand, extraArgs] of [
+      ['check', ['--workspace']],
+      ['clippy', ['--workspace', '--all-targets', '--', '-D', 'warnings']],
+      ['run', ['--quiet']]
+    ]) {
+      const cargoResult = spawnSync(cargo, [
+        subcommand,
+        '--manifest-path', path.join(output, 'Cargo.toml'),
+        '--offline',
+        ...extraArgs
+      ], {
+        cwd: fixtureRoot,
+        encoding: 'utf8',
+        env: process.env
+      })
+      assert.ifError(cargoResult.error)
+      assert.equal(cargoResult.status, 0, transcript(cargoResult))
+    }
   } finally {
     fs.rmSync(output, { recursive: true, force: true })
+    fs.rmSync(repeatOutput, { recursive: true, force: true })
   }
+})
+
+test('support-crate publication rejects opaque Cargo input and dependency-name collisions before output', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64'
+}, () => {
+  const fixtureRoot = path.join(repoRoot, 'test', 'contract', 'support_crate_admitted_source')
+  const output = path.join(fixtureRoot, 'out')
+  const cases = [
+    ['whole Cargo manifest', ['-D', 'rust_cargo_toml=missing.toml']],
+    ['inline dependency text', ['-D', 'rust_cargo_deps=opaque_support = "=1.0.0"']],
+    ['dependency text file', ['-D', 'rust_cargo_deps_file=missing.toml']],
+    ['raw rustCargo metadata', ['-D', 'support_crate_raw_cargo']],
+    ['structured dependency name', ['-D', 'support_crate_structured_collision']],
+    ['application crate name', ['-D', 'rust_crate=sample_support']]
+  ]
+
+  for (const [name, extraArgs] of cases) {
+    fs.rmSync(output, { recursive: true, force: true })
+    const result = spawnSync(haxe, ['compile.hxml', ...extraArgs], {
+      cwd: fixtureRoot,
+      encoding: 'utf8',
+      env: process.env
+    })
+    assert.ifError(result.error)
+    assert.notEqual(result.status, 0, `${name} unexpectedly compiled`)
+    assert.match(transcript(result), /\[HXRS-CARGO-DEPENDENCY-CONFLICT\]/, name)
+    assert.equal(fs.existsSync(output), false, `${name} changed public output`)
+  }
+})
+
+test('support-crate publication consumes admitted bytes without reopening authored source paths', () => {
+  const source = fs.readFileSync(
+    path.join(repoRoot, 'src', 'reflaxe', 'rust', 'emit', 'SupportCrateProjectEmitter.hx'),
+    'utf8'
+  )
+  assert.doesNotMatch(source, /sys\.FileSystem|sys\.io\.File|Context\.resolvePath|Context\.getClassPath|File\.getContent/)
 })
 
 test('source admission rejects malformed bundle authority on macOS arm64', { skip: process.platform !== 'darwin' || process.arch !== 'arm64' }, () => {
@@ -598,10 +734,9 @@ test('the warm compiler keeps its package helper anchor across caller directorie
     for (const callerRoot of [firstCaller, secondCaller, firstCaller]) {
       const result = compileAdmittedSourceThroughServer(port, callerRoot, sourceRoot, shadowRoot)
       assert.ifError(result.error)
-      assert.notEqual(result.status, 0, 'Stage 3 output unexpectedly became enabled')
-      assert.match(transcript(result), /\[HXRS-SUPPORT-CRATE-EMISSION-DISABLED\]/)
+      assert.equal(result.status, 0, transcript(result))
       assert.doesNotMatch(transcript(result), /HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE/)
-      assert.equal(fs.existsSync(path.join(callerRoot, 'out')), false)
+      assert.equal(fs.existsSync(path.join(callerRoot, 'out', 'support-crates', 'sample_support', 'src', 'lib.rs')), true)
     }
     assert.equal(fs.existsSync(shadowMarker), false,
       'a caller classpath replaced the package-owned admission helper')
@@ -616,6 +751,70 @@ test('the warm compiler keeps its package helper anchor across caller directorie
       }, 2000).unref()
     })
     fs.rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test('warm publication is repeatable, failed requests preserve it, and safe requests remove stale support files', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64'
+}, async () => {
+  const port = await unusedLoopbackPort()
+  const fixtureRoot = path.join(repoRoot, 'test', 'contract', 'support_crate_warm_publication')
+  const output = path.join(fixtureRoot, 'out')
+  fs.rmSync(output, { recursive: true, force: true })
+  const compilerServer = spawn(haxeServer, ['--wait', String(port)], {
+    cwd: repoRoot,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: process.env
+  })
+
+  try {
+    await waitForCompilerServer(port, compilerServer)
+
+    const compileMode = (...defines) => spawnSync(haxe, [
+      '--connect', String(port),
+      'compile.hxml',
+      ...defines.flatMap(define => ['-D', define])
+    ], {
+      cwd: fixtureRoot,
+      encoding: 'utf8',
+      env: process.env
+    })
+
+    const supportFirst = compileMode('support_crate_enabled')
+    assert.ifError(supportFirst.error)
+    assert.equal(supportFirst.status, 0, transcript(supportFirst))
+    const firstTree = snapshotTree(output, true)
+
+    const rejected = compileMode('support_crate_enabled', 'support_crate_raw_cargo')
+    assert.ifError(rejected.error)
+    assert.notEqual(rejected.status, 0, 'opaque Cargo input unexpectedly compiled through the warm server')
+    assert.match(transcript(rejected), /\[HXRS-CARGO-DEPENDENCY-CONFLICT\]/)
+    assert.deepEqual(snapshotTree(output, true), firstTree,
+      'a rejected warm request changed the last accepted public output')
+
+    const safe = compileMode()
+    assert.ifError(safe.error)
+    assert.equal(safe.status, 0, transcript(safe))
+    assert.equal(fs.existsSync(path.join(output, 'support-crates', 'plan.json')), false)
+    assert.equal(fs.existsSync(path.join(output, 'support-crates', 'sample_support', 'src', 'lib.rs')), false)
+    assert.doesNotMatch(fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8'), /sample_support/)
+
+    const supportSecond = compileMode('support_crate_enabled')
+    assert.ifError(supportSecond.error)
+    assert.equal(supportSecond.status, 0, transcript(supportSecond))
+    assert.deepEqual(snapshotTree(output, true), firstTree,
+      'repeated warm publication changed the generated project')
+  } finally {
+    fs.rmSync(output, { recursive: true, force: true })
+    compilerServer.kill('SIGTERM')
+    await new Promise(resolve => {
+      if (compilerServer.exitCode !== null) return resolve()
+      compilerServer.once('exit', resolve)
+      setTimeout(() => {
+        compilerServer.kill('SIGKILL')
+        resolve()
+      }, 2000).unref()
+    })
   }
 })
 

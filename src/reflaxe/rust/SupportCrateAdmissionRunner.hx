@@ -6,7 +6,6 @@ import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import haxe.io.BytesBuffer;
 import sys.FileSystem;
-import sys.io.File;
 import eval.luv.Buffer;
 import eval.luv.File as LuvFile;
 import eval.luv.File.FileMode;
@@ -15,12 +14,15 @@ import eval.luv.File.FileSync;
 import eval.luv.Handle;
 import eval.luv.Loop;
 import eval.luv.Pipe;
+import eval.luv.Path as LuvPath;
 import eval.luv.Process;
 import eval.luv.Result;
 import eval.luv.Signal;
 import eval.luv.Stream;
 import eval.luv.Timer;
 import eval.luv.UVError;
+import eval.integers.Int64;
+import eval.integers.UInt64;
 import reflaxe.rust.SupportCrateAdmissionHelperLocator.SupportCrateAdmissionHelperLocation;
 import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionClasspathBinding;
 import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionDeclaration;
@@ -102,9 +104,6 @@ final class SupportCrateAdmissionRunner {
 
 	public static function run(location:SupportCrateAdmissionHelperLocation, plan:SupportCrateRequestPlan,
 		activeClasspaths:Array<String>):SupportCrateAdmissionRunResult {
-		if (!validHelper(location))
-			return Failed(HelperInvalid);
-
 		var request = requestFor(plan, activeClasspaths);
 		var requestBytes:Bytes;
 		try {
@@ -112,7 +111,9 @@ final class SupportCrateAdmissionRunner {
 		} catch (_:SupportCrateAdmissionProtocolError) {
 			return Failed(ProtocolRejected);
 		}
-		var execution = execute(location.executablePath, requestBytes, WALL_MILLISECONDS);
+		var execution = withValidatedExecutable(location, executablePath -> execute(executablePath, requestBytes, WALL_MILLISECONDS));
+		if (execution == null)
+			return Failed(HelperInvalid);
 		if (execution.failure != null)
 			return Failed(execution.failure);
 		try {
@@ -333,29 +334,152 @@ final class SupportCrateAdmissionRunner {
 		return new SupportCrateAdmissionRequest(classpaths, declarations);
 	}
 
+	/**
+		Runs one callback with an exact validated helper that has executable mode.
+
+		Why / What / How
+		- Haxelib 4.1 installs regular ZIP entries as mode `0644`, even when the archive records `0755`.
+		- Accept only the exact package digest in either a safe executable mode or the exact installed
+		  `0644` mode. For `0644`, copy the validated bytes into a private `mkdtemp` directory.
+		- Create the temporary file exclusively with owner-only access, write through its open descriptor,
+		  sync and revalidate it, run the callback, then remove the file and directory on every return.
+	**/
+	static function withValidatedExecutable<T>(location:SupportCrateAdmissionHelperLocation, callback:String->T):Null<T> {
+		var inspected = inspectHelper(location);
+		if (inspected == null)
+			return null;
+		if (inspected.executable)
+			return callback(location.executablePath);
+		if (!inspected.installedMode)
+			return null;
+
+		var tempRoot = switch LuvPath.tmpdir() {
+			case Ok(value): value.toString();
+			case Error(_): return null;
+		};
+		var tempDirectory = switch FileSync.mkdtemp(tempRoot + "/hxrs-support-crate-admission-XXXXXX") {
+			case Ok(value): value.toString();
+			case Error(_): return null;
+		};
+		var executablePath = tempDirectory + "/helper";
+		var output = switch FileSync.open(executablePath, [WRONLY, CREAT, EXCL, NOFOLLOW], [IRUSR, IWUSR, IXUSR]) {
+			case Ok(value): value;
+			case Error(_):
+				FileSync.rmdir(tempDirectory);
+				return null;
+		};
+		var wroteAll = writeAll(output, inspected.bytes);
+		var synced = switch FileSync.fsync(output) {
+			case Ok(_): true;
+			case Error(_): false;
+		};
+		var closed = switch FileSync.close(output) {
+			case Ok(_): true;
+			case Error(_): false;
+		};
+		if (!wroteAll || !synced || !closed) {
+			removeMaterializedHelper(executablePath, tempDirectory);
+			return null;
+		}
+
+		var materialized = inspectHelper(new SupportCrateAdmissionHelperLocation(location.packageRoot, executablePath,
+			location.expectedSha256));
+		if (materialized == null || !materialized.executable) {
+			removeMaterializedHelper(executablePath, tempDirectory);
+			return null;
+		}
+		try {
+			var result = callback(executablePath);
+			removeMaterializedHelper(executablePath, tempDirectory);
+			return result;
+		} catch (error:Exception) {
+			removeMaterializedHelper(executablePath, tempDirectory);
+			throw error;
+		}
+	}
+
 	static function validHelper(location:SupportCrateAdmissionHelperLocation):Bool {
+		var inspected = inspectHelper(location);
+		return inspected != null && inspected.executable;
+	}
+
+	static function inspectHelper(location:SupportCrateAdmissionHelperLocation):Null<{
+		bytes:Bytes,
+		executable:Bool,
+		installedMode:Bool
+	}> {
 		try {
 			if (!FileSystem.exists(location.executablePath) || FileSystem.isDirectory(location.executablePath))
-				return false;
+				return null;
 			var opened = switch FileSync.open(location.executablePath, [RDONLY, NOFOLLOW]) {
 				case Ok(value): value;
-				case Error(_): return false;
+				case Error(_): return null;
 			};
-			var regular = switch FileSync.fstat(opened) {
-				case Ok(value): LuvFile.testMode([IFREG], value.mode);
+			var stat = switch FileSync.fstat(opened) {
+				case Ok(value): value;
+				case Error(_):
+					FileSync.close(opened);
+					return null;
+			};
+			if (!LuvFile.testMode([IFREG], stat.mode) || stat.nlink != UInt64.ONE || stat.size == UInt64.ZERO
+				|| stat.size > UInt64.ofInt(MAX_HELPER_BYTES)) {
+				FileSync.close(opened);
+				return null;
+			}
+			var bytes = readAll(opened, stat.size.toInt());
+			var closed = switch FileSync.close(opened) {
+				case Ok(_): true;
 				case Error(_): false;
 			};
-			FileSync.close(opened);
-			if (!regular)
-				return false;
-			var stat = FileSystem.stat(location.executablePath);
-			if (stat.size <= 0 || stat.size > MAX_HELPER_BYTES || (stat.mode & 0x40) == 0 || (stat.mode & 0x12) != 0)
-				return false;
-			var bytes = File.getBytes(location.executablePath);
-			return bytes.length == stat.size && Sha256.make(bytes).toHex() == location.expectedSha256;
+			if (!closed || bytes == null || Sha256.make(bytes).toHex() != location.expectedSha256)
+				return null;
+
+			var special = LuvFile.testMode([ISUID], stat.mode) || LuvFile.testMode([ISGID], stat.mode)
+				|| LuvFile.testMode([ISVTX], stat.mode);
+			var externallyWritable = LuvFile.testMode([IWGRP], stat.mode) || LuvFile.testMode([IWOTH], stat.mode);
+			var executable = LuvFile.testMode([IRUSR, IXUSR], stat.mode) && !special && !externallyWritable;
+			var installedMode = LuvFile.testMode([IRUSR, IWUSR, IRGRP, IROTH], stat.mode)
+				&& !LuvFile.testMode([IXUSR], stat.mode) && !LuvFile.testMode([IXGRP], stat.mode)
+				&& !LuvFile.testMode([IXOTH], stat.mode) && !special && !externallyWritable;
+			return executable || installedMode ? {bytes: bytes, executable: executable, installedMode: installedMode} : null;
 		} catch (_:Exception) {
-			return false;
+			return null;
 		}
+	}
+
+	static function readAll(file:LuvFile, size:Int):Null<Bytes> {
+		var buffer = Buffer.create(size);
+		var offset = 0;
+		while (offset < size) {
+			var count = switch FileSync.read(file, Int64.ofInt(offset), [buffer.sub(offset, size - offset)]) {
+				case Ok(value): value.toInt();
+				case Error(_): return null;
+			};
+			if (count <= 0)
+				return null;
+			offset += count;
+		}
+		return buffer.toBytes();
+	}
+
+	static function writeAll(file:LuvFile, bytes:Bytes):Bool {
+		var buffer = Buffer.fromBytes(bytes);
+		var offset = 0;
+		while (offset < bytes.length) {
+			var count = switch FileSync.write(file, Int64.ofInt(offset), [buffer.sub(offset, bytes.length - offset)]) {
+				case Ok(value): value.toInt();
+				case Error(_): return false;
+			};
+			if (count <= 0)
+				return false;
+			offset += count;
+		}
+		return true;
+	}
+
+	static function removeMaterializedHelper(executablePath:String, tempDirectory:String):Void {
+		FileSync.unlink(executablePath);
+		FileSync.rmdir(tempDirectory);
 	}
 }
 #end

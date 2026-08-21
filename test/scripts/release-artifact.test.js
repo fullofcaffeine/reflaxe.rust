@@ -51,6 +51,12 @@ function packageFixture(root, options = {}) {
   write(root, 'src/reflaxe/rust/CompilerInit.hx', 'package reflaxe.rust; class CompilerInit {}\n')
   write(root, 'src/haxe/Exception.cross.hx', 'package haxe; class Exception {}\n')
   write(root, 'runtime/hxrt/Cargo.toml', '[package]\nname = "hxrt"\n')
+  const helperPath = 'native/support-crate-admission/darwin-arm64/hxrs-support-crate-admission'
+  write(root, helperPath, '#!/bin/sh\nexit 0\n')
+  fs.chmodSync(path.join(root, helperPath), 0o755)
+  writeJson(root, 'native/support-crate-admission/darwin-arm64/binary-provenance.json', { schemaVersion: 1 })
+  writeJson(root, 'native/support-crate-admission/darwin-arm64/dependency-inventory.json', { schemaVersion: 1 })
+  write(root, 'native/support-crate-admission/darwin-arm64/THIRD_PARTY_NOTICES.md', '# fixture\n')
   const reflaxeLicense = 'MIT License\n'
   write(root, 'vendor/reflaxe/LICENSE', reflaxeLicense)
   writeJson(root, 'vendor/reflaxe/haxelib.json', {
@@ -100,6 +106,29 @@ function touchTree(root, milliseconds) {
 
 function expectThrow(callback, pattern) {
   assert.throws(callback, pattern)
+}
+
+function centralDirectoryOffset(bytes, expectedName) {
+  for (let offset = 0; offset + 46 <= bytes.length; ) {
+    const signature = bytes.readUInt32LE(offset)
+    if (signature !== 0x02014b50) {
+      offset += 1
+      continue
+    }
+    const nameLength = bytes.readUInt16LE(offset + 28)
+    const extraLength = bytes.readUInt16LE(offset + 30)
+    const commentLength = bytes.readUInt16LE(offset + 32)
+    const name = bytes.subarray(offset + 46, offset + 46 + nameLength).toString('utf8')
+    if (name === expectedName) return offset
+    offset += 46 + nameLength + extraLength + commentLength
+  }
+  throw new Error(`missing central-directory entry: ${expectedName}`)
+}
+
+function centralDirectoryMode(zipPath, expectedName) {
+  const bytes = fs.readFileSync(zipPath)
+  const offset = centralDirectoryOffset(bytes, expectedName)
+  return (bytes.readUInt32LE(offset + 38) >>> 16) & 0xffff
 }
 
 function main() {
@@ -421,7 +450,29 @@ libc = "0.2"
       env: { ...process.env, TZ: 'UTC' },
       stdio: 'pipe'
     })
-    assert.strictEqual(sha256(leftZip), sha256(rightZip), 'ZIP bytes must ignore source mtimes and modes')
+    assert.strictEqual(
+      sha256(leftZip),
+      sha256(rightZip),
+      'ZIP bytes must ignore source mtimes and permission details within each executable class'
+    )
+    assert.strictEqual(
+      centralDirectoryMode(
+        leftZip,
+        'native/support-crate-admission/darwin-arm64/hxrs-support-crate-admission'
+      ),
+      0o100755,
+      'ZIP entries must retain the normalized executable class for packaged native tools'
+    )
+    const invalidModeZip = Buffer.from(fs.readFileSync(leftZip))
+    const helperOffset = centralDirectoryOffset(
+      invalidModeZip,
+      'native/support-crate-admission/darwin-arm64/hxrs-support-crate-admission'
+    )
+    invalidModeZip.writeUInt32LE((0o100777 << 16) >>> 0, helperOffset + 38)
+    expectThrow(
+      () => verifyApi.centralDirectoryEntries(invalidModeZip),
+      /mode must be normalized to 0644 or 0755/
+    )
 
     const reviewedSource = path.join(temp, 'reviewed-source')
     fs.cpSync(left, reviewedSource, { recursive: true })

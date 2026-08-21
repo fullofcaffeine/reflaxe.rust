@@ -5,19 +5,19 @@
 
 # Rust compiler dynamic bridge points (line-scoped; see docs/dynamic-boundaries.md)
 src/reflaxe/rust/DynamicBoundary.hx:23
-src/reflaxe/rust/RustCompiler.hx:1184
-src/reflaxe/rust/RustCompiler.hx:1887
-src/reflaxe/rust/RustCompiler.hx:2009
-src/reflaxe/rust/RustCompiler.hx:2504
-src/reflaxe/rust/RustCompiler.hx:2800
-src/reflaxe/rust/RustCompiler.hx:2801
-src/reflaxe/rust/RustCompiler.hx:2808
-src/reflaxe/rust/RustCompiler.hx:2811
-src/reflaxe/rust/RustCompiler.hx:2819
-src/reflaxe/rust/RustCompiler.hx:11324
-src/reflaxe/rust/RustCompiler.hx:14097
-src/reflaxe/rust/RustCompiler.hx:14116
-src/reflaxe/rust/RustCompiler.hx:20423
+src/reflaxe/rust/RustCompiler.hx:1191
+src/reflaxe/rust/RustCompiler.hx:1894
+src/reflaxe/rust/RustCompiler.hx:2016
+src/reflaxe/rust/RustCompiler.hx:2572
+src/reflaxe/rust/RustCompiler.hx:2868
+src/reflaxe/rust/RustCompiler.hx:2869
+src/reflaxe/rust/RustCompiler.hx:2876
+src/reflaxe/rust/RustCompiler.hx:2879
+src/reflaxe/rust/RustCompiler.hx:2887
+src/reflaxe/rust/RustCompiler.hx:11392
+src/reflaxe/rust/RustCompiler.hx:14165
+src/reflaxe/rust/RustCompiler.hx:14184
+src/reflaxe/rust/RustCompiler.hx:20491
 src/reflaxe/rust/RustSourceMap.hx:419
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:77
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:81
@@ -65,7 +65,7 @@ src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:203
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:275
 src/reflaxe/rust/CompilerBootstrap.hx:63
-src/reflaxe/rust/CompilerInit.hx:52
+src/reflaxe/rust/CompilerInit.hx:56
 # The macro-host filesystem API can throw legacy untyped payloads; this boundary converts every failure to Null<String> immediately.
 src/reflaxe/rust/macros/RustTestRootDiscovery.hx:422
 std/rust/_std/haxe/BoundaryTypes.hx:27

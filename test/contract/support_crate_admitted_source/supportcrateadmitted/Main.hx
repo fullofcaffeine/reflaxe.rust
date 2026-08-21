@@ -1,9 +1,17 @@
 package supportcrateadmitted;
 
+import rust.process.CurrentProcess;
+
+#if support_crate_raw_cargo
+@:rustCargo('opaque_support = "=1.0.0"')
+#end
+#if support_crate_structured_collision
+@:rustCargo({name: "sample-support", version: "=1.0.0"})
+#end
 @:rustSupportCrate({
 	name: "sample_support",
 	sourceRoot: "native/sample_support",
-	unsafePolicy: "forbid",
+	unsafePolicy: "audited",
 	targets: ["*"],
 	dependencies: []
 })
@@ -14,6 +22,7 @@ extern class SampleSupportApi {
 
 final class Main {
 	static function main():Void {
-		SampleSupportApi.answer();
+		if (SampleSupportApi.answer() != 42)
+			CurrentProcess.exit(1);
 	}
 }

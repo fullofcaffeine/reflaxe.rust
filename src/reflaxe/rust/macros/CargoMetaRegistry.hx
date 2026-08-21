@@ -123,6 +123,32 @@ class CargoMetaRegistry {
 		return lines.join("\n") + "\n";
 	}
 
+	/**
+		Returns structured dependency keys for project-level collision checks.
+
+		Why / What / How
+		- A local support crate cannot share Cargo identity with an application dependency.
+		- The registry already owns the validated structured names.
+		- This accessor returns a sorted copy and does not expose mutable registry state.
+	**/
+	public static function dependencyNames():Array<String> {
+		var names = [for (name in deps.keys()) name];
+		names.sort(compareStrings);
+		return names;
+	}
+
+	/**
+		Reports whether opaque Cargo text prevents complete collision checks.
+
+		Why / What / How
+		- Raw dependency lines can hide a support-crate name from the structured planner.
+		- Publication must reject that mixed authority before it writes output.
+		- The result exposes only presence and never returns the raw text.
+	**/
+	public static function hasRawDependencyLines():Bool {
+		return rawLines.length > 0;
+	}
+
 	static function scanMeta(meta:haxe.macro.Type.MetaAccess):Void {
 		var entries = meta.get();
 		entries.sort((a, b) -> {

@@ -232,11 +232,13 @@ See [Native facade helper policy](native-facade-policy.md).
 
 ## Can typed Haxe metadata add a contained Rust support crate?
 
-The compiler can admit one validated source bundle on Apple Silicon macOS. It rejects symbolic links, hard links, special files, changed trees, and limit violations.
+The compiler can admit and publish a validated source bundle on Apple Silicon macOS. It rejects links, special files, changed trees, and limit violations.
 
-Publication is not implemented. After successful admission, compilation stops with `HXRS-SUPPORT-CRATE-EMISSION-DISABLED`. No support crate enters the generated Cargo project.
+Successful admission adds the crate below `support-crates/`. The compiler connects it with a relative path dependency in one Cargo workspace.
 
-Linux and Windows stop before source admission. See [Typed Rust support-crate facility](support-crate-facility.md) for the metadata grammar, trust boundaries, limits, and evidence.
+The application keeps `#![forbid(unsafe_code)]`. The support crate gets its selected `forbid` or `audited` unsafe-code policy.
+
+Linux, Windows, and Intel macOS stop before source admission. See [Typed Rust support-crate facility](support-crate-facility.md) for the limits and evidence.
 
 ## Does the Haxe stdlib lower to efficient Rust?
 

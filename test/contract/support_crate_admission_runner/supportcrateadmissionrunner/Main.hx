@@ -14,10 +14,13 @@ final class Main {
 	public static macro function run():Expr {
 		var expected = requiredDefine("support_crate_runner_expected");
 		var executable = requiredDefine("support_crate_runner_executable");
-		if (expected == "HelperValid" || expected == "HelperInvalid") {
+		if (expected == "HelperValid" || expected == "HelperInvalid" || expected == "HelperMaterialized") {
 			var digest = requiredDefine("support_crate_runner_sha256");
-			var valid = @:privateAccess SupportCrateAdmissionRunner.validHelper(new SupportCrateAdmissionHelperLocation("", executable, digest));
-			if (valid != (expected == "HelperValid"))
+			var location = new SupportCrateAdmissionHelperLocation("", executable, digest);
+			var valid = @:privateAccess SupportCrateAdmissionRunner.validHelper(location);
+			var materialized = @:privateAccess SupportCrateAdmissionRunner.withValidatedExecutable(location, path -> path != executable);
+			var actual = valid ? "HelperValid" : (materialized == true ? "HelperMaterialized" : "HelperInvalid");
+			if (actual != expected)
 				Context.fatalError('expected `${expected}`', Context.currentPos());
 			return macro null;
 		}

@@ -13,9 +13,9 @@ the [Extern and lifetime-island cookbook](extern-lifetime-island-cookbook.md) as
 template.
 
 `@:rustExtraSrc` remains in the generated application crate. It cannot contain unsafe code when the
-application forbids unsafe. The planned
-[typed support-crate facility](support-crate-facility.md) reserves `@:rustSupportCrate` for a
-separate, content-bound crate. The compiler rejects that metadata until the complete facility lands.
+application forbids unsafe. The
+[typed support-crate facility](support-crate-facility.md) uses `@:rustSupportCrate` for a separate,
+content-bound crate on supported hosts.
 
 Compiler-generated native wrappers are not a shipped user feature yet. The M94
 [native wrapper facility spike](native-wrapper-facility-spike.md) reserves `@:rustNativeWrapper` for

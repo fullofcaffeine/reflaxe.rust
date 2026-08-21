@@ -1,11 +1,12 @@
 # Typed Rust support-crate facility
 
-Status: source admission is implemented for Apple Silicon macOS. The compiler
-reads an exact support-crate bundle, validates it, and stops with
-`HXRS-SUPPORT-CRATE-EMISSION-DISABLED`.
+Status: source admission and Cargo publication are implemented for Apple
+Silicon macOS. The compiler reads, validates, and publishes an exact
+support-crate bundle.
 
-The compiler does not add the admitted crate to generated Cargo output yet.
-Linux and Windows stop before source admission. No pathname fallback is used.
+The installed Haxelib package includes the reviewed Darwin ARM64 admission
+helper. Linux, Windows, and Intel macOS stop before source admission. The
+compiler does not use a pathname fallback.
 
 ## Why this facility exists
 
@@ -133,7 +134,7 @@ The bundle rejects:
 The compiler must inspect file kinds without following links. Resolving a
 symlink and checking the final path is not sufficient.
 
-Typed Haxe metadata owns the Cargo manifest. haxe.rust will render the only
+Typed Haxe metadata owns the Cargo manifest. haxe.rust renders the only
 accepted `Cargo.toml` bytes. The checked-in manifest must match those bytes
 exactly. This mirror keeps normal Cargo development possible without admitting
 arbitrary manifest behavior.
@@ -141,12 +142,12 @@ arbitrary manifest behavior.
 The helper reads every candidate source byte in two complete passes. It compares
 the two trees to detect a change during admission. Only the validated first copy
 crosses the protocol boundary. The compiler validates that copy and stores it in
-one immutable plan. Later output code will use the plan and will not reopen the
-source checkout.
+one immutable plan. The output code uses the plan and does not reopen the source
+checkout.
 
 ## Generated project
 
-The planned output has one application crate and one sibling directory for
+The generated output has one application crate and one sibling directory for
 support crates:
 
 ```text
@@ -164,21 +165,27 @@ out/
             └── page_size.rs
 ```
 
-The application crate will receive `#![forbid(unsafe_code)]` automatically.
-The caller will not need to remember `-D rust_forbid_unsafe`.
+The application crate receives `#![forbid(unsafe_code)]` automatically. The
+caller does not need to specify `-D rust_forbid_unsafe`.
 
-The support crate will receive compiler-owned lint attributes for its selected
+The support crate receives compiler-owned lint attributes for its selected
 policy. An audited crate can contain bounded unsafe code. A forbidden crate
 cannot.
 
-The root Cargo manifest will use a deterministic relative path dependency and
-one workspace lockfile. The compiler will own the complete
-`support-crates/` subtree. It must remove stale compiler-owned files before
-Cargo runs and must not follow links during replacement.
+The root Cargo manifest uses a deterministic relative path dependency. The
+application and support crates are members of one workspace with one lockfile.
 
-`support-crates/plan.json` will record relative paths, file sizes, SHA-256
-hashes, content identity, target, and owning Haxe metadata. It will never
-contain a machine-local checkout path.
+Reflaxe owns all generated support files in its normal generated-file list. A
+later successful compile removes stale files that the earlier compile owned.
+Semantic rejection happens before this writer changes public output.
+
+This transaction covers compiler decisions. It does not claim an atomic
+filesystem replacement during an I/O error or against a hostile output writer.
+Treat the generated output directory as compiler-owned.
+
+`support-crates/plan.json` records relative paths, source and emitted sizes,
+SHA-256 hashes, content identity, targets, and owning Haxe metadata. It never
+contains a machine-local checkout path.
 
 Copied Rust source does not receive a false Haxe source map. The plan provides
 source correlation from a Rust diagnostic to the owning Haxe declaration.
@@ -186,7 +193,7 @@ source correlation from a Rust diagnostic to the owning Haxe declaration.
 ## Cargo compatibility rule
 
 Opaque Cargo input cannot coexist with a compiler-owned support crate. When a
-support crate is present, the compiler will reject:
+support crate is present, the compiler rejects:
 
 - `rust_cargo_toml`.
 - `rust_cargo_deps`.
@@ -197,7 +204,7 @@ Structured `@:rustCargo({...})` remains possible after exact dependency-name
 collision checks. Compilations without support crates keep their current Cargo
 behavior.
 
-The resolved dependency check will inspect only packages reachable from the
+The future resolved dependency check will inspect only packages reachable from the
 support crate. Custom-build targets, procedural macros, and native-link
 packages fail unless a separate reviewed capability record admits the exact
 package and version.
@@ -231,7 +238,7 @@ containment or the semantic soundness of the support implementation.
 
 ## Delivery stages
 
-The feature has finite delivery stages. Stages 1, 2A, and 2B are implemented:
+The feature has finite delivery stages. Stages 1 through 4 are implemented:
 
 1. Reserve and document the public metadata. Reject every typed declaration or
    field use. Haxe discards ordinary expression metadata that has no typed
@@ -240,10 +247,10 @@ The feature has finite delivery stages. Stages 1, 2A, and 2B are implemented:
 2. **Stage 2A:** Parse the exact declaration into an immutable request plan.
    Do not read the filesystem. Stop with the source-admission diagnostic.
 3. **Stage 2B:** Admit exact source bytes with one package-owned native helper.
-   Stop with an emission-disabled diagnostic.
-4. Add exact artifact and Cargo emission behind the admitted source plan.
+4. Publish exact plan bytes into one generated Cargo workspace.
 5. Add target, dependency, unsafe, tool, and compiler-server proof.
-6. Add installed-package proof, package governance, and one generic tracer.
+6. Complete package governance and the host package matrix. The Darwin ARM64
+   packed-install tracer is implemented.
 7. Release haxe.rust before a downstream product adopts the facility.
 
 ### What Stage 2A does
@@ -276,14 +283,15 @@ For example, this declaration has valid syntax:
 extern class PageSize {}
 ```
 
-The compiler then reports:
+On a host without a reviewed admission helper, the compiler then reports:
 
 ```text
 [HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE]
 ```
 
-This result means that the declaration is valid. It does not mean that the
-source directory exists or contains reviewed bytes.
+This result means that the declaration is valid, but the current host cannot
+admit its source. On Apple Silicon macOS, the compiler continues through source
+admission and publication.
 
 ### What Stage 2B does
 
@@ -310,9 +318,13 @@ A small safe-Rust facade calls the operating-system directory APIs. The facade
 contains no `unsafe` block. It does not contain product rules or manifest
 policy.
 
-The compiler starts the packaged helper directly. It does not use a
-shell, `PATH`, a download, or a consumer-side build. The compiler checks the
-helper size, execute mode, and SHA-256 digest before it starts the process.
+The compiler does not use a shell, `PATH`, a download, or a consumer-side
+build. It checks the helper type, link count, size, mode, and SHA-256 digest.
+
+Haxelib 4.1 installs ZIP files with mode `0644`. For that exact mode, the
+compiler copies the validated bytes into a private temporary directory. It
+creates the copy with owner-only executable mode, syncs it, and validates it
+again. The compiler removes the copy after the helper exits.
 
 This is a verify-then-execute boundary on macOS. It does not prove that the
 executed inode is the same inode that was hashed. The installed haxe.rust package
@@ -383,9 +395,9 @@ directory and reads only the checked-in vendor tree while offline. The evidence
 records these inputs. The published dependency graph contains only packages
 reachable for Darwin ARM64.
 
-The Haxelib release ZIP does not include the helper yet. Release packaging
-remains disabled until a packed-install test proves the same binary, executable
-mode, provenance, dependency inventory, and notices outside the repository.
+The Haxelib release ZIP includes the helper, its provenance, the dependency
+inventory, and the notices. The ZIP records executable mode. The package smoke
+test also covers the `0644` mode from Haxelib installation.
 
 The metadata becomes `metadata-qualified` only after stage 5. Stable status
 requires one released downstream consumer and a second distinct support-crate
@@ -419,8 +431,8 @@ boundary:
 - an ambient support path compiles but is absent from generated ownership and
   package output.
 
-The focused fixtures prove the declaration grammar and request lifetime. They
-also prove that admitted source creates no Cargo or Rust output in Stage 2B.
+The focused fixtures prove the declaration grammar, request lifetime, and
+immutable publication boundary.
 
 The macOS fixtures prove these boundaries:
 
@@ -435,25 +447,26 @@ The macOS fixtures prove these boundaries:
 - clean exit, stderr, nonzero exit, signal, partial output, inherited-pipe,
   exception-cleanup, and timeout behavior.
 - no machine path in the public diagnostic.
-- no generated Cargo or Rust output after successful source admission.
+- exact generated source and plan hashes after successful source admission.
+- one generated Cargo workspace that passes offline Cargo and strict Clippy checks.
+- one typed call from generated application code into an audited support crate.
 
-The warm compiler-server fixture uses this sequence:
+The publication warm compiler-server fixture uses this sequence:
 
 ```text
-safe -> valid but unavailable -> safe -> valid but unavailable
+support -> rejected -> safe -> support
 ```
 
-The two safe compiles produce byte-identical `src/main.rs`. Each rejected
-request leaves the complete accepted output tree unchanged. Invalid field, inline-record-field,
+The rejected request leaves the accepted output unchanged. The safe request
+removes stale support files. The repeated support request produces the same
+generated bytes. Invalid field, inline-record-field,
 type-parameter (including local generic functions and overloads), local record,
 function-argument,
-typedef-field, and abstract-field placements remain rejected. The packaged
-compiler reaches the same stable source-admission diagnostic and creates no
-Rust output.
+typedef-field, and abstract-field placements remain rejected.
 
 A second warm-server fixture performs admitted requests from two different
 caller directories. It also places a fake helper under a caller classpath. All
-three requests reach the same Stage 3 stop, and the fake helper never runs.
+three requests use the package-owned helper, and the fake helper never runs.
 This proves that request working directories and classpaths do not replace the
 package helper anchor.
 
