@@ -382,6 +382,7 @@
       "publicContract": "generated-private",
       "protectedContract": [
         "@:rustTest metadata forms, validation, serial default, and native cargo test behavior are public",
+        "test builds discover unreferenced @:rustTest methods below the main source root without retaining them in ordinary builds or requiring an application link call",
         "the generated __hx_tests wrapper name and internal layout are private"
       ],
       "evidenceFiles": [

@@ -19,7 +19,7 @@ impl WindowImpl {
         {
             let values: hxrt::array::Array<T> = this1.slice(position, end);
             let this1_2: hxrt::array::Array<T> = values;
-            return this1_2;
+            this1_2
         }
     }
 
@@ -44,7 +44,7 @@ impl WindowImpl {
                 __hx_array_output
             };
             let this1_2: hxrt::array::Array<T> = values;
-            return this1_2;
+            this1_2
         }
     }
 
@@ -71,7 +71,7 @@ impl WindowImpl {
                 __hx_array_output
             };
             let this1_2: hxrt::array::Array<T> = values;
-            return this1_2;
+            this1_2
         }
     }
 

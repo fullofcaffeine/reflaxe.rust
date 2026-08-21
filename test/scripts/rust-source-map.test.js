@@ -168,6 +168,20 @@ function main() {
       'preserve_whole_option', 'preserve_whole_option_after_effect')
     assert.doesNotMatch(basicAliasSection, /match value\.clone\(\)/,
       'source provenance must not make a direct generic Option switch require T: Clone')
+    assert.doesNotMatch(basicAliasSection, /return\s+match/,
+      'a final compiler-owned switch block must lower to a Rust tail expression')
+    const promotedMatchNeedle = 'match value'
+    const promotedMatchStart = Buffer.from(rustSource.slice(0,
+      rustSource.indexOf(basicAliasSection) + basicAliasSection.indexOf(promotedMatchNeedle))).length
+    const promotedSourceStart = Buffer.from(sourceText.slice(0,
+      sourceText.indexOf('switch value', sourceText.indexOf('preserveWholeOption')))).length
+    assert(mappedFile.mappings.some(mapping =>
+      mapping.origin.kind === 'haxe-source' &&
+      mapping.generated.startByte <= promotedMatchStart &&
+      mapping.generated.endByte > promotedMatchStart &&
+      mapping.origin.source.startByte <= promotedSourceStart &&
+      mapping.origin.source.endByte > promotedSourceStart
+    ), 'promoting a final switch block to a Rust tail lost its Haxe switch position')
     const effectSection = functionSection(rustSource,
       'preserve_whole_option_after_effect', 'preserve_whole_int_after_payload_use')
     assert.match(effectSection, /mark_alias_effect\(\);[\s\S]*__hx_match_value/,

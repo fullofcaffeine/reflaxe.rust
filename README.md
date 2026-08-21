@@ -182,6 +182,10 @@ cargo hx test
 ```
 
 That path exercises the same project-local workflow users should keep in application repos.
+`cargo hx test` discovers methods marked with `@:rustTest` below the main class source root. The app
+does not need a fake call to keep its test class reachable. Ordinary builds do not retain these
+unreferenced test modules. See
+[Haxe-authored Rust tests](docs/haxe-rust-tests.md).
 
 ## Fast Dev Loop (Watcher)
 

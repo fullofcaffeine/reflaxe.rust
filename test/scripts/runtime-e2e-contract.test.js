@@ -25,12 +25,12 @@ const threadLifecycleFixture = path.join(root, 'test', 'runtime_e2e', 'thread_ev
 const semanticDiffRunner = path.join(root, 'test', 'run-semantic-diff.py')
 const pythonToolCommands = path.join(root, 'scripts', 'ci', 'python_tool_commands.py')
 const windowsSmokePath = path.join(root, 'scripts', 'ci', 'windows-smoke.sh')
-const portableSysRunnerSha256 = 'c63e047ef41d91f92a00f6866791f4f29db4798aaee36d2c2f5c973058397804'
+const portableSysRunnerSha256 = '0986934998a514ba1e30d53edc2c58884cbfcd0ba5ffaea7d13610301b55465c'
 const portableSysFixtureSha256 = 'b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e'
 const portableSysRuntimeSha256 = '5968cc5516e315a35c738c3dda2dd065926dfc0758b9802a5c6107223ed53150'
 const portableSysAdapterSha256 = '5e473605bc315be6d9af3273e327486c6bc61a4901fee8798d3fe12be106cd90'
 const portableSysReviewedLockSha256 = 'fb1b6ae633a16dd3ca8953514c1f331ad7818184974f2f01dd78cc21c2a781d0'
-const portableSysGeneratedEnvelopeSha256 = 'd8449c87d33970da6cde8a19f26b21123feb40d29e2f165dd9164659cd3e7526'
+const portableSysGeneratedEnvelopeSha256 = '2ab6e98bd0369815a0a9cd15a67e6f0c0a4ef2beaafe639768dcec6d382480a2'
 
 const requireMatch = (text, pattern, message) => {
   assert(pattern.test(text), message)
@@ -544,6 +544,18 @@ const main = () => {
     'thread lifecycle evidence must directly invoke the public EventLoop.loop operation'
   )
   const semanticDiffContract = fs.readFileSync(semanticDiffRunner, 'utf8')
+  requireMatch(
+    semanticDiffContract,
+    /from python_tool_commands import project_haxe_command/,
+    'semantic diff evidence must reuse the cross-platform repository Haxe command authority'
+  )
+  for (const builder of ['build_interp_cmd', 'build_rust_cmd']) {
+    requireMatch(
+      pythonFunctionSource(semanticDiffContract, builder, `semantic diff evidence must own ${builder}`),
+      /project_haxe_command\(ROOT,/,
+      `${builder} must execute the selected repository Haxe toolchain`
+    )
+  }
   requireMatch(
     semanticDiffContract,
     /sys_getenv_null[\s\S]*unset_env/,

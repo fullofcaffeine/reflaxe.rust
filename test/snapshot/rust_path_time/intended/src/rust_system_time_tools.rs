@@ -10,7 +10,7 @@ impl SystemTimeTools {
         {
             let _g: Result<std::time::Duration, std::time::SystemTimeError> =
                 t.duration_since(std::time::SystemTime::UNIX_EPOCH);
-            return match _g {
+            match _g {
                 Result::Ok(__p) => {
                     let _g_2: std::time::Duration = __p;
                     {
@@ -22,7 +22,7 @@ impl SystemTimeTools {
                     let _ = __p;
                     crate::duration_tools::DurationTools::fromMillis(0)
                 }
-            };
+            }
         }
     }
 
@@ -67,7 +67,7 @@ impl SystemTimeTools {
                     }
                 }
             };
-            return crate::duration_tools::DurationTools::asMillis(duration);
+            crate::duration_tools::DurationTools::asMillis(duration)
         }
     }
 }

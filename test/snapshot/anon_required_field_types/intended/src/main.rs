@@ -160,7 +160,7 @@ fn string_field(
     {
         let _g: crate::haxe_json_value::Value =
             optional_field(object.clone(), hxrt::string::HxString::from(name.clone()));
-        return hxrt::string::HxString::from(match _g {
+        hxrt::string::HxString::from(match _g {
             crate::haxe_json_value::Value::JNull => hxrt::string::HxString::from(fallback),
             crate::haxe_json_value::Value::JString(__p) => {
                 let _g_2: hxrt::string::HxString = hxrt::string::HxString::from(__p);
@@ -172,7 +172,7 @@ fn string_field(
             _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                 format!("{}{}", "expected string field: ", &name),
             ))),
-        });
+        })
     }
 }
 
@@ -184,7 +184,7 @@ fn bool_field(
     {
         let _g: crate::haxe_json_value::Value =
             optional_field(object.clone(), hxrt::string::HxString::from(name.clone()));
-        return match _g {
+        match _g {
             crate::haxe_json_value::Value::JNull => fallback,
             crate::haxe_json_value::Value::JBool(__p) => {
                 let _g_2: bool = __p;
@@ -196,7 +196,7 @@ fn bool_field(
             _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                 format!("{}{}", "expected bool field: ", &name),
             ))),
-        };
+        }
     }
 }
 
@@ -208,7 +208,7 @@ fn int_field(
     {
         let _g: crate::haxe_json_value::Value =
             optional_field(object.clone(), hxrt::string::HxString::from(name.clone()));
-        return match _g {
+        match _g {
             crate::haxe_json_value::Value::JNull => fallback,
             crate::haxe_json_value::Value::JNumber(__p) => {
                 let _g_2: f64 = __p;
@@ -220,7 +220,7 @@ fn int_field(
             _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                 format!("{}{}", "expected int field: ", &name),
             ))),
-        };
+        }
     }
 }
 
@@ -232,7 +232,7 @@ fn mode_field(
     {
         let _g: crate::haxe_json_value::Value =
             optional_field(object.clone(), hxrt::string::HxString::from(name.clone()));
-        return hxrt::string::HxString::from(match _g {
+        hxrt::string::HxString::from(match _g {
             crate::haxe_json_value::Value::JNull => hxrt::string::HxString::from(fallback),
             crate::haxe_json_value::Value::JString(__p) => {
                 let _g_2: hxrt::string::HxString = hxrt::string::HxString::from(__p);
@@ -244,7 +244,7 @@ fn mode_field(
             _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                 format!("{}{}", "expected mode field: ", &name),
             ))),
-        });
+        })
     }
 }
 

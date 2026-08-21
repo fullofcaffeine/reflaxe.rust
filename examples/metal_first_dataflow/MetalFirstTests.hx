@@ -4,8 +4,6 @@ import rust.test.Assert;
 	Haxe-authored Rust tests for `examples/metal_first_dataflow`.
 **/
 class MetalFirstTests {
-	public static function __link():Void {}
-
 	@:rustTest
 	public static function validPathUsesMetalFlow():Void {
 		var joined = Harness.runValid().join("|");

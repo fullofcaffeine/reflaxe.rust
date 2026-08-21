@@ -2441,6 +2441,16 @@ run_current_process_binary_io_case() {
 		sed "s|$root_dir|.|g" "$main_rs"
 		exit 1
 	fi
+	if ! match_regex 'fn pop_was_none' "$main_rs" || match_regex 'return match _g' "$main_rs"; then
+		echo "[metal-policy] error: a final native Option switch remained an explicit Rust return for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
+	if ! match_regex 'fn unlinked_rust_tests_retained_without_link' "$main_rs"; then
+		echo "[metal-policy] error: an unreferenced rustTest method was not retained as an explicit test root for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
 	if match_regex 'return vec!\[67, 83, 84, 82' "$main_rs"; then
 		echo "[metal-policy] error: the final greeting value remained an explicit Rust return for ${failure_label}."
 		sed "s|$root_dir|.|g" "$main_rs"

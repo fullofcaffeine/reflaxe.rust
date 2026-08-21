@@ -110,6 +110,18 @@ The project tracks this with snapshot tests, generated output review, `rustfmt`,
 performance/HXRT overhead benchmarks, profile contract reports, and a metal idiom count guard that
 tracks selected clone/borrow/runtime-reference counters for curated output-shape fixtures.
 
+## Do Haxe-authored Rust tests need a link call from the application?
+
+No. `cargo hx test` discovers `public static` methods marked with `@:rustTest` below the main class
+source root. Normal application code does not need to reference the test class. The compiler uses
+source text only to find candidate modules. Haxe's active conditional branches and typed metadata
+decide which methods become native Rust test wrappers. Comments, strings, and inactive target
+branches that contain `@:rustTest` do not load a dormant module. Ordinary builds do not retain these
+unreferenced test modules.
+
+See [Haxe-authored Rust tests](haxe-rust-tests.md) for the accepted signatures, metadata forms, and
+generated wrapper behavior.
+
 ## Can a Rust compiler error point back to my Haxe code?
 
 The compiler now emits `rust-source-map.json` with every generated crate. It records exact,

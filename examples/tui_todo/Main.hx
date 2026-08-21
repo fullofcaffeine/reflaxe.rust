@@ -19,10 +19,6 @@ class Main {
 
 		var app = new App(store);
 
-		// Always link the deterministic harness module so `cargo test` works for both
-		// default and CI compile variants.
-		Harness.__link();
-		TuiTests.__link();
 		#if tui_headless
 		Tui.setHeadless(true);
 		#else

@@ -14,10 +14,10 @@ src/reflaxe/rust/RustCompiler.hx:2801
 src/reflaxe/rust/RustCompiler.hx:2808
 src/reflaxe/rust/RustCompiler.hx:2811
 src/reflaxe/rust/RustCompiler.hx:2819
-src/reflaxe/rust/RustCompiler.hx:11280
-src/reflaxe/rust/RustCompiler.hx:14053
-src/reflaxe/rust/RustCompiler.hx:14072
-src/reflaxe/rust/RustCompiler.hx:20379
+src/reflaxe/rust/RustCompiler.hx:11324
+src/reflaxe/rust/RustCompiler.hx:14097
+src/reflaxe/rust/RustCompiler.hx:14116
+src/reflaxe/rust/RustCompiler.hx:20423
 src/reflaxe/rust/RustSourceMap.hx:419
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:77
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:81
@@ -65,7 +65,9 @@ src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:203
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:275
 src/reflaxe/rust/CompilerBootstrap.hx:63
-src/reflaxe/rust/CompilerInit.hx:51
+src/reflaxe/rust/CompilerInit.hx:52
+# The macro-host filesystem API can throw legacy untyped payloads; this boundary converts every failure to Null<String> immediately.
+src/reflaxe/rust/macros/RustTestRootDiscovery.hx:422
 std/rust/_std/haxe/BoundaryTypes.hx:27
 std/rust/_std/haxe/BoundaryTypes.hx:29
 std/rust/_std/haxe/BoundaryTypes.hx:31

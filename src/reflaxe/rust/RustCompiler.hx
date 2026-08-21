@@ -8843,11 +8843,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		if (promoteFinalReturn && allowTail && out.tail == null && out.stmts.length > 0) {
 			var finalStatement = out.stmts[out.stmts.length - 1];
-			switch (RustOriginTools.withoutStatementOrigin(finalStatement)) {
-				case RReturn(value) if (value != null && !rustExprContainsBorrowGuardCall(value)):
-					out.stmts.pop();
-					out.tail = RustOriginTools.transferStatementOriginsToExpression(finalStatement, value);
-				case _:
+			var promotedTail = finalReturnTailExpression(finalStatement);
+			if (promotedTail != null) {
+				out.stmts.pop();
+				out.tail = promotedTail;
 			}
 		}
 
@@ -8871,6 +8870,51 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		return out;
+	}
+
+	/**
+		Extracts a safe Rust tail from the final statement at a declared function boundary.
+
+		Why
+		- Haxe lowers `return switch nativeValue()` through a compiler-owned block that first saves the
+		  scrutinee and then returns a structural Rust `match`.
+		- Looking only for a top-level `RReturn` misses that shape and leaves a Clippy `needless_return`
+		  even though the block is the function's last action.
+
+		What
+		- Promotes either one direct value return or a direct value return at the end of one or more final
+		  structural blocks.
+		- Keeps Void returns, early branch returns, and values containing a direct HxRef borrow guard as
+		  explicit returns.
+
+		How
+		- A nested block retains all earlier statements and moves only its last eligible return value to
+		  that block's tail. The complete nested expression and statement origin chains are preserved.
+		- Named temporaries remain inside the nested block, so they still drop before locals in the outer
+		  function scope. This narrows lifetime risk instead of extending a temporary across the function.
+	**/
+	function finalReturnTailExpression(statement:RustStmt):Null<RustExpr> {
+		return switch (RustOriginTools.withoutStatementOrigin(statement)) {
+			case RReturn(value) if (value != null && !rustExprContainsBorrowGuardCall(value)):
+				RustOriginTools.transferStatementOriginsToExpression(statement, value);
+			case RExpr(expression, false):
+				var expressionCore = RustOriginTools.withoutExpressionOrigin(expression);
+				switch (expressionCore) {
+					case EBlock(block) if (block.tail == null && block.stmts.length > 0):
+						var nestedTail = finalReturnTailExpression(block.stmts[block.stmts.length - 1]);
+						if (nestedTail == null) {
+							null;
+						} else {
+							var nestedStatements = block.stmts.copy();
+							nestedStatements.pop();
+							var rebuilt = RustOriginTools.replaceExpressionPreservingOrigins(expression,
+								EBlock({stmts: nestedStatements, tail: nestedTail}));
+							RustOriginTools.transferStatementOriginsToExpression(statement, rebuilt);
+						}
+					case _: null;
+				};
+			case _: null;
+		};
 	}
 
 	/**

@@ -8175,6 +8175,42 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.HaxeSourceSpelling",
+      "source": "src/reflaxe/rust/analyze/HaxeSourceSpelling.hx",
+      "kind": "class",
+      "signature": "class HaxeSourceSpelling",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:containsMetadata",
+          "kind": "function",
+          "name": "containsMetadata",
+          "signature": "public static function containsMetadata (source : String, metadataName : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:maskCommentsAndLiterals",
+          "kind": "function",
+          "name": "maskCommentsAndLiterals",
+          "signature": "public static function maskCommentsAndLiterals (source : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.HxrtFeatureAnalyzer",
       "source": "src/reflaxe/rust/analyze/HxrtFeatureAnalyzer.hx",
       "kind": "class",
@@ -23052,6 +23088,31 @@
           "kind": "function",
           "name": "__rust__",
           "signature": "public static macro function __rust__ (code : String, args : Array < Expr >) : Expr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.macros.RustTestRootDiscovery",
+      "source": "src/reflaxe/rust/macros/RustTestRootDiscovery.hx",
+      "kind": "class",
+      "signature": "class RustTestRootDiscovery",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:init",
+          "kind": "function",
+          "name": "init",
+          "signature": "public static function init () : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -40791,6 +40852,15 @@
       "contract": "build-qualified",
       "valueGrammar": "Cargo target triple",
       "default": "host target",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "rust_test_build",
+      "contract": "build-controls",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"
       ]

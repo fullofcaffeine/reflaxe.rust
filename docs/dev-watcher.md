@@ -52,6 +52,8 @@ cargo hx dev
 Mode guardrail:
 
 - `run`/`test` modes force compile to codegen-only (`-D rust_no_build`) to avoid double cargo invocations when an `.hxml` default already sets `rust_cargo_subcommand=run`.
+- `test` mode also supplies `-D rust_test_build`, which discovers unreferenced `@:rustTest` methods.
+  Run and build modes leave test-only modules subject to ordinary dead-code elimination.
 - `build` mode forces `rust_cargo_subcommand=build` so it never accidentally runs/tests during compile.
 
 ## Common commands

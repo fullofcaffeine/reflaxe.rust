@@ -9,6 +9,7 @@ import reflaxe.preprocessors.ExpressionPreprocessor;
 import reflaxe.preprocessors.ExpressionPreprocessor.*;
 import reflaxe.rust.macros.AsyncSyntaxMacro;
 import reflaxe.rust.macros.BoundaryEnforcer;
+import reflaxe.rust.macros.RustTestRootDiscovery;
 import reflaxe.rust.macros.StrictModeEnforcer;
 import reflaxe.rust.ProfileResolver;
 import reflaxe.rust.RustProfile;
@@ -69,6 +70,7 @@ class CompilerInit {
 
 		// Repository policy: keep examples/snapshots "pure" (no __rust__ escape hatches).
 		BoundaryEnforcer.init();
+		RustTestRootDiscovery.init();
 
 		// Metal policy: enable strict app-boundary mode by default so raw `__rust__` does not leak
 		// into project sources. Framework-provided typed facades remain available.

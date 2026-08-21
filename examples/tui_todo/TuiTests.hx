@@ -8,8 +8,6 @@ import rust.test.Assert;
 	  Rust `cargo test` via `@:rustTest`.
 **/
 class TuiTests {
-	public static function __link():Void {}
-
 	@:rustTest
 	public static function scenarioTasksRenders():Void {
 		Assert.isTrue(Harness.scenarioTasksMatchesGolden(), "tasks frame should match golden");

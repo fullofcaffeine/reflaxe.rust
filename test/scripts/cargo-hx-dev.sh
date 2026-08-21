@@ -78,7 +78,7 @@ assert_contains "$cargo_log" "$app_dir/out|run -q"
 : > "$haxe_log"
 : > "$cargo_log"
 run_driver dev --mode test --once --no-haxe-server >/dev/null
-assert_contains "$haxe_log" "$app_dir|compile.hxml -D rust_no_build"
+assert_contains "$haxe_log" "$app_dir|compile.hxml -D rust_no_build -D rust_test_build"
 assert_contains "$cargo_log" "$app_dir/out|test -q"
 
 : > "$haxe_log"
@@ -90,7 +90,7 @@ assert_contains "$haxe_log" "-D rust_cargo_subcommand=build"
 : > "$haxe_log"
 : > "$cargo_log"
 run_driver test >/dev/null
-assert_contains "$haxe_log" "$app_dir|compile.hxml -D rust_no_build"
+assert_contains "$haxe_log" "$app_dir|compile.hxml -D rust_no_build -D rust_test_build"
 assert_contains "$cargo_log" "$app_dir/out|test -q"
 
 if run_driver dev --release --once --no-haxe-server >/dev/null 2>&1; then

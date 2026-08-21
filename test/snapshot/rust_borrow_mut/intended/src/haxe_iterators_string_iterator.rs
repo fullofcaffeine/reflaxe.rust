@@ -43,7 +43,7 @@ impl StringIterator {
                 self_.borrow_mut().offset = __tmp + 1;
                 __tmp
             };
-            return crate::string_tools::StringTools::fast_code_at(s, index);
+            crate::string_tools::StringTools::fast_code_at(s, index)
         }
     }
 }

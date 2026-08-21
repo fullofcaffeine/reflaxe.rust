@@ -18,8 +18,6 @@ import rust.test.Assert;
 	- Metadata object form (`@:rustTest({ name, serial })`) is demonstrated below.
 **/
 class StoryboardTests {
-	public static function __link():Void {}
-
 	/**
 		Reference `@:rustTest` contract example.
 

@@ -70,6 +70,13 @@ fn borrowed_field(holder: crate::HxRef<crate::holder::Holder>) -> i32 {
     }
 }
 
+fn nested_borrowed_record(record: crate::HxRef<hxrt::anon::Anon>) -> i32 {
+    {
+        let offset: i32 = 1;
+        return record.borrow().get::<i32>("value") + offset;
+    }
+}
+
 fn fail() {
     crate::current_process_tools::CurrentProcess::exit(1);
 }
@@ -85,6 +92,17 @@ fn main() {
         fail();
     }
     if borrowed_field(crate::holder::Holder::new(7)) != 7 {
+        fail();
+    }
+    if nested_borrowed_record({
+        let __o = crate::HxRef::new(hxrt::anon::Anon::new());
+        {
+            let mut __b = __o.borrow_mut();
+            __b.set_dyn("value", hxrt::dynamic::from(7));
+        };
+        __o
+    }) != 8
+    {
         fail();
     }
     void_return(1);

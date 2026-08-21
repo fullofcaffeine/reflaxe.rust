@@ -33,15 +33,10 @@ private class SandboxContext {
 	- Keep this file pure Haxe (no `__rust__`): all native logic lives behind `std/` APIs.
 	- Rust tests call into the compiled output at `crate::harness::Harness::*`.
 **/
-@:keep
 class Harness {
 	static inline final W = 80;
 	static inline final H = 24;
 	static var sandboxCounter = 0;
-
-	// Linker anchor: referenced from `Main` in CI builds so this module is emitted even though
-	// Rust tests call into it directly (outside of Haxe's DCE reachability).
-	public static function __link():Void {}
 
 	static function seeded():App {
 		var s = new Store();

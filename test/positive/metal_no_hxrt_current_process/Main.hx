@@ -1,4 +1,5 @@
 import rust.Result;
+import rust.Option;
 import rust.Vec;
 import rust.process.CurrentProcess;
 import rust.process.CurrentProcessError;
@@ -42,6 +43,9 @@ class Main {
 	}
 
 	static function verifyClosedErrors():Void {
+		if (!popWasNone(Vec.of([])) || popWasNone(Vec.of([0])))
+			CurrentProcess.exit(EXIT_INTERNAL);
+
 		final invalidByte = Vec.of([-1]);
 		switch CurrentProcess.writeStdout(invalidByte) {
 			case Ok(_): CurrentProcess.exit(EXIT_INTERNAL);
@@ -52,6 +56,13 @@ class Main {
 			case Ok(_): CurrentProcess.exit(EXIT_INTERNAL);
 			case Err(error): requireInvalidInput(error);
 		}
+	}
+
+	static function popWasNone(values:Vec<Int>):Bool {
+		return switch values.pop() {
+			case None: true;
+			case Some(_): false;
+		};
 	}
 
 	static function requireInvalidInput(error:CurrentProcessError):Void {

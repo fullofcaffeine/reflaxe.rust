@@ -21,6 +21,9 @@ except ImportError:
     fcntl = None
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+from python_tool_commands import project_haxe_command
+
 SEMANTIC_CORE_ROOT = ROOT / "test" / "semantic_diff"
 SEMANTIC_LANES_ROOT = ROOT / "test" / "semantic_diff_lanes"
 CACHE_ROOT = ROOT / "test" / ".cache"
@@ -254,8 +257,7 @@ def command_output(proc: subprocess.CompletedProcess[str]) -> str:
 
 
 def build_interp_cmd(case: SemanticCase) -> list[str]:
-    return [
-        "haxe",
+    return project_haxe_command(ROOT, [
         "-cp",
         str(case.case_path),
         "-cp",
@@ -267,7 +269,7 @@ def build_interp_cmd(case: SemanticCase) -> list[str]:
         "-main",
         "Main",
         "--interp",
-    ]
+    ])
 
 
 def read_case_rust_defines(case: SemanticCase) -> list[str]:
@@ -286,8 +288,7 @@ def read_case_rust_defines(case: SemanticCase) -> list[str]:
 
 def build_rust_cmd(case: SemanticCase) -> list[str]:
     out_dir = case.case_path / "out"
-    cmd = [
-        "haxe",
+    cmd = project_haxe_command(ROOT, [
         "-cp",
         str(case.case_path),
         "-lib",
@@ -308,7 +309,7 @@ def build_rust_cmd(case: SemanticCase) -> list[str]:
         "no_traces",
         "-main",
         "Main",
-    ]
+    ])
     for define in read_case_rust_defines(case):
         cmd.extend(["-D", define])
     return cmd

@@ -137,7 +137,7 @@ fn describe_optional_field(
     {
         let _g: Option<crate::haxe_json_value::Value> =
             read_optional_field(fields.clone(), hxrt::string::HxString::from(name));
-        return hxrt::string::HxString::from(if _g.is_none() {
+        hxrt::string::HxString::from(if _g.is_none() {
             hxrt::string::HxString::from("missing")
         } else {
             hxrt::string::HxString::from(match _g.clone() {
@@ -171,7 +171,7 @@ fn describe_optional_field(
                 }
                 _ => hxrt::string::HxString::from("other"),
             })
-        });
+        })
     }
 }
 

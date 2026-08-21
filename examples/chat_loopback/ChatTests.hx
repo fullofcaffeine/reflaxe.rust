@@ -9,8 +9,6 @@ import rust.test.Assert;
 	- Keeps the flagship app covered at both protocol and TUI layers.
 **/
 class ChatTests {
-	public static function __link():Void {}
-
 	@:rustTest
 	public static function transcriptShapeAndProfileMarker():Void {
 		Assert.isTrue(Harness.transcriptHasExpectedShape(), "transcript shape mismatch");

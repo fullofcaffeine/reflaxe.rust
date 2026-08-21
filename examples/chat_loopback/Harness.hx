@@ -28,15 +28,13 @@ import sys.thread.Thread;
  * - Exposes parser/codec assertions and profile label helpers.
  *
  * How
- * - `Main` always calls `Harness.__link()` so this module is reachable in all compile variants.
+ * - The discovered `@:rustTest` methods retain the exact harness calls used by native tests.
  */
 class Harness {
 	static inline final W = 108;
 	static inline final H = 32;
 	static inline final REMOTE_POLL_WAIT_SECONDS:Float = 0.30;
 	static inline final SERVER_BOOT_WAIT_SECONDS:Float = 0.12;
-
-	public static function __link():Void {}
 
 	public static function profileName():String {
 		return RuntimeFactory.create().profileName();

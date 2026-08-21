@@ -3,12 +3,17 @@ import rust.Vec;
 import rust.process.CurrentProcess;
 
 #if tail_borrow_case
+typedef BorrowedRecord = {
+	final value:Int;
+}
+
 class Holder {
 	public var value:Int;
 
 	public function new(value:Int) {
 		this.value = value;
 	}
+
 }
 #end
 
@@ -42,6 +47,13 @@ class Main {
 	static function borrowedField(holder:Holder):Int {
 		return holder.value;
 	}
+
+	static function nestedBorrowedRecord(record:BorrowedRecord):Int {
+		return {
+			final offset = 1;
+			record.value + offset;
+		};
+	}
 #end
 
 	static function fail():Void {
@@ -57,6 +69,8 @@ class Main {
 			fail();
 #if tail_borrow_case
 		if (borrowedField(new Holder(7)) != 7)
+			fail();
+		if (nestedBorrowedRecord({value: 7}) != 8)
 			fail();
 #end
 		voidReturn(1);

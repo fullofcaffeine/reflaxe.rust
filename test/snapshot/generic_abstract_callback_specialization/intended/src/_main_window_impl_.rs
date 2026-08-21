@@ -29,7 +29,7 @@ impl WindowImpl {
                 __hx_array_output
             };
             let this1_2: hxrt::array::Array<T> = values;
-            return this1_2;
+            this1_2
         }
     }
 
