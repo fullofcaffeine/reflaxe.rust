@@ -14,10 +14,10 @@ src/reflaxe/rust/RustCompiler.hx:2800
 src/reflaxe/rust/RustCompiler.hx:2807
 src/reflaxe/rust/RustCompiler.hx:2810
 src/reflaxe/rust/RustCompiler.hx:2818
-src/reflaxe/rust/RustCompiler.hx:11085
-src/reflaxe/rust/RustCompiler.hx:13858
-src/reflaxe/rust/RustCompiler.hx:13877
-src/reflaxe/rust/RustCompiler.hx:20078
+src/reflaxe/rust/RustCompiler.hx:11098
+src/reflaxe/rust/RustCompiler.hx:13871
+src/reflaxe/rust/RustCompiler.hx:13890
+src/reflaxe/rust/RustCompiler.hx:20091
 src/reflaxe/rust/RustSourceMap.hx:419
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:77
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:81

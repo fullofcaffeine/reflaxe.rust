@@ -10,6 +10,9 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod _enum_probe_feature_state;
 mod accesscase_imported_target;
+mod accesscase_inherited_base;
+mod accesscase_inherited_child;
+mod accesscase_inherited_sibling;
 mod enum_probe;
 mod fp_helper;
 mod haxe_call_stack_call_stack_impl_;
@@ -50,6 +53,8 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
         return true;
     }
     match actual {
+        0x958b45a3u32 => expected == 0x0fc84036u32,
+        0xc805bd83u32 => expected == 0x0fc84036u32,
         0x0cd85f36u32 => expected == 0x44f4c432u32,
         0x39e0cd5bu32 => expected == 0x44f4c432u32,
         0xd7e07825u32 => expected == 0x44f4c432u32,
@@ -66,11 +71,28 @@ fn local_only() -> bool {
 }
 
 fn main() {
+    let child: crate::HxRef<crate::accesscase_inherited_child::InheritedChild> =
+        crate::accesscase_inherited_child::InheritedChild::new();
+    let hidden_method: crate::HxDynRef<dyn Fn() -> i32 + Send + Sync> = {
+        let __recv = child.clone();
+        let __rc: crate::HxRc<dyn Fn() -> i32 + Send + Sync> = crate::HxRc::new(move || {
+            crate::accesscase_inherited_child::InheritedChild::hidden(&*__recv)
+        });
+        crate::HxDynRef::new(__rc)
+    };
+    let sibling: crate::HxRef<crate::accesscase_inherited_sibling::InheritedSibling> =
+        crate::accesscase_inherited_sibling::InheritedSibling::new();
     crate::sys::Sys::println(hxrt::dynamic::from(
         crate::enum_probe::EnumProbe::check(&*crate::enum_probe::EnumProbe::new())
             && crate::accesscase_imported_target::ImportedTarget::secret(
                 &*crate::accesscase_imported_target::ImportedTarget::new(),
             ) == 7
+            && crate::accesscase_inherited_child::InheritedChild::hidden(&*child) == 11
+            && hidden_method() == 11
+            && !hxrt::hxref::ptr_eq(
+                &sibling,
+                &crate::HxRef::<crate::accesscase_inherited_sibling::InheritedSibling>::null(),
+            )
             && local_only(),
     ));
 }

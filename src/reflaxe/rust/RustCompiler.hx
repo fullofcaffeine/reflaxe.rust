@@ -4047,7 +4047,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					name: rustFieldName(classType, cf),
 					ty: ty,
 					isPub: cf.isPublic,
-					vis: (!cf.isPublic && needsCrateVisibility(spec.owner, cf)) ? RustVisibility.VPubCrate : null
+					vis: (!cf.isPublic && needsCrateVisibility(classType, cf)) ? RustVisibility.VPubCrate : null
 				});
 			}
 			for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType)) {
@@ -5394,8 +5394,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Widening a whole caller or target class exposes unrelated private Rust items inside the crate.
 
 		What
-		- Records only non-public `FInstance`, `FStatic`, and `FClosure` fields whose typed owner differs
-		  from the class containing the accepted access.
+		- Records only non-public `FInstance`, `FStatic`, and `FClosure` fields whose emitted Rust owner
+		  differs from the class containing the accepted access.
+		- Uses the typed receiver class for instance access. Haxe can authorize `@:access(Child)` for a
+		  private field declared by `Base`, while generated calls and inherited shims belong to `Child`.
 		- Stores detached owner/member keys; no typed expression survives compilation startup.
 
 		How
@@ -5412,14 +5414,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			visible.set(haxeCrateVisibleFieldKey(owner, field), true);
 		}
 
+		function instanceReceiverOwner(receiver:TypedExpr, declaredOwner:Null<ClassType>):Null<ClassType> {
+			return switch (followType(receiver.t)) {
+				case TInst(receiverRef, _): {
+						var receiverClass = receiverRef.get();
+						receiverClass != null ? receiverClass : declaredOwner;
+					}
+				case _: declaredOwner;
+			}
+		}
+
 		function scanExpression(caller:ClassType, expression:TypedExpr):Void {
 			switch (expression.expr) {
-				case TField(_, FInstance(ownerRef, _, fieldRef)):
-					record(caller, ownerRef.get(), fieldRef.get());
+				case TField(receiver, FInstance(ownerRef, _, fieldRef)):
+					record(caller, instanceReceiverOwner(receiver, ownerRef.get()), fieldRef.get());
 				case TField(_, FStatic(ownerRef, fieldRef)):
 					record(caller, ownerRef.get(), fieldRef.get());
-				case TField(_, FClosure(ownerAndParams, fieldRef)):
-					record(caller, ownerAndParams == null ? null : ownerAndParams.c.get(), fieldRef.get());
+				case TField(receiver, FClosure(ownerAndParams, fieldRef)):
+					var declaredOwner = ownerAndParams == null ? null : ownerAndParams.c.get();
+					record(caller, instanceReceiverOwner(receiver, declaredOwner), fieldRef.get());
 				case _:
 			}
 			TypedExprTools.iter(expression, child -> scanExpression(caller, child));
