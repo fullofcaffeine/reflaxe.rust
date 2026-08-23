@@ -7,11 +7,11 @@ Review decision: `CHANGES REQUESTED`
 Review archive SHA-256:
 `7f130c159e09d376166289586ccaeef089f47d0e047432177c740068ec12d191`
 
-The caf-oracle response-capture command failed after ChatGPT completed the
-review. The requester pasted the complete reply into the working conversation.
-The Oracle ownership entry remains unprocessed until the capture defect is
-fixed. This document records the local correction decisions. It does not claim
-that the ledger was reconciled.
+The initial caf-oracle response capture failed after ChatGPT completed the
+review, so the requester supplied the complete reply in the working
+conversation. After the capture defect was fixed, caf-oracle recovered the
+same response with valid exact-model proof. This document records the local
+correction decisions used to process that recovered review.
 
 ## Outcome
 
