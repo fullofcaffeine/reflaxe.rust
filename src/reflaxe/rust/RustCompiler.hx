@@ -2185,6 +2185,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// Profile selection and define validation are centralized to keep all feature gates consistent.
 		profile = ProfileResolver.resolve();
+		var requestedCrateName = Context.definedValue("rust_crate");
+		if (requestedCrateName != null && requestedCrateName.length > 0)
+			crateName = requestedCrateName;
+		if (!CargoNameGrammar.isValid(crateName)) {
+			RustDiagnostic.error(RustDiagnosticId.CargoPackageName,
+				"`rust_crate` must be a valid Cargo package name: 1 to 64 lowercase ASCII characters, with a letter first and a letter or digit last.",
+				Context.currentPos());
+		}
 		#if eval
 		if (Context.defined("rust_debug_string_types")) {
 			Context.warning("rust_debug_string_types active", Context.currentPos());
@@ -2249,11 +2257,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Collect optional metal-lane declarations (`@:rustMetal` canonical, `@:haxeMetal` alias)
 		// for strict island checks in portable mode.
 		metalIslandSnapshot = MetalIslandAnalyzer.collect(Context.getAllModuleTypes());
-
-		// Allow overriding crate name with -D rust_crate=<name>
-		var v = Context.definedValue("rust_crate");
-		if (v != null && v.length > 0)
-			crateName = v;
 
 		prepareSupportCratePublication();
 

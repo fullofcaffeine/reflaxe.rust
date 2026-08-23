@@ -5,6 +5,7 @@ import haxe.macro.Context;
 import haxe.macro.Expr;
 import haxe.macro.Expr.Position;
 import haxe.macro.Type;
+import reflaxe.rust.CargoNameGrammar;
 import reflaxe.rust.RustDiagnostic;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
 
@@ -26,6 +27,7 @@ private typedef RustCargoDepState = {
 	var dep:RustCargoDep;
 	var positions:Map<String, Position>;
 	var fallbackPosition:Position;
+	var owner:String;
 }
 
 /**
@@ -64,17 +66,19 @@ class CargoMetaRegistry {
 		var ordered = types.copy();
 		ordered.sort((a, b) -> compareStrings(moduleTypeKey(a), moduleTypeKey(b)));
 		for (t in ordered) {
+			var owner = moduleTypeKey(t);
 			switch (t) {
 				case TClassDecl(clsRef):
-					scanMeta(clsRef.get().meta);
+					scanMeta(clsRef.get().meta, owner);
 				case TEnumDecl(enRef):
-					scanMeta(enRef.get().meta);
+					scanMeta(enRef.get().meta, owner);
 				case TTypeDecl(tdRef):
-					scanMeta(tdRef.get().meta);
+					scanMeta(tdRef.get().meta, owner);
 				case TAbstract(abRef):
-					scanMeta(abRef.get().meta);
+					scanMeta(abRef.get().meta, owner);
 			}
 		}
+		validateCollectedDependencies();
 	}
 
 	static function moduleTypeKey(type:ModuleType):String {
@@ -149,7 +153,7 @@ class CargoMetaRegistry {
 		return rawLines.length > 0;
 	}
 
-	static function scanMeta(meta:haxe.macro.Type.MetaAccess):Void {
+	static function scanMeta(meta:haxe.macro.Type.MetaAccess, owner:String):Void {
 		var entries = meta.get();
 		entries.sort((a, b) -> {
 			var aInfo = Context.getPosInfos(a.pos);
@@ -165,11 +169,11 @@ class CargoMetaRegistry {
 				continue;
 			}
 
-			addFromExpr(entry.params[0], entry.params[0].pos);
+			addFromExpr(entry.params[0], entry.params[0].pos, owner);
 		}
 	}
 
-	static function addFromExpr(e:Expr, pos:Position):Void {
+	static function addFromExpr(e:Expr, pos:Position, owner:String):Void {
 		var raw = readConstString(e);
 		if (raw != null) {
 			rawLines.push(raw);
@@ -191,9 +195,10 @@ class CargoMetaRegistry {
 			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
 				"`@:rustCargo` field `name` must not contain control characters.", fieldPosition(fields, "name", pos));
 		}
-		if (!isCargoDependencyName(name)) {
+		if (!CargoNameGrammar.isValid(name)) {
 			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
-				"`@:rustCargo` field `name` must contain only ASCII letters, digits, `-`, or `_`.", fieldPosition(fields, "name", pos));
+				"`@:rustCargo` field `name` must be a valid Cargo package name: 1 to 64 lowercase ASCII characters, with a letter first and a letter or digit last.",
+				fieldPosition(fields, "name", pos));
 		}
 
 		var dep:RustCargoDep = {
@@ -207,6 +212,11 @@ class CargoMetaRegistry {
 		dep.tag = readOptionalNonEmptyStringField(fields, "tag");
 		dep.rev = readOptionalNonEmptyStringField(fields, "rev");
 		dep.packageName = readOptionalNonEmptyStringField(fields, "package");
+		if (dep.packageName != null && !CargoNameGrammar.isValid(dep.packageName)) {
+			RustDiagnostic.error(RustDiagnosticId.MetadataValue,
+				"`@:rustCargo` field `package` must be a valid Cargo package name: 1 to 64 lowercase ASCII characters, with a letter first and a letter or digit last.",
+				fieldPosition(fields, "package", pos));
+		}
 		dep.optional = readOptionalBoolField(fields, "optional");
 		dep.defaultFeatures = readOptionalBoolField(fields, "defaultFeatures");
 		dep.features = readOptionalStringArrayField(fields, "features");
@@ -217,7 +227,7 @@ class CargoMetaRegistry {
 			if (value != null)
 				positions.set(field, value.pos);
 		}
-		addOrMerge(dep, positions, pos);
+		addOrMerge(dep, positions, pos, owner);
 	}
 
 	static function unwrapExpr(e:Expr):Expr {
@@ -269,10 +279,6 @@ class CargoMetaRegistry {
 			case "name" | "version" | "features" | "optional" | "defaultFeatures" | "path" | "git" | "branch" | "tag" | "rev" | "package": true;
 			case _: false;
 		}
-	}
-
-	static function isCargoDependencyName(value:String):Bool {
-		return ~/^[A-Za-z0-9_-]+$/.match(value);
 	}
 
 	static function fieldPosition(fields:Map<String, Expr>, field:String, fallback:Position):Position {
@@ -361,10 +367,10 @@ class CargoMetaRegistry {
 		};
 	}
 
-	static function addOrMerge(dep:RustCargoDep, positions:Map<String, Position>, fallbackPosition:Position):Void {
+	static function addOrMerge(dep:RustCargoDep, positions:Map<String, Position>, fallbackPosition:Position, owner:String):Void {
 		var existing = deps.get(dep.name);
 		if (existing == null) {
-			deps.set(dep.name, {dep: dep, positions: positions, fallbackPosition: fallbackPosition});
+			deps.set(dep.name, {dep: dep, positions: positions, fallbackPosition: fallbackPosition, owner: owner});
 			return;
 		}
 
@@ -418,6 +424,41 @@ class CargoMetaRegistry {
 		existing.dep = merged;
 		existing.fallbackPosition = fallbackPosition;
 		deps.set(dep.name, existing);
+	}
+
+	/**
+		Validates the complete structured dependency set before project publication.
+
+		Why
+		- Cargo converts `-` to `_` when a dependency key becomes a Rust crate identifier.
+		- Exact-name map keys therefore miss collisions such as `foo-bar` and `foo_bar`.
+
+		What
+		- Validates each merged dependency and rejects a second authored name for one Rust identity.
+
+		How
+		- Sorts authored names before comparison so source and discovery order cannot change the result.
+		- Reports both typed declaration owners and points the diagnostic at the second canonical owner.
+	**/
+	static function validateCollectedDependencies():Void {
+		var names = [for (name in deps.keys()) name];
+		names.sort(compareStrings);
+		var byIdentity:Map<String, RustCargoDepState> = [];
+		for (name in names) {
+			var state = deps.get(name);
+			if (state == null)
+				continue;
+			validateDependency(state);
+			var identity = CargoNameGrammar.crateIdentity(name);
+			var existing = byIdentity.get(identity);
+			if (existing != null && existing.dep.name != name) {
+				RustDiagnostic.error(RustDiagnosticId.CargoCrateIdentityConflict,
+					"Structured `@:rustCargo` dependencies `" + existing.dep.name + "` on `" + existing.owner
+					+ "` and `" + name + "` on `" + state.owner
+					+ "` resolve to the same Rust crate identity `" + identity + "`.", positionFor(state, "name"));
+			}
+			byIdentity.set(identity, state);
+		}
 	}
 
 	static function incomingPosition(positions:Map<String, Position>, field:String, fallback:Position):Position {

@@ -51,6 +51,8 @@ enum abstract RustDiagnosticId(String) to String {
 	var SupportCrateSourceAdmissionUnavailable = "HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE";
 	// Retired after Stage 3 publication. Keep the identifier reserved for compatibility.
 	var SupportCrateEmissionDisabled = "HXRS-SUPPORT-CRATE-EMISSION-DISABLED";
+	var CargoPackageName = "HXRS-CARGO-PACKAGE-NAME";
+	var CargoCrateIdentityConflict = "HXRS-CARGO-CRATE-IDENTITY-CONFLICT";
 	var CargoDependencyConflict = "HXRS-CARGO-DEPENDENCY-CONFLICT";
 	var CargoInvocation = "HXRS-CARGO-INVOCATION";
 	var DynamicFieldOperator = "HXRS-DYNAMIC-FIELD-OPERATOR";

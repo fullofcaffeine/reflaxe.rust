@@ -63,6 +63,35 @@ function runHelperValidation({ mode = 0o700, expectedSha256, symlink = false }, 
   }
 }
 
+function runReplacementProbe(script, expected, deadline = 2000) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hxrs-admission-replacement-'))
+  const executable = path.join(root, 'probe')
+  const marker = path.join(root, 'replacement-ran')
+  try {
+    const bytes = Buffer.from(`#!/bin/sh\n${script}\n`)
+    fs.writeFileSync(executable, bytes, { mode: 0o755 })
+    const digest = crypto.createHash('sha256').update(bytes).digest('hex')
+    const result = spawnSync(haxe, [
+      'compile.hxml',
+      '-D', `support_crate_runner_executable=${executable}`,
+      '-D', `support_crate_runner_expected=${expected}`,
+      '-D', `support_crate_runner_sha256=${digest}`,
+      '-D', `support_crate_runner_marker=${marker}`,
+      '-D', `support_crate_runner_deadline_ms=${deadline}`
+    ], {
+      cwd: fixtureRoot,
+      encoding: 'utf8',
+      env: process.env,
+      timeout: Math.max(10000, deadline + 5000)
+    })
+    assert.ifError(result.error)
+    assert.equal(result.status, 0, `${result.stdout || ''}${result.stderr || ''}`)
+    assert.equal(fs.existsSync(marker), false, 'same-path replacement helper executed')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
 test('the runner retains exact stdout only after a clean exit', () => {
   runProbe("printf 'x'", 'Completed')
 })
@@ -109,4 +138,12 @@ test('helper admission requires an exact digest and a closed executable or Haxel
 
 test('helper admission rejects a symbolic-link executable path', () => {
   runHelperValidation({ symlink: true }, 'HelperInvalid')
+})
+
+test('descriptor-validated executable bytes stay authoritative through spawn and cleanup', () => {
+  runReplacementProbe("printf 'x'", 'ReplacementCompleted')
+  runReplacementProbe('exit 7', 'ReplacementExitFailed')
+  runReplacementProbe("kill -TERM $$", 'ReplacementExitFailed')
+  runReplacementProbe("printf 'x'; exec /bin/sleep 10", 'ReplacementTimedOut', 100)
+  runReplacementProbe("printf 'x'", 'ReplacementStartFailed')
 })

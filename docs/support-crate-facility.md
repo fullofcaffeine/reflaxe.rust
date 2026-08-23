@@ -200,9 +200,14 @@ support crate is present, the compiler rejects:
 - `rust_cargo_deps_file`.
 - raw-string `@:rustCargo(...)`.
 
-Structured `@:rustCargo({...})` remains possible after exact dependency-name
-collision checks. Compilations without support crates keep their current Cargo
-behavior.
+Structured `@:rustCargo({...})` remains possible after complete dependency-name
+checks. Application, structured dependency, and support-crate names use one
+closed Cargo name grammar. The compiler rejects names that Cargo could parse as
+manifest syntax. It also rejects different names such as `foo-bar` and
+`foo_bar` when they become the same Rust crate identifier. These checks finish
+before generated-file registration. A rejected warm request therefore keeps
+the last accepted output unchanged. Compilations without support crates keep
+their current Cargo behavior.
 
 The future resolved dependency check will inspect only packages reachable from the
 support crate. Custom-build targets, procedural macros, and native-link
@@ -321,16 +326,13 @@ policy.
 The compiler does not use a shell, `PATH`, a download, or a consumer-side
 build. It checks the helper type, link count, size, mode, and SHA-256 digest.
 
-Haxelib 4.1 installs ZIP files with mode `0644`. For that exact mode, the
-compiler copies the validated bytes into a private temporary directory. It
-creates the copy with owner-only executable mode, syncs it, and validates it
-again. The compiler removes the copy after the helper exits.
-
-This is a verify-then-execute boundary on macOS. It does not prove that the
-executed inode is the same inode that was hashed. The installed haxe.rust package
-directory is therefore a trusted boundary. A process that can replace files in
-that directory can also replace compiler code. A future platform facade can add
-a stronger execute-by-descriptor operation without changing the protocol.
+The compiler always copies the bytes read through the validated helper file
+descriptor into a private temporary directory. This rule applies to packaged
+executable mode and to the `0644` mode that Haxelib 4.1 installs. The compiler
+creates the copy exclusively with owner-only executable mode. It syncs and
+validates the copy again, executes only that private path, and removes the file
+and directory after every result. Replacing the package pathname after its
+descriptor was checked cannot change the executed bytes.
 
 The helper reads the complete tree twice through pinned directories. Both
 passes must return the same paths, file kinds, and bytes. It rejects symbolic
@@ -474,3 +476,6 @@ The reconciled independent architecture review and local decision matrix are
 in [the original Oracle disposition](oracle-contained-unsafe-support-crate-disposition.md).
 The later [source-admission disposition](oracle-support-crate-source-admission-disposition.md)
 explains the Stage 2 split and the native helper boundary.
+The [publication correction disposition](oracle-support-crate-publication-disposition.md)
+records the name-validation and helper-execution corrections found during the
+critical Stage 3 review.

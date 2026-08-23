@@ -20,7 +20,7 @@ const expectedRustCargoPolicy = {
     {
       name: 'structured object dependency form',
       contract: 'metadata-stable',
-      grammar: 'v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; name uses ASCII letters/digits/-/_; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly',
+      grammar: 'v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:CargoPackageName }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; Cargo names use 1-64 lowercase ASCII letters/digits/-/_, start with a letter, end with a letter or digit, and must have unique normalized Rust crate identities; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly',
       default: 'absent'
     },
     {
@@ -261,6 +261,10 @@ function main() {
   assert.match(structuredRustCargo.grammar, /optional:Bool=false/, 'the v1 grammar must record the optional default')
   assert.match(structuredRustCargo.grammar, /defaultFeatures:Bool=true/, 'the v1 grammar must record the default-features default')
   assert.match(structuredRustCargo.grammar, /empty features emits no key/, 'the v1 grammar must record empty-feature output')
+  const rustCrateDefine = canonical.defines.find((entry) => entry.name === 'rust_crate')
+  assert.strictEqual(rustCrateDefine.valueGrammar,
+    '1-64 lowercase ASCII letters/digits/-/_; starts with a letter; ends with a letter or digit',
+    'rust_crate must publish the exact closed Cargo package-name grammar')
   const rustCargoDep = canonical.haxeTypes.find((entry) => entry.name === 'reflaxe.rust.macros.CargoMetaRegistry.RustCargoDep')
   assert.deepStrictEqual(rustCargoDep.operations.map((entry) => entry.name), [
     'name', 'version', 'features', 'optional', 'defaultFeatures', 'path', 'git', 'branch', 'tag', 'rev', 'packageName'

@@ -21698,6 +21698,42 @@
       ]
     },
     {
+      "name": "reflaxe.rust.CargoNameGrammar",
+      "source": "src/reflaxe/rust/CargoNameGrammar.hx",
+      "kind": "class",
+      "signature": "final class CargoNameGrammar",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:isValid",
+          "kind": "function",
+          "name": "isValid",
+          "signature": "public static function isValid (value : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:crateIdentity",
+          "kind": "function",
+          "name": "crateIdentity",
+          "signature": "public static function crateIdentity (value : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.CompilationContext",
       "source": "src/reflaxe/rust/CompilationContext.hx",
       "kind": "class",
@@ -25473,6 +25509,28 @@
           "kind": "enum-value",
           "name": "SupportCrateEmissionDisabled",
           "signature": "var SupportCrateEmissionDisabled = \"HXRS-SUPPORT-CRATE-EMISSION-DISABLED\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CargoPackageName",
+          "kind": "enum-value",
+          "name": "CargoPackageName",
+          "signature": "var CargoPackageName = \"HXRS-CARGO-PACKAGE-NAME\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CargoCrateIdentityConflict",
+          "kind": "enum-value",
+          "name": "CargoCrateIdentityConflict",
+          "signature": "var CargoCrateIdentityConflict = \"HXRS-CARGO-CRATE-IDENTITY-CONFLICT\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -40471,7 +40529,7 @@
         {
           "name": "structured object dependency form",
           "contract": "metadata-stable",
-          "grammar": "v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; name uses ASCII letters/digits/-/_; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly",
+          "grammar": "v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:CargoPackageName }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; Cargo names use 1-64 lowercase ASCII letters/digits/-/_, start with a letter, end with a letter or digit, and must have unique normalized Rust crate identities; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly",
           "default": "absent"
         },
         {
@@ -40832,7 +40890,7 @@
     {
       "name": "rust_crate",
       "contract": "build-controls",
-      "valueGrammar": "valid Cargo crate name",
+      "valueGrammar": "1-64 lowercase ASCII letters/digits/-/_; starts with a letter; ends with a letter or digit",
       "default": "derived from compilation context",
       "evidenceIds": [
         "test:public-compatibility"

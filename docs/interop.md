@@ -74,7 +74,7 @@ Two forms are supported:
 The structured form uses the closed v1 grammar below. The compiler rejects extra metadata
 arguments, unknown or repeated fields, wrong literal types, empty string values, control
 characters, and unsupported source combinations. Diagnostics use stable `HXRS-METADATA-*` or
-`HXRS-CARGO-DEPENDENCY-CONFLICT` identifiers and point to the authored metadata value.
+`HXRS-CARGO-*` identifiers and point to the authored metadata value.
 
 The raw string form remains experimental. It is passed through as a Cargo dependency line and does
 not receive the structured form's validation or compatibility promise.
@@ -83,7 +83,8 @@ not receive the structured form's validation or compatibility promise.
 
 Supported fields:
 
-- `name` (required): dependency key; ASCII letters, digits, `-`, and `_` only
+- `name` (required): dependency key; 1 to 64 lowercase ASCII letters, digits, `-`, and `_`; it
+  starts with a letter and ends with a letter or digit
 - `version`: Cargo version requirement (e.g. `"1"`, `"0.26"`, `"^1.2"`)
 - `features`: array of feature strings
 - `defaultFeatures`: boolean (`false` to emit `default-features = false`)
@@ -91,8 +92,9 @@ Supported fields:
 - `path`: local path dependency
 - `git`: git URL dependency
 - `branch` / `tag` / `rev`: optional git selectors
-- `package`: override the package name (Cargo’s `package = "..."` field). Because `package` is a
-  Haxe keyword, write it as a quoted object field: `"package": "actual-package"`.
+- `package`: override the package name (Cargo’s `package = "..."` field). It uses the same closed
+  name grammar. Because `package` is a Haxe keyword, write it as a quoted object field:
+  `"package": "actual-package"`.
 
 The structured object must select at least one dependency location:
 
@@ -116,6 +118,10 @@ Compatible pieces may be split across declarations. Validation runs after the co
 has been merged, so one declaration can supply `git` and another can supply its `branch`. The
 compiler sorts module declarations and metadata source positions first, which keeps conflict text
 and source locations repeatable across builds.
+
+Cargo changes `-` to `_` when a dependency key becomes a Rust crate identifier. The compiler
+therefore rejects two structured names such as `foo-bar` and `foo_bar`. It reports
+`HXRS-CARGO-CRATE-IDENTITY-CONFLICT` before it changes generated output.
 
 ## Extra Rust trait impls (`@:rustImpl`)
 

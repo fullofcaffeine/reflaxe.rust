@@ -340,17 +340,13 @@ final class SupportCrateAdmissionRunner {
 		Why / What / How
 		- Haxelib 4.1 installs regular ZIP entries as mode `0644`, even when the archive records `0755`.
 		- Accept only the exact package digest in either a safe executable mode or the exact installed
-		  `0644` mode. For `0644`, copy the validated bytes into a private `mkdtemp` directory.
+		  `0644` mode. Always copy the descriptor-read bytes into a private `mkdtemp` directory.
 		- Create the temporary file exclusively with owner-only access, write through its open descriptor,
-		  sync and revalidate it, run the callback, then remove the file and directory on every return.
+		  sync and revalidate it, run only that private path, then remove it on every return.
 	**/
 	static function withValidatedExecutable<T>(location:SupportCrateAdmissionHelperLocation, callback:String->T):Null<T> {
 		var inspected = inspectHelper(location);
 		if (inspected == null)
-			return null;
-		if (inspected.executable)
-			return callback(location.executablePath);
-		if (!inspected.installedMode)
 			return null;
 
 		var tempRoot = switch LuvPath.tmpdir() {

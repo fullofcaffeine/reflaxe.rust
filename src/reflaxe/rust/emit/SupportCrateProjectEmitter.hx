@@ -4,6 +4,7 @@ package reflaxe.rust.emit;
 import haxe.Exception;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
+import reflaxe.rust.CargoNameGrammar;
 import reflaxe.rust.SupportCratePlan.SupportCratePlan;
 import reflaxe.rust.SupportCratePlan.SupportCratePlanEntry;
 import reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest;
@@ -295,7 +296,7 @@ final class SupportCrateProjectEmitter {
 	}
 
 	static function cargoIdentity(value:String):String {
-		return value.toLowerCase().split("-").join("_");
+		return CargoNameGrammar.crateIdentity(value);
 	}
 
 	static function compareText(left:String, right:String):Int {

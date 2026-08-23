@@ -68,7 +68,7 @@ const metadataPolicies = {
 }
 
 const metadataFormPolicies = {
-  'structured object dependency form': 'v1 closed object: { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }; strings exclude control characters; empty features emits no key; name uses ASCII letters/digits/-/_; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive',
+  'structured object dependency form': 'v1 closed object: { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:CargoPackageName }; strings exclude control characters; empty features emits no key; Cargo names use 1-64 lowercase ASCII letters/digits/-/_, start with a letter, end with a letter or digit, and must have unique normalized Rust crate identities; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive',
   'raw string passthrough form': 'one compile-time constant raw Cargo dependency line',
   'marker-only local emitted type': 'one compile-time constant Rust trait path string',
   'body-string and object/forType forms': 'documented string/object escape grammar; experimental'
@@ -81,7 +81,7 @@ const rustCargoPolicy = {
     {
       name: 'structured object dependency form',
       contract: 'metadata-stable',
-      grammar: 'v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; name uses ASCII letters/digits/-/_; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly',
+      grammar: 'v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:CargoPackageName }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; Cargo names use 1-64 lowercase ASCII letters/digits/-/_, start with a letter, end with a letter or digit, and must have unique normalized Rust crate identities; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly',
       default: 'absent'
     },
     {
@@ -111,7 +111,7 @@ const definePolicyOverrides = {
   rust_cargo_subcommand: ['build|check|test|clippy|run', 'build'],
   rust_cargo_target_dir: ['filesystem path', 'Cargo default'],
   rust_cargo_toml: ['filesystem path', 'generated manifest'],
-  rust_crate: ['valid Cargo crate name', 'derived from compilation context'],
+  rust_crate: ['1-64 lowercase ASCII letters/digits/-/_; starts with a letter; ends with a letter or digit', 'derived from compilation context'],
   rust_extra_src: ['filesystem directory path', 'unset'],
   rust_forbid_unsafe: ['presence flag', 'disabled'],
   rust_hxrt_features: ['comma-separated hxrt feature names', 'inferred feature set'],
@@ -743,10 +743,11 @@ function refreshManifest(manifest) {
   metadata.sort((left, right) => left.name.localeCompare(right.name))
   const defines = (manifest.defines || []).map((entry) => {
     const [valueGrammar, defaultValue] = definePolicy(entry.name)
+    const hasOwnedPolicy = definePolicyOverrides[entry.name] != null
     return {
       ...entry,
-      valueGrammar: entry.valueGrammar || valueGrammar,
-      default: entry.default || defaultValue,
+      valueGrammar: hasOwnedPolicy ? valueGrammar : (entry.valueGrammar || valueGrammar),
+      default: hasOwnedPolicy ? defaultValue : (entry.default || defaultValue),
       evidenceIds: entry.evidenceIds || ['test:public-compatibility']
     }
   })

@@ -780,10 +780,72 @@ test('warm publication is repeatable, failed requests preserve it, and safe requ
       env: process.env
     })
 
+    const compileModeWithCrateName = (crateName, ...defines) => spawnSync(haxe, [
+      '--connect', String(port),
+      'compile.hxml',
+      ...defines.flatMap(define => ['-D', define]),
+      '--macro', `haxe.macro.Compiler.define("rust_crate", ${JSON.stringify(crateName)})`
+    ], {
+      cwd: fixtureRoot,
+      encoding: 'utf8',
+      env: process.env
+    })
+
     const supportFirst = compileMode('support_crate_enabled')
     assert.ifError(supportFirst.error)
     assert.equal(supportFirst.status, 0, transcript(supportFirst))
     const firstTree = snapshotTree(output, true)
+
+    const legalHyphenatedName = compileMode('support_crate_enabled', 'rust_crate=legal-app')
+    assert.ifError(legalHyphenatedName.error)
+    assert.equal(legalHyphenatedName.status, 0, transcript(legalHyphenatedName))
+    assert.match(fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8'), /^name = "legal-app"$/m)
+    const legalTree = snapshotTree(output, true)
+
+    const invalidApplicationNames = [
+      'bad"name',
+      'bad\n[dependencies]\ninjected = { path = "../ambient" }',
+      'bad]name',
+      'bad#name',
+      'bad name',
+      'bad/name',
+      'bad\\name',
+      '-bad',
+      'bad-',
+      '_bad',
+      'bad_'
+    ]
+    for (const crateName of invalidApplicationNames) {
+      const invalidName = compileModeWithCrateName(crateName, 'support_crate_enabled')
+      assert.ifError(invalidName.error)
+      assert.notEqual(invalidName.status, 0, `invalid application crate name ${JSON.stringify(crateName)} unexpectedly compiled`)
+      assert.match(transcript(invalidName), /\[HXRS-CARGO-PACKAGE-NAME\]/)
+      assert.deepEqual(snapshotTree(output, true), legalTree,
+        `invalid application crate name ${JSON.stringify(crateName)} changed accepted output`)
+      assert.doesNotMatch(fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8'), /injected|ambient/)
+    }
+
+    for (const collisionDefine of [
+      'support_crate_structured_collision_forward',
+      'support_crate_structured_collision_reverse'
+    ]) {
+      const collision = compileMode('support_crate_enabled', collisionDefine)
+      assert.ifError(collision.error)
+      assert.notEqual(collision.status, 0, `${collisionDefine} unexpectedly compiled`)
+      assert.match(transcript(collision), /\[HXRS-CARGO-CRATE-IDENTITY-CONFLICT\].*`foo-bar`.*`foo_bar`.*`foo_bar`/)
+      assert.deepEqual(snapshotTree(output, true), legalTree,
+        `${collisionDefine} changed the last accepted output`)
+    }
+
+    const nonCollision = compileMode('support_crate_enabled', 'support_crate_structured_non_collision')
+    assert.ifError(nonCollision.error)
+    assert.equal(nonCollision.status, 0, transcript(nonCollision))
+
+    const restoreSupport = compileMode('support_crate_enabled')
+    assert.ifError(restoreSupport.error)
+    assert.equal(restoreSupport.status, 0, transcript(restoreSupport))
+    assert.deepEqual(snapshotTree(output, true), firstTree,
+      'restoring the default application crate changed the support publication')
 
     const rejected = compileMode('support_crate_enabled', 'support_crate_raw_cargo')
     assert.ifError(rejected.error)

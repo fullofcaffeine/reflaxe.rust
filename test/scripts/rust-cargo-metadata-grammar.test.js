@@ -134,7 +134,25 @@ function main() {
         label: 'invalid-name',
         metadata: '@:rustCargo({name: "serde injected", version: "1"})',
         id: 'HXRS-METADATA-VALUE',
-        message: /field `name` must contain only ASCII letters, digits, `-`, or `_`/
+        message: /field `name` must be a valid Cargo package name/
+      },
+      ...[
+        ['leading-hyphen-name', '-serde'],
+        ['trailing-hyphen-name', 'serde-'],
+        ['leading-underscore-name', '_serde'],
+        ['trailing-underscore-name', 'serde_'],
+        ['uppercase-name', 'Serde']
+      ].map(([label, name]) => ({
+        label,
+        metadata: `@:rustCargo({name: "${name}", version: "1"})`,
+        id: 'HXRS-METADATA-VALUE',
+        message: /field `name` must be a valid Cargo package name/
+      })),
+      {
+        label: 'invalid-package-alias',
+        metadata: '@:rustCargo({name: "serde_alias", version: "1", "package": "serde injected"})',
+        id: 'HXRS-METADATA-VALUE',
+        message: /field `package` must be a valid Cargo package name/
       },
       {
         label: 'wrong-name-type',
@@ -216,7 +234,21 @@ function main() {
         id: 'HXRS-CARGO-DEPENDENCY-CONFLICT',
         message: /Conflicting `@:rustCargo` version for dependency `serde`: `1` vs `2`/,
         sourcePattern: /ZDep\.hx:1: characters 38-41/
-      }
+      },
+      ...[
+        ['normalized-name-collision-forward', 'new HyphenDep(); new UnderscoreDep();'],
+        ['normalized-name-collision-reverse', 'new UnderscoreDep(); new HyphenDep();']
+      ].map(([label, body]) => ({
+        label,
+        mainSource: `class Main { static function main():Void { ${body} } }\n`,
+        files: {
+          'HyphenDep.hx': '@:rustCargo({name: "foo-bar", version: "1"})\nclass HyphenDep { public function new() {} }\n',
+          'UnderscoreDep.hx': '@:rustCargo({name: "foo_bar", version: "1"})\nclass UnderscoreDep { public function new() {} }\n'
+        },
+        id: 'HXRS-CARGO-CRATE-IDENTITY-CONFLICT',
+        message: /dependencies `foo-bar` .* `foo_bar` .* same Rust crate identity `foo_bar`/,
+        sourcePattern: /UnderscoreDep\.hx:1: characters [0-9]+-[0-9]+/
+      }))
     ]
 
     for (const testCase of cases) expectFailure(root, testCase)

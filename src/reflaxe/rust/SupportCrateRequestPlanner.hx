@@ -406,19 +406,7 @@ class SupportCrateRequestPlanner {
 	}
 
 	static function isCargoPackageName(value:String):Bool {
-		if (value == null || value.length == 0 || value.length > 64)
-			return false;
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index);
-			var lower = code >= "a".code && code <= "z".code;
-			var digit = code >= "0".code && code <= "9".code;
-			if (!lower && !digit && code != "_".code && code != "-".code)
-				return false;
-			if (index == 0 && !lower)
-				return false;
-		}
-		var last = value.charCodeAt(value.length - 1);
-		return (last >= "a".code && last <= "z".code) || (last >= "0".code && last <= "9".code);
+		return CargoNameGrammar.isValid(value);
 	}
 
 	static function isCargoFeatureName(value:String):Bool {
