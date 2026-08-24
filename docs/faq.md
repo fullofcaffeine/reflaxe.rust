@@ -238,8 +238,10 @@ Successful admission adds the crate below `support-crates/`. The compiler connec
 
 The application keeps `#![forbid(unsafe_code)]`. The support crate gets its selected `forbid` or `audited` unsafe-code policy.
 
-Generated Cargo names use a closed grammar. The compiler also rejects dependency names that become
-the same Rust crate identifier, such as `foo-bar` and `foo_bar`, before it changes accepted output.
+Generated Cargo names use a closed grammar. Each generated dependency table has
+one normalized identity map. The root map also includes active compiler-owned
+`hxrt`. The compiler rejects names such as `foo-bar` and `foo_bar` before it
+starts native source admission or changes accepted output.
 
 Linux, Windows, and Intel macOS stop before source admission. See [Typed Rust support-crate facility](support-crate-facility.md) for the limits and evidence.
 

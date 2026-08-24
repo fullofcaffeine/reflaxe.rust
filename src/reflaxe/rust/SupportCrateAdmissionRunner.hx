@@ -386,8 +386,7 @@ final class SupportCrateAdmissionRunner {
 		}
 		try {
 			var result = callback(executablePath);
-			removeMaterializedHelper(executablePath, tempDirectory);
-			return result;
+			return removeMaterializedHelper(executablePath, tempDirectory) ? result : null;
 		} catch (error:Exception) {
 			removeMaterializedHelper(executablePath, tempDirectory);
 			throw error;
@@ -473,9 +472,20 @@ final class SupportCrateAdmissionRunner {
 		return true;
 	}
 
-	static function removeMaterializedHelper(executablePath:String, tempDirectory:String):Void {
+	/**
+		Removes one private helper materialization and reports its final directory state.
+
+		Why / What / How
+		- A callback can remove the helper before this function runs, so `unlink` can report a safe missing-file error.
+		- The private directory is empty only when the helper and every unexpected child are absent.
+		- `rmdir` is the final authority. A failed directory removal invalidates a successful callback result.
+	**/
+	static function removeMaterializedHelper(executablePath:String, tempDirectory:String):Bool {
 		FileSync.unlink(executablePath);
-		FileSync.rmdir(tempDirectory);
+		return switch FileSync.rmdir(tempDirectory) {
+			case Ok(_): true;
+			case Error(_): false;
+		};
 	}
 }
 #end

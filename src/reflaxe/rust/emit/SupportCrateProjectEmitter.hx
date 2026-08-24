@@ -4,7 +4,6 @@ package reflaxe.rust.emit;
 import haxe.Exception;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
-import reflaxe.rust.CargoNameGrammar;
 import reflaxe.rust.SupportCratePlan.SupportCratePlan;
 import reflaxe.rust.SupportCratePlan.SupportCratePlanEntry;
 import reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest;
@@ -101,44 +100,15 @@ private typedef PublishedCrateFact = {
 	- Source admission already owns exact validated bytes. Reopening the authored path during output
 	  would discard that security decision and reintroduce a pathname replacement race.
 	- This emitter derives every relative file, Cargo dependency, lint prefix, digest, and plan record
-	  from the immutable `SupportCratePlan`. It accepts only structured application dependency names.
+	  from the immutable `SupportCratePlan`. Cargo namespace checks finish before source admission.
 	- The returned files enter Reflaxe's normal generated-file set. A rejected plan therefore fails
 	  before the project writer changes public output, while a later safe compile removes stale tracked
 	  support files through the same owner as ordinary generated Rust.
 **/
 final class SupportCrateProjectEmitter {
-	public static function build(plan:SupportCratePlan, applicationCrateName:String,
-		structuredApplicationDependencies:Array<String>):SupportCratePublication {
+	public static function build(plan:SupportCratePlan):SupportCratePublication {
 		if (plan == null || plan.isEmpty())
 			return SupportCratePublication.empty();
-
-		var supportNames:Map<String, String> = [];
-		for (entry in plan.entries()) {
-			var name = entry.request.name;
-			var identity = cargoIdentity(name);
-			if (supportNames.exists(identity))
-				fail('Support-crate dependency name collision for `' + name + '`.');
-			supportNames.set(identity, name);
-			if (identity == cargoIdentity(applicationCrateName))
-				fail('Support crate `' + name + '` conflicts with the generated application crate name.');
-			if (identity == "hxrt")
-				fail('Support crate `' + name + '` conflicts with the compiler-owned `hxrt` dependency.');
-		}
-
-		for (name in structuredApplicationDependencies) {
-			var identity = cargoIdentity(name);
-			if (supportNames.exists(identity))
-				fail('Structured `@:rustCargo` dependency `' + name + '` conflicts with support crate `'
-					+ supportNames.get(identity) + '`.');
-		}
-		for (entry in plan.entries()) {
-			for (dependency in entry.request.dependencies()) {
-				var identity = cargoIdentity(dependency.name);
-				if (supportNames.exists(identity))
-					fail('Registry dependency `' + dependency.name + '` in support crate `' + entry.request.name
-						+ '` conflicts with local support crate `' + supportNames.get(identity) + '`.');
-			}
-		}
 
 		var outputFiles:Array<SupportCratePublishedFile> = [];
 		var outputPaths:Map<String, Bool> = [];
@@ -293,10 +263,6 @@ final class SupportCrateProjectEmitter {
 			fail('Support-crate generated output collision at `' + path + '`.');
 		paths.set(path, true);
 		files.push(new SupportCratePublishedFile(path, content));
-	}
-
-	static function cargoIdentity(value:String):String {
-		return CargoNameGrammar.crateIdentity(value);
 	}
 
 	static function compareText(left:String, right:String):Int {

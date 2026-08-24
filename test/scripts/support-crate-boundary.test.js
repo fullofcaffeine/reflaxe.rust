@@ -49,6 +49,10 @@ function snapshotTree(root, normalizeGeneratedManifest = false) {
       let bytes = fs.readFileSync(absolute)
       if (normalizeGeneratedManifest && relative === '_GeneratedFiles.json') {
         const manifest = JSON.parse(bytes.toString('utf8'))
+        assert.equal(Object.hasOwn(manifest, 'id'), true)
+        assert.equal(Object.hasOwn(manifest, 'wasCached'), true)
+        // These request-specific fields are volatile. The comparison still includes every stable
+        // compiler-owned path, mode, size, and content digest.
         delete manifest.id
         delete manifest.wasCached
         bytes = Buffer.from(JSON.stringify(manifest))
@@ -333,6 +337,11 @@ test('support-crate metadata uses a closed compile-time grammar', () => {
       source: supportCrateSource().replaceAll('native_page_size_support', `x${'a'.repeat(64)}`),
       expected: /\[HXRS-METADATA-VALUE\].*lowercase Rust identifier/
     },
+    ...['_native_page_size_support', 'native_page_size_support_'].map(name => ({
+      name: `support package outside shared Cargo grammar ${name}`,
+      source: supportCrateSource().replaceAll('native_page_size_support', name),
+      expected: /\[HXRS-METADATA-VALUE\].*Cargo package name.*lowercase Rust identifier/
+    })),
     {
       name: 'crate path mismatch',
       source: supportCrateSource().replace('native_page_size_support::PageSize', 'other_crate::PageSize'),
@@ -579,15 +588,15 @@ test('support-crate publication rejects opaque Cargo input and dependency-name c
   const fixtureRoot = path.join(repoRoot, 'test', 'contract', 'support_crate_admitted_source')
   const output = path.join(fixtureRoot, 'out')
   const cases = [
-    ['whole Cargo manifest', ['-D', 'rust_cargo_toml=missing.toml']],
-    ['inline dependency text', ['-D', 'rust_cargo_deps=opaque_support = "=1.0.0"']],
-    ['dependency text file', ['-D', 'rust_cargo_deps_file=missing.toml']],
-    ['raw rustCargo metadata', ['-D', 'support_crate_raw_cargo']],
-    ['structured dependency name', ['-D', 'support_crate_structured_collision']],
-    ['application crate name', ['-D', 'rust_crate=sample_support']]
+    ['whole Cargo manifest', ['-D', 'rust_cargo_toml=missing.toml'], /\[HXRS-CARGO-DEPENDENCY-CONFLICT\]/],
+    ['inline dependency text', ['-D', 'rust_cargo_deps=opaque_support = "=1.0.0"'], /\[HXRS-CARGO-DEPENDENCY-CONFLICT\]/],
+    ['dependency text file', ['-D', 'rust_cargo_deps_file=missing.toml'], /\[HXRS-CARGO-DEPENDENCY-CONFLICT\]/],
+    ['raw rustCargo metadata', ['-D', 'support_crate_raw_cargo'], /\[HXRS-CARGO-DEPENDENCY-CONFLICT\]/],
+    ['structured dependency name', ['-D', 'support_crate_structured_collision'], /\[HXRS-CARGO-CRATE-IDENTITY-CONFLICT\]/],
+    ['application crate name', ['-D', 'rust_crate=sample_support'], /\[HXRS-CARGO-CRATE-IDENTITY-CONFLICT\]/]
   ]
 
-  for (const [name, extraArgs] of cases) {
+  for (const [name, extraArgs, expected] of cases) {
     fs.rmSync(output, { recursive: true, force: true })
     const result = spawnSync(haxe, ['compile.hxml', ...extraArgs], {
       cwd: fixtureRoot,
@@ -596,7 +605,7 @@ test('support-crate publication rejects opaque Cargo input and dependency-name c
     })
     assert.ifError(result.error)
     assert.notEqual(result.status, 0, `${name} unexpectedly compiled`)
-    assert.match(transcript(result), /\[HXRS-CARGO-DEPENDENCY-CONFLICT\]/, name)
+    assert.match(transcript(result), expected, name)
     assert.equal(fs.existsSync(output), false, `${name} changed public output`)
   }
 })
@@ -607,6 +616,21 @@ test('support-crate publication consumes admitted bytes without reopening author
     'utf8'
   )
   assert.doesNotMatch(source, /sys\.FileSystem|sys\.io\.File|Context\.resolvePath|Context\.getClassPath|File\.getContent/)
+})
+
+test('Cargo namespace validation runs before the native admission helper', () => {
+  const source = fs.readFileSync(
+    path.join(repoRoot, 'src', 'reflaxe', 'rust', 'RustCompiler.hx'),
+    'utf8'
+  )
+  const collection = source.indexOf('CargoMetaRegistry.collectFromContext();')
+  const validation = source.indexOf('validateCargoDependencyNamespaces(parsedSupportCrates);')
+  const helper = source.indexOf('SupportCrateAdmissionHelperLocator.locate(supportCrateAdmissionPackageRoot)')
+  assert.notEqual(collection, -1)
+  assert.notEqual(validation, -1)
+  assert.notEqual(helper, -1)
+  assert.ok(collection < validation && validation < helper,
+    'typed Cargo names must be collected and validated before native source admission')
 })
 
 test('source admission rejects malformed bundle authority on macOS arm64', { skip: process.platform !== 'darwin' || process.arch !== 'arm64' }, () => {
@@ -791,6 +815,16 @@ test('warm publication is repeatable, failed requests preserve it, and safe requ
       env: process.env
     })
 
+    const compileRuntimeMode = (...defines) => spawnSync(haxe, [
+      '--connect', String(port),
+      'compile.runtime.hxml',
+      ...defines.flatMap(define => ['-D', define])
+    ], {
+      cwd: fixtureRoot,
+      encoding: 'utf8',
+      env: process.env
+    })
+
     const supportFirst = compileMode('support_crate_enabled')
     assert.ifError(supportFirst.error)
     assert.equal(supportFirst.status, 0, transcript(supportFirst))
@@ -837,6 +871,19 @@ test('warm publication is repeatable, failed requests preserve it, and safe requ
         `${collisionDefine} changed the last accepted output`)
     }
 
+    for (const collisionDefine of [
+      'support_crate_registry_collision_forward',
+      'support_crate_registry_collision_reverse'
+    ]) {
+      const collision = compileMode('support_crate_enabled', collisionDefine)
+      assert.ifError(collision.error)
+      assert.notEqual(collision.status, 0, `${collisionDefine} unexpectedly compiled`)
+      assert.match(transcript(collision),
+        /\[HXRS-CARGO-CRATE-IDENTITY-CONFLICT\].*`foo-bar`.*`foo_bar`.*`foo_bar`.*support crate `sample_support`/)
+      assert.deepEqual(snapshotTree(output, true), legalTree,
+        `${collisionDefine} changed the stable compiler-owned output`)
+    }
+
     const nonCollision = compileMode('support_crate_enabled', 'support_crate_structured_non_collision')
     assert.ifError(nonCollision.error)
     assert.equal(nonCollision.status, 0, transcript(nonCollision))
@@ -866,6 +913,31 @@ test('warm publication is repeatable, failed requests preserve it, and safe requ
     assert.equal(supportSecond.status, 0, transcript(supportSecond))
     assert.deepEqual(snapshotTree(output, true), firstTree,
       'repeated warm publication changed the generated project')
+
+    const runtimeAccepted = compileRuntimeMode('support_crate_enabled')
+    assert.ifError(runtimeAccepted.error)
+    assert.equal(runtimeAccepted.status, 0, transcript(runtimeAccepted))
+    const runtimeTree = snapshotTree(output, true)
+    assert.match(fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8'), /^hxrt = \{ path = /m)
+
+    const hxrtCollision = compileRuntimeMode('support_crate_enabled', 'support_crate_structured_hxrt_collision')
+    assert.ifError(hxrtCollision.error)
+    assert.notEqual(hxrtCollision.status, 0, 'structured hxrt dependency unexpectedly compiled')
+    assert.match(transcript(hxrtCollision),
+      /\[HXRS-CARGO-CRATE-IDENTITY-CONFLICT\].*compiler-owned `hxrt`.*structured `@:rustCargo` dependency `hxrt`/)
+    assert.deepEqual(snapshotTree(output, true), runtimeTree,
+      'the rejected runtime hxrt collision changed the stable compiler-owned output')
+
+    const runtimeSafe = compileRuntimeMode()
+    assert.ifError(runtimeSafe.error)
+    assert.equal(runtimeSafe.status, 0, transcript(runtimeSafe))
+    assert.equal(fs.existsSync(path.join(output, 'support-crates', 'plan.json')), false)
+
+    const runtimeSupportAgain = compileRuntimeMode('support_crate_enabled')
+    assert.ifError(runtimeSupportAgain.error)
+    assert.equal(runtimeSupportAgain.status, 0, transcript(runtimeSupportAgain))
+    assert.deepEqual(snapshotTree(output, true), runtimeTree,
+      'the runtime support request changed after a rejected collision and safe request')
   } finally {
     fs.rmSync(output, { recursive: true, force: true })
     compilerServer.kill('SIGTERM')

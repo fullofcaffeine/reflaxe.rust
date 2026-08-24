@@ -20,6 +20,25 @@ final class Main {
 	public static macro function run():Expr {
 		var expected = requiredDefine("support_crate_runner_expected");
 		var executable = requiredDefine("support_crate_runner_executable");
+		if (expected == "CleanupRejected") {
+			var digest = requiredDefine("support_crate_runner_sha256");
+			var location = new SupportCrateAdmissionHelperLocation("", executable, digest);
+			var materializedPath:Null<String> = null;
+			var blockerPath:Null<String> = null;
+			var result = @:privateAccess SupportCrateAdmissionRunner.withValidatedExecutable(location, path -> {
+				materializedPath = path;
+				blockerPath = Path.directory(path) + "/cleanup-blocker";
+				sys.io.File.saveContent(blockerPath, "block cleanup");
+				return true;
+			});
+			if (result != null)
+				Context.fatalError("cleanup failure retained a successful helper result", Context.currentPos());
+			if (materializedPath == null || blockerPath == null || FileSystem.exists(materializedPath) || !FileSystem.exists(blockerPath))
+				Context.fatalError("cleanup failure probe did not reach the expected private state", Context.currentPos());
+			FileSystem.deleteFile(blockerPath);
+			FileSystem.deleteDirectory(Path.directory(materializedPath));
+			return macro null;
+		}
 		if (StringTools.startsWith(expected, "Replacement")) {
 			var digest = requiredDefine("support_crate_runner_sha256");
 			var marker = requiredDefine("support_crate_runner_marker");

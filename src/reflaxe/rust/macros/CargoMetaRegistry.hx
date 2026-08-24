@@ -6,6 +6,7 @@ import haxe.macro.Expr;
 import haxe.macro.Expr.Position;
 import haxe.macro.Type;
 import reflaxe.rust.CargoNameGrammar;
+import reflaxe.rust.CargoNameGrammar.CargoNameOwner;
 import reflaxe.rust.RustDiagnostic;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
 
@@ -443,21 +444,23 @@ class CargoMetaRegistry {
 	static function validateCollectedDependencies():Void {
 		var names = [for (name in deps.keys()) name];
 		names.sort(compareStrings);
-		var byIdentity:Map<String, RustCargoDepState> = [];
+		var owners:Array<CargoNameOwner> = [];
 		for (name in names) {
 			var state = deps.get(name);
 			if (state == null)
 				continue;
 			validateDependency(state);
-			var identity = CargoNameGrammar.crateIdentity(name);
-			var existing = byIdentity.get(identity);
-			if (existing != null && existing.dep.name != name) {
-				RustDiagnostic.error(RustDiagnosticId.CargoCrateIdentityConflict,
-					"Structured `@:rustCargo` dependencies `" + existing.dep.name + "` on `" + existing.owner
-					+ "` and `" + name + "` on `" + state.owner
-					+ "` resolve to the same Rust crate identity `" + identity + "`.", positionFor(state, "name"));
-			}
-			byIdentity.set(identity, state);
+			owners.push({name: name, owner: state.owner});
+		}
+		var conflict = CargoNameGrammar.firstCrateIdentityConflict(owners);
+		if (conflict != null) {
+			var second = deps.get(conflict.second.name);
+			if (second == null)
+				throw "missing structured Cargo dependency after identity planning";
+			RustDiagnostic.error(RustDiagnosticId.CargoCrateIdentityConflict,
+				"Structured `@:rustCargo` dependencies `" + conflict.first.name + "` on `" + conflict.first.owner
+				+ "` and `" + conflict.second.name + "` on `" + conflict.second.owner
+				+ "` resolve to the same Rust crate identity `" + conflict.identity + "`.", positionFor(second, "name"));
 		}
 	}
 

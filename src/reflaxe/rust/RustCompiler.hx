@@ -114,6 +114,7 @@ import reflaxe.rust.analyze.BorrowRegionAnalyzer;
 import reflaxe.rust.analyze.SendSyncAnalyzer;
 import reflaxe.rust.analyze.TypeUsageAnalyzer;
 import reflaxe.rust.macros.CargoMetaRegistry;
+import reflaxe.rust.CargoNameGrammar.CargoNameOwner;
 import reflaxe.rust.macros.RustExtraSrcRegistry;
 import reflaxe.rust.metadata.RustMetadataSyntax;
 import reflaxe.rust.naming.RustNaming;
@@ -2213,6 +2214,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			throw "unreachable after compiler diagnostic";
 		}
 		supportCrateRequestPlan = parsedSupportCrates;
+
+		// Collect typed Cargo names before the native support-source boundary. The compiler can reject
+		// a malformed dependency namespace without locating or executing the admission helper.
+		CargoMetaRegistry.collectFromContext();
+		validateCargoDependencyNamespaces(parsedSupportCrates);
+		validateSupportCrateCargoInput(parsedSupportCrates);
+
 		if (!parsedSupportCrates.isEmpty()) {
 			var owner = parsedSupportCrates.firstOwner();
 			var admittedPlan:Null<SupportCratePlan> = null;
@@ -2244,9 +2252,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				supportCratePlan = admittedPlan;
 			}
 		}
-
-		// Collect Cargo dependencies declared via `@:rustCargo(...)` metadata.
-		CargoMetaRegistry.collectFromContext();
 
 		// Collect extra Rust sources declared via metadata (framework code can bring its own modules).
 		RustExtraSrcRegistry.collectFromContext();
@@ -2410,6 +2415,89 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Validates every name that shares a generated Cargo crate namespace.
+
+		Why
+		- The root manifest combines compiler-owned, application-authored, and local support entries.
+		- Each support manifest combines local support names with authored registry dependencies.
+		- Separate pairwise checks can miss a collision after Cargo changes `-` to `_`.
+
+		What
+		- Builds one normalized identity map for the root and one for each support manifest.
+		- Reports the first stable conflict before the native source-admission helper runs.
+
+		How
+		- `CargoNameGrammar` sorts copied owners and returns the first duplicate identity.
+		- The root includes `hxrt` only when the compiler will emit that dependency.
+	**/
+	function validateCargoDependencyNamespaces(plan:SupportCrateRequestPlan):Void {
+		var owner = plan.firstOwner();
+		var pos = owner == null ? Context.currentPos() : owner.pos;
+		var rootOwners:Array<CargoNameOwner> = [
+			{name: crateName, owner: "generated application package `" + crateName + "`"}
+		];
+		if (!noHxrtEnabled())
+			rootOwners.push({name: "hxrt", owner: "compiler-owned `hxrt` dependency"});
+		for (name in CargoMetaRegistry.dependencyNames())
+			rootOwners.push({name: name, owner: "structured `@:rustCargo` dependency `" + name + "`"});
+
+		var supportRequests = plan.requests();
+		supportRequests.sort((left, right) -> compareStrings(left.name, right.name));
+		var localSupportOwners:Array<CargoNameOwner> = [];
+		for (request in supportRequests) {
+			var supportOwner = {name: request.name, owner: "local support crate `" + request.name + "`"};
+			rootOwners.push(supportOwner);
+			localSupportOwners.push(supportOwner);
+		}
+		reportCargoIdentityConflict(rootOwners, "the generated root Cargo crate namespace", pos);
+
+		for (request in supportRequests) {
+			var dependencyOwners = localSupportOwners.copy();
+			for (dependency in request.dependencies()) {
+				dependencyOwners.push({
+					name: dependency.name,
+					owner: "registry dependency `" + dependency.name + "`"
+				});
+			}
+			reportCargoIdentityConflict(dependencyOwners, "support crate `" + request.name + "`", pos);
+		}
+	}
+
+	function reportCargoIdentityConflict(owners:Array<CargoNameOwner>, namespace:String, pos:Position):Void {
+		var conflict = CargoNameGrammar.firstCrateIdentityConflict(owners);
+		if (conflict == null)
+			return;
+		RustDiagnostic.error(RustDiagnosticId.CargoCrateIdentityConflict,
+			conflict.first.owner + " and " + conflict.second.owner + " resolve to Rust crate identity `"
+			+ conflict.identity + "` in " + namespace + ".", pos);
+	}
+
+	/**
+		Rejects opaque Cargo inputs before native support-source admission.
+
+		Why / What / How
+		- Opaque Cargo text can hide dependency identities from the typed namespace check.
+		- A support request cannot use these inputs.
+		- This check runs on typed request facts before the compiler locates the native helper.
+	**/
+	function validateSupportCrateCargoInput(plan:SupportCrateRequestPlan):Void {
+		if (plan.isEmpty())
+			return;
+		var owner = plan.firstOwner();
+		var pos = owner == null ? Context.currentPos() : owner.pos;
+		for (defineName in ["rust_cargo_toml", "rust_cargo_deps", "rust_cargo_deps_file"]) {
+			if (Context.defined(defineName)) {
+				RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict,
+					"Compiler-owned support crates cannot be combined with opaque `-D " + defineName + "` Cargo input.", pos);
+			}
+		}
+		if (CargoMetaRegistry.hasRawDependencyLines()) {
+			RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict,
+				"Compiler-owned support crates cannot be combined with raw-string `@:rustCargo` metadata. Use the structured object form.", pos);
+		}
+	}
+
+	/**
 		Prevalidates the complete support-crate output before Rust generation begins.
 
 		Why / What / How
@@ -2425,18 +2513,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return;
 		var owner = supportCrateRequestPlan.firstOwner();
 		var pos = owner == null ? Context.currentPos() : owner.pos;
-		for (defineName in ["rust_cargo_toml", "rust_cargo_deps", "rust_cargo_deps_file"]) {
-			if (Context.defined(defineName)) {
-				RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict,
-					"Compiler-owned support crates cannot be combined with opaque `-D " + defineName + "` Cargo input.", pos);
-			}
-		}
-		if (CargoMetaRegistry.hasRawDependencyLines()) {
-			RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict,
-				"Compiler-owned support crates cannot be combined with raw-string `@:rustCargo` metadata. Use the structured object form.", pos);
-		}
 		try {
-			supportCratePublication = SupportCrateProjectEmitter.build(supportCratePlan, crateName, CargoMetaRegistry.dependencyNames());
+			supportCratePublication = SupportCrateProjectEmitter.build(supportCratePlan);
 		} catch (failure:SupportCratePublicationFailure) {
 			RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict, failure.message, pos);
 		}

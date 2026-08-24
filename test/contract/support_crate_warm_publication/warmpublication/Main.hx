@@ -18,6 +18,32 @@ import rust.process.CurrentProcess;
 @:rustCargo({name: "foo-bar", version: "=1.0.0"})
 @:rustCargo({name: "foo_baz", version: "=1.0.0"})
 #end
+#if support_crate_structured_hxrt_collision
+@:rustCargo({name: "hxrt", version: "=1.0.0"})
+#end
+#if support_crate_registry_collision_forward
+@:rustSupportCrate({
+	name: "sample_support",
+	sourceRoot: "native/sample_support",
+	unsafePolicy: "forbid",
+	targets: ["*"],
+	dependencies: [
+		{name: "foo-bar", version: "=1.0.0", defaultFeatures: false, features: []},
+		{name: "foo_bar", version: "=1.0.0", defaultFeatures: false, features: []}
+	]
+})
+#elseif support_crate_registry_collision_reverse
+@:rustSupportCrate({
+	name: "sample_support",
+	sourceRoot: "native/sample_support",
+	unsafePolicy: "forbid",
+	targets: ["*"],
+	dependencies: [
+		{name: "foo_bar", version: "=1.0.0", defaultFeatures: false, features: []},
+		{name: "foo-bar", version: "=1.0.0", defaultFeatures: false, features: []}
+	]
+})
+#else
 @:rustSupportCrate({
 	name: "sample_support",
 	sourceRoot: "native/sample_support",
@@ -25,6 +51,7 @@ import rust.process.CurrentProcess;
 	targets: ["*"],
 	dependencies: []
 })
+#end
 @:native("sample_support::Api")
 extern class SampleSupportApi {
 	public static function answer():Int;

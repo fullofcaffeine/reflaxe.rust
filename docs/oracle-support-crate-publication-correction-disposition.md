@@ -102,8 +102,11 @@ same-user hostile-process protection.
 
 ## Verification and unresolved gaps
 
-This disposition is based on current-source inspection and the previously
-recorded broad test results. No new product test has run yet. The retained
-findings require contract-first failing regressions, focused support-boundary
-and runner checks, the complete harness, the unchanged independent consumer
-check, and another exact-commit Oracle review before the Bead can close.
+Contract-first tests first reproduced all retained findings. The corrected
+support boundary passes 20 of 20 tests. The corrected runner passes 12 of 12
+tests, including cleanup failure. Cargo metadata grammar and the diagnostic
+contract also pass their focused checks.
+
+The complete harness, the unchanged independent consumer check, fresh review,
+and another exact-commit Oracle review remain required before the Bead can
+close.

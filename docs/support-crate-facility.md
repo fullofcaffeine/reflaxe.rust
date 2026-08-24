@@ -204,10 +204,14 @@ Structured `@:rustCargo({...})` remains possible after complete dependency-name
 checks. Application, structured dependency, and support-crate names use one
 closed Cargo name grammar. The compiler rejects names that Cargo could parse as
 manifest syntax. It also rejects different names such as `foo-bar` and
-`foo_bar` when they become the same Rust crate identifier. These checks finish
-before generated-file registration. A rejected warm request therefore keeps
-the last accepted output unchanged. Compilations without support crates keep
-their current Cargo behavior.
+`foo_bar` when they become the same Rust crate identifier.
+
+One identity map owns each generated Cargo namespace. The root map contains the
+application package, active `hxrt`, structured dependencies, and local support
+crates. Each support map contains its registry dependencies and all local
+support crates. These checks finish before the compiler starts the native
+admission helper. A rejected warm request therefore keeps the last accepted
+stable files and content digests unchanged.
 
 The future resolved dependency check will inspect only packages reachable from the
 support crate. Custom-build targets, procedural macros, and native-link
@@ -333,6 +337,11 @@ creates the copy exclusively with owner-only executable mode. It syncs and
 validates the copy again, executes only that private path, and removes the file
 and directory after every result. Replacing the package pathname after its
 descriptor was checked cannot change the executed bytes.
+
+The local-host model trusts other processes that run as the same
+operating-system user. An owner-only temporary directory does not protect
+against a process with that authority. The compiler rejects a helper result if
+it cannot remove the private directory after the helper returns.
 
 The helper reads the complete tree twice through pinned directories. Both
 passes must return the same paths, file kinds, and bytes. It rejects symbolic

@@ -2,6 +2,33 @@ package reflaxe.rust;
 
 #if (macro || reflaxe_runtime)
 /**
+	Carries one authored name and its plain-language owner in a generated Cargo namespace.
+
+	Why / What / How
+	- Collision diagnostics must identify both entries that Cargo maps to one Rust crate name.
+	- This record keeps the validated name beside the declaration or compiler entry that owns it.
+	- Namespace planners construct these records before `CargoNameGrammar` sorts and compares them.
+**/
+typedef CargoNameOwner = {
+	var name:String;
+	var owner:String;
+}
+
+/**
+	Describes the first stable collision in one normalized Rust crate namespace.
+
+	Why / What / How
+	- Callers need the normalized identity and both authored owners for one complete diagnostic.
+	- This record keeps those three facts together without exposing the comparison map.
+	- `firstCrateIdentityConflict` returns it after sorting the input owners.
+**/
+typedef CargoNameIdentityConflict = {
+	var identity:String;
+	var first:CargoNameOwner;
+	var second:CargoNameOwner;
+}
+
+/**
 	Owns the closed Cargo package-name grammar used by generated projects.
 
 	Why
@@ -37,6 +64,41 @@ final class CargoNameGrammar {
 
 	public static function crateIdentity(value:String):String {
 		return value.split("-").join("_");
+	}
+
+	/**
+		Finds the first duplicate Rust crate identity in one Cargo namespace.
+
+		Why
+		- Cargo changes `-` to `_` when a dependency key becomes a Rust crate identifier.
+		- Pairwise checks can miss an owner when a generated table combines compiler and user entries.
+
+		What
+		- Returns the first two owners of one normalized identity, or `null` when all owners are unique.
+
+		How
+		- Sorts copied owner records by authored name and owner description.
+		- The sort makes diagnostics independent of metadata and module discovery order.
+	**/
+	public static function firstCrateIdentityConflict(owners:Array<CargoNameOwner>):Null<CargoNameIdentityConflict> {
+		var ordered = owners.copy();
+		ordered.sort((left, right) -> {
+			var byName = compareText(left.name, right.name);
+			return byName != 0 ? byName : compareText(left.owner, right.owner);
+		});
+		var byIdentity:Map<String, CargoNameOwner> = [];
+		for (current in ordered) {
+			var identity = crateIdentity(current.name);
+			var existing = byIdentity.get(identity);
+			if (existing != null)
+				return {identity: identity, first: existing, second: current};
+			byIdentity.set(identity, current);
+		}
+		return null;
+	}
+
+	static function compareText(left:String, right:String):Int {
+		return left < right ? -1 : left > right ? 1 : 0;
 	}
 }
 #end

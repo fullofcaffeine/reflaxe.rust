@@ -140,6 +140,10 @@ test('helper admission rejects a symbolic-link executable path', () => {
   runHelperValidation({ symlink: true }, 'HelperInvalid')
 })
 
+test('a private-directory cleanup failure invalidates a successful helper result', () => {
+  runHelperValidation({}, 'CleanupRejected')
+})
+
 test('descriptor-validated executable bytes stay authoritative through spawn and cleanup', () => {
   runReplacementProbe("printf 'x'", 'ReplacementCompleted')
   runReplacementProbe('exit 7', 'ReplacementExitFailed')

@@ -119,8 +119,10 @@ has been merged, so one declaration can supply `git` and another can supply its 
 compiler sorts module declarations and metadata source positions first, which keeps conflict text
 and source locations repeatable across builds.
 
-Cargo changes `-` to `_` when a dependency key becomes a Rust crate identifier. The compiler
-therefore rejects two structured names such as `foo-bar` and `foo_bar`. It reports
+Cargo changes `-` to `_` when a dependency key becomes a Rust crate identifier.
+The compiler therefore rejects two generated owners such as `foo-bar` and
+`foo_bar`. The root check includes the application package, active compiler
+dependencies, structured metadata, and local support crates. It reports
 `HXRS-CARGO-CRATE-IDENTITY-CONFLICT` before it changes generated output.
 
 ## Extra Rust trait impls (`@:rustImpl`)

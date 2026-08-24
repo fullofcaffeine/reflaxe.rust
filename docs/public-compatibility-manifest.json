@@ -21706,8 +21706,14 @@
       "evidenceIds": [
         "test:public-compatibility"
       ],
-      "directTypeReferences": [],
-      "transitiveTypeReferences": [],
+      "directTypeReferences": [
+        "reflaxe.rust.CargoNameGrammar.CargoNameIdentityConflict",
+        "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.CargoNameGrammar.CargoNameIdentityConflict",
+        "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+      ],
       "operations": [
         {
           "id": "function:isValid",
@@ -21725,6 +21731,111 @@
           "kind": "function",
           "name": "crateIdentity",
           "signature": "public static function crateIdentity (value : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:firstCrateIdentityConflict",
+          "kind": "function",
+          "name": "firstCrateIdentityConflict",
+          "signature": "public static function firstCrateIdentityConflict (owners : Array < CargoNameOwner >) : Null < CargoNameIdentityConflict >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.CargoNameGrammar.CargoNameIdentityConflict",
+            "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.CargoNameGrammar.CargoNameIdentityConflict",
+      "source": "src/reflaxe/rust/CargoNameGrammar.hx",
+      "kind": "typedef",
+      "signature": "typedef CargoNameIdentityConflict =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+      ],
+      "operations": [
+        {
+          "id": "field:identity",
+          "kind": "field",
+          "name": "identity",
+          "signature": "var identity : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:first",
+          "kind": "field",
+          "name": "first",
+          "signature": "var first : CargoNameOwner",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+          ]
+        },
+        {
+          "id": "field:second",
+          "kind": "field",
+          "name": "second",
+          "signature": "var second : CargoNameOwner",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.CargoNameGrammar.CargoNameOwner",
+      "source": "src/reflaxe/rust/CargoNameGrammar.hx",
+      "kind": "typedef",
+      "signature": "typedef CargoNameOwner =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:name",
+          "kind": "field",
+          "name": "name",
+          "signature": "var name : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:owner",
+          "kind": "field",
+          "name": "owner",
+          "signature": "var owner : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22659,7 +22770,7 @@
           "id": "function:build",
           "kind": "function",
           "name": "build",
-          "signature": "public static function build (plan : SupportCratePlan, applicationCrateName : String, structuredApplicationDependencies : Array < String >) : SupportCratePublication",
+          "signature": "public static function build (plan : SupportCratePlan) : SupportCratePublication",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

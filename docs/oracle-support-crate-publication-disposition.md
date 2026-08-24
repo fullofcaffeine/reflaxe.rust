@@ -56,7 +56,8 @@ The compiler now builds one complete map of normalized structured dependency
 identities. It sorts authored names first, reports both declaration owners, and
 uses `HXRS-CARGO-CRATE-IDENTITY-CONFLICT`. The check runs before generated-file
 registration. Warm forward-order and reverse-order regressions require the last
-accepted output to remain byte-for-byte unchanged.
+accepted stable file set and content digests to remain unchanged. The tree
+comparison excludes two request-specific fields in `_GeneratedFiles.json`.
 
 ## Public documentation decision
 

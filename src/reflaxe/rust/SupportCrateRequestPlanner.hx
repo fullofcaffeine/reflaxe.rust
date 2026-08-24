@@ -207,8 +207,9 @@ class SupportCrateRequestPlanner {
 			if (seen.indexOf(required) < 0)
 				return fail(RustDiagnosticId.MetadataValue, "`@:rustSupportCrate` is missing required field `" + required + "`.", entry.pos);
 		}
-		if (!isLowerRustIdentifier(name))
-			return fail(RustDiagnosticId.MetadataValue, "`@:rustSupportCrate.name` must be one lowercase Rust identifier.", entry.pos);
+		if (!CargoNameGrammar.isValid(name) || !isLowerRustIdentifier(name))
+			return fail(RustDiagnosticId.MetadataValue,
+				"`@:rustSupportCrate.name` must be a valid Cargo package name and one lowercase Rust identifier.", entry.pos);
 		var sourceRootSegments = normalizeSourceRoot(sourceRoot, entry.pos);
 		var parsedUnsafePolicy = switch (unsafePolicy) {
 			case "forbid": SupportCrateUnsafePolicy.Forbid;

@@ -142,9 +142,14 @@ failure, or an exception after process creation.
 The two reads detect differences that are visible between those reads. They do
 not create an atomic filesystem snapshot against a hostile writer.
 
-The compiler hashes the helper before it executes the packaged pathname. The
-installed haxe.rust directory is trusted. This stage does not claim that macOS
-executes the same already-open inode that the compiler hashed.
+The compiler reads and hashes the packaged helper through one open file. It
+copies those bytes into a private owner-only directory. Then it validates and
+starts only the private copy. A replacement at the packaged path cannot change
+the helper that starts.
+
+This boundary trusts other processes that run as the same operating-system
+user. Such a process can modify another process's owner-only temporary
+directory. This stage does not claim protection from that process.
 
 ## Build and verification
 
