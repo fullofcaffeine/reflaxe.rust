@@ -479,3 +479,6 @@ explains the Stage 2 split and the native helper boundary.
 The [publication correction disposition](oracle-support-crate-publication-disposition.md)
 records the name-validation and helper-execution corrections found during the
 critical Stage 3 review.
+The [corrected publication review](oracle-support-crate-publication-correction-disposition.md)
+records the remaining dependency-namespace findings and the local host trust
+decision before the final correction.
