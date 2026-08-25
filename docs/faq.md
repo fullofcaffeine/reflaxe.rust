@@ -243,6 +243,11 @@ one normalized identity map. The root map also includes active compiler-owned
 `hxrt`. The compiler rejects names such as `foo-bar` and `foo_bar` before it
 starts native source admission or changes accepted output.
 
+Generated registry entries use that normalized identity as their dependency
+key and include the authored Cargo package in an explicit `package` selector.
+An upstream package's own Rust library name therefore cannot silently replace
+the identity that the compiler checked.
+
 Linux, Windows, and Intel macOS stop before source admission. See [Typed Rust support-crate facility](support-crate-facility.md) for the limits and evidence.
 
 ## Does the Haxe stdlib lower to efficient Rust?

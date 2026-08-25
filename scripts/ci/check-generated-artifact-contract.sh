@@ -31,17 +31,17 @@ if ! cargo metadata --no-deps --format-version=1 --manifest-path "$structured_ou
   echo "error: generated structured @:rustCargo output is not valid Cargo TOML" >&2
   exit 1
 fi
-if ! grep -Fq 'serde = { version = "1", features = ["alloc", "derive"], default-features = false }' "$structured_out/Cargo.toml"; then
+if ! grep -Fq 'serde = { package = "serde", version = "1", features = ["alloc", "derive"], default-features = false }' "$structured_out/Cargo.toml"; then
   echo "error: structured @:rustCargo declarations did not merge deterministically" >&2
   exit 1
 fi
 for expected_dependency in \
-  'empty_features = "1"' \
-  'git_branch = { version = "3", git = "https://example.invalid/branch.git", branch = "next", optional = true }' \
-  'git_rev = { git = "https://example.invalid/rev.git", rev = "abc123" }' \
-  'git_split = { git = "https://example.invalid/split.git", branch = "stable" }' \
-  'git_tag = { git = "https://example.invalid/tag.git", tag = "v1" }' \
-  'local_helper = { version = "2", path = "../local-helper", package = "local-helper-package" }'; do
+  'empty_features = { package = "empty_features", version = "1" }' \
+  'git_branch = { package = "git_branch", version = "3", git = "https://example.invalid/branch.git", branch = "next", optional = true }' \
+  'git_rev = { package = "git_rev", git = "https://example.invalid/rev.git", rev = "abc123" }' \
+  'git_split = { package = "git_split", git = "https://example.invalid/split.git", branch = "stable" }' \
+  'git_tag = { package = "git_tag", git = "https://example.invalid/tag.git", tag = "v1" }' \
+  'local_helper = { package = "local-helper-package", version = "2", path = "../local-helper" }'; do
   if ! grep -Fq "$expected_dependency" "$structured_out/Cargo.toml"; then
     echo "error: structured @:rustCargo field/default output drifted: $expected_dependency" >&2
     exit 1

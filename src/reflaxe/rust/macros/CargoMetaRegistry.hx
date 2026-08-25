@@ -43,6 +43,8 @@ private typedef RustCargoDepState = {
  * How
  * - The structured boundary validates exact arity, known fields, literal types, non-empty values,
  *   Cargo source combinations, and cross-declaration conflicts before any TOML is emitted.
+ * - Rendering makes the normalized dependency key explicit and always emits the authored package
+ *   selector, so upstream `[lib].name` values cannot change the checked Rust crate namespace.
  * - Field positions are retained so an invalid merged dependency still points to authored Haxe.
  */
 class CargoMetaRegistry {
@@ -538,21 +540,9 @@ class CargoMetaRegistry {
 		var optional = dep.optional == true;
 		var defaultFeatures = dep.defaultFeatures;
 
-		var needsTable = features.length > 0
-			|| optional
-			|| (defaultFeatures != null && defaultFeatures == false)
-			|| (dep.path != null && dep.path.length > 0)
-			|| (dep.git != null && dep.git.length > 0)
-			|| (dep.branch != null && dep.branch.length > 0)
-			|| (dep.tag != null && dep.tag.length > 0)
-			|| (dep.rev != null && dep.rev.length > 0)
-			|| (dep.packageName != null && dep.packageName.length > 0);
-
-		if (!needsTable && dep.version != null && dep.version.length > 0) {
-			return dep.name + " = " + tomlString(dep.version);
-		}
-
 		var fields:Array<String> = [];
+		var packageName = dep.packageName != null && dep.packageName.length > 0 ? dep.packageName : dep.name;
+		fields.push("package = " + tomlString(packageName));
 		if (dep.version != null && dep.version.length > 0)
 			fields.push("version = " + tomlString(dep.version));
 		if (dep.path != null && dep.path.length > 0)
@@ -565,9 +555,6 @@ class CargoMetaRegistry {
 			fields.push("tag = " + tomlString(dep.tag));
 		if (dep.rev != null && dep.rev.length > 0)
 			fields.push("rev = " + tomlString(dep.rev));
-		if (dep.packageName != null && dep.packageName.length > 0)
-			fields.push("package = " + tomlString(dep.packageName));
-
 		if (features.length > 0) {
 			var quoted = [for (f in features) tomlString(f)];
 			fields.push("features = [" + quoted.join(", ") + "]");
@@ -581,7 +568,7 @@ class CargoMetaRegistry {
 			fields.push("optional = true");
 		}
 
-		return dep.name + " = { " + fields.join(", ") + " }";
+		return CargoNameGrammar.crateIdentity(dep.name) + " = { " + fields.join(", ") + " }";
 	}
 
 	static function tomlString(value:String):String {

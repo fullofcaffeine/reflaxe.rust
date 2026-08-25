@@ -18,10 +18,25 @@ import rust.process.CurrentProcess;
 @:rustCargo({name: "foo-bar", version: "=1.0.0"})
 @:rustCargo({name: "foo_baz", version: "=1.0.0"})
 #end
+#if support_crate_registry_key_binding
+@:rustCargo({name: "legacy-pkg", version: "=1.0.0"})
+@:rustCargo({name: "shared", version: "=1.0.0"})
+#end
 #if support_crate_structured_hxrt_collision
 @:rustCargo({name: "hxrt", version: "=1.0.0"})
 #end
-#if support_crate_registry_collision_forward
+#if support_crate_registry_key_binding
+@:rustSupportCrate({
+	name: "sample_support",
+	sourceRoot: "native/keyed_support",
+	unsafePolicy: "forbid",
+	targets: ["*"],
+	dependencies: [
+		{name: "legacy-pkg", version: "=1.0.0", defaultFeatures: false, features: []},
+		{name: "shared", version: "=1.0.0", defaultFeatures: false, features: []}
+	]
+})
+#elseif support_crate_registry_collision_forward
 @:rustSupportCrate({
 	name: "sample_support",
 	sourceRoot: "native/sample_support",

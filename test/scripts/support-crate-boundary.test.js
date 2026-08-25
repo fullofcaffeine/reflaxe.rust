@@ -263,7 +263,8 @@ test('current facilities cannot own a separate contained-unsafe support crate', 
 
     const ambientManifest = fs.readFileSync(path.join(ambientOutput, 'Cargo.toml'), 'utf8')
     const ambientMain = fs.readFileSync(path.join(ambientOutput, 'src', 'main.rs'), 'utf8')
-    assert.match(ambientManifest, /unsafe_support = \{ path = "\.\.\/support" \}/)
+    assert.match(ambientManifest,
+      /unsafe_support = \{ package = "unsafe_support", path = "\.\.\/support" \}/)
     assert.match(ambientMain, /#!\[forbid\(unsafe_code\)\]/)
     assert.equal(fs.existsSync(path.join(ambientOutput, 'src', 'unsafe_probe.rs')), false)
     assert.equal(fs.existsSync(path.join(ambientOutput, 'support-crates')), false)
@@ -888,6 +889,21 @@ test('warm publication is repeatable, failed requests preserve it, and safe requ
     assert.ifError(nonCollision.error)
     assert.equal(nonCollision.status, 0, transcript(nonCollision))
 
+    const boundRegistryKeys = compileMode('support_crate_enabled', 'support_crate_registry_key_binding')
+    assert.ifError(boundRegistryKeys.error)
+    assert.equal(boundRegistryKeys.status, 0, transcript(boundRegistryKeys))
+    const boundRootManifest = fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8')
+    const boundSupportManifest = fs.readFileSync(path.join(output, 'support-crates', 'sample_support', 'Cargo.toml'), 'utf8')
+    for (const manifest of [boundRootManifest, boundSupportManifest]) {
+      assert.match(manifest,
+        /^legacy_pkg = \{ package = "legacy-pkg", version = "=1\.0\.0"/m,
+        'the generated dependency key must be the exact normalized Rust crate identity')
+      assert.match(manifest,
+        /^shared = \{ package = "shared", version = "=1\.0\.0"/m,
+        'even an unchanged key must explicitly bind the checked identity to its Cargo package')
+      assert.doesNotMatch(manifest, /^legacy-pkg\s*=/m)
+    }
+
     const restoreSupport = compileMode('support_crate_enabled')
     assert.ifError(restoreSupport.error)
     assert.equal(restoreSupport.status, 0, transcript(restoreSupport))
@@ -967,6 +983,76 @@ test('expression metadata discarded by Haxe cannot request a support crate', () 
     assert.doesNotMatch(manifest, /native_page_size_support/)
   } finally {
     fs.rmSync(output, { recursive: true, force: true })
+  }
+})
+
+test('explicit Cargo package selectors bind validated dependency keys to Rust imports', () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hxrs-cargo-key-binding-'))
+  const app = path.join(scratch, 'app')
+  const legacy = path.join(scratch, 'legacy')
+  const shared = path.join(scratch, 'shared')
+  const writePackage = (root, packageName, value) => {
+    fs.mkdirSync(path.join(root, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'Cargo.toml'), [
+      '[package]',
+      `name = "${packageName}"`,
+      'version = "0.0.0"',
+      'edition = "2021"',
+      '',
+      '[lib]',
+      'name = "shared"',
+      'path = "src/lib.rs"',
+      ''
+    ].join('\n'))
+    fs.writeFileSync(path.join(root, 'src', 'lib.rs'), `pub fn value() -> i32 { ${value} }\n`)
+  }
+  const writeAppManifest = includePackageSelectors => {
+    const legacySelector = includePackageSelectors ? 'package = "legacy-pkg", ' : ''
+    const sharedSelector = includePackageSelectors ? 'package = "shared", ' : ''
+    fs.writeFileSync(path.join(app, 'Cargo.toml'), [
+      '[package]',
+      'name = "key_binding_observer"',
+      'version = "0.0.0"',
+      'edition = "2021"',
+      '',
+      '[dependencies]',
+      `legacy_pkg = { ${legacySelector}path = "../legacy" }`,
+      `shared = { ${sharedSelector}path = "../shared" }`,
+      ''
+    ].join('\n'))
+  }
+
+  try {
+    writePackage(legacy, 'legacy-pkg', 20)
+    writePackage(shared, 'shared', 22)
+    fs.mkdirSync(path.join(app, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(app, 'src', 'main.rs'), [
+      '#![deny(warnings)]',
+      'fn main() {',
+      '    assert_eq!(legacy_pkg::value() + shared::value(), 42);',
+      '}',
+      ''
+    ].join('\n'))
+
+    writeAppManifest(true)
+    const checked = spawnSync(cargo, ['check', '--quiet'], { cwd: app, encoding: 'utf8', env: process.env })
+    assert.ifError(checked.error)
+    assert.equal(checked.status, 0, transcript(checked))
+    const linted = spawnSync(cargo, ['clippy', '--quiet', '--', '-D', 'warnings'], {
+      cwd: app,
+      encoding: 'utf8',
+      env: process.env
+    })
+    assert.ifError(linted.error)
+    assert.equal(linted.status, 0, transcript(linted))
+
+    writeAppManifest(false)
+    const unbound = spawnSync(cargo, ['check', '--quiet'], { cwd: app, encoding: 'utf8', env: process.env })
+    assert.ifError(unbound.error)
+    assert.notEqual(unbound.status, 0,
+      'the observer no longer proves that explicit package selectors control the validated Rust keys')
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
   }
 })
 

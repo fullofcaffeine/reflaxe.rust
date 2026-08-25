@@ -206,6 +206,13 @@ closed Cargo name grammar. The compiler rejects names that Cargo could parse as
 manifest syntax. It also rejects different names such as `foo-bar` and
 `foo_bar` when they become the same Rust crate identifier.
 
+For registry and structured application dependencies, the compiler writes the
+normalized Rust identifier as the Cargo dependency key. It also writes the
+authored registry package as an explicit `package` selector. This distinction
+matters because a published Cargo package can declare a different Rust library
+name. The generated key, not that upstream library name, is the exact identity
+checked by the compiler and imported by generated Rust.
+
 One identity map owns each generated Cargo namespace. The root map contains the
 application package, active `hxrt`, structured dependencies, and local support
 crates. Each support map contains its registry dependencies and all local
@@ -491,3 +498,6 @@ critical Stage 3 review.
 The [corrected publication review](oracle-support-crate-publication-correction-disposition.md)
 records the remaining dependency-namespace findings and the local host trust
 decision before the final correction.
+The [final publication review](oracle-support-crate-publication-final-disposition.md)
+records why generated dependency keys must be bound explicitly to authored
+registry packages before publication can close.

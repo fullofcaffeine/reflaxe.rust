@@ -42,7 +42,9 @@ typedef CargoNameIdentityConflict = {
 
 	How
 	- Call `isValid` before a name reaches Cargo text or project collision checks.
-	- Call `crateIdentity` only after validation to compare the identifier that Rust code observes.
+	- Call `crateIdentity` only after validation to choose and compare the compiler-owned dependency
+	  key. Generated registry entries must emit that key with an explicit authored package selector;
+	  an upstream package can declare a different Rust library name.
 	- More specific owners can impose a smaller grammar, such as a Rust identifier for a support crate.
 **/
 final class CargoNameGrammar {
@@ -70,7 +72,7 @@ final class CargoNameGrammar {
 		Finds the first duplicate Rust crate identity in one Cargo namespace.
 
 		Why
-		- Cargo changes `-` to `_` when a dependency key becomes a Rust crate identifier.
+		- The compiler changes `-` to `_` when it creates the exact Rust-visible dependency key.
 		- Pairwise checks can miss an owner when a generated table combines compiler and user entries.
 
 		What

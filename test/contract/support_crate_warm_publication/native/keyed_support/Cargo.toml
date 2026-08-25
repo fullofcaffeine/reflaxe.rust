@@ -1,0 +1,12 @@
+[package]
+name = "sample_support"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+legacy_pkg = { package = "legacy-pkg", version = "=1.0.0", default-features = false, features = [] }
+shared = { package = "shared", version = "=1.0.0", default-features = false, features = [] }
