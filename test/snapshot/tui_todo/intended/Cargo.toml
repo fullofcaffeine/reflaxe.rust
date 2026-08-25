@@ -7,5 +7,5 @@ resolver = "3"
 
 [dependencies]
 hxrt = { path = "./hxrt", default-features = false, features = ["core"] }
-crossterm = "0.27"
-ratatui = "0.26"
+crossterm = { package = "crossterm", version = "0.27" }
+ratatui = { package = "ratatui", version = "0.26" }

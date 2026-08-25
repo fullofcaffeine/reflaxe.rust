@@ -7,5 +7,5 @@ resolver = "3"
 
 [dependencies]
 hxrt = { path = "./hxrt", default-features = false, features = ["core", "io"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = { package = "serde", version = "1", features = ["derive"] }
+serde_json = { package = "serde_json", version = "1" }
