@@ -20,40 +20,40 @@
       "contract": "minimal generated crate",
       "fixture": "test/snapshot/hello_trace/intended",
       "resolutionInputSha256": "cf699c7be4f7a41ff1f87343e6bd56979c44b3f06ad3ebfc482807a55ed993aa",
-      "lockSha256": "fb1b6ae633a16dd3ca8953514c1f331ad7818184974f2f01dd78cc21c2a781d0",
-      "metadataSha256": "9c0a0550b22de66d5c9a519202146a854200017b40d584b0695ecef3d3dfe830"
+      "lockSha256": "6652860758eca489dd2a34d0e7d338988e416baf71a8cef31541510713ff2dd1",
+      "metadataSha256": "2f83cf5d4a0de9d8c5a3b1d5b429f1b97217bee268546d8459cc54648fcb61ac"
     },
     {
       "id": "portable",
       "contract": "portable generated crate",
       "fixture": "test/snapshot/v1_smoke/intended",
       "resolutionInputSha256": "cf699c7be4f7a41ff1f87343e6bd56979c44b3f06ad3ebfc482807a55ed993aa",
-      "lockSha256": "fb1b6ae633a16dd3ca8953514c1f331ad7818184974f2f01dd78cc21c2a781d0",
-      "metadataSha256": "d8a3a7d825c589d7c025a0c586792fbaab51170bb06543d7dd0027e7025a664e"
+      "lockSha256": "6652860758eca489dd2a34d0e7d338988e416baf71a8cef31541510713ff2dd1",
+      "metadataSha256": "ac0c23140852777c79d9fb55c1d9a0764fe3da7c5b8f3804719565f2cd770bbe"
     },
     {
       "id": "systems",
       "contract": "systems and TLS generated crate",
       "fixture": "test/snapshot/sys_ssl_sni/intended",
       "resolutionInputSha256": "dae02d0c79be7d23edf288794cb86cccb097eafe2728f636435fe99ef14248ec",
-      "lockSha256": "0ed2fd0f5ce84a76f5fcfb006a598f17513712bf16163a03fd24a18803c0ff14",
-      "metadataSha256": "e75b0d1458ec5d3024369ddf206e6cb8d7bf13c8c658ab4b02e84e3dac01aaec"
+      "lockSha256": "1472fc1d2a4db3dd0b931e3bbd099d2931e4a3c3baf15cb4bfb85522f4e6f434",
+      "metadataSha256": "84603e6d3439497c07828cdf56e4b79ff84ef04f6e2f5ae2f8b4c8c749d54808"
     },
     {
       "id": "async-feature",
       "contract": "experimental async Tokio generated crate",
       "fixture": "test/snapshot/rust_async_tasks/intended_tokio",
-      "resolutionInputSha256": "44f5f1fda936454e480a9173c054eb1671803991b8242dc065d39b4de8788992",
-      "lockSha256": "1fd55075b1005a45476e860e5dd5cc9df92a993d6a6b3dce25c6b416e76b6bd0",
-      "metadataSha256": "bb017a90d9ef7b922b18cbd29f5ccec674e3d0b09523c2c7c4c3242225f201da"
+      "resolutionInputSha256": "f2c85e34acb592a68bafdbba182035bb434328adaaa116a9bd86d9e1d7754fb8",
+      "lockSha256": "78a39e9a488fc62f39b1874d766a4508abf977b3b34fbb78a90a382de166dcfd",
+      "metadataSha256": "749a06163b28766b136c6347def7e059dcda43b0a23647d81d199de57dafd99c"
     },
     {
       "id": "metal",
       "contract": "metal generated crate",
       "fixture": "test/snapshot/metal_v1_smoke/intended_metal",
       "resolutionInputSha256": "cf699c7be4f7a41ff1f87343e6bd56979c44b3f06ad3ebfc482807a55ed993aa",
-      "lockSha256": "fb1b6ae633a16dd3ca8953514c1f331ad7818184974f2f01dd78cc21c2a781d0",
-      "metadataSha256": "a57af199c7df0842b1d13ec3505c804893632ac1f0fbc16f2a28013d36d6d6e8"
+      "lockSha256": "6652860758eca489dd2a34d0e7d338988e416baf71a8cef31541510713ff2dd1",
+      "metadataSha256": "f2557ce439358712ec6b188b184c0f7ce1dc1f1218ef8c39271a0cd0707f1069"
     }
   ]
 }
