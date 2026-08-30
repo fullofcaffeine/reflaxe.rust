@@ -51,8 +51,7 @@ FIXTURE = ROOT / "test" / "runtime_e2e" / "portable_sys_failures"
 EXPECTED_MAIN_SHA256 = "b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e"
 EXPECTED_SYS_RS_SHA256 = "5968cc5516e315a35c738c3dda2dd065926dfc0758b9802a5c6107223ed53150"
 EXPECTED_SYS_HX_SHA256 = "5e473605bc315be6d9af3273e327486c6bc61a4901fee8798d3fe12be106cd90"
-EXPECTED_REVIEWED_LOCK_SHA256 = "fb1b6ae633a16dd3ca8953514c1f331ad7818184974f2f01dd78cc21c2a781d0"
-EXPECTED_GENERATED_ENVELOPE_SHA256 = "2ab6e98bd0369815a0a9cd15a67e6f0c0a4ef2beaafe639768dcec6d382480a2"
+EXPECTED_GENERATED_ENVELOPE_SHA256 = "038c3894cd2ae4bd05adc40951cfe5a3a138da96e8627f7d459d7a9450471eef"
 CARGO_ENVIRONMENT_PASSTHROUGH = (
     "PATH",
     "HOME",
@@ -276,10 +275,11 @@ def prepare_reviewed_lock(generated: Path) -> None:
     )
     reviewed_lock_bytes = reviewed_lock.read_bytes()
     actual_sha256 = hashlib.sha256(reviewed_lock_bytes).hexdigest()
-    if actual_sha256 != EXPECTED_REVIEWED_LOCK_SHA256:
+    expected_sha256 = reviewed_lock_sha256()
+    if actual_sha256 != expected_sha256:
         raise AssertionError(
             "portable Sys reviewed Cargo.lock changed: "
-            f"expected={EXPECTED_REVIEWED_LOCK_SHA256} actual={actual_sha256}"
+            f"expected={expected_sha256} actual={actual_sha256}"
         )
     baseline_name = b'name = "hx_app"\n'
     generated_name = b'name = "portable_sys_failure_contract"\n'
@@ -287,6 +287,48 @@ def prepare_reviewed_lock(generated: Path) -> None:
         raise AssertionError("portable Sys reviewed Cargo.lock has an unexpected root package identity")
     generated_lock_bytes = reviewed_lock_bytes.replace(baseline_name, generated_name)
     (generated / "Cargo.lock").write_bytes(generated_lock_bytes)
+
+
+def reviewed_lock_sha256() -> str:
+    """Read the portable lock digest from the reviewed baseline authority.
+
+    Why
+    ---
+    The fresh-resolution manifest already owns the admitted lock digest. Copying that digest into
+    this runtime harness makes an intentional baseline admission fail until two files are edited.
+
+    What
+    ----
+    Return the one validated `lockSha256` value for the `portable` resolution case.
+
+    How
+    ---
+    Parse the tracked JSON boundary, require a list of typed case records, select exactly one
+    portable entry, and accept only the lowercase 64-character SHA-256 grammar.
+    """
+    manifest_path = (
+        ROOT
+        / "test"
+        / "compatibility-baselines"
+        / "fresh-cargo-resolution"
+        / "manifest.json"
+    )
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise AssertionError(f"portable Sys reviewed graph manifest is unreadable: {error}") from error
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("cases"), list):
+        raise AssertionError("portable Sys reviewed graph manifest has no typed cases list")
+    cases = manifest["cases"]
+    if not all(isinstance(entry, dict) for entry in cases):
+        raise AssertionError("portable Sys reviewed graph manifest contains a malformed case")
+    portable_cases = [entry for entry in cases if entry.get("id") == "portable"]
+    if len(portable_cases) != 1:
+        raise AssertionError("portable Sys reviewed graph manifest must contain one portable case")
+    digest = portable_cases[0].get("lockSha256")
+    if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+        raise AssertionError("portable Sys reviewed graph manifest has an invalid portable lock digest")
+    return digest
 
 
 def canonical_generated_envelope_sha256(generated: Path) -> str:

@@ -18,6 +18,7 @@ const portableSysFixture = path.join(root, 'test', 'runtime_e2e', 'portable_sys_
 const portableSysRuntime = path.join(root, 'runtime', 'hxrt', 'src', 'sys.rs')
 const portableSysAdapter = path.join(root, 'std', 'rust', '_std', 'Sys.hx')
 const portableSysReviewedLock = path.join(root, 'test', 'compatibility-baselines', 'fresh-cargo-resolution', 'portable', 'Cargo.lock')
+const reviewedResolutionManifest = path.join(root, 'test', 'compatibility-baselines', 'fresh-cargo-resolution', 'manifest.json')
 const lockReentrancyScript = path.join(root, 'scripts', 'ci', 'check-native-lock-reentrancy.py')
 const lockReentrancyFixture = path.join(root, 'test', 'runtime_e2e', 'native_lock_reentrancy', 'Main.hx')
 const threadLifecycleScript = path.join(root, 'scripts', 'ci', 'check-thread-event-loop-lifecycle.py')
@@ -25,12 +26,11 @@ const threadLifecycleFixture = path.join(root, 'test', 'runtime_e2e', 'thread_ev
 const semanticDiffRunner = path.join(root, 'test', 'run-semantic-diff.py')
 const pythonToolCommands = path.join(root, 'scripts', 'ci', 'python_tool_commands.py')
 const windowsSmokePath = path.join(root, 'scripts', 'ci', 'windows-smoke.sh')
-const portableSysRunnerSha256 = '0986934998a514ba1e30d53edc2c58884cbfcd0ba5ffaea7d13610301b55465c'
+const portableSysRunnerSha256 = '29dc618968bf0807b1f3b90e10ff149cbec9c0c489fb84adc382e93f80999c44'
 const portableSysFixtureSha256 = 'b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e'
 const portableSysRuntimeSha256 = '5968cc5516e315a35c738c3dda2dd065926dfc0758b9802a5c6107223ed53150'
 const portableSysAdapterSha256 = '5e473605bc315be6d9af3273e327486c6bc61a4901fee8798d3fe12be106cd90'
-const portableSysReviewedLockSha256 = 'fb1b6ae633a16dd3ca8953514c1f331ad7818184974f2f01dd78cc21c2a781d0'
-const portableSysGeneratedEnvelopeSha256 = '2ab6e98bd0369815a0a9cd15a67e6f0c0a4ef2beaafe639768dcec6d382480a2'
+const portableSysGeneratedEnvelopeSha256 = '038c3894cd2ae4bd05adc40951cfe5a3a138da96e8627f7d459d7a9450471eef'
 
 const requireMatch = (text, pattern, message) => {
   assert(pattern.test(text), message)
@@ -201,19 +201,23 @@ const assertPortableSysModuleEnvelopes = (contract, fixtureSource, runtimeSource
   assert.strictEqual(declaredRuntimeHash[1], portableSysRuntimeSha256, message)
 }
 
-const assertPortableSysGeneratedEnvelope = (contract, adapterSource, reviewedLockSource) => {
+const assertPortableSysGeneratedEnvelope = (contract, adapterSource, reviewedLockSource, reviewedManifest) => {
   const message = 'portable Sys evidence must bind the adapter and complete generated executable tree'
   assert.strictEqual(sourceSha256(adapterSource), portableSysAdapterSha256, message)
-  assert.strictEqual(sourceSha256(reviewedLockSource), portableSysReviewedLockSha256, message)
+  const portableCases = reviewedManifest.cases.filter(entry => entry.id === 'portable')
+  assert.strictEqual(portableCases.length, 1, message)
+  assert.strictEqual(sourceSha256(reviewedLockSource), portableCases[0].lockSha256, message)
   const declaredAdapterHash = contract.match(/EXPECTED_SYS_HX_SHA256\s*=\s*["']([0-9a-f]{64})["']/)
-  const declaredLockHash = contract.match(/EXPECTED_REVIEWED_LOCK_SHA256\s*=\s*["']([0-9a-f]{64})["']/)
   const declaredGeneratedHash = contract.match(/EXPECTED_GENERATED_ENVELOPE_SHA256\s*=\s*["']([0-9a-f]{64})["']/)
   assert(declaredAdapterHash, message)
-  assert(declaredLockHash, message)
   assert(declaredGeneratedHash, message)
   assert.strictEqual(declaredAdapterHash[1], portableSysAdapterSha256, message)
-  assert.strictEqual(declaredLockHash[1], portableSysReviewedLockSha256, message)
   assert.strictEqual(declaredGeneratedHash[1], portableSysGeneratedEnvelopeSha256, message)
+  assert(!contract.includes('EXPECTED_REVIEWED_LOCK_SHA256'), message)
+  requireMatch(contract, /def reviewed_lock_sha256\(\) -> str:/, message)
+  requireMatch(contract, /fresh-cargo-resolution["']\s*\/\s*["']manifest\.json/, message)
+  requireMatch(contract, /entry\.get\(["']id["']\)\s*==\s*["']portable["']/, message)
+  requireMatch(contract, /portable_cases\[0\]\.get\(["']lockSha256["']\)/, message)
   requireMatch(contract, /def canonical_generated_envelope_sha256\(generated: Path\) -> str:/, message)
   requireMatch(contract, /entry\.is_symlink\(\)[\s\S]*raise AssertionError/, message)
   requireMatch(contract, /relative\.as_posix\(\)\.encode\(["']utf-8["']\)/, message)
@@ -331,7 +335,7 @@ const assertPortableSysHermeticSource = (contract, fixtureSource) => {
     run_with_closed_pipe: '52774e7e600126036fdafa48a87a9b169bddc2e54806e561a1ac1406cf23287f',
     prepare_fixture_source: '0f47204ad76b90011626267a338cccf656553d06fd62889546479088107783df',
     assert_compiler_source_origins: '0d46ab0a19bd7e7ecab31b95cb260c1934d0cf2cc8e0bad71a9f6d0a0373f0a3',
-    prepare_reviewed_lock: '3c4ed4474bbe45d6e36d8f82062511ee115ad8220935e0aabd3313d82807ea87',
+    prepare_reviewed_lock: '8b14f67abde1b307e9df274fddbf042f7a993cc16ccaf2f3b2a9035668a31b7c',
     canonical_generated_envelope_sha256: '99f5b78cbb95ba8fe0485cf36b6c8597df657f3dd3ebe25722e042407ae19652',
     assert_generated_executable_origin: '1e24a1c02646bb0cc1d9cb8b6446d1ea2e279f672a0905a02ab3715932c7348c',
     canonical_temporary_root: 'cdc22199a3ce348300a40e5feb70d55d870263e4c11bac1ac4ee3a97ba968fd2',
@@ -479,6 +483,7 @@ const main = () => {
   const portableSysRuntimeSource = fs.readFileSync(portableSysRuntime, 'utf8')
   const portableSysAdapterSource = fs.readFileSync(portableSysAdapter, 'utf8')
   const portableSysReviewedLockSource = fs.readFileSync(portableSysReviewedLock, 'utf8')
+  const reviewedResolutionManifestSource = JSON.parse(fs.readFileSync(reviewedResolutionManifest, 'utf8'))
   requireMatch(lockContract, /TIMEOUT_SECONDS\s*=\s*5/, 'native lock reentrancy cases require a hard process timeout')
   requireMatch(lockContract, /HXRT-LOCK-REENTRANCY/, 'native lock reentrancy must assert the stable runtime error identifier')
   const threadLifecycleContract = fs.readFileSync(threadLifecycleScript, 'utf8')
@@ -519,7 +524,12 @@ const main = () => {
   )
   assertPortableSysHermeticSource(portableSysContract, portableSysFixtureSource)
   assertPortableSysModuleEnvelopes(portableSysContract, portableSysFixtureSource, portableSysRuntimeSource)
-  assertPortableSysGeneratedEnvelope(portableSysContract, portableSysAdapterSource, portableSysReviewedLockSource)
+  assertPortableSysGeneratedEnvelope(
+    portableSysContract,
+    portableSysAdapterSource,
+    portableSysReviewedLockSource,
+    reviewedResolutionManifestSource
+  )
   assertPortableSysCargoIsolation(portableSysContract)
   assertPortableSysProcessOutputs(portableSysContract)
   requireMatch(
