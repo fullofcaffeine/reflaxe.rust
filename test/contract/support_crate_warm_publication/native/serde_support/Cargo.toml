@@ -1,0 +1,11 @@
+[package]
+name = "sample_support"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = { package = "serde_json", version = "=1.0.0", default-features = false, features = [] }

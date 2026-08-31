@@ -837,6 +837,36 @@ test('warm publication is repeatable, failed requests preserve it, and safe requ
     assert.match(fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8'), /^name = "legal-app"$/m)
     const legalTree = snapshotTree(output, true)
 
+    for (const dependencyName of ['std', 'core', 'alloc', 'test', 'crate', 'self', 'super']) {
+      for (const owner of ['root', 'support']) {
+        const reserved = compileMode('support_crate_enabled', `${owner}_dependency_${dependencyName}`)
+        assert.ifError(reserved.error)
+        assert.notEqual(reserved.status, 0,
+          `${owner} dependency key ${dependencyName} unexpectedly compiled`)
+        assert.match(transcript(reserved), /\[HXRS-CARGO-DEPENDENCY-KEY\]/)
+        assert.deepEqual(snapshotTree(output, true), legalTree,
+          `${owner} dependency key ${dependencyName} changed accepted output`)
+        assert.doesNotMatch(fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8'),
+          new RegExp(`^${dependencyName}\\s*=`, 'm'))
+      }
+    }
+
+    for (const owner of ['root', 'support']) {
+      const legalDependency = compileMode('support_crate_enabled', `${owner}_dependency_serde_json`)
+      assert.ifError(legalDependency.error)
+      assert.equal(legalDependency.status, 0, transcript(legalDependency))
+      const manifest = owner === 'root'
+        ? path.join(output, 'Cargo.toml')
+        : path.join(output, 'support-crates', 'sample_support', 'Cargo.toml')
+      assert.match(fs.readFileSync(manifest, 'utf8'), /^serde_json = /m)
+    }
+
+    const restoreAfterDependencyKeys = compileMode('support_crate_enabled', 'rust_crate=legal-app')
+    assert.ifError(restoreAfterDependencyKeys.error)
+    assert.equal(restoreAfterDependencyKeys.status, 0, transcript(restoreAfterDependencyKeys))
+    assert.deepEqual(snapshotTree(output, true), legalTree,
+      'restoring the accepted project after dependency-key checks changed its bytes')
+
     const invalidApplicationNames = [
       'bad"name',
       'bad\n[dependencies]\ninjected = { path = "../ambient" }',

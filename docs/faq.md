@@ -240,8 +240,11 @@ The application keeps `#![forbid(unsafe_code)]`. The support crate gets its sele
 
 Generated Cargo names use a closed grammar. Each generated dependency table has
 one normalized identity map. The root map also includes active compiler-owned
-`hxrt`. The compiler rejects names such as `foo-bar` and `foo_bar` before it
-starts native source admission or changes accepted output.
+`hxrt` and the implicit Rust roots `std`, `core`, `alloc`, and `test`. The
+compiler rejects those roots, Rust keywords, and collisions such as `foo-bar`
+with `foo_bar` before it starts native source admission or changes accepted
+output. This prevents dependency metadata from redirecting generated paths
+such as `std::net` to another package.
 
 Generated registry entries use that normalized identity as their dependency
 key and include the authored Cargo package in an explicit `package` selector.

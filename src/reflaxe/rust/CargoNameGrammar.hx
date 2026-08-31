@@ -1,6 +1,8 @@
 package reflaxe.rust;
 
 #if (macro || reflaxe_runtime)
+import reflaxe.rust.naming.RustNaming;
+
 /**
 	Carries one authored name and its plain-language owner in a generated Cargo namespace.
 
@@ -48,6 +50,8 @@ typedef CargoNameIdentityConflict = {
 	- More specific owners can impose a smaller grammar, such as a Rust identifier for a support crate.
 **/
 final class CargoNameGrammar {
+	static final IMPLICIT_CRATE_ROOTS:Array<String> = ["alloc", "core", "std", "test"];
+
 	public static function isValid(value:String):Bool {
 		if (value == null || value.length == 0 || value.length > 64)
 			return false;
@@ -66,6 +70,35 @@ final class CargoNameGrammar {
 
 	public static function crateIdentity(value:String):String {
 		return value.split("-").join("_");
+	}
+
+	/**
+		Reports whether an authored Cargo dependency name is safe as a Rust-visible crate key.
+
+		Why
+		- Generated code uses roots such as `std::` without knowing about application dependencies.
+		- Cargo dependency aliases can otherwise replace those roots, even when `package` selects a
+		  differently named registry package.
+
+		What
+		- Requires the closed Cargo package grammar, then checks the normalized Rust crate identity.
+		- Rejects Rust keywords and the compiler/sysroot-owned `alloc`, `core`, `std`, and `test` roots.
+
+		How
+		- Both structured `@:rustCargo` entries and support-crate registry dependencies call this before
+		  output registration or native helper execution.
+		- `package` selectors use `isValid` instead because they identify a Cargo package, not a Rust path.
+	**/
+	public static function isValidDependencyKey(value:String):Bool {
+		if (!isValid(value))
+			return false;
+		var identity = crateIdentity(value);
+		return !RustNaming.isRustKeyword(identity) && IMPLICIT_CRATE_ROOTS.indexOf(identity) < 0;
+	}
+
+	/** Returns a copy of the Rust crate roots that generated dependency namespaces cannot own. */
+	public static function implicitCrateRoots():Array<String> {
+		return IMPLICIT_CRATE_ROOTS.copy();
 	}
 
 	/**

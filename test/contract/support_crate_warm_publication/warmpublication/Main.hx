@@ -25,6 +25,23 @@ import rust.process.CurrentProcess;
 #if support_crate_structured_hxrt_collision
 @:rustCargo({name: "hxrt", version: "=1.0.0"})
 #end
+#if root_dependency_std
+@:rustCargo({name: "std", "package": "fake-std", version: "=1.0.0"})
+#elseif root_dependency_core
+@:rustCargo({name: "core", "package": "fake-core", version: "=1.0.0"})
+#elseif root_dependency_alloc
+@:rustCargo({name: "alloc", "package": "fake-alloc", version: "=1.0.0"})
+#elseif root_dependency_test
+@:rustCargo({name: "test", "package": "fake-test", version: "=1.0.0"})
+#elseif root_dependency_crate
+@:rustCargo({name: "crate", "package": "fake-crate", version: "=1.0.0"})
+#elseif root_dependency_self
+@:rustCargo({name: "self", "package": "fake-self", version: "=1.0.0"})
+#elseif root_dependency_super
+@:rustCargo({name: "super", "package": "fake-super", version: "=1.0.0"})
+#elseif root_dependency_serde_json
+@:rustCargo({name: "serde_json", version: "=1.0.0"})
+#end
 #if support_crate_registry_key_binding
 @:rustSupportCrate({
 	name: "sample_support",
@@ -57,6 +74,46 @@ import rust.process.CurrentProcess;
 		{name: "foo_bar", version: "=1.0.0", defaultFeatures: false, features: []},
 		{name: "foo-bar", version: "=1.0.0", defaultFeatures: false, features: []}
 	]
+})
+#elseif support_dependency_std
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/sample_support", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "std", version: "=1.0.0", defaultFeatures: false, features: []}]
+})
+#elseif support_dependency_core
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/sample_support", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "core", version: "=1.0.0", defaultFeatures: false, features: []}]
+})
+#elseif support_dependency_alloc
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/sample_support", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "alloc", version: "=1.0.0", defaultFeatures: false, features: []}]
+})
+#elseif support_dependency_test
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/sample_support", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "test", version: "=1.0.0", defaultFeatures: false, features: []}]
+})
+#elseif support_dependency_crate
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/sample_support", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "crate", version: "=1.0.0", defaultFeatures: false, features: []}]
+})
+#elseif support_dependency_self
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/sample_support", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "self", version: "=1.0.0", defaultFeatures: false, features: []}]
+})
+#elseif support_dependency_super
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/sample_support", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "super", version: "=1.0.0", defaultFeatures: false, features: []}]
+})
+#elseif support_dependency_serde_json
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/serde_support", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "serde_json", version: "=1.0.0", defaultFeatures: false, features: []}]
 })
 #else
 @:rustSupportCrate({

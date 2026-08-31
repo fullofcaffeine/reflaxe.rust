@@ -204,7 +204,10 @@ Structured `@:rustCargo({...})` remains possible after complete dependency-name
 checks. Application, structured dependency, and support-crate names use one
 closed Cargo name grammar. The compiler rejects names that Cargo could parse as
 manifest syntax. It also rejects different names such as `foo-bar` and
-`foo_bar` when they become the same Rust crate identifier.
+`foo_bar` when they become the same Rust crate identifier. A dependency key
+also cannot be a Rust keyword or the compiler/sysroot-owned root `std`, `core`,
+`alloc`, or `test`. This prevents metadata from redirecting generated paths
+such as `std::net` to a registry package selected with Cargo's `package` field.
 
 For registry and structured application dependencies, the compiler writes the
 normalized Rust identifier as the Cargo dependency key. It also writes the
@@ -214,9 +217,10 @@ name. The generated key, not that upstream library name, is the exact identity
 checked by the compiler and imported by generated Rust.
 
 One identity map owns each generated Cargo namespace. The root map contains the
-application package, active `hxrt`, structured dependencies, and local support
-crates. Each support map contains its registry dependencies and all local
-support crates. These checks finish before the compiler starts the native
+application package, active `hxrt`, structured dependencies, local support
+crates, and implicit Rust roots. Each support map contains its registry
+dependencies, all local support crates, and the same implicit roots. These
+checks finish before the compiler starts the native
 admission helper. A rejected warm request therefore keeps the last accepted
 stable files and content digests unchanged.
 

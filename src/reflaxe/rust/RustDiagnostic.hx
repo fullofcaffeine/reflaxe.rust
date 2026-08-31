@@ -52,6 +52,7 @@ enum abstract RustDiagnosticId(String) to String {
 	// Retired after Stage 3 publication. Keep the identifier reserved for compatibility.
 	var SupportCrateEmissionDisabled = "HXRS-SUPPORT-CRATE-EMISSION-DISABLED";
 	var CargoPackageName = "HXRS-CARGO-PACKAGE-NAME";
+	var CargoDependencyKey = "HXRS-CARGO-DEPENDENCY-KEY";
 	var CargoCrateIdentityConflict = "HXRS-CARGO-CRATE-IDENTITY-CONFLICT";
 	var CargoDependencyConflict = "HXRS-CARGO-DEPENDENCY-CONFLICT";
 	var CargoInvocation = "HXRS-CARGO-INVOCATION";

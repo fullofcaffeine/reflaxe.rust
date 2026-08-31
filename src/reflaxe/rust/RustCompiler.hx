@@ -2438,6 +2438,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		];
 		if (!noHxrtEnabled())
 			rootOwners.push({name: "hxrt", owner: "compiler-owned `hxrt` dependency"});
+		for (name in CargoNameGrammar.implicitCrateRoots())
+			rootOwners.push({name: name, owner: "Rust compiler/sysroot crate root `" + name + "`"});
 		for (name in CargoMetaRegistry.dependencyNames())
 			rootOwners.push({name: name, owner: "structured `@:rustCargo` dependency `" + name + "`"});
 
@@ -2453,6 +2455,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		for (request in supportRequests) {
 			var dependencyOwners = localSupportOwners.copy();
+			for (name in CargoNameGrammar.implicitCrateRoots())
+				dependencyOwners.push({name: name, owner: "Rust compiler/sysroot crate root `" + name + "`"});
 			for (dependency in request.dependencies()) {
 				dependencyOwners.push({
 					name: dependency.name,

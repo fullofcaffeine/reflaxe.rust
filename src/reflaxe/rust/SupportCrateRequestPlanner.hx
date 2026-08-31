@@ -279,6 +279,9 @@ class SupportCrateRequestPlanner {
 			}
 			if (!isCargoPackageName(name))
 				return fail(RustDiagnosticId.MetadataValue, "Support-crate dependency name must use lowercase Cargo package characters.", value.pos);
+			if (!CargoNameGrammar.isValidDependencyKey(name))
+				return fail(RustDiagnosticId.CargoDependencyKey,
+					"Support-crate dependency names must normalize to a lowercase Rust identifier that is not a Rust keyword or compiler-owned crate root.", value.pos);
 			if (!isExactVersion(version))
 				return fail(RustDiagnosticId.MetadataValue, "Support-crate dependencies require an exact registry version such as `=1.2.3`.", value.pos);
 			features = uniqueSorted(features, "dependency feature", value.pos, isCargoFeatureName);

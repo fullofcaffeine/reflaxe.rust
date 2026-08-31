@@ -203,6 +203,11 @@ class CargoMetaRegistry {
 				"`@:rustCargo` field `name` must be a valid Cargo package name: 1 to 64 lowercase ASCII characters, with a letter first and a letter or digit last.",
 				fieldPosition(fields, "name", pos));
 		}
+		if (!CargoNameGrammar.isValidDependencyKey(name)) {
+			RustDiagnostic.error(RustDiagnosticId.CargoDependencyKey,
+				"`@:rustCargo` field `name` must normalize to a lowercase Rust identifier that is not a Rust keyword or compiler-owned crate root.",
+				fieldPosition(fields, "name", pos));
+		}
 
 		var dep:RustCargoDep = {
 			name: name
