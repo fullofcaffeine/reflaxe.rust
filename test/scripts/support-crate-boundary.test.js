@@ -39,7 +39,7 @@ function snapshotTree(root, normalizeGeneratedManifest = false) {
   const entries = []
   const visit = (absolute, relative) => {
     const stat = fs.lstatSync(absolute)
-    const identity = { path: relative, mode: stat.mode, size: stat.size }
+    const identity = { path: relative, mode: stat.mode }
     if (stat.isDirectory()) {
       entries.push({ ...identity, kind: 'directory' })
       for (const name of fs.readdirSync(absolute).sort()) {
@@ -51,8 +51,8 @@ function snapshotTree(root, normalizeGeneratedManifest = false) {
         const manifest = JSON.parse(bytes.toString('utf8'))
         assert.equal(Object.hasOwn(manifest, 'id'), true)
         assert.equal(Object.hasOwn(manifest, 'wasCached'), true)
-        // These request-specific fields are volatile. The comparison still includes every stable
-        // compiler-owned path, mode, size, and content digest.
+        // Reflaxe assigns these two request-specific fields. All other generated-manifest fields,
+        // every path and mode, and every regular-file size and digest remain exact observers.
         delete manifest.id
         delete manifest.wasCached
         bytes = Buffer.from(JSON.stringify(manifest))
@@ -144,19 +144,27 @@ function compilePositiveFixture(fixture) {
 }
 
 function compileSupportCrateSource(source, extraArgs = []) {
+  return compileSupportProject({ files: { 'Main.hx': source }, extraArgs })
+}
+
+function compileSupportProject({ files, extraArgs = [], main = 'Main', noBuild = true }) {
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-support-crate-plan-'))
   const output = path.join(fixtureRoot, 'out')
-  fs.writeFileSync(path.join(fixtureRoot, 'Main.hx'), source)
+  for (const [relativePath, content] of Object.entries(files)) {
+    const absolutePath = path.join(fixtureRoot, relativePath)
+    fs.mkdirSync(path.dirname(absolutePath), { recursive: true })
+    fs.writeFileSync(absolutePath, content)
+  }
   const result = spawnSync(haxe, [
     '-cp', fixtureRoot,
     '-lib', 'reflaxe.rust',
     '-D', 'reflaxe_rust_profile=metal',
-    '-D', 'rust_no_build',
+    ...(noBuild ? ['-D', 'rust_no_build'] : []),
     '-D', `rust_output=${output}`,
     ...extraArgs,
-    '-main', 'Main'
+    '-main', main
   ], {
-    cwd: repoRoot,
+    cwd: fixtureRoot,
     encoding: 'utf8',
     env: process.env
   })
@@ -194,11 +202,29 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
 `
+}
+
+function cargoMetadata(manifest) {
+  const result = spawnSync(cargo, [
+    'metadata', '--no-deps', '--format-version=1', '--manifest-path', manifest
+  ], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env: process.env
+  })
+  assert.ifError(result.error)
+  assert.equal(result.status, 0, transcript(result))
+  return JSON.parse(result.stdout)
 }
 
 function compileAdmittedSourceFixture(mutate) {
@@ -224,7 +250,7 @@ class Main { static function main():Void { SampleSupportApi.answer(); } }
 `)
   fs.writeFileSync(path.join(crateRoot, 'Cargo.toml'), admittedSourceManifest())
   fs.writeFileSync(path.join(crateRoot, 'src', 'lib.rs'), 'pub fn answer() -> i32 { 42 }\n')
-  mutate(crateRoot)
+  mutate(crateRoot, fixtureRoot)
   const result = spawnSync(haxe, [
     '-lib', 'reflaxe.rust',
     '-D', 'reflaxe_rust_profile=metal',
@@ -280,6 +306,18 @@ test('a valid support-crate declaration reaches only the unavailable source-admi
   assert.notEqual(result.status, 0, 'source admission is not implemented in Stage 2A')
   assert.match(transcript(result), /\[HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE\]/)
   assert.equal(result.outputExists, false, 'Stage 2A must fail before it creates generated output')
+})
+
+test('support metadata rejects the ambient post-generation Cargo build path', () => {
+  const result = compileSupportProject({
+    files: { 'Main.hx': supportCrateSource() },
+    noBuild: false
+  })
+  assert.ifError(result.error)
+  assert.notEqual(result.status, 0, 'support metadata unexpectedly allowed the ambient Cargo build path')
+  assert.match(transcript(result), /\[HXRS-SUPPORT-CRATE-EXECUTION-CLOSURE\].*rust_no_build/)
+  assert.doesNotMatch(transcript(result), /\[HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE\]/)
+  assert.equal(result.outputExists, false, 'the rejected Cargo execution mode changed public output')
 })
 
 test('support-crate metadata uses a closed compile-time grammar', () => {
@@ -469,25 +507,63 @@ test('a complete source bundle is published and called through generated Cargo o
   const fixtureRoot = path.join(repoRoot, 'test', 'contract', 'support_crate_admitted_source')
   const output = path.join(fixtureRoot, 'out')
   const repeatOutput = path.join(fixtureRoot, 'out_repeat')
+  const hostileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hxrs-support-hostile-cargo-'))
+  const hostileCargoHome = path.join(hostileRoot, 'cargo-home')
+  const wrapperMarker = path.join(hostileRoot, 'ambient-rustc-wrapper-ran')
+  const hostileWrapper = path.join(hostileRoot, 'rustc-wrapper')
+  fs.mkdirSync(hostileCargoHome)
+  fs.writeFileSync(path.join(hostileCargoHome, 'config.toml'), '[net]\noffline = false\n')
+  fs.writeFileSync(hostileWrapper, `#!/bin/sh\nprintf x > '${wrapperMarker}'\nexit 97\n`, { mode: 0o700 })
+  const hostileEnvironment = {
+    ...process.env,
+    CARGO_HOME: hostileCargoHome,
+    RUSTC_WRAPPER: hostileWrapper
+  }
   fs.rmSync(output, { recursive: true, force: true })
   fs.rmSync(repeatOutput, { recursive: true, force: true })
   try {
     const result = spawnSync(haxe, ['compile.hxml'], {
       cwd: fixtureRoot,
       encoding: 'utf8',
-      env: process.env
+      env: hostileEnvironment
     })
     assert.ifError(result.error)
     assert.equal(result.status, 0, transcript(result))
+    assert.equal(fs.existsSync(wrapperMarker), false,
+      'private support validation inherited an ambient rustc wrapper')
     assert.doesNotMatch(transcript(result), /\/private\/|\/Users\//,
       'support-crate publication leaked a machine-local source path')
 
     const rootManifest = fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8')
+    const supportManifestPath = path.join(output, 'support-crates', 'sample_support', 'Cargo.toml')
+    const supportManifest = fs.readFileSync(supportManifestPath, 'utf8')
     const mainSource = fs.readFileSync(path.join(output, 'src', 'main.rs'), 'utf8')
     assert.match(rootManifest, /sample_support = \{ path = "support-crates\/sample_support" \}/)
     assert.match(rootManifest, /\[workspace\][\s\S]*members = \["support-crates\/sample_support"\]/)
     assert.match(rootManifest, /\[workspace\][\s\S]*resolver = "3"/)
     assert.match(mainSource, /#!\[forbid\(unsafe_code\)\]/)
+    assert.match(supportManifest, /^autobins = false$/m)
+    assert.match(supportManifest, /^autoexamples = false$/m)
+    assert.match(supportManifest, /^autotests = false$/m)
+    assert.match(supportManifest, /^autobenches = false$/m)
+
+    const metadata = cargoMetadata(path.join(output, 'Cargo.toml'))
+    const supportPackage = metadata.packages.find(pkg => pkg.name === 'sample_support')
+    assert.notEqual(supportPackage, undefined)
+    assert.deepEqual(
+      supportPackage.targets.map(target => ({ name: target.name, kind: target.kind })),
+      [{ name: 'sample_support', kind: ['lib'] }],
+      'Cargo must expose exactly the compiler-owned support library target'
+    )
+
+    const mutatedManifest = supportManifest.replace(/^autobins = false\n/m, '')
+    fs.writeFileSync(supportManifestPath, mutatedManifest)
+    const mutatedMetadata = cargoMetadata(path.join(output, 'Cargo.toml'))
+    const mutatedSupportPackage = mutatedMetadata.packages.find(pkg => pkg.name === 'sample_support')
+    assert.notEqual(mutatedSupportPackage, undefined)
+    assert.ok(mutatedSupportPackage.targets.some(target => target.kind.includes('bin')),
+      'the observer must fail open if autobins no longer closes Cargo target discovery')
+    fs.writeFileSync(supportManifestPath, supportManifest)
 
     for (const relative of ['Cargo.toml', 'src/platform/mod.rs']) {
       assert.deepEqual(
@@ -507,7 +583,7 @@ test('a complete source bundle is published and called through generated Cargo o
 
     const planBytes = fs.readFileSync(path.join(output, 'support-crates', 'plan.json'))
     const plan = JSON.parse(planBytes)
-    assert.equal(plan.schemaVersion, 1)
+    assert.equal(plan.schemaVersion, 2)
     assert.deepEqual(plan.crates.map(crate => crate.name), ['sample_support'])
     assert.deepEqual(plan.crates[0].owners, ['supportcrateadmitted.SampleSupportApi'])
     assert.deepEqual(plan.crates[0].targets, ['*'])
@@ -515,9 +591,12 @@ test('a complete source bundle is published and called through generated Cargo o
     assert.match(plan.crates[0].contentIdentity, /^sha256:[0-9a-f]{64}$/)
     assert.deepEqual(plan.crates[0].files.map(file => file.path), [
       'Cargo.toml',
+      'src/bin/tool.rs',
       'src/lib.rs',
+      'src/main.rs',
       'src/platform/mod.rs'
     ])
+    assert.deepEqual(plan.governedDependencies, [])
     for (const file of plan.crates[0].files) {
       const sourceBytes = fs.readFileSync(path.join(fixtureRoot, 'native', 'sample_support', file.path))
       const emittedBytes = fs.readFileSync(path.join(output, 'support-crates', 'sample_support', file.path))
@@ -528,14 +607,42 @@ test('a complete source bundle is published and called through generated Cargo o
     }
     assert.doesNotMatch(planBytes.toString('utf8'), /\/private\/|\/Users\//)
 
+    const executionBytes = fs.readFileSync(path.join(output, 'support-crates', 'execution-plan.json'))
+    const execution = JSON.parse(executionBytes)
+    assert.equal(execution.schemaVersion, 1)
+    assert.equal(execution.offline, true)
+    assert.equal(execution.locked, true)
+    assert.equal(execution.target, 'aarch64-apple-darwin')
+    assert.match(execution.cargoVersion, /^\d+\.\d+\.\d+$/)
+    assert.equal(execution.rustcVersion, execution.cargoVersion)
+    assert.match(execution.cargoSha256, /^[0-9a-f]{64}$/)
+    assert.match(execution.rustcSha256, /^[0-9a-f]{64}$/)
+    assert.deepEqual(execution.packages.map(value => value.name), ['sample_support'])
+    assert.ok(execution.rustcInputs.some(value =>
+      value.path === 'support-crates/sample_support/src/lib.rs'))
+    assert.ok(execution.rustcInputs.every(value => value.path.startsWith('support-crates/')))
+    assert.doesNotMatch(executionBytes.toString('utf8'), /\/private\/|\/Users\//)
+    const executionLock = fs.readFileSync(path.join(output, 'support-crates', 'execution.Cargo.lock'))
+    assert.equal(
+      crypto.createHash('sha256').update(executionLock).digest('hex'),
+      execution.lockSha256,
+      'the published private lock differs from the validated execution record'
+    )
+    const mutatedLock = Buffer.from(executionLock)
+    mutatedLock[Math.floor(mutatedLock.length / 2)] ^= 1
+    assert.notEqual(crypto.createHash('sha256').update(mutatedLock).digest('hex'), execution.lockSha256,
+      'the execution-lock observer did not detect changed bytes')
+
     const generatedFiles = fs.readFileSync(path.join(output, '_GeneratedFiles.json'), 'utf8')
     assert.match(generatedFiles, /support-crates\/sample_support\/src\/lib\.rs/)
     assert.match(generatedFiles, /support-crates\/plan\.json/)
+    assert.match(generatedFiles, /support-crates\/execution\.Cargo\.lock/)
+    assert.match(generatedFiles, /support-crates\/execution-plan\.json/)
 
     const repeated = spawnSync(haxe, ['compile.hxml', '-D', 'rust_output=out_repeat'], {
       cwd: fixtureRoot,
       encoding: 'utf8',
-      env: process.env
+      env: hostileEnvironment
     })
     assert.ifError(repeated.error)
     assert.equal(repeated.status, 0, transcript(repeated))
@@ -580,7 +687,47 @@ test('a complete source bundle is published and called through generated Cargo o
   } finally {
     fs.rmSync(output, { recursive: true, force: true })
     fs.rmSync(repeatOutput, { recursive: true, force: true })
+    fs.rmSync(hostileRoot, { recursive: true, force: true })
   }
+})
+
+test('the shipped support dependency policy binds every governed source byte', () => {
+  const policyRoot = path.join(repoRoot, 'native', 'support-crate-admission', 'darwin-arm64')
+  const policy = JSON.parse(fs.readFileSync(path.join(policyRoot, 'support-dependency-policy.json'), 'utf8'))
+  assert.equal(policy.schemaVersion, 1)
+  assert.deepEqual(policy.packages.map(value => ({
+    name: value.name,
+    version: value.version,
+    requestVersion: value.requestVersion,
+    defaultFeatures: value.defaultFeatures,
+    features: value.features,
+    license: value.license
+  })), [{
+    name: 'cfg-if',
+    version: '1.0.4',
+    requestVersion: '=1.0.4',
+    defaultFeatures: false,
+    features: [],
+    license: 'MIT'
+  }])
+
+  for (const governedPackage of policy.packages) {
+    for (const file of governedPackage.files) {
+      const bytes = fs.readFileSync(path.join(policyRoot, governedPackage.relativeRoot, file.path))
+      assert.equal(bytes.length, file.size)
+      assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), file.sha256)
+      const mutated = Buffer.from(bytes)
+      mutated[Math.floor(mutated.length / 2)] ^= 1
+      assert.notEqual(crypto.createHash('sha256').update(mutated).digest('hex'), file.sha256,
+        `the ${governedPackage.name}/${file.path} observer did not detect changed bytes`)
+    }
+  }
+
+  assert.deepEqual(
+    fs.readFileSync(path.join(policyRoot, 'support-dependencies', 'cfg-if-1.0.4', 'src', 'lib.rs')),
+    fs.readFileSync(path.join(repoRoot, 'tools', 'support-crate-admission-helper', 'vendor', 'cfg-if-1.0.4', 'src', 'lib.rs')),
+    'the governed cfg-if source must stay byte-identical to the already reviewed vendored source'
+  )
 })
 
 test('support-crate publication rejects opaque Cargo input and dependency-name collisions before output', {
@@ -634,6 +781,118 @@ test('Cargo namespace validation runs before the native admission helper', () =>
     'typed Cargo names must be collected and validated before native source admission')
 })
 
+test('Cargo namespace planning includes every generated root module before source admission', () => {
+  const supportDeclaration = `
+@:rustSupportCrate({
+  name: "sample_support",
+  sourceRoot: "native/sample_support",
+  unsafePolicy: "forbid",
+  targets: ["*"],
+  dependencies: []
+})
+@:native("sample_support::Api")
+extern class SupportApi { public static function answer():Int; }
+`
+  const cases = [
+    {
+      name: 'support crate versus generated flat class module',
+      files: {
+        'Main.hx': supportDeclaration
+          .replaceAll('sample_support', 'generated_collision') + `
+class GeneratedCollision { public function new() {} }
+class Main { static function main():Void { new GeneratedCollision(); SupportApi.answer(); } }
+`
+      },
+      extraArgs: []
+    },
+    {
+      name: 'structured dependency versus generated flat class module',
+      files: {
+        'Main.hx': `@:rustCargo({name: "generated_collision", version: "=1.0.0"})\n${supportDeclaration}
+class GeneratedCollision { public function new() {} }
+class Main { static function main():Void { new GeneratedCollision(); SupportApi.answer(); } }
+`
+      },
+      extraArgs: []
+    },
+    {
+      name: 'dependency versus nested physical root',
+      files: {
+        'Main.hx': `@:rustCargo({name: "nested", version: "=1.0.0"})\n${supportDeclaration}
+class Main { static function main():Void { new nested.feature.Worker(); SupportApi.answer(); } }
+`,
+        'nested/feature/Worker.hx': 'package nested.feature; class Worker { public function new() {} }\n'
+      },
+      extraArgs: ['-D', 'rust_nested_modules']
+    },
+    {
+      name: 'dependency versus nested compatibility alias',
+      files: {
+        'Main.hx': `@:rustCargo({name: "nested_feature_worker", version: "=1.0.0"})\n${supportDeclaration}
+class Main { static function main():Void { new nested.feature.Worker(); SupportApi.answer(); } }
+`,
+        'nested/feature/Worker.hx': 'package nested.feature; class Worker { public function new() {} }\n'
+      },
+      extraArgs: ['-D', 'rust_nested_modules']
+    }
+  ]
+
+  for (const fixture of cases) {
+    const result = compileSupportProject(fixture)
+    assert.ifError(result.error)
+    assert.notEqual(result.status, 0, `${fixture.name} unexpectedly compiled`)
+    assert.match(transcript(result), /\[HXRS-CARGO-CRATE-IDENTITY-CONFLICT\]/, fixture.name)
+    assert.doesNotMatch(transcript(result), /\[HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE\]/,
+      `${fixture.name} reached native source admission`)
+    assert.equal(result.outputExists, false, `${fixture.name} changed public output`)
+  }
+})
+
+test('Cargo namespace planning includes metadata and define extra Rust modules before source admission', () => {
+  const declaration = `
+@:rustSupportCrate({
+  name: "sample_support",
+  sourceRoot: "native/sample_support",
+  unsafePolicy: "forbid",
+  targets: ["*"],
+  dependencies: []
+})
+@:native("sample_support::Api")
+extern class SupportApi { public static function answer():Int; }
+`
+  const extraModule = 'pub struct Api; impl Api { pub fn answer() -> i32 { 7 } }\n'
+  const cases = [
+    {
+      name: 'metadata extra module versus support crate',
+      files: {
+        'Main.hx': `@:rustExtraSrc("extra/sample_support.rs")\n${declaration}
+class Main { static function main():Void { SupportApi.answer(); } }
+`,
+        'extra/sample_support.rs': extraModule
+      },
+      extraArgs: []
+    },
+    {
+      name: 'define extra module versus support crate',
+      files: {
+        'Main.hx': `${declaration}\nclass Main { static function main():Void { SupportApi.answer(); } }\n`,
+        'extra/sample_support.rs': extraModule
+      },
+      extraArgs: ['-D', 'rust_extra_src=extra']
+    }
+  ]
+
+  for (const fixture of cases) {
+    const result = compileSupportProject(fixture)
+    assert.ifError(result.error)
+    assert.notEqual(result.status, 0, `${fixture.name} unexpectedly compiled`)
+    assert.match(transcript(result), /\[HXRS-CARGO-CRATE-IDENTITY-CONFLICT\]/, fixture.name)
+    assert.doesNotMatch(transcript(result), /\[HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE\]/,
+      `${fixture.name} reached native source admission`)
+    assert.equal(result.outputExists, false, `${fixture.name} changed public output`)
+  }
+})
+
 test('source admission rejects malformed bundle authority on macOS arm64', { skip: process.platform !== 'darwin' || process.arch !== 'arm64' }, () => {
   const cases = [
     {
@@ -666,6 +925,76 @@ test('source admission rejects malformed bundle authority on macOS arm64', { ski
     assert.doesNotMatch(transcript(result), /\/private\/|\/Users\//,
       `${fixture.name} leaked a machine-local source path`)
     assert.equal(result.outputExists, false, `${fixture.name} created Cargo or Rust output`)
+  }
+})
+
+test('support publication rejects every external rustc input form before output', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64'
+}, () => {
+  const cases = [
+    {
+      name: 'relative path module',
+      source: outsidePath => [
+        `#[path = "${['..', '..', '..', 'outside.rs'].join('/')}"]`,
+        'mod outside;',
+        'pub struct Api;',
+        'impl Api { pub fn answer() -> i32 { outside::answer() } }',
+        ''
+      ].join('\n')
+    },
+    {
+      name: 'absolute path module',
+      source: outsidePath => [
+        `#[path = ${JSON.stringify(outsidePath)}]`,
+        'mod outside;',
+        'pub struct Api;',
+        'impl Api { pub fn answer() -> i32 { outside::answer() } }',
+        ''
+      ].join('\n')
+    },
+    {
+      name: 'source include',
+      source: outsidePath => [
+        `include!(${JSON.stringify(outsidePath)});`,
+        'pub struct Api;',
+        'impl Api { pub fn answer() -> i32 { outside_answer() } }',
+        ''
+      ].join('\n')
+    },
+    {
+      name: 'byte include',
+      source: outsidePath => [
+        `const OUTSIDE: &[u8] = include_bytes!(${JSON.stringify(outsidePath)});`,
+        'pub struct Api;',
+        'impl Api { pub fn answer() -> i32 { OUTSIDE.len() as i32 } }',
+        ''
+      ].join('\n')
+    },
+    {
+      name: 'macro-computed include',
+      source: outsidePath => [
+        `include!(concat!(${JSON.stringify(path.dirname(outsidePath))}, "/outside.rs"));`,
+        'pub struct Api;',
+        'impl Api { pub fn answer() -> i32 { outside_answer() } }',
+        ''
+      ].join('\n')
+    }
+  ]
+
+  for (const fixture of cases) {
+    const result = compileAdmittedSourceFixture((crateRoot, fixtureRoot) => {
+      const outsidePath = path.join(fixtureRoot, 'outside.rs')
+      fs.writeFileSync(outsidePath, [
+        'pub fn answer() -> i32 { 99 }',
+        'pub fn outside_answer() -> i32 { answer() }',
+        ''
+      ].join('\n'))
+      fs.writeFileSync(path.join(crateRoot, 'src', 'lib.rs'), fixture.source(outsidePath))
+    })
+    assert.ifError(result.error)
+    assert.notEqual(result.status, 0, `${fixture.name} unexpectedly published`)
+    assert.match(transcript(result), /\[HXRS-SUPPORT-CRATE-EXECUTION-CLOSURE\]/, fixture.name)
+    assert.equal(result.outputExists, false, `${fixture.name} changed public output`)
   }
 })
 
@@ -851,14 +1180,31 @@ test('warm publication is repeatable, failed requests preserve it, and safe requ
       }
     }
 
-    for (const owner of ['root', 'support']) {
-      const legalDependency = compileMode('support_crate_enabled', `${owner}_dependency_serde_json`)
-      assert.ifError(legalDependency.error)
-      assert.equal(legalDependency.status, 0, transcript(legalDependency))
-      const manifest = owner === 'root'
-        ? path.join(output, 'Cargo.toml')
-        : path.join(output, 'support-crates', 'sample_support', 'Cargo.toml')
-      assert.match(fs.readFileSync(manifest, 'utf8'), /^serde_json = /m)
+    const legalRootDependency = compileMode('support_crate_enabled', 'root_dependency_serde_json')
+    assert.ifError(legalRootDependency.error)
+    assert.equal(legalRootDependency.status, 0, transcript(legalRootDependency))
+    assert.match(fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8'), /^serde_json = /m)
+
+    const legalSupportDependency = compileMode('support_crate_enabled', 'support_crate_registry_key_binding')
+    assert.ifError(legalSupportDependency.error)
+    assert.equal(legalSupportDependency.status, 0, transcript(legalSupportDependency))
+    assert.match(fs.readFileSync(path.join(output, 'support-crates', 'sample_support', 'Cargo.toml'), 'utf8'),
+      /^cfg_if = \{ package = "cfg-if", path = "\.\.\/\.\.\/support-dependencies\/cfg-if-1\.0\.4"/m)
+    const governedDependencyTree = snapshotTree(output, true)
+
+    for (const rejectedDependency of [
+      'support_dependency_serde_json',
+      'support_dependency_cfg_if_wrong_version',
+      'support_dependency_cfg_if_wrong_features',
+      'support_dependency_cfg_if_default_features'
+    ]) {
+      const rejected = compileMode('support_crate_enabled', rejectedDependency)
+      assert.ifError(rejected.error)
+      assert.notEqual(rejected.status, 0,
+        `${rejectedDependency} unexpectedly reached public output`)
+      assert.match(transcript(rejected), /\[HXRS-SUPPORT-CRATE-EXECUTION-CLOSURE\]/)
+      assert.deepEqual(snapshotTree(output, true), governedDependencyTree,
+        `${rejectedDependency} changed the last accepted governed dependency output`)
     }
 
     const restoreAfterDependencyKeys = compileMode('support_crate_enabled', 'rust_crate=legal-app')
@@ -924,21 +1270,64 @@ test('warm publication is repeatable, failed requests preserve it, and safe requ
     assert.equal(boundRegistryKeys.status, 0, transcript(boundRegistryKeys))
     const boundRootManifest = fs.readFileSync(path.join(output, 'Cargo.toml'), 'utf8')
     const boundSupportManifest = fs.readFileSync(path.join(output, 'support-crates', 'sample_support', 'Cargo.toml'), 'utf8')
-    for (const manifest of [boundRootManifest, boundSupportManifest]) {
-      assert.match(manifest,
-        /^legacy_pkg = \{ package = "legacy-pkg", version = "=1\.0\.0"/m,
-        'the generated dependency key must be the exact normalized Rust crate identity')
-      assert.match(manifest,
-        /^shared = \{ package = "shared", version = "=1\.0\.0"/m,
-        'even an unchanged key must explicitly bind the checked identity to its Cargo package')
-      assert.doesNotMatch(manifest, /^legacy-pkg\s*=/m)
-    }
+    assert.doesNotMatch(boundRootManifest, /^cfg_if\s*=/m)
+    assert.match(boundSupportManifest,
+      /^cfg_if = \{ package = "cfg-if", path = "\.\.\/\.\.\/support-dependencies\/cfg-if-1\.0\.4"/m,
+      'the generated support dependency key must bind the normalized Rust identity to reviewed local bytes')
+    assert.doesNotMatch(boundSupportManifest, /^cfg-if\s*=/m)
+    const governedRoot = path.join(output, 'support-dependencies', 'cfg-if-1.0.4')
+    assert.equal(fs.existsSync(path.join(governedRoot, 'src', 'lib.rs')), true)
+    const governedManifest = fs.readFileSync(path.join(governedRoot, 'Cargo.toml'), 'utf8')
+    assert.match(governedManifest, /^\[lib\]\npath = "src\/lib\.rs"$/m)
+    assert.match(governedManifest, /^\[dependencies\]\n$/m)
+    assert.doesNotMatch(governedManifest, /^(build|links)\s*=|^proc-macro\s*=|^\[build-dependencies\]|^\[dev-dependencies\]/m,
+      'compiler-rendered governed dependencies must not gain native code or dependency authority')
+    const governedPlan = JSON.parse(fs.readFileSync(path.join(output, 'support-crates', 'plan.json'), 'utf8'))
+    assert.equal(governedPlan.schemaVersion, 2)
+    assert.deepEqual(governedPlan.governedDependencies.map(value => ({
+      name: value.name,
+      version: value.version,
+      license: value.license,
+      outputRoot: value.outputRoot,
+      files: value.files.map(file => file.path)
+    })), [{
+      name: 'cfg-if',
+      version: '1.0.4',
+      license: 'MIT',
+      outputRoot: 'support-dependencies/cfg-if-1.0.4',
+      files: ['LICENSE-MIT', 'src/lib.rs']
+    }])
+    const governedExecution = JSON.parse(fs.readFileSync(
+      path.join(output, 'support-crates', 'execution-plan.json'), 'utf8'))
+    assert.deepEqual(governedExecution.packages.map(value => value.name), ['cfg-if', 'sample_support'])
+    assert.ok(governedExecution.rustcInputs.some(value =>
+      value.path === 'support-dependencies/cfg-if-1.0.4/src/lib.rs'))
+    assert.ok(governedExecution.rustcInputs.some(value =>
+      value.path === 'support-crates/sample_support/src/lib.rs'))
+    assert.ok(governedExecution.rustcInputs.every(value =>
+      value.path.startsWith('support-crates/') || value.path.startsWith('support-dependencies/')))
+    const governedLock = fs.readFileSync(path.join(output, 'support-crates', 'execution.Cargo.lock'), 'utf8')
+    assert.doesNotMatch(governedLock, /^source\s*=|^checksum\s*=/m)
+    const governedMetadata = cargoMetadata(path.join(output, 'Cargo.toml'))
+    assert.deepEqual(governedMetadata.packages.map(pkg => pkg.name).sort(), ['cfg-if', 'hx_app', 'sample_support'])
+    const governedPackage = governedMetadata.packages.find(pkg => pkg.name === 'cfg-if')
+    assert.equal(governedPackage.source, null)
+    assert.equal(governedPackage.links, null)
+    assert.deepEqual(governedPackage.targets.map(target => ({ name: target.name, kind: target.kind })),
+      [{ name: 'cfg_if', kind: ['lib'] }])
 
     const restoreSupport = compileMode('support_crate_enabled')
     assert.ifError(restoreSupport.error)
     assert.equal(restoreSupport.status, 0, transcript(restoreSupport))
     assert.deepEqual(snapshotTree(output, true), firstTree,
       'restoring the default application crate changed the support publication')
+
+    const openAutoTargets = compileMode('support_crate_enabled', 'support_crate_auto_target_open')
+    assert.ifError(openAutoTargets.error)
+    assert.notEqual(openAutoTargets.status, 0, 'an authored manifest with open Cargo auto-targets unexpectedly compiled')
+    assert.match(transcript(openAutoTargets), /\[HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE\]/)
+    assert.deepEqual(snapshotTree(output, true), firstTree,
+      'the rejected auto-target manifest changed the last accepted public output')
 
     const rejected = compileMode('support_crate_enabled', 'support_crate_raw_cargo')
     assert.ifError(rejected.error)

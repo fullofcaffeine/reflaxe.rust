@@ -21738,6 +21738,28 @@
           "typeReferences": []
         },
         {
+          "id": "function:isValidDependencyKey",
+          "kind": "function",
+          "name": "isValidDependencyKey",
+          "signature": "public static function isValidDependencyKey (value : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:implicitCrateRoots",
+          "kind": "function",
+          "name": "implicitCrateRoots",
+          "signature": "public static function implicitCrateRoots () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:firstCrateIdentityConflict",
           "kind": "function",
           "name": "firstCrateIdentityConflict",
@@ -22747,6 +22769,7 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
         "reflaxe.rust.SupportCratePlan",
         "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
       ],
@@ -22755,6 +22778,9 @@
         "haxe.Int64",
         "haxe.io.Bytes",
         "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
         "reflaxe.rust.SupportCratePlan",
         "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry",
         "reflaxe.rust.SupportCratePlan.SupportCrateSourceFile",
@@ -22770,12 +22796,13 @@
           "id": "function:build",
           "kind": "function",
           "name": "build",
-          "signature": "public static function build (plan : SupportCratePlan) : SupportCratePublication",
+          "signature": "public static function build (plan : SupportCratePlan, dependencyPlan : SupportCrateDependencyPlan) : SupportCratePublication",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
             "reflaxe.rust.SupportCratePlan",
             "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
           ]
@@ -25616,6 +25643,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:SupportCrateExecutionClosure",
+          "kind": "enum-value",
+          "name": "SupportCrateExecutionClosure",
+          "signature": "var SupportCrateExecutionClosure = \"HXRS-SUPPORT-CRATE-EXECUTION-CLOSURE\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:SupportCrateEmissionDisabled",
           "kind": "enum-value",
           "name": "SupportCrateEmissionDisabled",
@@ -25631,6 +25669,17 @@
           "kind": "enum-value",
           "name": "CargoPackageName",
           "signature": "var CargoPackageName = \"HXRS-CARGO-PACKAGE-NAME\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CargoDependencyKey",
+          "kind": "enum-value",
+          "name": "CargoDependencyKey",
+          "signature": "var CargoDependencyKey = \"HXRS-CARGO-DEPENDENCY-KEY\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -28436,6 +28485,436 @@
       "operations": []
     },
     {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateDependencyPolicy",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCratePlan"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry",
+        "reflaxe.rust.SupportCratePlan.SupportCrateSourceFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateDeclarationOwner",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateUnsafePolicy"
+      ],
+      "operations": [
+        {
+          "id": "function:plan",
+          "kind": "function",
+          "name": "plan",
+          "signature": "public static function plan (packageRoot : Null < String >, supportPlan : SupportCratePlan) : SupportCrateDependencyPlan",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+            "reflaxe.rust.SupportCratePlan"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateDependencyPlan",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+      ],
+      "operations": [
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (packages : Array < SupportCrateGovernedPackage >)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage"
+          ]
+        },
+        {
+          "id": "function:empty",
+          "kind": "function",
+          "name": "empty",
+          "signature": "public static function empty () : SupportCrateDependencyPlan",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:packages",
+          "kind": "function",
+          "name": "packages",
+          "signature": "public function packages () : Array < SupportCrateGovernedPackage >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage"
+          ]
+        },
+        {
+          "id": "function:packageFor",
+          "kind": "function",
+          "name": "packageFor",
+          "signature": "public function packageFor (request : SupportCrateRegistryDependency) : SupportCrateGovernedPackage",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+            "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlanningFailure",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateDependencyPlanningFailure extends Exception",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.Exception"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.CallStack",
+        "haxe.CallStack.StackItem",
+        "haxe.Exception"
+      ],
+      "operations": []
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateGovernedFile",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.io.Bytes"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding"
+      ],
+      "operations": [
+        {
+          "id": "field:relativePath",
+          "kind": "field",
+          "name": "relativePath",
+          "signature": "public final relativePath : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:sha256",
+          "kind": "field",
+          "name": "sha256",
+          "signature": "public final sha256 : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (relativePath : String, bytes : Bytes, sha256 : String)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        },
+        {
+          "id": "function:bytes",
+          "kind": "function",
+          "name": "bytes",
+          "signature": "public function bytes () : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateGovernedPackage",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+      ],
+      "operations": [
+        {
+          "id": "field:name",
+          "kind": "field",
+          "name": "name",
+          "signature": "public final name : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:version",
+          "kind": "field",
+          "name": "version",
+          "signature": "public final version : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:requestVersion",
+          "kind": "field",
+          "name": "requestVersion",
+          "signature": "public final requestVersion : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:defaultFeatures",
+          "kind": "field",
+          "name": "defaultFeatures",
+          "signature": "public final defaultFeatures : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:license",
+          "kind": "field",
+          "name": "license",
+          "signature": "public final license : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:relativeRoot",
+          "kind": "field",
+          "name": "relativeRoot",
+          "signature": "public final relativeRoot : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (name : String, version : String, requestVersion : String, defaultFeatures : Bool, features : Array < String >, license : String, relativeRoot : String, files : Array < SupportCrateGovernedFile >)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile"
+          ]
+        },
+        {
+          "id": "function:features",
+          "kind": "function",
+          "name": "features",
+          "signature": "public function features () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:files",
+          "kind": "function",
+          "name": "files",
+          "signature": "public function files () : Array < SupportCrateGovernedFile >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile"
+          ]
+        },
+        {
+          "id": "function:matches",
+          "kind": "function",
+          "name": "matches",
+          "signature": "public function matches (request : SupportCrateRegistryDependency) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+          ]
+        },
+        {
+          "id": "function:outputRoot",
+          "kind": "function",
+          "name": "outputRoot",
+          "signature": "public function outputRoot () : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateExecutionPlanner",
+      "source": "src/reflaxe/rust/SupportCrateExecutionPlanner.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateExecutionPlanner",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry",
+        "reflaxe.rust.SupportCratePlan.SupportCrateSourceFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateDeclarationOwner",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateUnsafePolicy",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+      ],
+      "operations": [
+        {
+          "id": "function:validate",
+          "kind": "function",
+          "name": "validate",
+          "signature": "public static function validate (plan : SupportCratePlan, publication : SupportCratePublication, dependencyPlan : SupportCrateDependencyPlan, cargoCommand : Null < String >, target : Null < String >) : SupportCratePublication",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+            "reflaxe.rust.SupportCratePlan",
+            "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateExecutionPlanner.SupportCrateExecutionFailure",
+      "source": "src/reflaxe/rust/SupportCrateExecutionPlanner.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateExecutionFailure extends Exception",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.Exception"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.CallStack",
+        "haxe.CallStack.StackItem",
+        "haxe.Exception"
+      ],
+      "operations": []
+    },
+    {
       "name": "reflaxe.rust.SupportCrateManifestRenderer",
       "source": "src/reflaxe/rust/SupportCrateManifestRenderer.hx",
       "kind": "class",
@@ -28446,6 +28925,8 @@
       ],
       "directTypeReferences": [
         "haxe.io.Bytes",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest"
       ],
       "transitiveTypeReferences": [
@@ -28453,6 +28934,9 @@
         "haxe.Int64",
         "haxe.io.Bytes",
         "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateDeclarationOwner",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest",
@@ -28471,6 +28955,35 @@
           "typeReferences": [
             "haxe.io.Bytes",
             "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest"
+          ]
+        },
+        {
+          "id": "function:renderPublished",
+          "kind": "function",
+          "name": "renderPublished",
+          "signature": "public static function renderPublished (request : SupportCrateRequest, dependencyPlan : SupportCrateDependencyPlan) : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes",
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+            "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest"
+          ]
+        },
+        {
+          "id": "function:renderGovernedPackage",
+          "kind": "function",
+          "name": "renderGovernedPackage",
+          "signature": "public static function renderGovernedPackage (value : SupportCrateGovernedPackage) : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes",
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage"
           ]
         }
       ]
@@ -28693,6 +29206,224 @@
           ],
           "typeReferences": [
             "haxe.io.Bytes"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateProcessRunner",
+      "source": "src/reflaxe/rust/SupportCrateProcessRunner.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateProcessRunner",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.io.Bytes",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessResult"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessResult"
+      ],
+      "operations": [
+        {
+          "id": "function:run",
+          "kind": "function",
+          "name": "run",
+          "signature": "public static function run (executablePath : String, arguments : Array < String >, input : Bytes, workingDirectory : Null < String >, environment : Null < Map < String, String >>, wallMilliseconds : Int, stdoutLimit : Int, stderrLimit : Int) : SupportCrateProcessResult",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes",
+            "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessResult"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
+      "source": "src/reflaxe/rust/SupportCrateProcessRunner.hx",
+      "kind": "enum",
+      "signature": "enum SupportCrateProcessFailure",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-constructor:StartFailed",
+          "kind": "enum-constructor",
+          "name": "StartFailed",
+          "signature": "StartFailed",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:TimedOut",
+          "kind": "enum-constructor",
+          "name": "TimedOut",
+          "signature": "TimedOut",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:PipeFailed",
+          "kind": "enum-constructor",
+          "name": "PipeFailed",
+          "signature": "PipeFailed",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:ExitFailed",
+          "kind": "enum-constructor",
+          "name": "ExitFailed",
+          "signature": "ExitFailed",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:OutputLimitExceeded",
+          "kind": "enum-constructor",
+          "name": "OutputLimitExceeded",
+          "signature": "OutputLimitExceeded",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput",
+      "source": "src/reflaxe/rust/SupportCrateProcessRunner.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateProcessOutput",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.io.Bytes"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding"
+      ],
+      "operations": [
+        {
+          "id": "field:stdout",
+          "kind": "field",
+          "name": "stdout",
+          "signature": "public final stdout : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        },
+        {
+          "id": "field:stderr",
+          "kind": "field",
+          "name": "stderr",
+          "signature": "public final stderr : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (stdout : Bytes, stderr : Bytes)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessResult",
+      "source": "src/reflaxe/rust/SupportCrateProcessRunner.hx",
+      "kind": "enum",
+      "signature": "enum SupportCrateProcessResult",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput"
+      ],
+      "operations": [
+        {
+          "id": "enum-constructor:Completed",
+          "kind": "enum-constructor",
+          "name": "Completed",
+          "signature": "Completed (output : SupportCrateProcessOutput)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput"
+          ]
+        },
+        {
+          "id": "enum-constructor:Failed",
+          "kind": "enum-constructor",
+          "name": "Failed",
+          "signature": "Failed (reason : SupportCrateProcessFailure)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure"
           ]
         }
       ]

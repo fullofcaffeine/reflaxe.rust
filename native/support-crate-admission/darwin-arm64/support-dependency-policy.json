@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "packages": [
+    {
+      "name": "cfg-if",
+      "version": "1.0.4",
+      "requestVersion": "=1.0.4",
+      "defaultFeatures": false,
+      "features": [],
+      "license": "MIT",
+      "relativeRoot": "support-dependencies/cfg-if-1.0.4",
+      "files": [
+        {
+          "path": "LICENSE-MIT",
+          "size": 1057,
+          "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+        },
+        {
+          "path": "src/lib.rs",
+          "size": 6368,
+          "sha256": "c09723e0890d15810374009e96b20bf0eb2f65f383006516f34db36240835c85"
+        }
+      ]
+    }
+  ]
+}

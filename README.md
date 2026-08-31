@@ -106,7 +106,7 @@ Review the exact evidence, exclusions, and blocking Beads in the [generated arch
 - Evaluating production use: [Production Readiness guide](docs/production-readiness.md), then [feature support matrix](docs/feature-support-matrix.md)
 - Portable-first path: [Profiles](docs/profiles.md), [Portable near-native guidance](docs/portable-near-native-guidance.md), [Examples Matrix](docs/examples-matrix.md)
 - Metal-first path: [Metal profile](docs/metal-profile.md), [Portable vs metal authoring](docs/portable-vs-metal-authoring.md), [profile_storyboard / metal examples](docs/examples-matrix.md)
-- Contained Rust: [Support-crate facility](docs/support-crate-facility.md) describes source admission and generated Cargo publication on Apple Silicon macOS.
+- Contained Rust: [Support-crate facility](docs/support-crate-facility.md) describes source admission, offline Cargo validation, and publication on Apple Silicon macOS.
 - Release / operations path: [Production Readiness guide](docs/production-readiness.md), [Semver and release posture](docs/semver-release-posture.md), [CI supply-chain security](docs/ci-supply-chain-security.md), [Weekly CI Evidence runbook](docs/weekly-ci-evidence.md)
 - Tooling / workflow: [Dev Watcher guide](docs/dev-watcher.md), [Async/Await guide](docs/async-await.md), [Documentation Index](docs/index.md)
 

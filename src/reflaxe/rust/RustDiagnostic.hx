@@ -49,6 +49,7 @@ enum abstract RustDiagnosticId(String) to String {
 	var MetadataValue = "HXRS-METADATA-VALUE";
 	var MetadataPlacement = "HXRS-METADATA-PLACEMENT";
 	var SupportCrateSourceAdmissionUnavailable = "HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE";
+	var SupportCrateExecutionClosure = "HXRS-SUPPORT-CRATE-EXECUTION-CLOSURE";
 	// Retired after Stage 3 publication. Keep the identifier reserved for compatibility.
 	var SupportCrateEmissionDisabled = "HXRS-SUPPORT-CRATE-EMISSION-DISABLED";
 	var CargoPackageName = "HXRS-CARGO-PACKAGE-NAME";

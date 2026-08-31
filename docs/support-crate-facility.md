@@ -1,8 +1,14 @@
 # Typed Rust support-crate facility
 
-Status: source admission and Cargo publication are implemented for Apple
-Silicon macOS. The compiler reads, validates, and publishes an exact
-support-crate bundle.
+Status: source admission, private Cargo validation, and publication are implemented for Apple
+Silicon macOS. The compiler publishes a support crate only after the selected Rust compiler checks
+all source inputs for the selected target in an offline workspace.
+
+A compile that uses `@:rustSupportCrate` must also set `-D rust_no_build` or
+`-D rust_codegen_only`. The compiler rejects its normal ambient Cargo launch
+before source admission. Private validation still compiles the complete support
+workspace. Run the generated application workspace with Cargo as an explicit
+later action.
 
 The installed Haxelib package includes the reviewed Darwin ARM64 admission
 helper. Linux, Windows, and Intel macOS stop before source admission. The
@@ -78,18 +84,19 @@ A direct dependency uses this closed form:
 
 ```haxe
 {
-  name: "libc",
-  version: "=0.2.180",
+  name: "cfg-if",
+  version: "=1.0.4",
   defaultFeatures: false,
   features: []
 }
 ```
 
-Version 1 accepts only canonical, stable `=major.minor.patch` versions from the
-default registry. It rejects prerelease/build suffixes, leading-zero versions,
-SemVer components larger than Cargo's unsigned 64-bit limit, version ranges,
-Git, paths, alternate registries, renamed packages, optional
-dependencies, target-specific dependency sections, and raw Cargo text.
+The metadata grammar accepts only canonical `=major.minor.patch` versions. It rejects version
+ranges, Git sources, paths, alternate registries, optional dependencies, and raw Cargo text.
+
+The package policy currently admits only `cfg-if` version `=1.0.4`. It requires
+`defaultFeatures: false` and an empty feature list. The compiler rejects all other support
+dependencies before it changes generated output.
 
 The metadata can appear only on an `extern class`. Its structural `@:native`
 path must start with the same crate name. For example,
@@ -153,10 +160,16 @@ support crates:
 ```text
 out/
 ├── Cargo.toml
-├── Cargo.lock
 ├── src/
 │   └── main.rs
+├── support-dependencies/
+│   └── cfg-if-1.0.4/
+│       ├── Cargo.toml
+│       ├── LICENSE-MIT
+│       └── src/lib.rs
 └── support-crates/
+    ├── execution.Cargo.lock
+    ├── execution-plan.json
     ├── plan.json
     └── native_page_size_support/
         ├── Cargo.toml
@@ -172,8 +185,11 @@ The support crate receives compiler-owned lint attributes for its selected
 policy. An audited crate can contain bounded unsafe code. A forbidden crate
 cannot.
 
-The root Cargo manifest uses a deterministic relative path dependency. The
-application and support crates are members of one workspace with one lockfile.
+The root Cargo manifest uses deterministic relative path dependencies. The application, support
+crates, and governed dependencies are members of one workspace.
+
+The compiler stores the private validation lock at `support-crates/execution.Cargo.lock`. A normal
+Cargo command creates the project lock at the workspace root.
 
 Reflaxe owns all generated support files in its normal generated-file list. A
 later successful compile removes stale files that the earlier compile owned.
@@ -183,9 +199,8 @@ This transaction covers compiler decisions. It does not claim an atomic
 filesystem replacement during an I/O error or against a hostile output writer.
 Treat the generated output directory as compiler-owned.
 
-`support-crates/plan.json` records relative paths, source and emitted sizes,
-SHA-256 hashes, content identity, targets, and owning Haxe metadata. It never
-contains a machine-local checkout path.
+`support-crates/plan.json` uses schema version 2. It records support files, governed dependency
+files, SHA-256 hashes, targets, and owning Haxe declarations. It contains no machine-local path.
 
 Copied Rust source does not receive a false Haxe source map. The plan provides
 source correlation from a Rust diagnostic to the owning Haxe declaration.
@@ -224,15 +239,40 @@ checks finish before the compiler starts the native
 admission helper. A rejected warm request therefore keeps the last accepted
 stable files and content digests unchanged.
 
-The future resolved dependency check will inspect only packages reachable from the
-support crate. Custom-build targets, procedural macros, and native-link
-packages fail unless a separate reviewed capability record admits the exact
-package and version.
+## Private Cargo validation
 
-Mandatory verification uses a reviewed lockfile with `--locked --offline`.
-It also inspects rustc dependency information. This proves that non-registry
-source inputs remain below the generated support root without unreliable Rust
-source-text matching.
+The compiler creates an owner-only temporary workspace before it publishes support files. It copies
+only the admitted support source and the governed dependency bytes into this workspace.
+
+The compiler renders every Cargo manifest. Support dependencies use local paths to the copied
+packages. Cargo receives an empty home directory and offline mode, so it cannot load registry data.
+
+The compiler then applies these steps:
+
+1. It creates one lockfile without network access.
+2. It reads locked Cargo metadata and requires the exact declared package set.
+3. It requires one library target for each package.
+4. It rejects Cargo source fields, native `links` fields, and extra targets such as build scripts.
+5. It checks the full workspace with `--all-targets`, offline mode, and warnings as errors.
+6. It reads rustc dependency files and requires every source input to stay in the temporary workspace.
+
+The last step catches external `#[path]` and `include!` inputs. It uses rustc's actual file list, not
+a text search of the Rust source.
+
+The compiler uses `rust_target` when that value is present. Otherwise, it uses the host target that
+rustc reports. The execution record always contains the exact selected target.
+
+The compiler records the exact Cargo and rustc versions and SHA-256 hashes. It checks these facts
+again after compilation. The local-host model trusts processes that use the same operating-system account.
+
+The compiler removes the temporary workspace before publication. It emits a path-free execution
+record and the private lockfile only after all steps succeed.
+
+The compiler does not start its normal post-generation Cargo command for a support request. The
+request must select `rust_no_build` or `rust_codegen_only`. This rule prevents caller Cargo
+configuration, wrappers, or environment values from becoming part of the compiler's support-code
+decision after private validation. A later Cargo command is an explicit operation on the generated
+project and its root lockfile.
 
 ## Ownership
 
@@ -245,10 +285,8 @@ The responsibilities remain separate:
   facade cannot use `Dynamic`, `Any`, unchecked casts, or raw target bodies.
 - The support-crate owner owns every unsafe block, its documented safety
   conditions, cleanup, thread behavior, and safe public Rust contract.
-- The project lockfile owns exact registry versions and resolved Cargo
-  capabilities.
-- A new support-crate governance manifest will own first-party source budgets,
-  content pins, allowed dependencies, forbidden growth, and evidence links.
+- The package-owned dependency policy owns the exact support dependency version, features, license,
+  file sizes, and file hashes.
 - A downstream product owns its protocol, paths, permissions, platform
   support, and end-to-end security claims.
 
@@ -258,7 +296,7 @@ containment or the semantic soundness of the support implementation.
 
 ## Delivery stages
 
-The feature has finite delivery stages. Stages 1 through 4 are implemented:
+The feature has finite delivery stages. Stages 1 through 5 are implemented on Apple Silicon macOS:
 
 1. Reserve and document the public metadata. Reject every typed declaration or
    field use. Haxe discards ordinary expression metadata that has no typed
@@ -268,7 +306,7 @@ The feature has finite delivery stages. Stages 1 through 4 are implemented:
    Do not read the filesystem. Stop with the source-admission diagnostic.
 3. **Stage 2B:** Admit exact source bytes with one package-owned native helper.
 4. Publish exact plan bytes into one generated Cargo workspace.
-5. Add target, dependency, unsafe, tool, and compiler-server proof.
+5. Check targets, dependencies, unsafe policy, tool identity, and warm compiler behavior.
 6. Complete package governance and the host package matrix. The Darwin ARM64
    packed-install tracer is implemented.
 7. Release haxe.rust before a downstream product adopts the facility.
@@ -421,9 +459,8 @@ The Haxelib release ZIP includes the helper, its provenance, the dependency
 inventory, and the notices. The ZIP records executable mode. The package smoke
 test also covers the `0644` mode from Haxelib installation.
 
-The metadata becomes `metadata-qualified` only after stage 5. Stable status
-requires one released downstream consumer and a second distinct support-crate
-shape.
+The metadata is `metadata-qualified` on Apple Silicon macOS. Stable status requires one released
+downstream consumer and a second distinct support-crate shape.
 
 ## Stop criteria
 
@@ -470,6 +507,10 @@ The macOS fixtures prove these boundaries:
   exception-cleanup, and timeout behavior.
 - no machine path in the public diagnostic.
 - exact generated source and plan hashes after successful source admission.
+- exact Cargo and rustc target, version, and executable hashes.
+- rejection of a rustc source path outside the private workspace.
+- exact local `cfg-if` source, license, version, and feature policy.
+- rejection of ungoverned packages and changed `cfg-if` version or feature requests.
 - one generated Cargo workspace that passes offline Cargo and strict Clippy checks.
 - one typed call from generated application code into an audited support crate.
 
@@ -505,3 +546,5 @@ decision before the final correction.
 The [final publication review](oracle-support-crate-publication-final-disposition.md)
 records why generated dependency keys must be bound explicitly to authored
 registry packages before publication can close.
+The [execution-closure review](oracle-support-crate-publication-execution-closure-disposition.md)
+records the later Cargo target, namespace, source-input, and dependency findings.

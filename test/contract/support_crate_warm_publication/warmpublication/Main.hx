@@ -18,10 +18,6 @@ import rust.process.CurrentProcess;
 @:rustCargo({name: "foo-bar", version: "=1.0.0"})
 @:rustCargo({name: "foo_baz", version: "=1.0.0"})
 #end
-#if support_crate_registry_key_binding
-@:rustCargo({name: "legacy-pkg", version: "=1.0.0"})
-@:rustCargo({name: "shared", version: "=1.0.0"})
-#end
 #if support_crate_structured_hxrt_collision
 @:rustCargo({name: "hxrt", version: "=1.0.0"})
 #end
@@ -49,9 +45,16 @@ import rust.process.CurrentProcess;
 	unsafePolicy: "forbid",
 	targets: ["*"],
 	dependencies: [
-		{name: "legacy-pkg", version: "=1.0.0", defaultFeatures: false, features: []},
-		{name: "shared", version: "=1.0.0", defaultFeatures: false, features: []}
+		{name: "cfg-if", version: "=1.0.4", defaultFeatures: false, features: []}
 	]
+})
+#elseif support_crate_auto_target_open
+@:rustSupportCrate({
+	name: "sample_support",
+	sourceRoot: "native/auto_target_open",
+	unsafePolicy: "forbid",
+	targets: ["*"],
+	dependencies: []
 })
 #elseif support_crate_registry_collision_forward
 @:rustSupportCrate({
@@ -114,6 +117,21 @@ import rust.process.CurrentProcess;
 @:rustSupportCrate({
 	name: "sample_support", sourceRoot: "native/serde_support", unsafePolicy: "forbid", targets: ["*"],
 	dependencies: [{name: "serde_json", version: "=1.0.0", defaultFeatures: false, features: []}]
+})
+#elseif support_dependency_cfg_if_wrong_version
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/cfg_wrong_version", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "cfg-if", version: "=1.0.3", defaultFeatures: false, features: []}]
+})
+#elseif support_dependency_cfg_if_wrong_features
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/cfg_wrong_features", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "cfg-if", version: "=1.0.4", defaultFeatures: false, features: ["bogus"]}]
+})
+#elseif support_dependency_cfg_if_default_features
+@:rustSupportCrate({
+	name: "sample_support", sourceRoot: "native/cfg_default_features", unsafePolicy: "forbid", targets: ["*"],
+	dependencies: [{name: "cfg-if", version: "=1.0.4", defaultFeatures: true, features: []}]
 })
 #else
 @:rustSupportCrate({

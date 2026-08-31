@@ -4,23 +4,14 @@ package reflaxe.rust;
 import haxe.Exception;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
-import haxe.io.BytesBuffer;
 import sys.FileSystem;
 import eval.luv.Buffer;
 import eval.luv.File as LuvFile;
 import eval.luv.File.FileMode;
 import eval.luv.File.FileOpenFlag;
 import eval.luv.File.FileSync;
-import eval.luv.Handle;
-import eval.luv.Loop;
-import eval.luv.Pipe;
 import eval.luv.Path as LuvPath;
-import eval.luv.Process;
 import eval.luv.Result;
-import eval.luv.Signal;
-import eval.luv.Stream;
-import eval.luv.Timer;
-import eval.luv.UVError;
 import eval.integers.Int64;
 import eval.integers.UInt64;
 import reflaxe.rust.SupportCrateAdmissionHelperLocator.SupportCrateAdmissionHelperLocation;
@@ -29,6 +20,8 @@ import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionDeclarati
 import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionProtocolError;
 import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionRequest;
 import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionResponse;
+import reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure;
+import reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessResult;
 import reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequestPlan;
 
 /** Closed local reasons why the package-owned admission helper did not produce authority. */
@@ -46,47 +39,6 @@ enum SupportCrateAdmissionRunFailure {
 enum SupportCrateAdmissionRunResult {
 	Completed(response:SupportCrateAdmissionResponse);
 	Failed(reason:SupportCrateAdmissionRunFailure);
-}
-
-private final class SupportCrateAdmissionReadState {
-	public final bytes = new BytesBuffer();
-	public var total = 0;
-	public var exceededLimit = false;
-	public var failed = false;
-	public var closed = false;
-
-	public function new() {}
-
-	public function append(buffer:Buffer, limit:Int):Void {
-		var count = buffer.size();
-		var retained = appendCount(count, limit);
-		if (retained > 0)
-			bytes.addBytes(buffer.toBytes(), 0, retained);
-	}
-
-	public function appendCount(count:Int, limit:Int):Int {
-		if (count <= 0 || exceededLimit)
-			return 0;
-		if (limit < 0 || total < 0 || total > limit) {
-			exceededLimit = true;
-			total = limit < 0 ? 0 : limit;
-			return 0;
-		}
-		var remaining = limit - total;
-		if (remaining <= 0) {
-			exceededLimit = true;
-			total = limit;
-			return 0;
-		}
-		var retained = count < remaining ? count : remaining;
-		if (count > remaining) {
-			total = limit;
-			exceededLimit = true;
-		} else {
-			total += count;
-		}
-		return retained;
-	}
 }
 
 /**
@@ -128,191 +80,19 @@ final class SupportCrateAdmissionRunner {
 		stdout:Bytes,
 		failure:Null<SupportCrateAdmissionRunFailure>
 	} {
-		var loop = switch Loop.init() {
-			case Ok(value): value;
-			case Error(_): return failedExecution(StartFailed);
-		};
-		var stdinPipe = switch Pipe.init(loop) {
-			case Ok(value): value;
-			case Error(_):
-				loop.close();
-				return failedExecution(StartFailed);
-		};
-		var stdoutPipe = switch Pipe.init(loop) {
-			case Ok(value): value;
-			case Error(_):
-				closeHandle(stdinPipe);
-				loop.run(DEFAULT);
-				loop.close();
-				return failedExecution(StartFailed);
-		};
-		var stderrPipe = switch Pipe.init(loop) {
-			case Ok(value): value;
-			case Error(_):
-				closeHandle(stdinPipe);
-				closeHandle(stdoutPipe);
-				loop.run(DEFAULT);
-				loop.close();
-				return failedExecution(StartFailed);
-		};
-		var timer = switch Timer.init(loop) {
-			case Ok(value): value;
-			case Error(_):
-				closeHandle(stdinPipe);
-				closeHandle(stdoutPipe);
-				closeHandle(stderrPipe);
-				loop.run(DEFAULT);
-				loop.close();
-				return failedExecution(StartFailed);
-		};
-
-		var stdout = new SupportCrateAdmissionReadState();
-		var stderr = new SupportCrateAdmissionReadState();
-		var pipeFailed = false;
-		var timedOut = false;
-		var exitCode:Null<Int> = null;
-		var terminationSignal:Null<Int> = null;
-		var process:Null<Process> = null;
-		var finishIfComplete:Void->Void = () -> {
-			if (exitCode != null && stdout.closed && stderr.closed)
-				stopAndCloseTimer(timer);
-		};
-		var options:eval.luv.Process.ProcessOptions = {
-			redirect: [
-				Process.toParentPipe(Process.stdin, stdinPipe, true, false, false),
-				Process.toParentPipe(Process.stdout, stdoutPipe, false, true, false),
-				Process.toParentPipe(Process.stderr, stderrPipe, false, true, false)
-			],
-			onExit: (_, status, signal) -> {
-				exitCode = status.toInt();
-				terminationSignal = signal;
-				if (process != null)
-					closeHandle(process);
-				finishIfComplete();
-			}
-		};
-		process = switch Process.spawn(loop, executablePath, [], options) {
-			case Ok(value): value;
-			case Error(_):
-				closeHandle(stdinPipe);
-				closeHandle(stdoutPipe);
-				closeHandle(stderrPipe);
-				closeHandle(timer);
-				loop.run(DEFAULT);
-				loop.close();
-				return failedExecution(StartFailed);
-		};
-
-		try {
-			#if support_crate_admission_test_throw_after_spawn
-			throw new Exception("injected post-spawn failure");
-			#end
-			startRead(stdoutPipe, stdout, SupportCrateAdmissionProtocol.MAX_RESPONSE_BYTES, finishIfComplete);
-			startRead(stderrPipe, stderr, MAX_STDERR_BYTES, finishIfComplete);
-			var requestBuffer = Buffer.fromBytes(requestBytes);
-			Stream.write(stdinPipe, [requestBuffer], (result, _) -> {
-				switch result {
-					case Error(_): pipeFailed = true;
-					case Ok(_):
-				}
-				Stream.shutdown(stdinPipe, shutdownResult -> {
-					switch shutdownResult {
-						case Error(_): pipeFailed = true;
-						case Ok(_):
-					}
-					closeHandle(stdinPipe);
-					finishIfComplete();
+		return switch SupportCrateProcessRunner.run(executablePath, [], requestBytes, null, null,
+			wallMilliseconds, SupportCrateAdmissionProtocol.MAX_RESPONSE_BYTES, MAX_STDERR_BYTES) {
+			case Failed(reason):
+				failedExecution(switch reason {
+					case StartFailed: StartFailed;
+					case TimedOut: TimedOut;
+					case PipeFailed: PipeFailed;
+					case ExitFailed: ExitFailed;
+					case OutputLimitExceeded: ProtocolRejected;
 				});
-			});
-			switch timer.start(() -> {
-				timedOut = true;
-				if (process != null && exitCode == null && !killProcess(process))
-					pipeFailed = true;
-				closeHandle(stdinPipe);
-				closeHandle(stdoutPipe);
-				closeHandle(stderrPipe);
-				stopAndCloseTimer(timer);
-			}, wallMilliseconds) {
-				case Error(_):
-					pipeFailed = true;
-					if (exitCode == null)
-						killProcess(process);
-					closeHandle(stdinPipe);
-					closeHandle(stdoutPipe);
-					closeHandle(stderrPipe);
-					stopAndCloseTimer(timer);
-				case Ok(_):
-			}
-
-			loop.run(DEFAULT);
-		} catch (_:Exception) {
-			if (process != null && exitCode == null)
-				killProcess(process);
-			closeHandle(stdinPipe);
-			closeHandle(stdoutPipe);
-			closeHandle(stderrPipe);
-			stopAndCloseTimer(timer);
-			try {
-				loop.run(DEFAULT);
-			} catch (_:Exception) {}
-			try {
-				loop.close();
-			} catch (_:Exception) {}
-			return failedExecution(PipeFailed);
-		}
-		loop.close();
-		if (timedOut)
-			return failedExecution(TimedOut);
-		if (pipeFailed || stdout.failed || stderr.failed || !stdout.closed || !stderr.closed)
-			return failedExecution(PipeFailed);
-		if (exitCode == null || exitCode != 0 || terminationSignal == null || terminationSignal != 0)
-			return failedExecution(ExitFailed);
-		if (stderr.exceededLimit || stderr.total != 0)
-			return failedExecution(StderrRejected);
-		if (stdout.exceededLimit)
-			return failedExecution(ProtocolRejected);
-		return {stdout: stdout.bytes.getBytes(), failure: null};
-	}
-
-	static function startRead(pipe:Pipe, state:SupportCrateAdmissionReadState, limit:Int, onClosed:Void->Void):Void {
-		Stream.readStart(pipe, result -> switch result {
-			case Ok(buffer):
-				if (buffer.size() > 0)
-					state.append(buffer, limit);
-			case Error(UV_EOF):
-				state.closed = true;
-				Stream.readStop(pipe);
-				closeHandle(pipe);
-				onClosed();
-			case Error(_):
-				state.failed = true;
-				state.closed = true;
-				Stream.readStop(pipe);
-				closeHandle(pipe);
-				onClosed();
-		});
-	}
-
-	static function stopAndCloseTimer(timer:Timer):Void {
-		if (!Handle.isClosing(timer)) {
-			timer.stop();
-			closeHandle(timer);
-		}
-	}
-
-	static function killProcess(process:Process):Bool {
-		// Haxe 4.3.7 declares Process.kill(), but evalLuv.ml does not bind that
-		// instance method. Derive the PID only from this still-open owned watcher,
-		// then retain the watcher until onExit closes it after child reaping.
-		return switch Process.killPid(process.pid(), SIGKILL) {
-			case Ok(_): true;
-			case Error(_): false;
+			case Completed(output):
+				output.stderr.length == 0 ? {stdout: output.stdout, failure: null} : failedExecution(StderrRejected);
 		};
-	}
-
-	static function closeHandle(handle:Handle):Void {
-		if (!Handle.isClosing(handle))
-			Handle.close(handle, () -> {});
 	}
 
 	static function failedExecution(reason:SupportCrateAdmissionRunFailure):{

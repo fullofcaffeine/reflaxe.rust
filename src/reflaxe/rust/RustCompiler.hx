@@ -12,6 +12,10 @@ import haxe.macro.ExprTools;
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
 import haxe.macro.TypedExprTools;
+import eval.luv.File as LuvFile;
+import eval.luv.File.FileMode;
+import eval.luv.File.FileSync;
+import eval.luv.Result;
 import sys.FileSystem;
 import sys.io.File;
 import reflaxe.GenericCompiler;
@@ -128,6 +132,8 @@ import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionResponse;
 import reflaxe.rust.SupportCrateAdmissionRunner.SupportCrateAdmissionRunResult;
 import reflaxe.rust.SupportCrateAdmissionValidator.SupportCrateAdmissionValidationFailure;
 import reflaxe.rust.SupportCratePlan.SupportCratePlan;
+import reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlanningFailure;
+import reflaxe.rust.SupportCrateExecutionPlanner.SupportCrateExecutionFailure;
 import reflaxe.rust.compiler.RustBuildContext;
 import reflaxe.rust.compiler.RustClassContext;
 import reflaxe.rust.compiler.RustFuncContext;
@@ -297,6 +303,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var currentNeededSuperThunks:Null<Map<String, {owner:ClassType, field:ClassField}>> = null;
 	var extraRustSrcDir:Null<String> = null;
 	var extraRustSrcFiles:Array<{module:String, fileName:String, fullPath:String}> = [];
+	// One request-local module plan feeds both namespace validation and crate-root emission.
+	// Keeping the typed declarations here prevents validation from describing a different set of
+	// root owners than the later `mod` and compatibility-alias declarations actually publish.
+	var plannedUserClasses:Array<ClassType> = [];
+	var plannedUserEnums:Array<EnumType> = [];
 	var classHasSubclass:Null<Map<String, Bool>> = null;
 	var frameworkStdDir:Null<String> = null;
 	var frameworkClassPathDir:Null<String> = null;
@@ -2168,6 +2179,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		frameworkStdSourceFiles = [];
 		warnedUnresolvedMonomorphPos = [];
 		rustTestSpecs = [];
+		plannedUserClasses = [];
+		plannedUserEnums = [];
 		usedModulePaths = [];
 		userUsedModulePaths = [];
 		typedRepresentationDecisions = [];
@@ -2199,6 +2212,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			Context.warning("rust_debug_string_types active", Context.currentPos());
 		}
 		#end
+
+		// The namespace plan must be complete before any support helper can execute.
+		initializeSourceOwnership();
+		planGeneratedRootModules();
+		RustExtraSrcRegistry.collectFromContext();
+		collectExtraRustSources();
 
 		// Consume the detached after-typing result before ambient Cargo and
 		// extra-source registries do unrelated work. Haxe can remove metadata from
@@ -2253,9 +2272,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
-		// Collect extra Rust sources declared via metadata (framework code can bring its own modules).
-		RustExtraSrcRegistry.collectFromContext();
-
 		// Keep reserved Rust facilities from silently becoming product metadata.
 		rejectReservedRustMetadata();
 
@@ -2264,64 +2280,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		metalIslandSnapshot = MetalIslandAnalyzer.collect(Context.getAllModuleTypes());
 
 		prepareSupportCratePublication();
-
-		// Compute this library's framework-owned source roots. Haxe exposes source ownership to
-		// macros as file paths, so emission and diagnostics need path-root classification to avoid
-		// treating framework internals as user project code.
-		try {
-			var compilerPath = Context.resolvePath("reflaxe/rust/RustCompiler.hx");
-			var rustDir = Path.directory(compilerPath); // .../src/reflaxe/rust
-			var reflaxeDir = Path.directory(rustDir); // .../src/reflaxe
-			var srcDir = Path.directory(reflaxeDir); // .../src
-			var libraryRoot = Path.directory(srcDir); // .../
-			frameworkStdDir = canonicalizePath(Path.normalize(Path.join([libraryRoot, "std"])));
-			frameworkClassPathDir = canonicalizePath(srcDir);
-			frameworkRuntimeDir = canonicalizePath(Path.normalize(Path.join([libraryRoot, "runtime", "hxrt"])));
-		} catch (e:haxe.Exception) {
-			frameworkStdDir = null;
-			frameworkClassPathDir = null;
-			frameworkRuntimeDir = null;
-		}
-
-		// Optional: emit upstream Haxe std modules (haxe/*) as Rust when referenced.
-		//
-		// This is intentionally opt-in: emitting the entire upstream std surface can increase output size
-		// and compile time. When enabled, we treat any classpath entry that looks like a Haxe `std/` root
-		// (has `haxe/` + `sys/`) as eligible for emission.
-		if (Context.defined("rust_emit_upstream_std")) {
-			try {
-				var cwd = normalizePath(Sys.getCwd());
-				for (cp in Context.getClassPath()) {
-					if (cp == null || cp.length == 0)
-						continue;
-					var abs = cp;
-					if (!Path.isAbsolute(abs))
-						abs = Path.join([cwd, abs]);
-					abs = normalizePath(abs);
-					if (!FileSystem.exists(abs) || !FileSystem.isDirectory(abs))
-						continue;
-					var haxeDir = Path.join([abs, "haxe"]);
-					var sysDir = Path.join([abs, "sys"]);
-					if (!FileSystem.exists(haxeDir) || !FileSystem.isDirectory(haxeDir))
-						continue;
-					if (!FileSystem.exists(sysDir) || !FileSystem.isDirectory(sysDir))
-						continue;
-					// Avoid duplicates and avoid re-adding our own framework std root.
-					if (frameworkStdDir != null && normalizePath(frameworkStdDir) == abs)
-						continue;
-					if (upstreamStdDirs.indexOf(abs) != -1)
-						continue;
-					upstreamStdDirs.push(abs);
-				}
-			} catch (e:haxe.Exception) {
-				// best-effort
-				upstreamStdDirs = [];
-			}
-		}
-
-		initializeUserProjectSourceRoots();
-
-		buildSourceProvenanceIndex();
 
 		// Capture representation-bearing expressions before Reflaxe extracts/consumes ClassField
 		// bodies. Later report and no-hxrt stages must reuse this exact typed snapshot.
@@ -2353,65 +2311,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Collect Haxe-authored Rust test wrappers (`@:rustTest`) once per compile.
 		collectRustTests();
 
-		extraRustSrcFiles = [];
-		var seenExtraRustModules = new Map<String, String>();
-		function addExtraRustSrc(moduleName:String, fileName:String, fullPath:String, pos:haxe.macro.Expr.Position):Void {
-			if (!isValidRustIdent(moduleName) || isRustKeyword(moduleName)) {
-				#if eval
-				Context.error("Invalid Rust module file name for extra Rust source: " + fileName, pos);
-				#end
-				return;
-			}
-			var existing = seenExtraRustModules.get(moduleName);
-			if (existing != null) {
-				if (existing != fullPath) {
-					#if eval
-					Context.error("Duplicate Rust extra module `" + moduleName + "` from:\n- " + existing + "\n- " + fullPath, pos);
-					#end
-				}
-				return;
-			}
-			seenExtraRustModules.set(moduleName, fullPath);
-			extraRustSrcFiles.push({
-				module: moduleName,
-				fileName: fileName,
-				fullPath: fullPath
-			});
-		}
-
-		// Metadata-driven extra Rust sources (preferred for framework code).
-		for (f in RustExtraSrcRegistry.getFiles()) {
-			addExtraRustSrc(f.module, f.fileName, f.fullPath, f.pos);
-		}
-
-		// Optional: copy extra Rust source files into the output crate's `src/`.
-		// Configure with `-D rust_extra_src=path/to/dir` (relative to the `haxe` working directory).
-		var extra = Context.definedValue("rust_extra_src");
-		if (extra != null && extra.length > 0) {
-			extraRustSrcDir = resolveToAbsolutePath(extra);
-			if (!FileSystem.exists(extraRustSrcDir) || !FileSystem.isDirectory(extraRustSrcDir)) {
-				#if eval
-				Context.error("rust_extra_src must be a directory: " + extraRustSrcDir, Context.currentPos());
-				#end
-				extraRustSrcDir = null;
-			} else {
-				for (entry in FileSystem.readDirectory(extraRustSrcDir)) {
-					if (!StringTools.endsWith(entry, ".rs"))
-						continue;
-					if (entry == "main.rs" || entry == "lib.rs")
-						continue;
-
-					var full = Path.join([extraRustSrcDir, entry]);
-					if (FileSystem.isDirectory(full))
-						continue;
-
-					var moduleName = entry.substr(0, entry.length - 3);
-					addExtraRustSrc(moduleName, entry, full, Context.currentPos());
-				}
-			}
-		}
-
-		extraRustSrcFiles.sort((a, b) -> compareStrings(a.module, b.module));
 	}
 
 	/**
@@ -2429,6 +2328,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- `CargoNameGrammar` sorts copied owners and returns the first duplicate identity.
 		- The root includes `hxrt` only when the compiler will emit that dependency.
+		- Generated physical roots, flat compatibility aliases, and extra Rust modules come from the
+		  same request-local arrays consumed by crate-root emission.
 	**/
 	function validateCargoDependencyNamespaces(plan:SupportCrateRequestPlan):Void {
 		var owner = plan.firstOwner();
@@ -2442,6 +2343,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			rootOwners.push({name: name, owner: "Rust compiler/sysroot crate root `" + name + "`"});
 		for (name in CargoMetaRegistry.dependencyNames())
 			rootOwners.push({name: name, owner: "structured `@:rustCargo` dependency `" + name + "`"});
+		for (moduleOwner in plannedRootModuleOwners())
+			rootOwners.push(moduleOwner);
 
 		var supportRequests = plan.requests();
 		supportRequests.sort((left, right) -> compareStrings(left.name, right.name));
@@ -2467,6 +2370,44 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
+	/**
+		Returns every local name that the generated crate publishes at its root.
+
+		Why / What / How
+		- Rust resolves an unqualified dependency path in the same namespace as local `mod` items.
+		- Add every extra source module, flat generated module, nested first segment, and nested flat
+		  compatibility alias. Shared nested package roots are deduplicated because they are one module.
+		- The typed class/enum arrays and extra-source list are the frozen plans used by actual emission.
+	**/
+	function plannedRootModuleOwners():Array<CargoNameOwner> {
+		var owners:Array<CargoNameOwner> = [];
+		var physicalRoots:Map<String, Bool> = [];
+		function addPhysical(name:String):Void {
+			if (physicalRoots.exists(name))
+				return;
+			physicalRoots.set(name, true);
+			owners.push({name: name, owner: "generated Rust root module `" + name + "`"});
+		}
+		function addGenerated(flatName:String, segments:Array<String>, declaration:String):Void {
+			if (!nestedModuleOutputEnabled()) {
+				owners.push({name: flatName, owner: "generated module `" + declaration + "`"});
+				return;
+			}
+			if (segments.length > 0)
+				addPhysical(segments[0]);
+			if (segments.length > 1 && flatName != segments.join("::"))
+				owners.push({name: flatName, owner: "generated compatibility alias for `" + declaration + "`"});
+		}
+
+		for (classType in plannedUserClasses)
+			addGenerated(rustModuleNameForClass(classType), rustModuleSegmentsForClass(classType), classKey(classType));
+		for (enumType in plannedUserEnums)
+			addGenerated(rustModuleNameForEnum(enumType), rustModuleSegmentsForEnum(enumType), enumKey(enumType));
+		for (source in extraRustSrcFiles)
+			owners.push({name: source.module, owner: "extra Rust module `" + source.module + "`"});
+		return owners;
+	}
+
 	function reportCargoIdentityConflict(owners:Array<CargoNameOwner>, namespace:String, pos:Position):Void {
 		var conflict = CargoNameGrammar.firstCrateIdentityConflict(owners);
 		if (conflict == null)
@@ -2477,11 +2418,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Rejects opaque Cargo inputs before native support-source admission.
+		Rejects Cargo inputs or execution modes outside the support boundary.
 
 		Why / What / How
-		- Opaque Cargo text can hide dependency identities from the typed namespace check.
-		- A support request cannot use these inputs.
+		- Opaque Cargo text can hide dependency identities, and the normal post-generation Cargo path
+		  inherits caller configuration that is outside the private execution plan.
+		- A support request cannot use opaque inputs or start that ambient Cargo path implicitly.
 		- This check runs on typed request facts before the compiler locates the native helper.
 	**/
 	function validateSupportCrateCargoInput(plan:SupportCrateRequestPlan):Void {
@@ -2489,6 +2431,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return;
 		var owner = plan.firstOwner();
 		var pos = owner == null ? Context.currentPos() : owner.pos;
+		if (!Context.defined("rust_no_build") && !Context.defined("rust_codegen_only")) {
+			RustDiagnostic.error(RustDiagnosticId.SupportCrateExecutionClosure,
+				"Compiler-owned support crates require `-D rust_no_build` or `-D rust_codegen_only`. "
+				+ "The compiler validates support code privately; run any later public Cargo command explicitly.", pos);
+		}
 		for (defineName in ["rust_cargo_toml", "rust_cargo_deps", "rust_cargo_deps_file"]) {
 			if (Context.defined(defineName)) {
 				RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict,
@@ -2518,9 +2465,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var owner = supportCrateRequestPlan.firstOwner();
 		var pos = owner == null ? Context.currentPos() : owner.pos;
 		try {
-			supportCratePublication = SupportCrateProjectEmitter.build(supportCratePlan);
+			var dependencyPlan = SupportCrateDependencyPolicy.plan(supportCrateAdmissionPackageRoot, supportCratePlan);
+			var candidate = SupportCrateProjectEmitter.build(supportCratePlan, dependencyPlan);
+			supportCratePublication = SupportCrateExecutionPlanner.validate(supportCratePlan, candidate,
+				dependencyPlan, Context.definedValue("rust_cargo_cmd"), Context.definedValue("rust_target"));
 		} catch (failure:SupportCratePublicationFailure) {
 			RustDiagnostic.error(RustDiagnosticId.CargoDependencyConflict, failure.message, pos);
+		} catch (failure:SupportCrateDependencyPlanningFailure) {
+			RustDiagnostic.error(RustDiagnosticId.SupportCrateExecutionClosure,
+				failure.message + " No Cargo or Rust output was changed; see docs/support-crate-facility.md.", pos);
+		} catch (failure:SupportCrateExecutionFailure) {
+			RustDiagnostic.error(RustDiagnosticId.SupportCrateExecutionClosure,
+				failure.message + " No Cargo or Rust output was changed; see docs/support-crate-facility.md.", pos);
 		}
 	}
 
@@ -4637,6 +4593,86 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Initializes the source-ownership facts needed before support admission.
+
+		Why
+		- Cargo dependency names must be compared with the exact Haxe modules that this request will
+		  emit, and `shouldEmitClass` / `shouldEmitEnum` depend on initialized source roots.
+		- Performing this after native support admission lets a conflicting request execute the helper
+		  before the compiler knows its complete Rust root namespace.
+
+		What
+		- Resolves framework and optional upstream std roots, then records the application source root
+		  and typed source-to-module index.
+
+		How
+		- Reuses Haxe classpath and typed module facts only. The resulting fields are the same fields
+		  consumed by later emission and diagnostics.
+	**/
+	function initializeSourceOwnership():Void {
+		try {
+			var compilerPath = Context.resolvePath("reflaxe/rust/RustCompiler.hx");
+			var rustDir = Path.directory(compilerPath);
+			var reflaxeDir = Path.directory(rustDir);
+			var srcDir = Path.directory(reflaxeDir);
+			var libraryRoot = Path.directory(srcDir);
+			frameworkStdDir = canonicalizePath(Path.normalize(Path.join([libraryRoot, "std"])));
+			frameworkClassPathDir = canonicalizePath(srcDir);
+			frameworkRuntimeDir = canonicalizePath(Path.normalize(Path.join([libraryRoot, "runtime", "hxrt"])));
+		} catch (e:haxe.Exception) {
+			frameworkStdDir = null;
+			frameworkClassPathDir = null;
+			frameworkRuntimeDir = null;
+		}
+
+		if (Context.defined("rust_emit_upstream_std")) {
+			try {
+				var cwd = normalizePath(Sys.getCwd());
+				for (cp in Context.getClassPath()) {
+					if (cp == null || cp.length == 0)
+						continue;
+					var abs = cp;
+					if (!Path.isAbsolute(abs))
+						abs = Path.join([cwd, abs]);
+					abs = normalizePath(abs);
+					if (!FileSystem.exists(abs) || !FileSystem.isDirectory(abs))
+						continue;
+					var haxeDir = Path.join([abs, "haxe"]);
+					var sysDir = Path.join([abs, "sys"]);
+					if (!FileSystem.exists(haxeDir) || !FileSystem.isDirectory(haxeDir))
+						continue;
+					if (!FileSystem.exists(sysDir) || !FileSystem.isDirectory(sysDir))
+						continue;
+					if (frameworkStdDir != null && normalizePath(frameworkStdDir) == abs)
+						continue;
+					if (upstreamStdDirs.indexOf(abs) != -1)
+						continue;
+					upstreamStdDirs.push(abs);
+				}
+			} catch (e:haxe.Exception) {
+				upstreamStdDirs = [];
+			}
+		}
+
+		initializeUserProjectSourceRoots();
+		buildSourceProvenanceIndex();
+	}
+
+	/**
+		Freezes the Haxe class and enum modules that will own crate-root declarations.
+
+		Why / What / How
+		- A dependency can silently bind to a local generated module when validation and emission derive
+		  their owners at different times.
+		- Discover emitted declarations once after source ownership is initialized.
+		- Namespace validation and every later root/module-tree emitter consume these copied arrays.
+	**/
+	function planGeneratedRootModules():Void {
+		plannedUserClasses = discoverUserClassesForModules();
+		plannedUserEnums = discoverUserEnumsForModules();
+	}
+
+	/**
 		Defines which source roots belong to the application for this compiler request.
 
 		Why
@@ -6398,7 +6434,84 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return Path.normalize(full);
 	}
 
+	/**
+		Collects every hand-written Rust module that will be declared at the crate root.
+
+		Why
+		- Extra modules participate in Rust name resolution and can shadow a Cargo dependency.
+		- Discovering them after support admission makes the earlier namespace decision incomplete.
+
+		What
+		- Merges typed `@:rustExtraSrc` requests with the closed `rust_extra_src` directory input.
+		- Rejects invalid or duplicate module names and stores one sorted request-local list.
+
+		How
+		- Both validation and later source/module emission consume `extraRustSrcFiles`; the source bytes
+		  remain owned by the existing generated-file boundary.
+	**/
+	function collectExtraRustSources():Void {
+		extraRustSrcFiles = [];
+		var seenExtraRustModules = new Map<String, String>();
+		function addExtraRustSrc(moduleName:String, fileName:String, fullPath:String, pos:haxe.macro.Expr.Position):Void {
+			if (!isValidRustIdent(moduleName) || isRustKeyword(moduleName)) {
+				#if eval
+				Context.error("Invalid Rust module file name for extra Rust source: " + fileName, pos);
+				#end
+				return;
+			}
+			var existing = seenExtraRustModules.get(moduleName);
+			if (existing != null) {
+				if (existing != fullPath) {
+					#if eval
+					Context.error("Duplicate Rust extra module `" + moduleName + "` from:\n- " + existing + "\n- " + fullPath, pos);
+					#end
+				}
+				return;
+			}
+			seenExtraRustModules.set(moduleName, fullPath);
+			extraRustSrcFiles.push({
+				module: moduleName,
+				fileName: fileName,
+				fullPath: fullPath
+			});
+		}
+
+		for (f in RustExtraSrcRegistry.getFiles())
+			addExtraRustSrc(f.module, f.fileName, f.fullPath, f.pos);
+
+		var extra = Context.definedValue("rust_extra_src");
+		if (extra != null && extra.length > 0) {
+			extraRustSrcDir = resolveToAbsolutePath(extra);
+			if (!FileSystem.exists(extraRustSrcDir) || !FileSystem.isDirectory(extraRustSrcDir)) {
+				#if eval
+				Context.error("rust_extra_src must be a directory: " + extraRustSrcDir, Context.currentPos());
+				#end
+				extraRustSrcDir = null;
+			} else {
+				for (entry in FileSystem.readDirectory(extraRustSrcDir)) {
+					if (!StringTools.endsWith(entry, ".rs"))
+						continue;
+					if (entry == "main.rs" || entry == "lib.rs")
+						continue;
+
+					var full = Path.join([extraRustSrcDir, entry]);
+					if (FileSystem.isDirectory(full))
+						continue;
+
+					var moduleName = entry.substr(0, entry.length - 3);
+					addExtraRustSrc(moduleName, entry, full, Context.currentPos());
+				}
+			}
+		}
+
+		extraRustSrcFiles.sort((a, b) -> compareStrings(a.module, b.module));
+	}
+
 	function getUserClassesForModules():Array<ClassType> {
+		return plannedUserClasses.copy();
+	}
+
+	function discoverUserClassesForModules():Array<ClassType> {
 		var out:Array<ClassType> = [];
 		var seen = new Map<String, Bool>();
 
@@ -6905,6 +7018,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function getUserEnumsForModules():Array<EnumType> {
+		return plannedUserEnums.copy();
+	}
+
+	function discoverUserEnumsForModules():Array<EnumType> {
 		var out:Array<EnumType> = [];
 		var seen = new Map<String, Bool>();
 
@@ -6943,6 +7060,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return;
 
 		var outDir = output.outputDir;
+		pruneEmptySupportDirectories(outDir);
 		emitMetalViabilityReports(outDir);
 		emitProfileContractReports(outDir);
 		emitHxrtPlanReports(outDir);
@@ -7017,6 +7135,43 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					"`" + cargoCmd + " " + subcommand + "` failed (exit " + code + ") for output: " + manifest, Context.currentPos());
 				#end
 			}
+		}
+	}
+
+	/**
+		Removes empty directories below the two compiler-owned support roots.
+
+		Why / What / How
+		- Reflaxe deletes stale generated files but intentionally does not own directory cleanup.
+		- A cold or warm request can therefore leave empty governed-dependency directories behind.
+		- After a successful write, recurse only through real directories below the fixed support roots.
+		  Never follow a symlink, and delete a directory only after it is empty.
+	**/
+	function pruneEmptySupportDirectories(outDir:String):Void {
+		for (rootName in ["support-crates", "support-dependencies"])
+			pruneEmptySupportDirectoryTree(Path.join([outDir, rootName]), rootName);
+	}
+
+	function pruneEmptySupportDirectoryTree(path:String, displayPath:String):Void {
+		if (!FileSystem.exists(path))
+			return;
+		try {
+			var stat = switch FileSync.lstat(path) {
+				case Ok(value): value;
+				case Error(_): return;
+			};
+			if (!LuvFile.testMode([IFDIR], stat.mode))
+				return;
+			var names = FileSystem.readDirectory(path);
+			names.sort(compareStrings);
+			for (name in names)
+				pruneEmptySupportDirectoryTree(Path.join([path, name]), displayPath + "/" + name);
+			if (FileSystem.readDirectory(path).length == 0)
+				FileSystem.deleteDirectory(path);
+		} catch (error:haxe.Exception) {
+			#if eval
+			Context.warning("Could not remove empty compiler-owned support directory `" + displayPath + "`.", Context.currentPos());
+			#end
 		}
 	}
 

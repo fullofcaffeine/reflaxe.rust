@@ -5,19 +5,37 @@
 
 # Rust compiler dynamic bridge points (line-scoped; see docs/dynamic-boundaries.md)
 src/reflaxe/rust/DynamicBoundary.hx:23
-src/reflaxe/rust/RustCompiler.hx:1192
-src/reflaxe/rust/RustCompiler.hx:1895
-src/reflaxe/rust/RustCompiler.hx:2017
-src/reflaxe/rust/RustCompiler.hx:2657
-src/reflaxe/rust/RustCompiler.hx:2953
-src/reflaxe/rust/RustCompiler.hx:2954
-src/reflaxe/rust/RustCompiler.hx:2961
-src/reflaxe/rust/RustCompiler.hx:2964
-src/reflaxe/rust/RustCompiler.hx:2972
-src/reflaxe/rust/RustCompiler.hx:11477
-src/reflaxe/rust/RustCompiler.hx:14250
-src/reflaxe/rust/RustCompiler.hx:14269
-src/reflaxe/rust/RustCompiler.hx:20576
+src/reflaxe/rust/RustCompiler.hx:1203
+src/reflaxe/rust/RustCompiler.hx:1906
+src/reflaxe/rust/RustCompiler.hx:2028
+src/reflaxe/rust/RustCompiler.hx:2613
+src/reflaxe/rust/RustCompiler.hx:2909
+src/reflaxe/rust/RustCompiler.hx:2910
+src/reflaxe/rust/RustCompiler.hx:2917
+src/reflaxe/rust/RustCompiler.hx:2920
+src/reflaxe/rust/RustCompiler.hx:2928
+src/reflaxe/rust/RustCompiler.hx:11632
+src/reflaxe/rust/RustCompiler.hx:14405
+src/reflaxe/rust/RustCompiler.hx:14424
+src/reflaxe/rust/RustCompiler.hx:20731
+# Package policy JSON is decoded into checked records immediately; no Dynamic value enters planning or emission.
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:236
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:345
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:346
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:355
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:364
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:370
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:377
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:383
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:390
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:397
+# Cargo metadata JSON is decoded into checked package facts immediately; no Dynamic value enters execution records.
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:350
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:356
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:540
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:549
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:555
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:561
 src/reflaxe/rust/RustSourceMap.hx:419
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:77
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:81

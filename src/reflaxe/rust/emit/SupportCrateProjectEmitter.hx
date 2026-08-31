@@ -4,6 +4,8 @@ package reflaxe.rust.emit;
 import haxe.Exception;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
+import reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan;
+import reflaxe.rust.SupportCrateManifestRenderer;
 import reflaxe.rust.SupportCratePlan.SupportCratePlan;
 import reflaxe.rust.SupportCratePlan.SupportCratePlanEntry;
 import reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest;
@@ -106,7 +108,7 @@ private typedef PublishedCrateFact = {
 	  support files through the same owner as ordinary generated Rust.
 **/
 final class SupportCrateProjectEmitter {
-	public static function build(plan:SupportCratePlan):SupportCratePublication {
+	public static function build(plan:SupportCratePlan, dependencyPlan:SupportCrateDependencyPlan):SupportCratePublication {
 		if (plan == null || plan.isEmpty())
 			return SupportCratePublication.empty();
 
@@ -116,26 +118,36 @@ final class SupportCrateProjectEmitter {
 		var workspaceMembers:Array<String> = [];
 		var crateFacts:Array<PublishedCrateFact> = [];
 		for (entry in plan.entries()) {
-			var facts = publishedFacts(entry);
+			var facts = publishedFacts(entry, dependencyPlan);
 			crateFacts.push(facts);
 			dependencyLines.push(entry.request.name + ' = { path = "support-crates/' + entry.request.name + '" }');
 			workspaceMembers.push('support-crates/' + entry.request.name);
 			for (file in facts.files)
 				addOutputFile(outputFiles, outputPaths, 'support-crates/' + entry.request.name + '/' + file.path, file.content);
 		}
-		addOutputFile(outputFiles, outputPaths, "support-crates/plan.json", renderPlan(crateFacts));
+		for (dependency in dependencyPlan.packages()) {
+			var outputRoot = dependency.outputRoot();
+			workspaceMembers.push(outputRoot);
+			addOutputFile(outputFiles, outputPaths, outputRoot + "/Cargo.toml",
+				SupportCrateManifestRenderer.renderGovernedPackage(dependency).toString());
+			for (file in dependency.files())
+				addOutputFile(outputFiles, outputPaths, outputRoot + "/" + file.relativePath, file.bytes().toString());
+		}
+		addOutputFile(outputFiles, outputPaths, "support-crates/plan.json", renderPlan(crateFacts, dependencyPlan));
 		outputFiles.sort((a, b) -> compareText(a.relativePath, b.relativePath));
 		dependencyLines.sort(compareText);
 		workspaceMembers.sort(compareText);
 		return new SupportCratePublication(outputFiles, dependencyLines, workspaceMembers);
 	}
 
-	static function publishedFacts(entry:SupportCratePlanEntry):PublishedCrateFact {
+	static function publishedFacts(entry:SupportCratePlanEntry, dependencyPlan:SupportCrateDependencyPlan):PublishedCrateFact {
 		var request = entry.request;
 		var files:Array<PublishedSourceFact> = [];
 		for (source in entry.sourceFiles()) {
 			var sourceBytes = source.bytes();
-			var content = sourceBytes.toString();
+			var content = source.relativePath == "Cargo.toml"
+				? SupportCrateManifestRenderer.renderPublished(request, dependencyPlan).toString()
+				: sourceBytes.toString();
 			if (source.relativePath == "src/lib.rs")
 				content = lintPrefix(request.unsafePolicy) + content;
 			var emittedBytes = Bytes.ofString(content);
@@ -197,9 +209,9 @@ final class SupportCrateProjectEmitter {
 		return policy == SupportCrateUnsafePolicy.Forbid ? "#![forbid(unsafe_code)]\n" : "#![allow(unsafe_code)]\n";
 	}
 
-	static function renderPlan(crates:Array<PublishedCrateFact>):String {
+	static function renderPlan(crates:Array<PublishedCrateFact>, dependencyPlan:SupportCrateDependencyPlan):String {
 		var output = new StringBuf();
-		output.add("{\n  \"schemaVersion\": 1,\n  \"crates\": [");
+		output.add("{\n  \"schemaVersion\": 2,\n  \"crates\": [");
 		for (crateIndex in 0...crates.length) {
 			var crate = crates[crateIndex];
 			var request = crate.request;
@@ -226,7 +238,31 @@ final class SupportCrateProjectEmitter {
 			output.add(crate.files.length == 0 ? "]\n" : "\n      ]\n");
 			output.add("    }");
 		}
-		output.add(crates.length == 0 ? "]\n" : "\n  ]\n");
+		output.add(crates.length == 0 ? "],\n" : "\n  ],\n");
+		output.add("  \"governedDependencies\": [");
+		var dependencies = dependencyPlan.packages();
+		for (dependencyIndex in 0...dependencies.length) {
+			var dependency = dependencies[dependencyIndex];
+			var manifest = SupportCrateManifestRenderer.renderGovernedPackage(dependency);
+			output.add(dependencyIndex == 0 ? "\n" : ",\n");
+			output.add("    {\n");
+			output.add('      "name": ' + jsonString(dependency.name) + ',\n');
+			output.add('      "version": ' + jsonString(dependency.version) + ',\n');
+			output.add('      "license": ' + jsonString(dependency.license) + ',\n');
+			output.add('      "outputRoot": ' + jsonString(dependency.outputRoot()) + ',\n');
+			output.add('      "manifestSha256": ' + jsonString(Sha256.make(manifest).toHex()) + ',\n');
+			output.add("      \"files\": [");
+			var files = dependency.files();
+			for (fileIndex in 0...files.length) {
+				var file = files[fileIndex];
+				output.add(fileIndex == 0 ? "\n" : ",\n");
+				output.add('        {"path": ' + jsonString(file.relativePath) + ', "size": ' + file.bytes().length
+					+ ', "sha256": ' + jsonString(file.sha256) + '}');
+			}
+			output.add(files.length == 0 ? "]\n" : "\n      ]\n");
+			output.add("    }");
+		}
+		output.add(dependencies.length == 0 ? "]\n" : "\n  ]\n");
 		output.add("}\n");
 		return output.toString();
 	}

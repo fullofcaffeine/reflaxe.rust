@@ -236,6 +236,18 @@ The compiler can admit and publish a validated source bundle on Apple Silicon ma
 
 Successful admission adds the crate below `support-crates/`. The compiler connects it with a relative path dependency in one Cargo workspace.
 
+Before publication, the compiler checks a private workspace with an exact Cargo and rustc pair. The
+workspace has an empty Cargo home and uses offline mode. Rustc must report only source files that the
+compiler copied into that workspace.
+
+Support metadata requires `-D rust_no_build` or `-D rust_codegen_only`. The compiler does not start
+its normal ambient Cargo command after publication. Run Cargo on the generated workspace as an
+explicit later action.
+
+Support dependencies require package-owned source bytes. The current policy admits only `cfg-if`
+version `=1.0.4`, with default features disabled and no selected features. Other support dependencies
+stop with `[HXRS-SUPPORT-CRATE-EXECUTION-CLOSURE]` before generated output changes.
+
 The application keeps `#![forbid(unsafe_code)]`. The support crate gets its selected `forbid` or `audited` unsafe-code policy.
 
 Generated Cargo names use a closed grammar. Each generated dependency table has
