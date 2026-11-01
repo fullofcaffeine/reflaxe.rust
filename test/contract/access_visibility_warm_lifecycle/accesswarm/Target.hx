@@ -38,4 +38,6 @@ class Child extends Target {
 		return 17;
 	}
 }
+#else
+@:keep extern class Child extends Target {}
 #end

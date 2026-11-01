@@ -97,7 +97,7 @@ async function main() {
     assert.doesNotMatch(safeTarget, /pub\(crate\) fn hidden\(/,
       'private access state leaked into the next warm compilation')
     assert.doesNotMatch(safeTarget, /pub\(crate\) fn inherited_only\(/,
-      'inherited private access state leaked into a warm request without the child')
+      'a non-emitted extern child widened an inherited private helper in the next warm request')
   } finally {
     fs.rmSync(temporaryRoot, { recursive: true, force: true })
     compilerServer.kill('SIGTERM')

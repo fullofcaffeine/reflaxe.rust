@@ -2189,7 +2189,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// request's ClassField bodies for the next compilation.
 		var completeTypedModules = snapshotTypedModuleTypes();
 		typedModuleSnapshotByIdentity = [];
-		haxeCrateVisibleFieldKeys = collectHaxeCrateVisibleFieldKeys(completeTypedModules);
+		haxeCrateVisibleFieldKeys = [];
 		var supportCratePlanIdentities = [for (identity in supportCratePlanByIdentity.keys()) identity];
 		supportCratePlanIdentities.sort(compareStrings);
 		var capturedSupportCratePlans = [for (identity in supportCratePlanIdentities) supportCratePlanByIdentity.get(identity)];
@@ -2250,6 +2250,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// The namespace plan must be complete before any support helper can execute.
 		initializeSourceOwnership();
+		haxeCrateVisibleFieldKeys = collectHaxeCrateVisibleFieldKeys(completeTypedModules);
 		planGeneratedRootModules();
 		RustExtraSrcRegistry.collectFromContext();
 		collectExtraRustSources();
@@ -5599,11 +5600,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Uses the typed receiver class for instance access. Haxe can authorize `@:access(Child)` for a
 		  private field declared by `Base`, while generated calls and inherited shims belong to `Child`.
 		- Scans the same inherited bodies that emission selects, using the child as their generated caller.
-		  Overridden bodies cannot widen helpers that are never called across modules.
+		  Overridden bodies and non-emitted children cannot widen helpers never called across modules.
 		- Stores detached owner/member keys; no typed expression survives compilation startup.
 
 		How
 		- Scans complete typed field, constructor, and class-initializer bodies before Reflaxe releases them.
+		- Resolves source ownership first so inherited replay uses the same emission eligibility as codegen.
 		- Replaces the complete map at every compile start, so a warm compiler server cannot reuse a prior
 		  request's access authority.
 	**/
@@ -5666,6 +5668,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							scanField(caller, field);
 						for (field in caller.statics.get())
 							scanField(caller, field);
+						if (!shouldEmitClass(caller, isMainClass(caller)))
+							continue;
 						var implemented:Map<String, Bool> = [];
 						for (field in caller.fields.get()) {
 							var key = instanceMethodBodyKey(field);
