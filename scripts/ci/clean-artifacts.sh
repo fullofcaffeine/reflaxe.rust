@@ -30,9 +30,9 @@ Removes generated test/example artifacts and optional harness/perf/cache build d
 
 Options:
   --outputs   Remove generated `out*` folders under snapshot, semantic-diff, positive/negative,
-              and example cases.
+              example cases, and the support-crate admission helper.
   --cache     Remove cache folders used by harness/perf scripts under `.cache/` and `test/.cache/`,
-              plus Cargo target dirs produced by repo-level CI/tooling checks.
+              Cargo target dirs produced by repo-level CI/tooling checks, and Python bytecode caches.
   --all       Same as `--outputs --cache`.
   --dry-run   Print what would be removed without deleting anything.
   -h, --help  Show this help text.
@@ -130,6 +130,10 @@ if [[ "$clean_outputs" -eq 1 ]]; then
   while IFS= read -r -d '' path; do
     paths+=("$path")
   done < <(find "$root_dir/examples" -mindepth 2 -maxdepth 2 -type d \( -name 'out' -o -name 'out_*' \) -print0 2>/dev/null || true)
+
+  while IFS= read -r -d '' path; do
+    paths+=("$path")
+  done < <(find "$root_dir/tools/support-crate-admission-helper" -mindepth 1 -maxdepth 1 -type d \( -name 'out' -o -name 'out_*' \) -print0 2>/dev/null || true)
 fi
 
 if [[ "$clean_cache" -eq 1 ]]; then
@@ -157,6 +161,12 @@ if [[ "$clean_cache" -eq 1 ]]; then
     if [[ -d "$path" ]]; then
       paths+=("$path")
     fi
+  done
+
+  for path in scripts test examples tools; do
+    while IFS= read -r -d '' cache_path; do
+      paths+=("$cache_path")
+    done < <(find "$root_dir/$path" -type d -name '__pycache__' -print0 2>/dev/null || true)
   done
 fi
 
