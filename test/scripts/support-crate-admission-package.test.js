@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const assert = require('node:assert/strict')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -10,6 +11,11 @@ const repoRoot = path.resolve(__dirname, '..', '..')
 const buildScript = path.join(repoRoot, 'tools', 'support-crate-admission-helper', 'build.js')
 const helperRoot = path.dirname(buildScript)
 const packageRoot = path.join(repoRoot, 'native', 'support-crate-admission', 'darwin-arm64')
+const packagedBinary = path.join(packageRoot, 'hxrs-support-crate-admission')
+
+function sha256(bytes) {
+  return crypto.createHash('sha256').update(bytes).digest('hex')
+}
 
 function runBuild(environment = {}) {
   const env = { ...process.env, ...environment }
@@ -36,6 +42,24 @@ const checked = runBuild({
 })
 assert.ifError(checked.error)
 assert.equal(checked.status, 0, `${checked.stdout || ''}${checked.stderr || ''}`)
+
+const originalPackagedBytes = fs.readFileSync(packagedBinary)
+const changedPackagedBytes = Buffer.from(originalPackagedBytes)
+changedPackagedBytes[changedPackagedBytes.length - 1] ^= 0xff
+try {
+  fs.writeFileSync(packagedBinary, changedPackagedBytes)
+  const mismatch = runBuild()
+  assert.ifError(mismatch.error)
+  assert.equal(mismatch.signal, null, 'a one-byte package mismatch must not exhaust memory or receive a signal')
+  assert.notEqual(mismatch.status, 0, 'a one-byte package mismatch must fail verification')
+  const diagnostic = `${mismatch.stdout || ''}${mismatch.stderr || ''}`
+  assert.match(diagnostic, /fresh helper build differs from the packaged binary/)
+  assert.match(diagnostic, new RegExp(`built sha256: [0-9a-f]{64}`))
+  assert.match(diagnostic, new RegExp(`packaged sha256: ${sha256(changedPackagedBytes)}`))
+  assert.ok(diagnostic.length < 4096, `package mismatch diagnostic is unexpectedly large: ${diagnostic.length} bytes`)
+} finally {
+  fs.writeFileSync(packagedBinary, originalPackagedBytes)
+}
 
 const inventory = JSON.parse(fs.readFileSync(path.join(packageRoot, 'dependency-inventory.json'), 'utf8'))
 assert.equal(inventory.cargoTarget, 'aarch64-apple-darwin')
