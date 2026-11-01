@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
+const { execFileSync, spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -34,6 +34,49 @@ try {
   )
 } finally {
   fs.rmSync(pythonFixture, { recursive: true, force: true })
+}
+
+// Exercise the real runner in a disposable repository with tool stubs. These
+// assertions distinguish an executed case from a successful empty selection.
+const snapshotFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-snapshot-selection-'))
+try {
+  for (const directory of ['test/snapshot', 'scripts/ci', 'bin']) {
+    fs.mkdirSync(path.join(snapshotFixture, directory), { recursive: true })
+  }
+  for (const file of ['test/run-snapshots.sh', 'scripts/ci/timed-command.sh']) {
+    fs.copyFileSync(path.join(root, file), path.join(snapshotFixture, file))
+  }
+  const stub = path.join(snapshotFixture, 'bin', 'haxe')
+  fs.writeFileSync(stub, '#!/bin/sh\nprintf "compiled:%s\\n" "$1"\nexit "${STUB_HAXE_STATUS:-0}"\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(snapshotFixture, 'bin', 'cargo'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const run = (args, status = '0') => spawnSync('bash', ['test/run-snapshots.sh', ...args], {
+    cwd: snapshotFixture,
+    env: { ...process.env, HAXE_BIN: stub, PATH: `${path.join(snapshotFixture, 'bin')}${path.delimiter}${process.env.PATH}`, STUB_HAXE_STATUS: status },
+    encoding: 'utf8'
+  })
+  for (const args of [[], ['--case', 'missing'], ['--case'], ['--case', ''], ['--case', '--update']]) {
+    const result = run(args)
+    assert.equal(result.status, 2, `empty/invalid selection must fail: ${JSON.stringify(args)}\n${result.stderr}`)
+    assert.doesNotMatch(result.stdout, /compiled:/)
+  }
+  const caseDir = path.join(snapshotFixture, 'test', 'snapshot', 'selected')
+  fs.mkdirSync(caseDir)
+  assert.equal(run(['--case', 'selected']).status, 2, 'a directory without compile files is not a runnable case')
+  fs.writeFileSync(path.join(caseDir, 'compile.metal.hxml'), '-main Main\n')
+  let result = run(['--case', 'selected', '--no-diff'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /compiled:compile\.metal\.hxml/)
+  result = run(['--case', 'missing', '--no-diff'])
+  assert.equal(result.status, 2, 'an unknown case must not fall back to existing cases')
+  assert.doesNotMatch(result.stdout, /compiled:/)
+  fs.writeFileSync(path.join(caseDir, 'compile.hxml'), '-main Main\n')
+  result = run(['--no-diff'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /compiled:compile\.hxml/)
+  assert.match(result.stdout, /compiled:compile\.metal\.hxml/)
+  assert.equal(run(['--case', 'selected', '--no-diff'], '7').status, 1, 'compile failures must still fail the runner')
+} finally {
+  fs.rmSync(snapshotFixture, { recursive: true, force: true })
 }
 
 function jobBody(jobId, nextJobId) {

@@ -904,6 +904,9 @@ Agent policy:
   can report stale counts in a dirty worktree where new snapshot directories are still untracked.
   For intended-stack validation before staging, use a temporary full index (`GIT_INDEX_FILE=... git add -A`) and run `npm run docs:check:evidence` under that index.
   Once cases are staged, the repo pre-commit hook requires both generated summary artifacts to be staged, free of unstaged edits, and byte-for-byte current.
+- Snapshot-selection gotcha: `test/run-snapshots.sh --case NAME` must fail when no runnable case matches.
+  A successful empty selection is not validation evidence. Keep the stub-tool regression in
+  `test/scripts/ci-harness-workflow.test.js` covering missing arguments, empty suites, and default/variant cases.
 - Disk-space gotcha: full snapshot regeneration and full harness runs can consume many GB in `test/snapshot/**/out*`, `examples/**/out*`, Cargo caches/registries, and `.cache/examples-target`.
   The independent consumer checkout's generated Cargo `target` directories can also retain tens of GB across
   QA runs; they are rebuildable Cargo artifacts, but this repository's cleanup script cannot own a
