@@ -66,7 +66,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn forward(
     channel: crate::HxRc<dyn crate::i_channel::IChannel + Send + Sync>,
 ) -> crate::HxRef<crate::channel_owner::ChannelOwner> {
-    return crate::channel_owner::ChannelOwner::new(crate::HxDynRef::new(channel.clone()));
+    crate::channel_owner::ChannelOwner::new(crate::HxDynRef::new(channel.clone()))
 }
 
 fn main() {

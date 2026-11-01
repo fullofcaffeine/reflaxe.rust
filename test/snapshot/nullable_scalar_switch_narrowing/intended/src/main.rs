@@ -24,7 +24,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn read_exit(value: Option<i32>) -> Option<i32> {
-    return value;
+    value
 }
 
 fn close_source() {}
@@ -52,17 +52,17 @@ fn narrow_read(value: Option<i32>) -> i32 {
 }
 
 fn narrow(value: Option<i32>) -> i32 {
-    return match value {
+    match value {
         None => -1,
         Some(__hx_value) => __hx_value,
-    };
+    }
 }
 
 fn narrow_float(value: Option<f64>) -> f64 {
-    return match value {
+    match value {
         None => -1.5,
         Some(__hx_value) => __hx_value,
-    };
+    }
 }
 
 fn main() {

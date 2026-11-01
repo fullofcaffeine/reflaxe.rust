@@ -47,7 +47,7 @@ impl StringTools {
                 }
             }
         }
-        return crate::string_buf::StringBuf::to_string(&*out);
+        crate::string_buf::StringBuf::to_string(&*out)
     }
 
     pub fn url_decode(s: String) -> String {
@@ -259,20 +259,20 @@ impl StringTools {
     }
 
     pub fn contains(s: String, value: String) -> bool {
-        return hxrt::string::index_of(s.as_str(), value.as_str(), None) != -1;
+        hxrt::string::index_of(s.as_str(), value.as_str(), None) != -1
     }
 
     pub fn starts_with(s: String, start: String) -> bool {
-        return hxrt::string::len(s.as_str()) >= hxrt::string::len(start.as_str())
-            && hxrt::string::index_of(s.as_str(), start.clone().as_str(), Some(0)) == 0;
+        hxrt::string::len(s.as_str()) >= hxrt::string::len(start.as_str())
+            && hxrt::string::index_of(s.as_str(), start.clone().as_str(), Some(0)) == 0
     }
 
     pub fn ends_with(s: String, end: String) -> bool {
         let elen: i32 = hxrt::string::len(end.as_str());
         let slen: i32 = hxrt::string::len(s.as_str());
-        return slen >= elen
+        slen >= elen
             && hxrt::string::index_of(s.as_str(), end.clone().as_str(), Some(slen - elen))
-                == slen - elen;
+                == slen - elen
     }
 
     pub fn is_space(s: String, pos: i32) -> bool {
@@ -280,7 +280,7 @@ impl StringTools {
             return false;
         }
         let c: i32 = crate::string_tools::StringTools::fast_code_at(s.clone(), pos);
-        return c > 8 && c < 14 || c == 32;
+        c > 8 && c < 14 || c == 32
     }
 
     pub fn ltrim(s: String) -> String {
@@ -289,11 +289,11 @@ impl StringTools {
         while r < l && crate::string_tools::StringTools::is_space(s.clone(), r) {
             r = r + 1;
         }
-        return if r > 0 {
+        if r > 0 {
             hxrt::string::substr(s.as_str(), r, Some(l - r))
         } else {
             s
-        };
+        }
     }
 
     pub fn rtrim(s: String) -> String {
@@ -302,15 +302,15 @@ impl StringTools {
         while r < l && crate::string_tools::StringTools::is_space(s.clone(), l - r - 1) {
             r = r + 1;
         }
-        return if r > 0 {
+        if r > 0 {
             hxrt::string::substr(s.as_str(), 0, Some(l - r))
         } else {
             s
-        };
+        }
     }
 
     pub fn trim(s: String) -> String {
-        return crate::string_tools::StringTools::ltrim(crate::string_tools::StringTools::rtrim(s));
+        crate::string_tools::StringTools::ltrim(crate::string_tools::StringTools::rtrim(s))
     }
 
     pub fn lpad(s: String, c: String, l: i32) -> String {
@@ -328,7 +328,7 @@ impl StringTools {
                 buf = format!("{}{}", buf, __tmp);
             }
         }
-        return format!("{}{}", &buf, &s);
+        format!("{}{}", &buf, &s)
     }
 
     pub fn rpad(s: String, c: String, l: i32) -> String {
@@ -345,23 +345,23 @@ impl StringTools {
                 out = format!("{}{}", out, __tmp);
             }
         }
-        return out;
+        out
     }
 
     pub fn replace(s: String, sub: String, by: String) -> String {
-        return hxrt::string::split(s.as_str(), sub.as_str()).join(by);
+        hxrt::string::split(s.as_str(), sub.as_str()).join(by)
     }
 
     pub fn hex(n: i32, digits: Option<i32>) -> String {
-        return hxrt::string::hex_upper(n, digits);
+        hxrt::string::hex_upper(n, digits)
     }
 
     pub fn fast_code_at(s: String, index: i32) -> i32 {
-        return hxrt::string::fast_code_at_or_eof(s, index);
+        hxrt::string::fast_code_at_or_eof(s, index)
     }
 
     fn hex_digit_value(ch: String) -> i32 {
-        return if ch == String::from("0") {
+        if ch == String::from("0") {
             0
         } else {
             if ch == String::from("1") {
@@ -437,27 +437,27 @@ impl StringTools {
                     }
                 }
             }
-        };
+        }
     }
 
     pub fn unsafe_code_at(s: String, index: i32) -> i32 {
-        return crate::string_tools::StringTools::fast_code_at(s, index);
+        crate::string_tools::StringTools::fast_code_at(s, index)
     }
 
     pub fn is_eof(c: i32) -> bool {
-        return c == -1;
+        c == -1
     }
 
     pub fn iterator(
         s: String,
     ) -> crate::HxRef<crate::haxe_iterators_string_iterator::StringIterator> {
-        return crate::haxe_iterators_string_iterator::StringIterator::new(s);
+        crate::haxe_iterators_string_iterator::StringIterator::new(s)
     }
 
     pub fn key_value_iterator(
         s: String,
     ) -> crate::HxRef<crate::haxe_iterators_string_key_value_iterator::StringKeyValueIterator> {
-        return crate::haxe_iterators_string_key_value_iterator::StringKeyValueIterator::new(s);
+        crate::haxe_iterators_string_key_value_iterator::StringKeyValueIterator::new(s)
     }
 
     fn utf16_code_point_at(s: String, index: i32) -> i32 {
@@ -466,6 +466,6 @@ impl StringTools {
             c = c - 55232 << 10
                 | crate::string_tools::StringTools::fast_code_at(s.clone(), index + 1) & 1023;
         }
-        return c;
+        c
     }
 }

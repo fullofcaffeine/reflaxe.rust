@@ -12,7 +12,7 @@ impl Channel {
     }
 
     pub fn label(_self_: &crate::HxRefCell<Channel>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("ready");
+        hxrt::string::HxString::from("ready")
     }
 }
 
