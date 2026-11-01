@@ -39,5 +39,6 @@ class Child extends Target {
 	}
 }
 #else
+/** Keeps a typed child in the warm request without emitting a Rust child module. */
 @:keep extern class Child extends Target {}
 #end
