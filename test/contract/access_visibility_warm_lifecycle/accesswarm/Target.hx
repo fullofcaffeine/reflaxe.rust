@@ -10,4 +10,32 @@ class Target {
 	function untouched():Int {
 		return 9;
 	}
+
+	public function inheritedValue():Int {
+		return inheritedOnly();
+	}
+
+	public function replacedValue():Int {
+		return overriddenOnly();
+	}
+
+	static function inheritedOnly():Int {
+		return 11;
+	}
+
+	static function overriddenOnly():Int {
+		return 13;
+	}
 }
+
+#if access_probe
+class Child extends Target {
+	public function new() {
+		super();
+	}
+
+	override public function replacedValue():Int {
+		return 17;
+	}
+}
+#end

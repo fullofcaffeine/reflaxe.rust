@@ -867,6 +867,41 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/**
+		Reports whether a Rust type retains a generic type argument from its Haxe source type.
+
+		Why / What / How
+		- Rust generic carriers commonly make `Debug` conditional on their stored type arguments.
+		- A fixed carrier-name list misses other emitted containers, while recursing through erased Haxe
+		  parameters would reject harmless shapes such as `Class<T>`, which lowers to `u32`.
+		- Walk the structural Rust type and return true only when a named path contains a type argument.
+	**/
+	function rustTypeRetainsGenericTypeArgument(type:RustType):Bool {
+		return switch (type) {
+			case RNamed(path): {
+					var found = false;
+					for (segment in path) {
+						for (index in 0...segment.genericArgumentCount) {
+							switch (segment.genericArgumentAt(index)) {
+								case GenericType(_): found = true;
+								case _:
+							}
+						}
+					}
+					found;
+				}
+			case RBorrow(inner, _, _): rustTypeRetainsGenericTypeArgument(inner);
+			case RTuple(elements): {
+					var found = false;
+					for (element in elements)
+						if (rustTypeRetainsGenericTypeArgument(element)) found = true;
+					found;
+				}
+			case RSlice(element) | RArray(element, _): rustTypeRetainsGenericTypeArgument(element);
+			case RTraitObject(_) | RUnit | RBool | RI32 | RF64 | RString: false;
+		};
+	}
+
 	function rustLifetimesEqual(left:RustLifetime, right:RustLifetime):Bool {
 		if (left == null || right == null || left.kind != right.kind)
 			return false;
@@ -4116,32 +4151,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			items.push(RConst(RustConstantDeclaration.named(VPub, "__HX_TYPE_ID", rustNamedType("u32"), typeIdExprForClass(classType))));
 
 			var derives = rustDerivePathsFromMeta(classType.meta);
-			var canDeriveDebug = true;
-			for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
-				var cf = spec.field;
-				var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
-				if (shouldOptionWrapStructFieldType(fieldType)) {
-					canDeriveDebug = false;
-					break;
-				}
-				// Trait objects (`dyn ...`) do not implement `Debug` by default, so auto-deriving `Debug`
-				// for any struct that contains them would fail to compile.
-				if (rustTypeContainsTraitObject(toRustType(fieldType, cf.pos))) {
-					canDeriveDebug = false;
-					break;
-				}
-			}
-			if (canDeriveDebug) {
-				for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType)) {
-					var cf = spec.field;
-					var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
-					if (rustTypeContainsTraitObject(toRustType(fieldType, cf.pos))) {
-						canDeriveDebug = false;
-						break;
-					}
-				}
-			}
-			if (canDeriveDebug) {
+			if (canAutomaticallyDeriveDebugForClass(classType)) {
 				derives = mergeUniqueRustPaths([rustRelativePath(["Debug"])], derives);
 			}
 
@@ -5588,6 +5598,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  differs from the class containing the accepted access.
 		- Uses the typed receiver class for instance access. Haxe can authorize `@:access(Child)` for a
 		  private field declared by `Base`, while generated calls and inherited shims belong to `Child`.
+		- Scans the same inherited bodies that emission selects, using the child as their generated caller.
+		  Overridden bodies cannot widen helpers that are never called across modules.
 		- Stores detached owner/member keys; no typed expression survives compilation startup.
 
 		How
@@ -5604,7 +5616,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			visible.set(haxeCrateVisibleFieldKey(owner, field), true);
 		}
 
-		function instanceReceiverOwner(receiver:TypedExpr, declaredOwner:Null<ClassType>):Null<ClassType> {
+		function instanceReceiverOwner(caller:ClassType, receiver:TypedExpr, declaredOwner:Null<ClassType>):Null<ClassType> {
+			// Inherited bodies emit `this` against the child, not the original typed base.
+			if (isThisExpr(unwrapMetaParen(receiver)))
+				return caller;
 			return switch (followType(receiver.t)) {
 				case TInst(receiverRef, _): {
 						var receiverClass = receiverRef.get();
@@ -5617,12 +5632,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		function scanExpression(caller:ClassType, expression:TypedExpr):Void {
 			switch (expression.expr) {
 				case TField(receiver, FInstance(ownerRef, _, fieldRef)):
-					record(caller, instanceReceiverOwner(receiver, ownerRef.get()), fieldRef.get());
+					record(caller, instanceReceiverOwner(caller, receiver, ownerRef.get()), fieldRef.get());
 				case TField(_, FStatic(ownerRef, fieldRef)):
 					record(caller, ownerRef.get(), fieldRef.get());
 				case TField(receiver, FClosure(ownerAndParams, fieldRef)):
 					var declaredOwner = ownerAndParams == null ? null : ownerAndParams.c.get();
-					record(caller, instanceReceiverOwner(receiver, declaredOwner), fieldRef.get());
+					record(caller, instanceReceiverOwner(caller, receiver, declaredOwner), fieldRef.get());
 				case _:
 			}
 			TypedExprTools.iter(expression, child -> scanExpression(caller, child));
@@ -5651,6 +5666,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							scanField(caller, field);
 						for (field in caller.statics.get())
 							scanField(caller, field);
+						var implemented:Map<String, Bool> = [];
+						for (field in caller.fields.get()) {
+							var key = instanceMethodBodyKey(field);
+							if (key != null && field.expr() != null)
+								implemented.set(key, true);
+						}
+						for (inherited in collectInheritedInstanceMethodSources(caller, implemented))
+							scanExpression(caller, inherited.body);
 					}
 				case _:
 			}
@@ -14088,6 +14111,50 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			});
 		}
 
+		/**
+			Wraps a required trait-object handle when its destination admits null.
+
+			Why
+			- Haxe types an optional interface parameter as `Null<Interface>`, while a required
+			  interface argument remains the same non-null interface at the call site.
+			- Rust represents those values differently: the required value is an `Arc<dyn Trait>`
+			  and the nullable destination is `HxDynRef<dyn Trait>`.
+
+			What
+			- Converts the already type-checked required interface value into the nullable carrier.
+			- Leaves concrete-class upcasts to the existing conversion below.
+
+			How
+			- Detects only the closed `Arc<dyn Trait>` to `HxDynRef<dyn Trait>` representation edge,
+			  requires structurally equal trait-object inner types, and constructs the nullable wrapper
+			  directly around the compiled value. Interface-inheritance upcasts remain unadmitted.
+		**/
+		var requiredTraitSource = unwrapMetaParen(valueExpr);
+		while (true) {
+			switch (requiredTraitSource.expr) {
+				case TCast(inner, _):
+					requiredTraitSource = unwrapMetaParen(inner);
+					continue;
+				case _:
+			}
+			break;
+		}
+		var requiredTraitSourceType = switch (requiredTraitSource.expr) {
+			case TLocal(variable): variable.t;
+			case _: requiredTraitSource.t;
+		};
+		var requiredTraitSourceRust = toRustType(requiredTraitSourceType, requiredTraitSource.pos);
+		var requiredTraitExpectedInner = rustTypeSingleGenericArgument(expectedRust);
+		var requiredTraitSourceInner = rustTypeSingleGenericArgument(requiredTraitSourceRust);
+		if (rustTypeIsDynRefCarrier(expectedRust)
+			&& rustTypeContainsTraitObject(expectedRust)
+			&& rustTypeIsRcTraitObject(requiredTraitSourceRust)
+			&& requiredTraitExpectedInner != null
+			&& requiredTraitSourceInner != null
+			&& rustTypesEqual(requiredTraitExpectedInner, requiredTraitSourceInner)) {
+			return ECall(rustDynRefMemberExpr("new"), [compiled]);
+		}
+
 		// `Null<T>` (Option<T>) used where a non-null `T` is expected.
 		//
 		// Haxe allows this implicitly in many places (especially in upstream stdlib for "dynamic-ish"
@@ -14619,7 +14686,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case _: false;
 			}
 			var actualIsHxRef = rustTypeIsHxRef(actualRustTy) || switch (actualExpr.expr) {
-				case TNew(_, _, _): true;
+				// Expected-type propagation can type `this` as the destination interface even
+				// though its emitted value is the current class's concrete HxRef.
+				case TNew(_, _, _) | TConst(TThis): true;
 				case _: false;
 			};
 
@@ -17402,6 +17471,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Reports whether a Rust expression can directly own a borrow guard.
+
+		Why
+		- Rust ties a guard from `borrow()` to the receiver value.
+		- A method call or block can produce a temporary receiver that Rust drops before the guard's
+		  final use.
+
+		What
+		- Paths and fields rooted in paths are stable places.
+		- Other expression shapes must first enter a generated local binding.
+
+		How
+		- Instance-field and anonymous-field lowering share this structural Rust AST check before they
+		  create a borrow guard.
+	**/
+	function isStableBorrowReceiver(e:RustExpr):Bool {
+		return switch (e) {
+			case EPath(_): true;
+			case EField(base, _): isStableBorrowReceiver(base);
+			case _: false;
+		}
+	}
+
+	/**
 		Compile a typed field read from a runtime anonymous object.
 
 		Why
@@ -17458,8 +17551,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function compileAnonObjectFieldRead(obj:TypedExpr, cf:ClassField, pos:haxe.macro.Expr.Position):RustExpr {
 		var recv = compileExpr(obj);
-		var borrowed = ECall(rustField(recv, "borrow"), []);
-		return compileAnonObjectBorrowedFieldRead(borrowed, cf, pos);
+		var scopesBorrowGuard = isOptionalAnonField(cf) || switch (followType(cf.type)) {
+			case TFun(_, _): true;
+			case _: false;
+		};
+		if (!scopesBorrowGuard || isStableBorrowReceiver(recv)) {
+			var borrowed = ECall(rustField(recv, "borrow"), []);
+			return compileAnonObjectBorrowedFieldRead(borrowed, cf, pos);
+		}
+
+		var borrowed = ECall(rustField(rustSingleExpr("__hx_recv"), "borrow"), []);
+		return EBlock({
+			stmts: [
+				RLet("__hx_recv", false, null, recv),
+				RLet("__hx_value", false, null, compileAnonObjectBorrowedFieldRead(borrowed, cf, pos))
+			],
+			tail: rustSingleExpr("__hx_value")
+		});
 	}
 
 	function currentThisPathExpr():RustExpr {
@@ -17772,14 +17880,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		var recv = compileExpr(obj);
-		function isStableBorrowReceiver(e:RustExpr):Bool {
-			return switch (e) {
-				case EPath(_): true;
-				case EField(base, _): isStableBorrowReceiver(base);
-				case _: false;
-			}
-		}
-
 		// `RefCell::borrow()` returns a guard with a lifetime tied to the receiver.
 		// If the receiver is a temporary expression (e.g. `{ ... }.borrow()`), Rust rejects it with
 		// "temporary value dropped while borrowed". Keep complex receivers alive via a local binding.
@@ -18432,6 +18532,123 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var target = spec.forType != null ? spec.forType : defaultForType;
 		var associated:Array<RustAssociatedItem> = spec.body == null ? [] : [AssocRaw(spec.body)];
 		return RustImpl.traitImplementation(implGenerics, spec.traitPath, target, RustWhereClause.empty(), associated);
+	}
+
+	/**
+		Checks whether Rust can derive `Debug` for one generated class declaration.
+
+		Why
+		- Rust derive requirements pass through handles such as `HxRef<Nested>` and
+		  `Array<HxRef<Nested>>`.
+		- Looking only for a trait object in the current class misses a nested generated type that cannot
+		  implement `Debug`, so Rust later rejects the outer derive with `E0277`.
+
+		What
+		- Follows generated class fields and generic carriers until every stored generated dependency is
+		  eligible.
+		- Retains the direct checks for option-wrapped polymorphic fields and Rust trait objects.
+
+		How
+		- Applied Haxe type arguments form the visit identity, so typedef and ordinary abstract wrappers
+		  are normalized while generic instances remain distinct.
+		- An exact recursive type instance is safe to revisit through Rust's indirection. A
+		  parameter-changing recursion is rejected conservatively instead of walking forever.
+	**/
+	function canAutomaticallyDeriveDebugForClass(classType:ClassType):Bool {
+		var typeIdentity = RepresentationTypeAnalyzer.traversalIdentityFactory();
+		var activeDefinitions:Map<String, String> = [];
+		var resolvedInstances:Map<String, Bool> = [];
+		var parameters = classType.params == null ? [] : [for (parameter in classType.params) parameter.t];
+		return classInstanceCanAutomaticallyDeriveDebug(classType, parameters, typeIdentity, activeDefinitions, resolvedInstances);
+	}
+
+	function classInstanceCanAutomaticallyDeriveDebug(classType:ClassType, parameters:Array<Type>, typeIdentity:Type->String,
+			activeDefinitions:Map<String, String>, resolvedInstances:Map<String, Bool>):Bool {
+		var definitionKey = "class:" + classKey(classType);
+		var instanceKey = appliedDebugDeriveInstanceKey(definitionKey, parameters, typeIdentity);
+		if (resolvedInstances.exists(instanceKey))
+			return resolvedInstances.get(instanceKey);
+
+		var activeInstance = activeDefinitions.get(definitionKey);
+		if (activeInstance != null)
+			return activeInstance == instanceKey;
+		activeDefinitions.set(definitionKey, instanceKey);
+
+		var eligible = true;
+		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+			var fieldType = specializedClassInstanceFieldType(classType, parameters, spec.owner, spec.field.type);
+			if (!fieldTypeCanAutomaticallyDeriveDebug(fieldType, spec.field.pos, typeIdentity, activeDefinitions, resolvedInstances)) {
+				eligible = false;
+				break;
+			}
+		}
+		if (eligible) {
+			for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType)) {
+				var fieldType = specializedClassInstanceFieldType(classType, parameters, spec.owner, spec.field.type);
+				if (!fieldTypeCanAutomaticallyDeriveDebug(fieldType, spec.field.pos, typeIdentity, activeDefinitions, resolvedInstances)) {
+					eligible = false;
+					break;
+				}
+			}
+		}
+
+		activeDefinitions.remove(definitionKey);
+		resolvedInstances.set(instanceKey, eligible);
+		return eligible;
+	}
+
+	function appliedDebugDeriveInstanceKey(definitionKey:String, parameters:Array<Type>, typeIdentity:Type->String):String {
+		return definitionKey + "\u0000" + [for (parameter in parameters) typeIdentity(parameter)].join("\u0000");
+	}
+
+	function specializedClassInstanceFieldType(classType:ClassType, parameters:Array<Type>, owner:ClassType, fieldType:Type):Type {
+		var specialized = specializeAncestorType(classType, owner, fieldType);
+		if (classType.params != null && classType.params.length > 0 && classType.params.length == parameters.length)
+			specialized = TypeTools.applyTypeParameters(specialized, classType.params, parameters);
+		return specialized;
+	}
+
+	function fieldTypeCanAutomaticallyDeriveDebug(fieldType:Type, pos:haxe.macro.Expr.Position, typeIdentity:Type->String,
+			activeDefinitions:Map<String, String>, resolvedInstances:Map<String, Bool>):Bool {
+		var rustType = toRustType(fieldType, pos);
+		if (shouldOptionWrapStructFieldType(fieldType) || rustTypeContainsTraitObject(rustType))
+			return false;
+
+		var followed = followType(fieldType);
+		return switch (followed) {
+			case TInst(classRef, parameters): {
+					var nestedClass = classRef.get();
+					if (nestedClass != null
+						&& !nestedClass.isExtern
+						&& !nestedClass.isInterface
+						&& !classHasSubclasses(nestedClass)
+						&& shouldEmitClass(nestedClass, false)) {
+						classInstanceCanAutomaticallyDeriveDebug(nestedClass, parameters, typeIdentity, activeDefinitions, resolvedInstances);
+					} else if (rustTypeRetainsGenericTypeArgument(rustType)) {
+						fieldTypeParametersCanAutomaticallyDeriveDebug(parameters, pos, typeIdentity, activeDefinitions, resolvedInstances);
+					} else {
+						true;
+					}
+				}
+			case TEnum(_, parameters):
+				rustTypeRetainsGenericTypeArgument(rustType)
+					? fieldTypeParametersCanAutomaticallyDeriveDebug(parameters, pos, typeIdentity, activeDefinitions, resolvedInstances)
+					: true;
+			case TAbstract(_, parameters):
+				rustTypeRetainsGenericTypeArgument(rustType)
+					? fieldTypeParametersCanAutomaticallyDeriveDebug(parameters, pos, typeIdentity, activeDefinitions, resolvedInstances)
+					: true;
+			case _: true;
+		};
+	}
+
+	function fieldTypeParametersCanAutomaticallyDeriveDebug(parameters:Array<Type>, pos:haxe.macro.Expr.Position, typeIdentity:Type->String,
+			activeDefinitions:Map<String, String>, resolvedInstances:Map<String, Bool>):Bool {
+		for (parameter in parameters) {
+			if (!fieldTypeCanAutomaticallyDeriveDebug(parameter, pos, typeIdentity, activeDefinitions, resolvedInstances))
+				return false;
+		}
+		return true;
 	}
 
 	function mergeUniqueRustPaths(base:Array<RustPath>, extra:Array<RustPath>):Array<RustPath> {
@@ -19096,6 +19313,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/** Names one concrete instance-method slot; constructors and field callbacks are not inherited shims. */
+	function instanceMethodBodyKey(field:ClassField):Null<String> {
+		if (field.getHaxeName() == "new")
+			return null;
+		return switch (field.kind) {
+			case FMethod(_): switch (followType(field.type)) {
+				case TFun(args, _): field.getHaxeName() + "/" + args.length;
+				case _: null;
+			};
+			case _: null;
+		};
+	}
+
+	/**
+		Selects the inherited method bodies emitted in one child module.
+
+		Why
+		- Rust does not inherit Haxe method bodies. Emission replays them in child modules, which can
+		  introduce exact private static-helper accesses absent from the original typed caller.
+		- Reflaxe exposes class fields and function data, but does not own this Rust-specific replay.
+
+		What
+		- Gives early visibility analysis and later shim emission the same nearest-base-first selection.
+		- Excludes constructors, absent bodies, and slots already implemented by the child or a nearer base.
+
+		How
+		- Consumes a request-local set of implemented method slots and extends it as bodies are selected.
+		- Returns typed source records only to the current caller; it retains no graph across requests.
+	**/
+	function collectInheritedInstanceMethodSources(classType:ClassType,
+			implemented:Map<String, Bool>):Array<{owner:ClassType, field:ClassField, body:TypedExpr}> {
+		var sources:Array<{owner:ClassType, field:ClassField, body:TypedExpr}> = [];
+		var current = classType.superClass == null ? null : classType.superClass.t.get();
+		while (current != null) {
+			for (field in current.fields.get()) {
+				var key = instanceMethodBodyKey(field);
+				if (key == null || implemented.exists(key))
+					continue;
+				var expression = field.expr();
+				if (expression == null)
+					continue;
+				sources.push({owner: current, field: field, body: unwrapFieldFunctionBody(expression)});
+				implemented.set(key, true);
+			}
+			current = current.superClass == null ? null : current.superClass.t.get();
+		}
+		return sources;
+	}
+
 	function collectInheritedInstanceMethodShims(classType:ClassType, funcFields:Array<ClassFuncData>):Array<{owner:ClassType, f:ClassFuncData}> {
 		// We only need to synthesize methods that have bodies on a base class and are not
 		// overridden in `classType`. This allows concrete dispatch on the subclass and
@@ -19141,39 +19407,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return {owner: owner, f: data};
 		}
 
-		// Walk nearest base first so overrides in closer bases win.
-		var cur:Null<ClassType> = classType.superClass != null ? classType.superClass.t.get() : null;
-		while (cur != null) {
-			for (cf in cur.fields.get()) {
-				if (cf.getHaxeName() == "new")
-					continue;
-				switch (cf.kind) {
-					case FMethod(_):
-						{
-							var ex = cf.expr();
-							if (ex == null)
-								continue;
-							var body = unwrapFieldFunctionBody(ex);
-
-							var ft = followType(cf.type);
-							var argc = switch (ft) {
-								case TFun(args, _): args.length;
-								case _: 0;
-							};
-							var key = cf.getHaxeName() + "/" + argc;
-							if (implemented.exists(key))
-								continue;
-
-							var built = buildFrom(cur, cf, body);
-							if (built != null) {
-								out.push(built);
-								implemented.set(key, true);
-							}
-						}
-					case _:
-				}
-			}
-			cur = cur.superClass != null ? cur.superClass.t.get() : null;
+		for (source in collectInheritedInstanceMethodSources(classType, implemented)) {
+			var built = buildFrom(source.owner, source.field, source.body);
+			if (built != null)
+				out.push(built);
 		}
 
 		return out;

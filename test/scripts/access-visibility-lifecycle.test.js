@@ -83,6 +83,10 @@ async function main() {
       'the exact private target member did not receive crate visibility')
     assert.doesNotMatch(accessTarget, /pub\(crate\) fn untouched\(/,
       'an unreferenced private target member received crate visibility')
+    assert.match(accessTarget, /pub\(crate\) fn inherited_only\(/,
+      'a private static helper used by an inherited child body needs crate visibility')
+    assert.doesNotMatch(accessTarget, /pub\(crate\) fn overridden_only\(/,
+      'an overridden base body must not widen its private static helper')
     assert.doesNotMatch(accessMain, /pub\(crate\) fn local_only\(/,
       'caller-side @:access metadata widened the caller itself')
 
@@ -92,6 +96,8 @@ async function main() {
     const safeTarget = fs.readFileSync(path.join(safeOutput, 'src', 'accesswarm_target.rs'), 'utf8')
     assert.doesNotMatch(safeTarget, /pub\(crate\) fn hidden\(/,
       'private access state leaked into the next warm compilation')
+    assert.doesNotMatch(safeTarget, /pub\(crate\) fn inherited_only\(/,
+      'inherited private access state leaked into a warm request without the child')
   } finally {
     fs.rmSync(temporaryRoot, { recursive: true, force: true })
     compilerServer.kill('SIGTERM')

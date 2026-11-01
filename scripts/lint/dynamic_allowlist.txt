@@ -5,19 +5,19 @@
 
 # Rust compiler dynamic bridge points (line-scoped; see docs/dynamic-boundaries.md)
 src/reflaxe/rust/DynamicBoundary.hx:23
-src/reflaxe/rust/RustCompiler.hx:1203
-src/reflaxe/rust/RustCompiler.hx:1906
-src/reflaxe/rust/RustCompiler.hx:2028
-src/reflaxe/rust/RustCompiler.hx:2613
-src/reflaxe/rust/RustCompiler.hx:2909
-src/reflaxe/rust/RustCompiler.hx:2910
-src/reflaxe/rust/RustCompiler.hx:2917
-src/reflaxe/rust/RustCompiler.hx:2920
-src/reflaxe/rust/RustCompiler.hx:2928
-src/reflaxe/rust/RustCompiler.hx:11632
-src/reflaxe/rust/RustCompiler.hx:14405
-src/reflaxe/rust/RustCompiler.hx:14424
-src/reflaxe/rust/RustCompiler.hx:20731
+src/reflaxe/rust/RustCompiler.hx:1238
+src/reflaxe/rust/RustCompiler.hx:1941
+src/reflaxe/rust/RustCompiler.hx:2063
+src/reflaxe/rust/RustCompiler.hx:2648
+src/reflaxe/rust/RustCompiler.hx:2944
+src/reflaxe/rust/RustCompiler.hx:2945
+src/reflaxe/rust/RustCompiler.hx:2952
+src/reflaxe/rust/RustCompiler.hx:2955
+src/reflaxe/rust/RustCompiler.hx:2963
+src/reflaxe/rust/RustCompiler.hx:11655
+src/reflaxe/rust/RustCompiler.hx:14472
+src/reflaxe/rust/RustCompiler.hx:14491
+src/reflaxe/rust/RustCompiler.hx:20968
 # Package policy JSON is decoded into checked records immediately; no Dynamic value enters planning or emission.
 src/reflaxe/rust/SupportCrateDependencyPolicy.hx:236
 src/reflaxe/rust/SupportCrateDependencyPolicy.hx:345
@@ -76,7 +76,7 @@ src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:327
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:332
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:336
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:338
-src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:745
+src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:746
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:118
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:149
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153
