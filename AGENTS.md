@@ -270,9 +270,14 @@ Agent policy:
   where `set -e` is suppressed. Reuse `scripts/ci/timed-command.sh` and keep
   `npm run test:timed-command-failure-propagation` wired into hooks.
 - Generated-artifact cleanup gotcha: `npm run test:clean-artifacts` validates the cleanup script
-  against a temporary fixture; it does not clean the working tree. Use
-  `bash scripts/ci/clean-artifacts.sh --outputs` for generated test/example outputs, or `--all` when
-  the owned build caches must also be removed, then run the npm contract test separately.
+  against a temporary fixture. It does not clean the working tree.
+  Use `bash scripts/ci/clean-artifacts.sh --outputs` to remove generated test and example outputs.
+  Use `--all` if the owned build caches must also be removed.
+  Run the npm contract test separately.
+  Clean artifacts periodically after completed build-heavy work and before handoff.
+  Before you remove a disposable clone or worktree, verify its exact path.
+  Make sure that the clone or worktree contains no unique work.
+  Keep the active integration checkout until its commits are durable elsewhere.
 - Pre-commit trigger gotcha: under `set -o pipefail`, `printf ... | grep -q` can report failure after a
   real match when `grep -q` exits early and the producer receives `SIGPIPE`. Match the captured staged
   file list with a here-string (`grep -Eq PATTERN <<<"$STAGED_FILES"`) so evidence gates cannot be

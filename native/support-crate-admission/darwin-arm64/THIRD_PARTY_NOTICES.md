@@ -8,10 +8,12 @@ This inventory does not replace professional legal advice.
 The helper and `hxrt` are package-owned and use GPL-3.0-only. Their full
 license text is the repository root `LICENSE`.
 
-The same package directory also ships the exact `cfg-if` 1.0.4 source bytes
-listed in `support-dependency-policy.json`. The compiler can copy those reviewed
-bytes into a generated support workspace without contacting a registry. That
-copy uses the included `support-dependencies/cfg-if-1.0.4/LICENSE-MIT` terms.
+## Governed support dependencies
+
+The same package directory also ships these exact reviewed source packages.
+The compiler can copy them into a generated support workspace without contacting a registry.
+
+- cfg-if@1.0.4 — MIT — `support-dependencies/cfg-if-1.0.4/LICENSE-MIT`
 
 ## Registry dependencies
 

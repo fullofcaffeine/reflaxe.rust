@@ -41,6 +41,7 @@ const packagedBinary = path.join(packagedDirectory, 'hxrs-support-crate-admissio
 const inventoryPath = path.join(packagedDirectory, 'dependency-inventory.json')
 const provenancePath = path.join(packagedDirectory, 'binary-provenance.json')
 const noticesPath = path.join(packagedDirectory, 'THIRD_PARTY_NOTICES.md')
+const supportDependencyPolicyPath = path.join(packagedDirectory, 'support-dependency-policy.json')
 const cargoVendorConfig = path.join(helperRoot, 'cargo-vendor-config.toml')
 
 function utf8Compare(left, right) {
@@ -296,6 +297,10 @@ function dependencyInventory() {
 }
 
 function thirdPartyNotices(inventory) {
+  const supportDependencyPolicy = JSON.parse(fs.readFileSync(supportDependencyPolicyPath, 'utf8'))
+  if (supportDependencyPolicy.schemaVersion !== 1 || !Array.isArray(supportDependencyPolicy.packages)) {
+    throw new Error('support dependency policy has an unsupported shape')
+  }
   const lines = [
     '# Support-crate admission helper: third-party notices',
     '',
@@ -307,9 +312,27 @@ function thirdPartyNotices(inventory) {
     'The helper and `hxrt` are package-owned and use GPL-3.0-only. Their full',
     'license text is the repository root `LICENSE`.',
     '',
-    '## Registry dependencies',
+    '## Governed support dependencies',
+    '',
+    'The same package directory also ships these exact reviewed source packages.',
+    'The compiler can copy them into a generated support workspace without contacting a registry.',
     ''
   ]
+  for (const item of supportDependencyPolicy.packages) {
+    if (typeof item.name !== 'string' || typeof item.version !== 'string' ||
+        typeof item.license !== 'string' || typeof item.relativeRoot !== 'string' ||
+        !Array.isArray(item.files)) {
+      throw new Error('support dependency policy contains an invalid package')
+    }
+    const licenseFile = item.files.find(file => typeof file.path === 'string' && file.path.startsWith('LICENSE'))
+    if (!licenseFile) throw new Error(`support dependency policy omits a license file for ${item.name}@${item.version}`)
+    lines.push(`- ${item.name}@${item.version} — ${item.license} — \`${item.relativeRoot}/${licenseFile.path}\``)
+  }
+  lines.push(
+    '',
+    '## Registry dependencies',
+    ''
+  )
   for (const item of inventory.packages.filter(item => item.source !== 'package-owned')) {
     lines.push(`- ${item.ref} — ${item.license} — https://crates.io/crates/${item.name}/${item.version}`)
   }
@@ -403,7 +426,13 @@ const notices = thirdPartyNotices(inventory)
 
 if (check) {
   const packagedBytes = fs.readFileSync(packagedBinary)
-  assert.deepEqual(builtBytes, packagedBytes, 'fresh helper build differs from the packaged binary')
+  if (!builtBytes.equals(packagedBytes)) {
+    throw new Error(
+      'fresh helper build differs from the packaged binary\n' +
+      `built sha256: ${sha256(builtBytes)}\n` +
+      `packaged sha256: ${sha256(packagedBytes)}`
+    )
+  }
   assert.equal(fs.lstatSync(packagedBinary).mode & 0o777, 0o755, 'packaged helper mode must be 0755')
   assert.equal(fs.readFileSync(inventoryPath, 'utf8'), canonicalJson(inventory), 'dependency inventory is stale')
   assert.equal(fs.readFileSync(provenancePath, 'utf8'), canonicalJson(record), 'binary provenance is stale')

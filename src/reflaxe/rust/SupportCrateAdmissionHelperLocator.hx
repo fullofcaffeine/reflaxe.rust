@@ -40,7 +40,7 @@ enum SupportCrateAdmissionHelperLocatorResult {
 **/
 final class SupportCrateAdmissionHelperLocator {
 	static inline var DARWIN_ARM64_HELPER:String = "native/support-crate-admission/darwin-arm64/hxrs-support-crate-admission";
-	static inline var DARWIN_ARM64_SHA256:String = "dac2e8c5a1013f9470e1c7965b2e723101d2be2ec473c4817b07cb79ae320075"; // numeric-suffix-guard: allow-standard-encoding (SHA-256)
+	static inline var DARWIN_ARM64_SHA256:String = "a6907d16ab4c6470ab1b494a5ce79269814803b88b88994525d201e05909aa82"; // numeric-suffix-guard: allow-standard-encoding (SHA-256)
 
 	public static function locate(packageRoot:Null<String>):SupportCrateAdmissionHelperLocatorResult {
 		var machine:Null<String> = null;
