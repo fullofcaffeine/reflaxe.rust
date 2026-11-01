@@ -55,12 +55,17 @@ assert.throws(
   /critical severity/
 )
 assert.throws(
-  () => evaluateAudit(report(), { plugins: ['@semantic-release/npm'] }),
+  () => evaluateAudit(report(), { ...activeOptions, plugins: ['@semantic-release/npm'] }),
   /npm publishing plugin is active/
 )
 assert.throws(
   () => evaluateAudit(report(), { now: Date.parse('2026-09-30T00:00:00Z') }),
   /exception expired/
+)
+
+assert.deepStrictEqual(
+  evaluateAudit({ vulnerabilities: {} }, { now: Date.parse('2026-10-01T00:00:00Z') }),
+  { accepted: [], total: 0 }
 )
 
 console.log('[npm-audit-policy.test] OK')
