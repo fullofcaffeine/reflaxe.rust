@@ -267,7 +267,8 @@ for case_dir in "$SNAP_DIR"/*; do
     fi
 
     if [[ "$update_intended" == "1" ]]; then
-      rm -rf "$intended_dir"
+      # Let rsync delete obsolete generated files while protecting excluded
+      # stdout expectations until a successful runtime update replaces them.
       mkdir -p "$intended_dir"
       # Source-map bytes and lookup semantics have their own repeatability/adversarial contract.
       # Keeping that generated diagnostic artifact out of 138 Rust golden trees avoids duplicating

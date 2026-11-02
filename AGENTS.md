@@ -1027,3 +1027,5 @@ Agent policy:
   repositories. Reuse its ownership and lifecycle invariants, but inventory and adapt each repo's
   version surfaces, package format, stable-graduation evidence, and application pressure test rather
   than copying haxe.rust-specific paths blindly.
+
+- Snapshot-update gotcha: preserve existing `intended*/stdout.txt` when `--update` skips runtime execution or `cargo run` fails. Let the generated-file sync remove obsolete files while protecting excluded stdout; replace the expectation only after a successful explicit runtime update.

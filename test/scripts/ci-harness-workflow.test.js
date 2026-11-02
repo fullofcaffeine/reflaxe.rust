@@ -95,6 +95,25 @@ try {
   assert.match(result.stdout, /compiled:compile\.hxml/)
   assert.match(result.stdout, /compiled:compile\.metal\.hxml/)
   assert.equal(run(['--case', 'selected', '--no-diff'], '7').status, 1, 'compile failures must still fail the runner')
+
+  // Refreshing generated files must not erase the independent runtime oracle
+  // when runtime execution is skipped or fails.
+  fs.rmSync(path.join(caseDir, 'compile.metal.hxml'))
+  fs.writeFileSync(stub, '#!/bin/sh\nfor argument do case "$argument" in rust_output=*) output=${argument#rust_output=};; esac; done\nmkdir -p "$output"\nprintf "crate\\n" > "$output/Cargo.toml"\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(snapshotFixture, 'bin', 'cargo'), '#!/bin/sh\nif [ "$1" = run ]; then printf "observed\\n"; exit "${STUB_HAXE_STATUS:-0}"; fi\n', { mode: 0o755 })
+  const intended = path.join(caseDir, 'intended')
+  fs.mkdirSync(intended)
+  const stdout = path.join(intended, 'stdout.txt')
+  fs.writeFileSync(stdout, 'independent expectation\n')
+  fs.writeFileSync(path.join(intended, 'obsolete.rs'), 'old generated file\n')
+  assert.equal(run(['--case', 'selected', '--update', '--no-diff']).status, 0)
+  assert.equal(fs.readFileSync(stdout, 'utf8'), 'independent expectation\n', 'skipped runtime must preserve stdout expectation')
+  assert.equal(fs.existsSync(path.join(intended, 'obsolete.rs')), false, 'refresh must still remove obsolete generated files')
+  assert.equal(run(['--case', 'selected', '--update'], '7').status, 1)
+  assert.equal(fs.readFileSync(stdout, 'utf8'), 'independent expectation\n', 'failed runtime must preserve stdout expectation')
+  result = run(['--case', 'selected', '--update'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(fs.readFileSync(stdout, 'utf8'), 'observed\n', 'successful explicit update replaces stdout expectation')
 } finally {
   fs.rmSync(snapshotFixture, { recursive: true, force: true })
 }
