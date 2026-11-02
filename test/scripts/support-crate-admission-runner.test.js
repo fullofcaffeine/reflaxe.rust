@@ -11,6 +11,9 @@ const test = require('node:test')
 const repoRoot = path.resolve(__dirname, '..', '..')
 const fixtureRoot = path.join(repoRoot, 'test', 'contract', 'support_crate_admission_runner')
 const haxe = process.env.HAXE_BIN || path.join(repoRoot, 'node_modules', '.bin', 'haxe')
+// This outer watchdog includes Lix startup and macro compilation on background
+// workers. The helper's own deadline below remains the contract under test.
+const compilerStartupAllowanceMs = 120000
 
 function runProbe(script, expected, deadline = 2000, extraDefines = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hxrs-admission-runner-'))
@@ -27,7 +30,7 @@ function runProbe(script, expected, deadline = 2000, extraDefines = []) {
       cwd: fixtureRoot,
       encoding: 'utf8',
       env: process.env,
-      timeout: Math.max(10000, deadline + 5000)
+      timeout: compilerStartupAllowanceMs + deadline
     })
     assert.ifError(result.error)
     assert.equal(result.status, 0, `${result.stdout || ''}${result.stderr || ''}`)
@@ -54,7 +57,8 @@ function runHelperValidation({ mode = 0o700, expectedSha256, symlink = false }, 
     ], {
       cwd: fixtureRoot,
       encoding: 'utf8',
-      env: process.env
+      env: process.env,
+      timeout: compilerStartupAllowanceMs
     })
     assert.ifError(result.error)
     assert.equal(result.status, 0, `${result.stdout || ''}${result.stderr || ''}`)
@@ -82,7 +86,7 @@ function runReplacementProbe(script, expected, deadline = 2000) {
       cwd: fixtureRoot,
       encoding: 'utf8',
       env: process.env,
-      timeout: Math.max(10000, deadline + 5000)
+      timeout: compilerStartupAllowanceMs + deadline
     })
     assert.ifError(result.error)
     assert.equal(result.status, 0, `${result.stdout || ''}${result.stderr || ''}`)
