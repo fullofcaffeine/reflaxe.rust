@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 require('./support-crate-admission-digest.test')
+require('./support-crate-admission-path-privacy.test')
 
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
@@ -89,7 +90,7 @@ assert.deepEqual({
   cargoTarget: 'aarch64-apple-darwin',
   deploymentTarget: '11.0',
   rustflags: '',
-  cargoEncodedRustflags: '',
+  cargoEncodedRustflags: '--remap-path-prefix=<repository-root>=hxrs-source',
   cargoIncremental: false,
   cargoOffline: true,
   cargoVendored: true

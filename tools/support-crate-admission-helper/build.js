@@ -120,7 +120,9 @@ const cargoEnvironment = {
   CARGO_NET_OFFLINE: 'true',
   RUSTC: resolvedRustc,
   RUSTFLAGS: '',
-  CARGO_ENCODED_RUSTFLAGS: '',
+  // Keep vendored panic/file locations independent of this checkout's path.
+  // Encoded flags preserve paths with spaces as one rustc argument.
+  CARGO_ENCODED_RUSTFLAGS: `--remap-path-prefix=${repoRoot}=hxrs-source`,
   SDKROOT: sdkRoot,
   MACOSX_DEPLOYMENT_TARGET: '11.0',
   CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: linker,
@@ -367,7 +369,8 @@ function provenance(binaryBytes) {
       linkerSha256: sha256(fs.readFileSync(linker)),
       cargoConfigSha256: sha256(fs.readFileSync(path.join(repoRoot, '.cargo', 'config.toml'))),
       rustflags: '',
-      cargoEncodedRustflags: '',
+      // The concrete prefix is local execution data, never publication data.
+      cargoEncodedRustflags: cargoEnvironment.CARGO_ENCODED_RUSTFLAGS.replace(repoRoot, '<repository-root>'),
       cargoIncremental: false,
       cargoOffline: true,
       cargoVendored: true,
@@ -427,6 +430,9 @@ run(resolvedCargo, [
 
 const builtBinary = path.join(outputRoot, 'target', cargoTarget, 'release', 'hxrs_support_crate_admission')
 const builtBytes = fs.readFileSync(builtBinary)
+for (const privatePrefix of [repoRoot, os.homedir()]) {
+  assert.equal(builtBytes.includes(Buffer.from(privatePrefix)), false, 'built helper contains a checkout or home path')
+}
 const inventory = dependencyInventory()
 // Record source identity after generating the compiler pin. The independent
 // --check rebuild must reproduce the same binary using that final source.

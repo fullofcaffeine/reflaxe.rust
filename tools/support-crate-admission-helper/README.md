@@ -175,8 +175,15 @@ The second command requires all these facts to match:
 - filesystem mode `0755` and Git mode `100755`;
 - the compiler's hard-coded digest;
 - source-input and toolchain provenance;
+- absence of checkout and home paths in the packaged binary;
 - the Cargo lock, dependency graph, checksums, features, and licenses;
 - the generated third-party notice inventory.
+
+The build remaps the checkout prefix in Rust source locations to `hxrs-source`.
+This keeps vendored panic locations useful without embedding a local directory
+or making the binary depend on the checkout location. The provenance record
+uses `<repository-root>` for the local side of this fixed mapping. Caller-supplied
+Rust flags remain excluded.
 
 The package build does not use downloaded Cargo source directories. All locked
 Cargo dependency sources are checked in under `vendor/`. Cargo gets a new empty
