@@ -172,6 +172,20 @@ and `fallbackSummary` reports whether that blocks no-hxrt eligibility. Represent
 are derived from the same typed decision used by lowering and reuse analysis; operation-only needs
 such as reflection, exceptions, and platform abstraction remain separate semantic checks.
 
+## PEM parser migration
+
+The direct PEM parser migration is tracked in `haxe_rust-ddju`. Certificate order, key formats,
+and catchable `haxe.io.Error.Custom` failures remain covered by runtime tests.
+
+Malformed private-key errors retain the `Key.readPEM(private):` prefix. Input with no private key
+still reports `Key.readPEM(private): no key found`. The maintained parser changes the detail text
+after the prefix. For example, base64 failures now include `base64 decode error:`. Applications that
+compare complete parser messages must account for this diagnostic change.
+
+This parser change does not upgrade the native certificate loader or change trust-store selection.
+The loader still brings in the deprecated parser indirectly. Removing that dependency remains open
+until the trust-store migration is reviewed and validated.
+
 ## Validation workflow
 
 - `npm run stdlib:sync:allowlist`
