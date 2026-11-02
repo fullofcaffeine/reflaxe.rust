@@ -36,6 +36,26 @@ try {
   fs.rmSync(pythonFixture, { recursive: true, force: true })
 }
 
+// Direct Python entry points must stay clean without the shell harness setting.
+for (const script of ['check-thread-event-loop-lifecycle.py', 'check-native-lock-reentrancy.py']) {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-direct-python-'))
+  try {
+    for (const file of [script, 'python_tool_commands.py']) {
+      fs.copyFileSync(path.join(root, 'scripts', 'ci', file), path.join(fixture, file))
+    }
+    const environment = { ...process.env }
+    delete environment.PYTHONDONTWRITEBYTECODE
+    delete environment.PYTHONPYCACHEPREFIX
+    execFileSync('python3', ['-c', 'import runpy, sys; runpy.run_path(sys.argv[1], run_name="contract_import")', script], {
+      cwd: fixture, env: environment, stdio: 'pipe'
+    })
+    assert.deepStrictEqual(fs.readdirSync(fixture).sort(), [script, 'python_tool_commands.py'].sort(),
+      `${script} must not leave imported bytecode among package inputs`)
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true })
+  }
+}
+
 // Exercise the real runner in a disposable repository with tool stubs. These
 // assertions distinguish an executed case from a successful empty selection.
 const snapshotFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-snapshot-selection-'))
