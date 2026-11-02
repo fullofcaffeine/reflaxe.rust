@@ -128,6 +128,8 @@ Runtime measurement protocol is fixed so pass/fail decisions are explainable and
   - timing includes process startup, the workload, output transfer, and process termination
   - this is a process-batch measurement, not a timer around only the arithmetic kernel
   - each hot-loop sample must pass its exact checksum check before its timing is accepted
+  - Haxe emits a vector for the checksum and uses the native process facade to validate bytes, write, and flush; the Rust reference writes a four-byte array directly
+  - the whole-process ratio includes those instrumentation differences; it is not an isolated comparison of arithmetic instructions
   - reported runtime metric is `median_ms`
   - dispersion is reported as `mad_ms`
 - run counts are explicit and configurable:
