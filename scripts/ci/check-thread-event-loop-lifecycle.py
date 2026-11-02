@@ -29,6 +29,8 @@ import sys
 import tempfile
 from collections.abc import Callable
 
+# Direct invocations also preserve the source tree used by package checks.
+sys.dont_write_bytecode = True
 from python_tool_commands import project_haxe_command
 
 
