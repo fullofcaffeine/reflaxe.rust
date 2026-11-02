@@ -22,7 +22,7 @@ ssl = [
   "io",
   "dep:rustls",
   "dep:rustls-native-certs",
-  "dep:rustls-pemfile",
+  "dep:rustls-pki-types",
   "dep:webpki-roots",
   "dep:ring",
   "dep:pem-rfc7468",
@@ -46,7 +46,9 @@ dns-lookup = { version = "2", optional = true }
 parking_lot = "0.12"
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"], optional = true }
 rustls-native-certs = { version = "0.7", optional = true }
-rustls-pemfile = { version = "2", optional = true }
+# PEM parsing is owned here; require the version that introduced PemObject
+# rather than relying on the minimum selected by a transitive TLS dependency.
+rustls-pki-types = { version = "1.9", optional = true }
 webpki-roots = { version = "0.26", optional = true }
 ring = { version = "0.17", optional = true }
 pem-rfc7468 = { version = "0.7", features = ["std"], optional = true }

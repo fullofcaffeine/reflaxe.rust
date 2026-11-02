@@ -263,11 +263,10 @@ mod tests {
         #[cfg(feature = "async_tokio")]
         disable_tokio_runtime();
 
-        let slow = Box::pin(async move {
-            sleep_ms(25).await;
-            99
-        });
-        assert_eq!(block_on(timeout_ms(slow, 1)), None);
+        // The operation can never win. Competing wall-clock delays can both
+        // be ready after host descheduling, which does not prove timeout order.
+        let pending = Box::pin(futures::future::pending::<i32>());
+        assert_eq!(block_on(timeout_ms(pending, 1)), None);
         #[cfg(feature = "async_tokio")]
         disable_tokio_runtime();
     }
@@ -279,11 +278,7 @@ mod tests {
         #[cfg(feature = "async_tokio")]
         disable_tokio_runtime();
 
-        let fast = Box::pin(async move {
-            sleep_ms(1).await;
-            11
-        });
-        assert_eq!(block_on(timeout_ms(fast, 50)), Some(11));
+        assert_eq!(block_on(timeout_ms(ready(11), 50)), Some(11));
         #[cfg(feature = "async_tokio")]
         disable_tokio_runtime();
     }
@@ -295,15 +290,16 @@ mod tests {
         #[cfg(feature = "async_tokio")]
         disable_tokio_runtime();
 
-        let fast = Box::pin(async move {
-            sleep_ms(1).await;
-            21
-        });
-        let slow = Box::pin(async move {
-            sleep_ms(20).await;
-            99
-        });
+        let fast = ready(21);
+        let slow = Box::pin(futures::future::pending::<i32>());
         assert_eq!(block_on(select_first(fast, slow)), 21);
+        assert_eq!(
+            block_on(select_first(
+                Box::pin(futures::future::pending()),
+                ready(21)
+            )),
+            21
+        );
         #[cfg(feature = "async_tokio")]
         disable_tokio_runtime();
     }
@@ -334,16 +330,14 @@ mod tests {
         let _lock = TOKIO_ADAPTER_TEST_LOCK.lock().unwrap();
         enable_tokio_runtime();
 
-        let fast = Box::pin(async move {
-            sleep_ms(1).await;
-            8
-        });
-        let slow = Box::pin(async move {
-            sleep_ms(20).await;
-            9
-        });
+        let fast = ready(8);
+        let slow = Box::pin(futures::future::pending::<i32>());
 
         assert_eq!(block_on(select_first(fast, slow)), 8);
+        assert_eq!(
+            block_on(select_first(Box::pin(futures::future::pending()), ready(8))),
+            8
+        );
 
         disable_tokio_runtime();
     }
