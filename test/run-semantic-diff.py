@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -244,7 +245,31 @@ def run_command(
         merged_env.update(env)
     for name in unset_env or set():
         merged_env.pop(name, None)
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout_s, env=merged_env)
+    if os.name != "posix":
+        # Windows has no killpg equivalent. Preserve its existing behavior until
+        # a tested Job Object owner can contain launcher descendants (haxe_rust-fgr9).
+        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout_s, env=merged_env)
+
+    # Lix can launch Haxe as a child. Killing only Lix lets that compiler keep
+    # writing after the case times out. A fresh session gives this invocation
+    # its own process group; no other harness or editor process belongs to it.
+    # Compiler launchers must keep children in this process group (no setpgid
+    # or setsid escape); this is group ownership, not arbitrary tree containment.
+    with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, env=merged_env, start_new_session=True) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout_s)
+        except BaseException:
+            # Clean up on timeout and interruption. SIGKILL also stops children
+            # that ignore SIGTERM. Drain pipes and reap the direct child before
+            # returning control to the case runner; retain the original error.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.communicate()
+            raise
+        return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
 
 
 def command_output(proc: subprocess.CompletedProcess[str]) -> str:

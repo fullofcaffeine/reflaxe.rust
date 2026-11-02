@@ -78,6 +78,7 @@
     "test:release": "npm run test:release-policy && npm run test:release-notes && npm run test:release-artifact && npm run test:release-provenance && npm run test:release-workflow && npm run test:release-lifecycle && npm run test:npm-audit-policy",
     "test:upstream-stdlib": "bash test/run-upstream-stdlib-sweep.sh",
     "test:upstream-stdlib:tier2": "bash test/run-upstream-stdlib-sweep.sh --tier tier2",
+    "test:semantic-command-timeout": "python3 test/scripts/semantic-command-timeout.test.py",
     "test:semantic-diff": "python3 test/run-semantic-diff.py",
     "test:semantic-diff:lanes": "python3 test/run-semantic-diff.py --suite lanes",
     "test:tier1-api-surface": "python3 test/run-tier1-api-surface-smoke.py",

@@ -162,3 +162,19 @@ To track runtime footprint regressions explicitly:
 - baseline update: `bash scripts/ci/perf-hxrt-overhead.sh --update-baseline`
 
 See [HXRT overhead benchmarks](perf-hxrt-overhead.md) for methodology and warning policy.
+
+## Semantic-diff command timeouts
+
+`npm run test:semantic-diff` compares interpreted Haxe output with generated Rust.
+On POSIX, each command runs in its own process group. When a command times out
+or the runner is interrupted during output capture, the runner terminates that
+group and drains its output before continuing. This prevents a compiler child
+from writing after its launcher has timed out. Launchers must keep their children in that process group: creating a new group
+or session escapes this cleanup. This is process-group ownership, not containment
+of arbitrary daemonizing descendants.
+
+`npm run test:semantic-command-timeout` checks output capture, environment handling,
+exit status, and owned-child cleanup without invoking a compiler. The POSIX cases
+also check that an unrelated process survives. Windows still uses the prior
+single-process timeout behavior; descendant containment remains open under
+`haxe_rust-fgr9`. No timeout duration or compiler acceptance criterion is relaxed.
