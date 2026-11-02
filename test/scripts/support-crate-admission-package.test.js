@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+require('./support-crate-admission-digest.test')
+
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const fs = require('node:fs')

@@ -6,6 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
+const { withHelperDigest } = require('./locator-digest')
 
 const helperRoot = __dirname
 const repoRoot = path.resolve(helperRoot, '..', '..')
@@ -190,6 +191,7 @@ function sourceInputIdentity() {
     'tools/support-crate-admission-helper/native',
     'tools/support-crate-admission-helper/compile.hxml',
     'tools/support-crate-admission-helper/build.js',
+    'tools/support-crate-admission-helper/locator-digest.js',
     'tools/support-crate-admission-helper/Cargo.lock',
     'tools/support-crate-admission-helper/cargo-vendor-config.toml',
     'tools/support-crate-admission-helper/vendor',
@@ -386,11 +388,16 @@ function provenance(binaryBytes) {
   }
 }
 
-function verifyLocatorDigest(expected) {
-  const locator = fs.readFileSync(path.join(repoRoot, 'src', 'reflaxe', 'rust', 'SupportCrateAdmissionHelperLocator.hx'), 'utf8')
-  const match = /DARWIN_ARM64_SHA256:String = "([0-9a-f]{64})"/.exec(locator)
-  assert.ok(match, 'helper locator does not contain one closed darwin-arm64 digest')
-  assert.equal(match[1], expected, 'helper locator digest does not match the packaged binary')
+// The build owns this generated pin. Check mode must never repair it.
+function synchronizeLocatorDigest(expected) {
+  const locatorPath = path.join(repoRoot, 'src', 'reflaxe', 'rust', 'SupportCrateAdmissionHelperLocator.hx')
+  const locator = fs.readFileSync(locatorPath, 'utf8')
+  const generated = withHelperDigest(locator, expected)
+  if (check) {
+    assert.equal(locator, generated, 'helper locator digest does not match the packaged binary')
+  } else if (locator !== generated) {
+    fs.writeFileSync(locatorPath, generated)
+  }
 }
 
 function verifyGitMode() {
@@ -421,6 +428,9 @@ run(resolvedCargo, [
 const builtBinary = path.join(outputRoot, 'target', cargoTarget, 'release', 'hxrs_support_crate_admission')
 const builtBytes = fs.readFileSync(builtBinary)
 const inventory = dependencyInventory()
+// Record source identity after generating the compiler pin. The independent
+// --check rebuild must reproduce the same binary using that final source.
+synchronizeLocatorDigest(sha256(builtBytes))
 const record = provenance(builtBytes)
 const notices = thirdPartyNotices(inventory)
 
@@ -437,7 +447,6 @@ if (check) {
   assert.equal(fs.readFileSync(inventoryPath, 'utf8'), canonicalJson(inventory), 'dependency inventory is stale')
   assert.equal(fs.readFileSync(provenancePath, 'utf8'), canonicalJson(record), 'binary provenance is stale')
   assert.equal(fs.readFileSync(noticesPath, 'utf8'), notices, 'third-party notices are stale')
-  verifyLocatorDigest(record.binarySha256)
   verifyGitMode()
   process.stdout.write(`verified ${path.relative(repoRoot, packagedBinary)} ${record.binarySha256}\n`)
 } else {

@@ -159,7 +159,10 @@ Build and publish the current-host helper into the package tree:
 npm run build:support-crate-admission-helper
 ```
 
-Rebuild it in a separate directory and verify the package:
+The build also regenerates the compiler's helper digest from the built bytes,
+then records source provenance with that final pin. Do not edit the pin by hand.
+
+Rebuild it in a separate directory and verify the package without repairing it:
 
 ```sh
 npm run test:support-crate-admission-package
