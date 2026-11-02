@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "platform": "darwin-arm64",
-  "binarySha256": "a6907d16ab4c6470ab1b494a5ce79269814803b88b88994525d201e05909aa82",
+  "binarySha256": "c853d5ce9525ad3a3d150cf2364863e0077877435b46ab88ac61c8dc22655fc0",
   "binaryMode": "0755",
   "sourceInputs": {
-    "repositoryFileCount": 2407,
+    "repositoryFileCount": 2410,
     "haxeStdFileCount": 2646,
-    "sha256": "1595e058c027e5cbc063cceb6307dc4bd354349f958f9599f261d186ea966656"
+    "sha256": "70cf7c8e1e26ebd4cd824188ccb9b3dd46194fd5b52e523ef8a6e63da9a8750a"
   },
   "build": {
     "cargoTarget": "aarch64-apple-darwin",
@@ -16,7 +16,7 @@
     "linkerSha256": "14a051d9b2ab1cf1cde36e6fc37ecedfa3d6ee3f9575b77f09ee8a06205157c8",
     "cargoConfigSha256": "e85c2be7f271351e782d5b14a6f07a82953a87f35392f0b852d19f2ff7b69441",
     "rustflags": "",
-    "cargoEncodedRustflags": "",
+    "cargoEncodedRustflags": "--remap-path-prefix=<repository-root>=hxrs-source",
     "cargoIncremental": false,
     "cargoOffline": true,
     "cargoVendored": true,
