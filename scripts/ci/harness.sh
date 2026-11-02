@@ -454,6 +454,8 @@ run_conformance_group() {
 run_policy_group() {
   run_stage "Git hook installation and recursion contract" npm run test:git-hook-installation
 
+  run_stage "performance workload and checksum contract" npm run test:perf:contract
+
   run_stage "Rust toolchain minimum and generated Cargo contract" bash scripts/ci/check-rust-toolchain-floor.sh
   intermediate_cleanup "rust-toolchain-floor"
 

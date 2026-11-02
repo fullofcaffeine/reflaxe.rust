@@ -247,6 +247,9 @@ Read more: [Profiles guide](docs/profiles.md), [Rusty migration guide](docs/rust
 [Consumer runtime benchmark corpus](docs/consumer-runtime-benchmark-corpus.md), and
 [Lifetime encoding design](docs/lifetime-encoding.md).
 
+Historical hot-loop ratios do not establish near-native performance: optimization removed the handwritten benchmark's workload.
+See the [performance evidence limit](docs/perf-hxrt-overhead.md#current-evidence-limit) for the repair and remaining validation.
+
 ## Examples
 
 - [chat_loopback](examples/chat_loopback) (cross-profile flagship: portable/metal)

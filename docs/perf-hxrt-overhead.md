@@ -2,6 +2,31 @@
 
 This benchmark tracks the overhead added by the Haxe runtime layer (`hxrt`) in generated Rust crates.
 
+## Current evidence limit
+
+The historical `hot_loop_inproc` and `hot_loop_no_hxrt` ratios do not prove arithmetic performance.
+An optimized build of the handwritten baseline removed its complete arithmetic workload.
+The runtime-free Haxe fixture also had no observable result. Increasing the sample count cannot repair this defect.
+
+The repaired hot-loop fixtures use opaque inputs and emit a checked four-byte checksum.
+All three Haxe lanes use the same source. Each measured hot-loop process must emit `c1 0a 37 00`.
+The optimization barrier and checksum writer use typed Rust-native APIs in every lane.
+The `portable` lane therefore measures that compiler profile with native instrumentation;
+it does not prove that this benchmark source is portable to other Haxe targets.
+Its native-import warning is expected and must not be presented as warning-clean output.
+The independent checksum regression and the timing-output regression run through `npm run test:perf:contract`.
+Optimized-code inspection remains necessary: a correct checksum alone does not prove that the loop survived optimization.
+
+The committed baseline remains historical evidence. Fresh, reviewed measurements are required before renewed hot-loop performance claims.
+Task `haxe_rust-h2ym` tracks this repair. It does not establish performance for larger systems workloads.
+
+Reports identify the repaired workload as `opaque-input-checksum-v1` in `protocol.hotLoopWorkload`.
+Reports also identify the timing boundary in `protocol.inprocTimingScope` as
+`whole_process_including_startup_and_output`. Baseline generation copies both fields
+from the current report. PR and nightly gates reject either field when missing or different.
+Soft mode reports the mismatch as a warning. Incompatible hot-loop baseline comparisons are skipped; other families retain their existing checks.
+Current-run portable/metal convergence checks still apply. The historical baseline has not been relabeled or refreshed.
+
 It is intentionally lightweight and CI-friendly:
 
 - It supports gate modes: `soft`, `pr`, `nightly`.
@@ -33,12 +58,12 @@ The script benchmarks ten cases:
    - startup-weighted runtime signal for a heavy workload
 4. `hot_loop_inproc`:
    - `test/perf/hot_loop_inproc` across `portable`, `metal`
-   - hand-written pure Rust in-process hot-loop baseline
-   - used as the primary steady-state runtime comparison target
+   - hand-written pure Rust arithmetic-batch baseline
+   - intended arithmetic performance signal; fresh evidence is required after the observability repair
 5. `hot_loop_no_hxrt`:
-   - `test/perf/hot_loop_no_hxrt` in `metal` with `-D rust_no_hxrt`
-   - hand-written pure Rust in-process hot-loop baseline
-   - verifies the no-runtime metal path stays close to pure Rust
+   - the same `test/perf/hot_loop_inproc` source in `metal` with `-D rust_no_hxrt`
+   - hand-written pure Rust arithmetic-batch baseline
+   - compares the no-runtime metal path with pure Rust; renewed parity claims require fresh measurements
 6. `bytes`:
    - `test/perf/bytes` across `portable`, `metal`
    - hand-written pure Rust bytes microbench baseline
@@ -65,7 +90,7 @@ For each binary:
 - stripped size (`bytes`)
 - runtime metric (`ms`) by mode:
   - `startup`: arithmetic mean over repeated process launches
-  - `inproc`: median over per-run samples, plus dispersion via MAD (median absolute deviation)
+  - `inproc` (legacy key): median over complete process samples, plus dispersion via MAD (median absolute deviation)
 
 ## Consumer-runtime corpus
 
@@ -99,7 +124,10 @@ Runtime measurement protocol is fixed so pass/fail decisions are explainable and
   - reported runtime metric is `mean_ms`
 - `inproc` mode (`hot_loop_inproc`, `hot_loop_no_hxrt`, `bytes`, `json`,
   `json_schema_validate`, `int64`)
-  - each run is timed independently
+  - each complete process is timed independently around `spawnSync`
+  - timing includes process startup, the workload, output transfer, and process termination
+  - this is a process-batch measurement, not a timer around only the arithmetic kernel
+  - each hot-loop sample must pass its exact checksum check before its timing is accepted
   - reported runtime metric is `median_ms`
   - dispersion is reported as `mad_ms`
 - run counts are explicit and configurable:
@@ -113,11 +141,10 @@ Runtime measurement protocol is fixed so pass/fail decisions are explainable and
   - `HXRT_PERF_INT64_INPROC_RUNS`
   - `HXRT_PERF_CHAT_ITERS`
 
-Default in-process sample counts are intentionally uneven:
+Default process-batch sample counts are intentionally uneven:
 
-- `hot_loop_inproc` defaults to `80` samples because the emitted metal path is close enough to the
-  pure Rust baseline that shorter runs can over-report tiny process-launch and scheduler noise as a
-  regression.
+- `hot_loop_inproc` retains `80` samples. This historical choice does not prove near-native performance;
+  the repaired workload needs fresh measurements and a noise review.
 - `bytes`, `json`, and `json_schema_validate` default to `60` samples because their per-run medians
   are short enough that `20` samples produced noisy portable/metal conclusions.
 - `int64` stays at `20` samples because each run is already long enough to be stable, and raising
@@ -126,7 +153,7 @@ Default in-process sample counts are intentionally uneven:
 Artifacts include protocol + runtime stats used in decisions:
 
 - `current.json` includes `protocol` and `runtimeStats`
-- `summary.md` includes an in-process runtime stats section (mean/median/MAD + sample count)
+- `summary.md` includes process-batch runtime statistics (mean/median/MAD + sample count)
 - `comparison.json` includes warning/hard-gate decisions
 
 ## Gate modes and hard thresholds
@@ -213,7 +240,7 @@ Noise policy:
 - `hot_loop`: warning checks use **size + runtime ratios**.
   Startup-weighted heavy-workload signal (useful for trend checks).
 - `hot_loop_inproc`: warning checks use **size + runtime ratios**.
-  This is the primary steady-state performance signal.
+  This measures a complete process running an arithmetic batch, including startup and output; it does not isolate steady-state kernel time.
   - Runtime warning gate is currently focused on `metal` (the near-pure-Rust target profile); all profile runtime ratios are still reported.
 - `hot_loop_no_hxrt`: warning checks use **size + runtime ratios**.
   - Runtime warning gate is focused on `metal` (no-hxrt mode only).
@@ -254,7 +281,7 @@ When reading ratios (`x vs pure`):
   - Rust-first performance profile.
   - Primary target profile for near-pure-Rust performance.
 - `metal + rust_no_hxrt`
-  - No-runtime constrained subset used as the lower-bound parity signal.
+  - No-runtime constrained subset intended to measure arithmetic without portable runtime semantics; fresh compatible timing evidence is pending.
   - Tracks how close generated Rust can get when portable runtime semantics are intentionally excluded.
 
 ## Signal quality notes
@@ -293,12 +320,10 @@ When reading ratios (`x vs pure`):
   - Baseline-regression comparison remains warning-only until the checked-in baseline includes the
     `jsonSchemaValidateOverheadRatios` group.
 - `hot_loop_inproc`
-  - Treat this as the clean near-native parity signal only after using a large enough sample count.
-  - Focused reruns with `80` samples showed the emitted metal binary tracking the pure Rust baseline
-    closely enough that the earlier `20`-sample regression warning was benchmark noise, not an
-    obvious codegen/runtime hotspot.
-  - The current portable/metal codegen delta for this benchmark is effectively a cold-path string
-    representation difference on the unreachable print branch, not a hot-loop lowering difference.
+  - The old sample-count analysis did not detect that the handwritten workload disappeared under optimization.
+  - Those ratios cannot distinguish arithmetic performance from startup and instrumentation costs.
+  - The repaired fixture makes its inputs opaque and writes an independently checked checksum.
+    Review optimized output and fresh samples before making a performance claim.
 - `int64`
   - This benchmark is intentionally measuring the cost of portable `haxe.Int64` semantics against raw
     Rust `i64`, not a near-native parity lane.
@@ -311,7 +336,7 @@ When reading ratios (`x vs pure`):
 
 ## Post-M27 performance posture
 
-This is the current frozen interpretation after the benchmark signal-quality hardening tranche:
+These historical interpretations need the hot-loop correction described above:
 
 - `json`
   - This is the only current first-class hotspot candidate for future performance work.
@@ -323,10 +348,8 @@ This is the current frozen interpretation after the benchmark signal-quality har
   - Future work here must stay semantics-preserving and should be measured against the existing
     `comparison.json` / baseline artifact flow, not against ad-hoc one-off reruns.
 - `hot_loop_inproc`
-  - This remains the primary near-native steady-state parity signal.
-  - It is not currently a reopened optimization milestone because the larger-sample reruns removed
-    the earlier warning signal.
-  - Do not reopen it without new evidence that survives the current sample-count contract.
+  - The optimized-away workload is new evidence that invalidates the old parity interpretation.
+  - Fix and verify measurement correctness before selecting compiler optimizations from this benchmark.
 - `bytes`
   - This remains an important portable-vs-metal convergence signal, but it is not justified as a
     standalone milestone right now.
@@ -352,9 +375,9 @@ The committed baseline (`scripts/ci/perf/hxrt-baseline.json`) currently shows:
 
 - Binary footprint is dominated by shared runtime payload across profiles in micro cases (roughly the same multiplier for `portable`/`metal`).
 - Startup-only microcases (`hello`, `array`) fluctuate and are tracked mainly for size/regression visibility.
-- Steady-state `hot_loop_inproc` runtime ratios are the main signal for parity work.
-- `bytes`, `json`, and `int64` extend that signal into stdlib-heavy workloads where portable/metal should still converge closely.
-- `hot_loop_no_hxrt` provides a no-runtime lower-bound signal for metal parity.
+- Historical `hot_loop_inproc` runtime ratios are invalid evidence because the optimized baseline removed its arithmetic.
+- `bytes`, `json`, and `int64` cover separate stdlib-heavy workloads; the hot-loop repair does not establish their observation or timing validity.
+- Historical `hot_loop_no_hxrt` ratios also cannot support metal parity; the repaired workload needs fresh, reviewed whole-process measurements.
 - JSON portable/metal convergence is now very tight, so the remaining JSON work is about shrinking
   boundary cost against pure Rust, not about profile divergence.
 
@@ -362,7 +385,7 @@ Interpretation:
 
 - The runtime crate (`hxrt`) is still the largest fixed overhead source.
 - Profile-level runtime differences mostly come from emitted API style and boundary/abstraction usage, not from fundamentally different runtime payloads.
-- Closing the `metal` hot-loop gap is an explicit optimization objective, not an accidental drift.
+- Measure any `metal` hot-loop gap with the repaired protocol before selecting optimization work.
 - `metal + rust_no_hxrt` is tracked separately so runtime-free improvements are visible and regressions are caught.
 
 ## Performance targets policy
@@ -372,7 +395,7 @@ Directionally, this project targets production-grade competitiveness with pure R
 Current policy:
 
 1. `metal` is the primary performance profile.
-   - Stretch target for steady-state workloads (`hot_loop_inproc` runtime ratio): `<= 1.05x` vs pure Rust.
+   - Stretch target for the whole-process arithmetic batch (`hot_loop_inproc` runtime ratio): `<= 1.05x` vs pure Rust.
    - Long-term target: approach `1.00x` where semantics permit.
    - If current measurements are above this target, treat that as active optimization backlog (not a reason to relax the target).
    - `metal + rust_no_hxrt` should stay at or better than regular `metal` for the same workload.

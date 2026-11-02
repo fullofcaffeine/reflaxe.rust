@@ -199,11 +199,11 @@
       "id": "test:hxrt-performance",
       "label": "HXRT and no-hxrt performance protocol",
       "evidenceClass": "executable",
-      "description": "The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.",
+      "description": "The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.",
       "paths": [
         "scripts/ci/perf-hxrt-overhead.sh",
         "docs/perf-hxrt-overhead.md",
-        "test/perf/hot_loop_no_hxrt"
+        "test/perf/hot_loop_inproc/Main.hx"
       ],
       "commands": [
         "npm run test:perf:hxrt"

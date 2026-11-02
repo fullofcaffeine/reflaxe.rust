@@ -86,7 +86,7 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
 - Evidence:
   - `test:hxref-lifecycle` (executable): Rust Drop counters and weak observers prove alias-visible identity and deterministic cleanup for admitted acyclic HxRef payloads while preserving the explicit strong-cycle boundary.
   - `test:semantic-differential` (executable): Haxe and generated Rust are compared on curated semantic oracles; the generated confidence report separately classifies semantic, compile-inventory, and smoke-only proof.
-  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.
+  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.
 - Qualifications:
   - Strong HxRef cycles are retained; applications currently need explicit cycle breaking or a Rust-shaped graph model.
   - The current portable class path can pay Arc, lock, clone, allocation, and broad generic-bound costs that are not yet proved on class-heavy workloads.
@@ -116,7 +116,7 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
   - `test:metal-policy` (executable): Positive and negative compiler fixtures exercise fail-closed no-hxrt eligibility, emitted-runtime rejection, scoped borrow escape checks, overlap checks, typed native facades, and warning-clean Cargo builds.
   - `test:diagnostic-contract` (executable): The diagnostic registry and runtime fixture check keep borrow, no-hxrt, metadata, Cargo, dynamic, and reflection failures source-facing and versioned.
   - `contract:native-facades` (generated): Every shipped Rust helper island declares its Haxe owner, no-hxrt or hxrt-bridge contract, lowering rationale, dependencies, forbidden growth, evidence owner, and line budget.
-  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.
+  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.
 - Qualifications: none for this exact narrow claim.
 - Does not mean:
   - Portable Haxe compatibility can currently omit hxrt.
@@ -291,7 +291,7 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
 - Evidence:
   - `test:snapshots-and-clippy` (executable): Characterized Rust output, Cargo builds, rustfmt expectations, deny-warnings coverage, and curated Clippy checks detect output-shape regressions.
   - `test:metal-policy` (executable): Positive and negative compiler fixtures exercise fail-closed no-hxrt eligibility, emitted-runtime rejection, scoped borrow escape checks, overlap checks, typed native facades, and warning-clean Cargo builds.
-  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.
+  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.
   - `contract:native-facades` (generated): Every shipped Rust helper island declares its Haxe owner, no-hxrt or hxrt-bridge contract, lowering rationale, dependencies, forbidden growth, evidence owner, and line budget.
   - `contract:typed-rust-ir` (generated): A single policy generates the two exact author-controlled raw factories and inventories every production call site; compiler-owned paths, declarations, static storage, defaults, and recovery expressions remain structural.
 - Qualifications:
@@ -433,8 +433,8 @@ The registry names evidence authorities; it intentionally does not copy their ch
 ### test:hxrt-performance
 
 - Class: `executable`
-- Purpose: The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.
-- Paths: [`scripts/ci/perf-hxrt-overhead.sh`](../scripts/ci/perf-hxrt-overhead.sh), [`docs/perf-hxrt-overhead.md`](perf-hxrt-overhead.md), [`test/perf/hot_loop_no_hxrt`](../test/perf/hot_loop_no_hxrt)
+- Purpose: The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.
+- Paths: [`scripts/ci/perf-hxrt-overhead.sh`](../scripts/ci/perf-hxrt-overhead.sh), [`docs/perf-hxrt-overhead.md`](perf-hxrt-overhead.md), [`test/perf/hot_loop_inproc/Main.hx`](../test/perf/hot_loop_inproc/Main.hx)
 - Commands: `npm run test:perf:hxrt`
 
 ### test:full-harness

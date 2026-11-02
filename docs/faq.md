@@ -187,6 +187,8 @@ That includes the narrow typed reflection subset. For example, `Reflect.compare`
 The project treats runtime overhead as a measured budget. See
 [HXRT overhead benchmarks](perf-hxrt-overhead.md) for the current benchmark protocol and
 [Portable near-native guidance](portable-near-native-guidance.md) for the optimization posture.
+The historical hot-loop ratios cannot support near-native claims because optimization removed the handwritten workload.
+See the [current evidence limit](perf-hxrt-overhead.md#current-evidence-limit) before interpreting those results.
 When a runtime/tool-shaped consumer pressure appears, it should be reduced to one of the generic
 fixtures in the [Consumer runtime benchmark corpus](consumer-runtime-benchmark-corpus.md) before it
 becomes a compiler or runtime gate.

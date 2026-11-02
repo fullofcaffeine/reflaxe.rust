@@ -53,7 +53,7 @@ The default policy is to reuse the existing
 
 | Candidate shape | Default threshold family | Notes |
 | --- | --- | --- |
-| Tight typed computation, state transitions, DTO transforms | `hot_loop_inproc` | Primary steady-state portable/metal and pure-Rust parity signal. |
+| Tight typed computation, state transitions, DTO transforms | `hot_loop_inproc` | Whole-process arithmetic-batch comparison; historical hot-loop ratios are invalid and fresh reviewed measurements are pending. |
 | Byte/string codec loops | `bytes` | Use for buffer mutation/access, encode/decode, and zero-copy pressure. |
 | JSON parse/validate/stringify | `json` | Use for dynamic boundary and schema validation work; keep future work tied to the JSON contract. |
 | Haxe array/reference semantics | `array` | Use when Haxe array reference behavior is part of the measured surface. |
@@ -88,7 +88,7 @@ policy.
 | Async/runtime surfaces | `async_retry_pipeline` | `metal-first` for Rust async APIs; `portable-first` only when using portable runtime semantics. | Existing example family: `examples/async_retry_pipeline`; proposed perf fixture only after a stable timing harness exists. | Warning-only profile spread until timing noise is controlled. | Async task composition should be measured as a runtime surface, not inferred from sync microbenches. |
 | Async/runtime surfaces | `thread_message_bridge` | `portable-first` when using Haxe thread semantics. | Existing snapshot families include thread/event-loop coverage; proposed perf fixture only if queue overhead becomes active pressure. | Warning-only unless an in-process low-noise harness exists. | Thread crossing and message payload boundaries stay typed after unavoidable runtime message boundaries. |
 | Async/runtime surfaces | `scoped_lock_guard` | `metal-first` | Existing policy evidence: scoped RAII guard fixtures. | Output-shape and borrow-region gates first; runtime perf only if lock overhead becomes active pressure. | RAII-style guards use scoped callbacks or extern islands instead of fake storable lifetime tokens. |
-| No-runtime lower bound | `no_hxrt_typed_hot_loop` | `no-runtime lower-bound` | Existing shape: `test/perf/hot_loop_no_hxrt`. | Reuse `hot_loop_no_hxrt`. | The constrained metal path remains a lower-bound signal for generated Rust without `hxrt`. |
+| No-runtime lower bound | `no_hxrt_typed_hot_loop` | `no-runtime lower-bound` | Existing shape: `test/perf/hot_loop_inproc/Main.hx` with `rust_no_hxrt`. | Reuse `hot_loop_no_hxrt`. | The constrained metal path measures generated Rust without `hxrt`; historical hot-loop ratios are invalid and replacement measurements remain pending. |
 | No-runtime lower bound | `no_hxrt_codec_kernel` | `no-runtime lower-bound` | Proposed only after DTO/codec fixture exists. | Reuse `bytes` plus `rust_no_hxrt` compatibility checks. | A typed codec kernel can prove how close the backend gets when runtime semantics are intentionally absent. |
 
 ## How To Use This Corpus
