@@ -53,7 +53,7 @@ The repository verified the audit against the reviewed tree before creating foll
 | Async lifecycle | The typed/codegen-backed surface remains usable as a pinned `0.x` preview, but the operation graph, five `rust.async.*` types, four metadata aliases, and `rust_async` define now classify it as experimental and exclude it from stable-major admission. Task panic/Haxe-throw mapping, cancellation/join/drop, resource release, shutdown, bounded-worker ownership, nested runtimes, and process-global adapter isolation remain explicit non-promises. No broad executor/task redesign was added; the Tokio timeout path is Rust-1.96 all-features Clippy-clean. | `haxe_rust-p6hs.9` |
 | Structured Cargo metadata | The structured `@:rustCargo` form now has a closed stable v1 grammar: exact arity and literal fields, valid Cargo source combinations, deterministic split merges, exact source-facing diagnostics, canonical compatibility policy, and real Cargo-parser evidence. Raw TOML passthrough remains experimental. | `haxe_rust-p6hs.10` complete |
 | Rust floor and dependency resolution | Resolver 3 and generated `rust-version = "1.96.0"` now share one structured policy with committed application locks and locked CI/release builds. Two empty-Cargo-home passes protect deterministic locks and normalized metadata for minimal, portable, systems/TLS, async-feature, and metal crates; exact-minimum and current-stable CI check the reviewed baseline and archive it, while a dependency mutation proves an unsupported Rust requirement fails. | `haxe_rust-p6hs.11` complete |
-| CI supply-chain inputs | Material action/tool identities are not all commit/digest pinned. | `haxe_rust-p6hs.12` |
+| CI supply-chain inputs | One [reviewed policy](ci-supply-chain-security.md) pins action commits and downloaded-tool hashes. The scanner uses retained, verified script and rule bytes. Mutation tests reject unapproved inputs. Hosted Linux CI remains the authority for execution of pinned Gitleaks 8.21.2. | `haxe_rust-p6hs.12` complete |
 | Vendored framework governance and licenses | The shipped vendor tree exists, but its patch/provenance prose is stale and still carries Elixir-origin/workaround-era rationale. Exact upstream-base drift, notices/SBOM, and professional legal questions need explicit closure. | `haxe_rust-p6hs.13` |
 
 ### Confirmed qualifications, not mandatory feature work
@@ -129,8 +129,8 @@ The active Beads graph is:
    closed-world reflection and CallStack qualification (implemented); `.6` through `.8` — HxRef,
    native-lock, and thread/EventLoop lifecycle contracts (implemented); `.9` and `.10` — next:
    explicitly scope async and close the selected structured-metadata surface.
-4. `haxe_rust-p6hs.11` — fresh MSRV resolution and lock policy (implemented); `.12` and `.13` — CI
-   input identity and vendor/license governance.
+4. `haxe_rust-p6hs.11` — fresh MSRV resolution and lock policy (implemented); `.12` — CI input
+   identity (implemented); `.13` — vendor/license governance (in progress).
 5. `haxe_rust-p6hs.14` — exact frozen-RC evidence plus independent major-1 GO/NO-GO.
 
 The graph is intentionally smaller than the audit's optional improvement list. Optional performance,
