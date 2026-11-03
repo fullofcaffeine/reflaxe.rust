@@ -145,6 +145,10 @@ function assertExactRepairTagResolution() {
 
 async function main() {
   const ci = fs.readFileSync(ciPath, 'utf8')
+  const events = YAML.parse(ci).on
+  assert.deepStrictEqual(events.push, { branches: ['main'] }, 'feature pushes must not duplicate pull-request validation')
+  assert.deepStrictEqual(events.pull_request, {}, 'every pull request, including a stacked one, must be validated')
+  assert.deepStrictEqual(events.workflow_dispatch, {}, 'branches without a pull request must retain manual validation')
   const packageSmoke = fs.readFileSync(packageSmokePath, 'utf8')
   assert(
     !packageSmoke.includes('HAXE_LIBRARY_PATH='),
