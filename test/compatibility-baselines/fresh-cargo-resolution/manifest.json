@@ -19,41 +19,41 @@
       "id": "minimal",
       "contract": "minimal generated crate",
       "fixture": "test/snapshot/hello_trace/intended",
-      "resolutionInputSha256": "cf699c7be4f7a41ff1f87343e6bd56979c44b3f06ad3ebfc482807a55ed993aa",
-      "lockSha256": "6652860758eca489dd2a34d0e7d338988e416baf71a8cef31541510713ff2dd1",
-      "metadataSha256": "2f83cf5d4a0de9d8c5a3b1d5b429f1b97217bee268546d8459cc54648fcb61ac"
+      "resolutionInputSha256": "d6a63f1723876f6c515bfb5487e6e7909cac1407762ee5955056f680b3e6e41e",
+      "lockSha256": "b3402024ab69489dd2c498bc155c409cbfe2844c31d374c0c092eaad1cd08c00",
+      "metadataSha256": "db72c653df46429755acb7a16b39b21e206af0c843f434030ceff88fa3e2897e"
     },
     {
       "id": "portable",
       "contract": "portable generated crate",
       "fixture": "test/snapshot/v1_smoke/intended",
-      "resolutionInputSha256": "cf699c7be4f7a41ff1f87343e6bd56979c44b3f06ad3ebfc482807a55ed993aa",
-      "lockSha256": "6652860758eca489dd2a34d0e7d338988e416baf71a8cef31541510713ff2dd1",
-      "metadataSha256": "ac0c23140852777c79d9fb55c1d9a0764fe3da7c5b8f3804719565f2cd770bbe"
+      "resolutionInputSha256": "d6a63f1723876f6c515bfb5487e6e7909cac1407762ee5955056f680b3e6e41e",
+      "lockSha256": "b3402024ab69489dd2c498bc155c409cbfe2844c31d374c0c092eaad1cd08c00",
+      "metadataSha256": "95327013cb698c9725e0f66414ce0185390f43f68e9cb04e1c41acbd4b5345e4"
     },
     {
       "id": "systems",
       "contract": "systems and TLS generated crate",
       "fixture": "test/snapshot/sys_ssl_sni/intended",
-      "resolutionInputSha256": "dae02d0c79be7d23edf288794cb86cccb097eafe2728f636435fe99ef14248ec",
-      "lockSha256": "1472fc1d2a4db3dd0b931e3bbd099d2931e4a3c3baf15cb4bfb85522f4e6f434",
-      "metadataSha256": "84603e6d3439497c07828cdf56e4b79ff84ef04f6e2f5ae2f8b4c8c749d54808"
+      "resolutionInputSha256": "f0d6dd3af6e5d0961feeb7219862f1159cc9a01f4fb05feef0dc576243b7fbef",
+      "lockSha256": "21ef68f88faead33f92031639f9c0c5a4b332e9438df4afd11581f378577395c",
+      "metadataSha256": "20dec659c630807f026a656057a8b6981621f9ee8b6d92576370dcd63232e276"
     },
     {
       "id": "async-feature",
       "contract": "experimental async Tokio generated crate",
       "fixture": "test/snapshot/rust_async_tasks/intended_tokio",
-      "resolutionInputSha256": "f2c85e34acb592a68bafdbba182035bb434328adaaa116a9bd86d9e1d7754fb8",
-      "lockSha256": "78a39e9a488fc62f39b1874d766a4508abf977b3b34fbb78a90a382de166dcfd",
-      "metadataSha256": "749a06163b28766b136c6347def7e059dcda43b0a23647d81d199de57dafd99c"
+      "resolutionInputSha256": "b4f007cb36bc1055e23e0d23649f0baf21fa66b4abc8d83c5ee4d96650fa1e17",
+      "lockSha256": "2edc5eb2261b19cc49be6922e8e9bf519229452370514ad6140511197451f3ec",
+      "metadataSha256": "8552cf2c997d74144c3cdaa63792a1b8ea82197abbf746a8215c3c5fba9a45b8"
     },
     {
       "id": "metal",
       "contract": "metal generated crate",
       "fixture": "test/snapshot/metal_v1_smoke/intended_metal",
-      "resolutionInputSha256": "cf699c7be4f7a41ff1f87343e6bd56979c44b3f06ad3ebfc482807a55ed993aa",
-      "lockSha256": "6652860758eca489dd2a34d0e7d338988e416baf71a8cef31541510713ff2dd1",
-      "metadataSha256": "f2557ce439358712ec6b188b184c0f7ce1dc1f1218ef8c39271a0cd0707f1069"
+      "resolutionInputSha256": "d6a63f1723876f6c515bfb5487e6e7909cac1407762ee5955056f680b3e6e41e",
+      "lockSha256": "b3402024ab69489dd2c498bc155c409cbfe2844c31d374c0c092eaad1cd08c00",
+      "metadataSha256": "3e761d3ae09aa128f84134e8f2daa041353bc6afd4277dc83a9d8a2d6354e00f"
     }
   ]
 }
