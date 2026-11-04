@@ -465,7 +465,7 @@ impl StringTools {
             index,
         );
         if c >= 55296 && c <= 56319 {
-            c = c - 55232 << 10
+            c = (c - 55232) << 10
                 | crate::string_tools::StringTools::fast_code_at(
                     hxrt::string::HxString::from(s.clone()),
                     index + 1,

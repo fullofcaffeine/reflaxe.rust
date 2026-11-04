@@ -103,14 +103,14 @@ impl Sha256 {
             let __hx_arr = m.clone();
             let __hx_idx = index as usize;
             let __current = __hx_arr.get_unchecked(__hx_idx);
-            let __rhs = 128 << 24 - l % 32;
+            let __rhs = 128 << (24 - l % 32);
             let __tmp = __current | __rhs;
             __hx_arr.set(__hx_idx, __tmp);
             __tmp
         };
         {
             let __tmp = l;
-            m.set_haxe(((l + 64 >> 9 << 4) + 15) as usize, __tmp, move || 0);
+            m.set_haxe((((l + 64) >> 9 << 4) + 15) as usize, __tmp, move || 0);
             __tmp
         };
         let mut i: i32 = 0;
@@ -350,7 +350,7 @@ impl Sha256 {
     fn str2blks(s: hxrt::string::HxString) -> hxrt::array::Array<i32> {
         let s_2: crate::HxRef<hxrt::bytes::Bytes> =
             crate::HxRef::new(hxrt::bytes::Bytes::of_string(s.as_str()));
-        let nblk: i32 = (s_2.borrow().length() + 8 >> 6) + 1;
+        let nblk: i32 = ((s_2.borrow().length() + 8) >> 6) + 1;
         let blks: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
         {
             let mut _g: i32 = 0;
@@ -380,7 +380,7 @@ impl Sha256 {
                     let __hx_arr = blks.clone();
                     let __hx_idx = p as usize;
                     let __current = __hx_arr.get_unchecked(__hx_idx);
-                    let __rhs = s_2.borrow().get(i_2) << 24 - ((i_2 & 3) << 3);
+                    let __rhs = s_2.borrow().get(i_2) << (24 - ((i_2 & 3) << 3));
                     let __tmp = __current | __rhs;
                     __hx_arr.set(__hx_idx, __tmp);
                     __tmp
@@ -393,7 +393,7 @@ impl Sha256 {
             let __hx_arr = blks.clone();
             let __hx_idx = p_2 as usize;
             let __current = __hx_arr.get_unchecked(__hx_idx);
-            let __rhs = 128 << 24 - ((i_3 & 3) << 3);
+            let __rhs = 128 << (24 - ((i_3 & 3) << 3));
             let __tmp = __current | __rhs;
             __hx_arr.set(__hx_idx, __tmp);
             __tmp

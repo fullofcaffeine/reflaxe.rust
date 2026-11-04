@@ -463,7 +463,7 @@ impl StringTools {
     fn utf16_code_point_at(s: String, index: i32) -> i32 {
         let mut c: i32 = crate::string_tools::StringTools::fast_code_at(s.clone(), index);
         if c >= 55296 && c <= 56319 {
-            c = c - 55232 << 10
+            c = (c - 55232) << 10
                 | crate::string_tools::StringTools::fast_code_at(s.clone(), index + 1) & 1023;
         }
         c

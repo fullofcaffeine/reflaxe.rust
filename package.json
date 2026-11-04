@@ -40,6 +40,7 @@
     "test:rust-raw-authority": "node test/scripts/rust-raw-authority.test.js && bash test/run-snapshots.sh --case hello_trace --no-diff",
     "test:rust-structural-path-ir": "node test/scripts/rust-structural-path-ir.test.js && bash test/run-snapshots.sh --case hello_trace --no-diff",
     "test:rust-structural-type-declarations": "node test/scripts/rust-structural-type-declarations.test.js && bash test/run-snapshots.sh --case hello_trace --no-diff",
+    "test:rust-binary-precedence": "node test/scripts/rust-binary-precedence.test.js",
     "test:rust-structural-expression-paths": "node test/scripts/rust-structural-expression-paths.test.js && bash test/run-snapshots.sh --case hello_trace --no-diff",
     "test:rust-structural-pass-analysis": "node test/scripts/rust-structural-pass-analysis.test.js && bash test/run-snapshots.sh --case hello_trace --no-diff",
     "test:rust-structural-member-closures": "node test/scripts/rust-structural-member-closures.test.js && bash test/run-snapshots.sh --case hello_trace --no-diff",

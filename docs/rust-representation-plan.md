@@ -185,6 +185,13 @@ Adding another saved decision or temporary compiler marker requires a concrete c
 - prove the generated Rust shape and runtime behavior with a focused test; and
 - leave the printer responsible only for formatting the already chosen Rust structure.
 
+The printer makes arithmetic grouping explicit inside bitwise expressions. For example,
+an addition used by a mask prints as `(a + b) & mask`. This preserves the AST's
+evaluation order, avoids Clippy precedence warnings, and keeps the expression's
+source mapping attached to the grouped output. It does not change ownership or
+runtime representation. `npm run test:rust-binary-precedence` checks the printed
+form, repeatability, native lint results, and arithmetic results.
+
 Checks that can reject invalid typed Haxe without looking at Rust structure run before the builder.
 For example, returning a scoped `rust.Ref<T>` or `rust.Slice<T>` is reported at that Haxe return or
 alias before any later Dynamic conversion is considered. This keeps the useful source error from

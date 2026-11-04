@@ -590,7 +590,7 @@ impl Int64Impl {
                         let high_7: i32 = ({
                             let __b = divisor.borrow();
                             __b.low.clone()
-                        }) << b_3 - 32;
+                        }) << (b_3 - 32);
                         let x_10: crate::HxRef<crate::haxe_int64_int64::Int64> =
                             crate::haxe_int64_int64::Int64::new(high_7, 0);
                         let this1_10: crate::HxRef<crate::haxe_int64_int64::Int64> = x_10.clone();
@@ -640,7 +640,7 @@ impl Int64Impl {
                         let high_10: i32 = ({
                             let __b = mask.borrow();
                             __b.low.clone()
-                        }) << b_4 - 32;
+                        }) << (b_4 - 32);
                         let x_13: crate::HxRef<crate::haxe_int64_int64::Int64> =
                             crate::haxe_int64_int64::Int64::new(high_10, 0);
                         let this1_13: crate::HxRef<crate::haxe_int64_int64::Int64> = x_13.clone();
@@ -783,7 +783,7 @@ impl Int64Impl {
                         let low_12: i32 = ({
                             let __b = mask.borrow();
                             __b.high.clone()
-                        }) << 32 - b_10
+                        }) << (32 - b_10)
                             | (({
                                 let __b = mask.borrow();
                                 __b.low.clone()
@@ -835,7 +835,7 @@ impl Int64Impl {
                         let low_15: i32 = ({
                             let __b = divisor.borrow();
                             __b.high.clone()
-                        }) << 32 - b_11
+                        }) << (32 - b_11)
                             | (({
                                 let __b = divisor.borrow();
                                 __b.low.clone()
@@ -2454,7 +2454,7 @@ impl Int64Impl {
                 let high_3: i32 = ({
                     let __b = a.borrow();
                     __b.low.clone()
-                }) << b - 32;
+                }) << (b - 32);
                 let x_3: crate::HxRef<crate::haxe_int64_int64::Int64> =
                     crate::haxe_int64_int64::Int64::new(high_3, 0);
                 let this1_3: crate::HxRef<crate::haxe_int64_int64::Int64> = x_3;
@@ -2494,7 +2494,7 @@ impl Int64Impl {
                 let low_2: i32 = ({
                     let __b = a.borrow();
                     __b.high.clone()
-                }) << 32 - b
+                }) << (32 - b)
                     | (({
                         let __b = a.borrow();
                         __b.low.clone()
@@ -2512,7 +2512,7 @@ impl Int64Impl {
                 let low_3: i32 = ({
                     let __b = a.borrow();
                     __b.high.clone()
-                }) >> b - 32;
+                }) >> (b - 32);
                 let x_3: crate::HxRef<crate::haxe_int64_int64::Int64> =
                     crate::haxe_int64_int64::Int64::new(high_3, low_3);
                 let this1_3: crate::HxRef<crate::haxe_int64_int64::Int64> = x_3;
@@ -2553,7 +2553,7 @@ impl Int64Impl {
                 let low_2: i32 = ({
                     let __b = a.borrow();
                     __b.high.clone()
-                }) << 32 - b
+                }) << (32 - b)
                     | (({
                         let __b = a.borrow();
                         __b.low.clone()

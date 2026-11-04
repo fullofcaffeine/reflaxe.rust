@@ -412,6 +412,7 @@ run_snapshots_group() {
   run_stage "typed raw-Rust authority contract" npm run test:rust-raw-authority
   run_stage "structural Rust path IR contract" npm run test:rust-structural-path-ir
   run_stage "structural Rust type declaration contract" npm run test:rust-structural-type-declarations
+  run_stage "Rust binary precedence contract" npm run test:rust-binary-precedence
   run_stage "structural Rust expression path contract" npm run test:rust-structural-expression-paths
   run_stage "structural Rust pass analysis contract" npm run test:rust-structural-pass-analysis
   run_stage "structural Rust member and closure contract" npm run test:rust-structural-member-closures
