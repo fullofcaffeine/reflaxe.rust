@@ -104,7 +104,7 @@ impl BaseCode {
                     let __next = pout + 1;
                     std::mem::replace(&mut pout, __next)
                 },
-                base.borrow().get(buf << nbits - curbits & mask),
+                base.borrow().get(buf << (nbits - curbits) & mask),
             );
         }
         out

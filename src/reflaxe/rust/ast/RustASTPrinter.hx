@@ -43,6 +43,21 @@ class RustASTPrinter {
 		}
 	}
 
+	/**
+		Why: arithmetic mixed with bitwise operations is easy to misread and triggers
+		Clippy's precedence lint even when Rust parses the intended AST correctly.
+		What: require explicit grouping of arithmetic operands of bitwise operators.
+		How: raise the operand's printing context, leaving the recursive printer to
+		add parentheses and retain its normal source-origin recording. Inspect through
+		origin wrappers without removing them from the expression being printed.
+	**/
+	static function binaryOperandContext(op:String, operand:RustAST.RustExpr, defaultPrec:Int):Int {
+		return switch [op, RustOriginTools.withoutExpressionOrigin(operand)] {
+			case ["&" | "|" | "^" | "<<" | ">>", EBinary("+" | "-" | "*" | "/" | "%", _, _)]: PREC_MUL + 1;
+			case _: defaultPrec;
+		}
+	}
+
 	public static function printFile(file:RustAST.RustFile):String {
 		var out = printItemSequence(file.items);
 		return out.length > 0 ? (out + "\n") : "";
@@ -917,7 +932,7 @@ class RustASTPrinter {
 				}
 			case EBinary(op, left, right): {
 					var prec = binaryPrec(op);
-					var leftStr = printExprPrec(left, indent, prec);
+					var leftStr = printExprPrec(left, indent, binaryOperandContext(op, left, prec));
 					if (isComparisonLikeOp(op) && isComparisonLikeExpr(left))
 						leftStr = "(" + leftStr + ")";
 					// Rust parsing gotcha: `x as i32 < 0` parses as `x as i32<0>` (generic arguments).
@@ -929,7 +944,7 @@ class RustASTPrinter {
 						leftStr = "(" + leftStr + ")";
 						}
 					// Preserve grouping: for left-associative ops, parenthesize RHS when it has the same precedence.
-					var rightStr = printExprPrec(right, indent, prec + 1);
+					var rightStr = printExprPrec(right, indent, binaryOperandContext(op, right, prec + 1));
 					if (isComparisonLikeOp(op) && isComparisonLikeExpr(right))
 						rightStr = "(" + rightStr + ")";
 					if ((op == "<" || op == ">" || op == "<=" || op == ">=") && switch (RustOriginTools.withoutExpressionOrigin(right)) {

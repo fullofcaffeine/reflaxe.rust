@@ -13,6 +13,8 @@ import reflaxe.rust.ast.RustAST.RustAttribute;
 import reflaxe.rust.ast.RustAST.RustAttributedItem;
 import reflaxe.rust.ast.RustAST.RustComment;
 import reflaxe.rust.ast.RustAST.RustFile;
+import reflaxe.rust.ast.RustAST.RustExpr;
+import reflaxe.rust.ast.RustAST.RustStmt;
 import reflaxe.rust.ast.RustAST.RustGeneratedOriginReason;
 import reflaxe.rust.ast.RustAST.RustMember;
 import reflaxe.rust.ast.RustAST.RustOrigin;
@@ -204,6 +206,8 @@ class RustSourceMapContract {
 			ret: reflaxe.rust.ast.RustAST.RustType.RI32,
 			body: {
 				stmts: [
+					RLet("grouped", false, null,
+						EBinary("&", RustOriginTools.sourceExpression(EBinary("+", ELitInt(3), ELitInt(4)), expressionPos), ELitInt(7))),
 					RustOriginTools.sourceStatement(reflaxe.rust.ast.RustAST.RustStmt.RLet("borrow_alias", false, null,
 						RustOriginTools.sourceExpression(reflaxe.rust.ast.RustAST.RustExpr.ECall(RustOriginTools.sourceExpression(
 							reflaxe.rust.ast.RustAST.RustExpr.EField(RustOriginTools.sourceExpression(local("owner"), itemPos),
@@ -312,6 +316,11 @@ class RustSourceMapContract {
 		expect(encodedFirst.indexOf(normalizedRoot) == -1, "source map leaked the absolute project root");
 
 		var decoded = RustSourceMap.decode(encodedFirst);
+		var groupedStart = plain.indexOf("(3 + 4)");
+		expect(groupedStart >= 0, "origin-wrapped arithmetic must retain explicit bitwise grouping");
+		expectSourceOrigin(RustSourceMap.lookup(decoded,
+			RustcGeneratedSpan.at("src/contract.rs", groupedStart, groupedStart + "(3 + 4)".length), plain), expressionPos,
+			"readability parentheses discarded the arithmetic expression's exact source origin");
 		var stagedStart = plain.indexOf("let staged");
 		var stagedHit = RustSourceMap.lookup(decoded,
 			RustcGeneratedSpan.at("src/contract.rs", stagedStart, stagedStart + "let staged".length), plain);

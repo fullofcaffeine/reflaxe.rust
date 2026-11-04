@@ -399,7 +399,7 @@ impl Int64Helper {
                                     x_3.clone();
                                 this1_3
                             } else {
-                                let high_3: i32 = a_low << b_2 - 32;
+                                let high_3: i32 = a_low << (b_2 - 32);
                                 let x_4: crate::HxRef<crate::haxe_int64_int64::Int64> =
                                     crate::haxe_int64_int64::Int64::new(high_3, 0);
                                 let this1_4: crate::HxRef<crate::haxe_int64_int64::Int64> =
