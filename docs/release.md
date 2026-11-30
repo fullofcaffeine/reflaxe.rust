@@ -38,11 +38,15 @@ The release job is the final job in `.github/workflows/ci.yml` and runs only for
 It depends on the required security, Rust, Windows, harness, performance, and stdlib jobs from the
 same workflow run, checks out `${{ github.sha }}`, and alone receives `contents: write`.
 
-The dependency audit fails on every finding except a short-lived list of exact advisory URLs under
-the installed but unused `@semantic-release/npm` plugin. The project does not configure npm package
-publication. The exception also requires the exact unused dependency paths, rejects critical or new
-findings, and expires on 2026-09-30 so an available upstream npm fix replaces it instead of silently
-turning into permanent policy.
+The dependency audit (`scripts/ci/npm-audit-policy.js`) fails on every `npm audit` finding; there is
+no exception list. The project publishes a Haxelib package and never configures npm package
+publication, but `semantic-release` hard-depends on `@semantic-release/npm`, which installs a full copy
+of npm with its own bundled dependencies. Those bundled files used to account for every audit finding.
+`package.json` therefore replaces that plugin with the in-repo placeholder
+`tools/semantic-release-npm-disabled` (a root `devDependencies` entry plus an `overrides` reference), so
+neither the plugin nor its bundled npm is installed. Loading the placeholder throws, so adding
+`@semantic-release/npm` to `release.config.js` fails the release instead of running an unreviewed
+plugin. This replaced the earlier dated exception, which expired on 2026-09-30.
 
 Normal publication has no `workflow_dispatch` entry point. Repair uses the `release-repair`
 `repository_dispatch` event in `.github/workflows/release-repair.yml`. GitHub loads that event's
