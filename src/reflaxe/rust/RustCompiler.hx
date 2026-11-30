@@ -336,6 +336,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// This stores the Rust argument idents (already snake_cased/uniqued).
 	var currentMutatedArgs:Null<Array<String>> = null;
 	var currentLocalReadCounts:Null<Map<Int, Int>> = null;
+
+	/** Locals that are the direct target of a plain assignment somewhere in the current function. **/
+	var currentAssignedLocals:Null<Map<Int, Bool>> = null;
 	var currentLocalRemainingReads:Null<Map<Int, Int>> = null;
 	// `TThis` has no `TVar.id`, so its ownership-aware last-use accounting is tracked separately
 	// from named locals. This is used only for transparent cast wrappers that would otherwise hide
@@ -10525,9 +10528,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var mutable = !cellBackedLocal && currentMutatedLocals != null && currentMutatedLocals.exists(v.id);
 					var readCount = currentLocalReadCounts != null
 						&& currentLocalReadCounts.exists(v.id) ? currentLocalReadCounts.get(v.id) : 0;
-					if (readCount == 0 && !mutable) {
+					if (readCount == 0 && !mutable && init == null && !cellBackedLocal && currentAssignedLocals != null
+						&& currentAssignedLocals.exists(v.id) && currentLocalNames != null && currentLocalUsed != null) {
+						// Never read, but assigned later: the assignments still name this local, so `let _`
+						// would leave them pointing at nothing. An underscore-prefixed name avoids the
+						// unused-variable warning, and declaration folding merges the first assignment.
+						var unusedName = RustNaming.stableUnique("_" + name, currentLocalUsed);
+						currentLocalNames.set(v.id, unusedName);
+						RLet(unusedName, false, localStorageTy, null);
+					} else if (readCount == 0 && !mutable && !cellBackedLocal) {
 						// Keep initializer side effects but avoid `unused_variables` warnings for
-						// compiler-introduced temporaries that are never read. Unit values need an
+						// compiler-introduced temporaries that are never read. A cell-backed local keeps its
+						// name: closures that write it clone that binding. Unit values need an
 						// explicit `()` annotation because Clippy rejects inferred `let _ = unit;`.
 						var underscoreTy:Null<RustType> = initExpr == null || localStorageTy == RUnit ? localStorageTy : null;
 						RLet("_", false, underscoreTy, initExpr);
@@ -10773,6 +10785,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function withFunctionContext<T>(bodyExpr:TypedExpr, argNames:Array<String>, expectedReturn:Null<Type>, fn:() -> T, isAsync:Bool = false):T {
 		var prevMutated = currentMutatedLocals;
 		var prevReadCounts = currentLocalReadCounts;
+		var prevAssigned = currentAssignedLocals;
 		var prevRemainingReads = currentLocalRemainingReads;
 		var prevThisReadCount = currentThisReadCount;
 		var prevThisRemainingReads = currentThisRemainingReads;
@@ -10790,6 +10803,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		currentMutatedLocals = collectMutatedLocals(bodyExpr);
 		currentLocalReadCounts = collectLocalReadCounts(bodyExpr);
+		currentAssignedLocals = collectAssignedLocals(bodyExpr);
 		currentLocalRemainingReads = copyIntMap(currentLocalReadCounts);
 		currentThisReadCount = collectThisReadCount(bodyExpr);
 		currentThisRemainingReads = currentThisReadCount;
@@ -10861,6 +10875,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		currentMutatedLocals = prevMutated;
 		currentLocalReadCounts = prevReadCounts;
+		currentAssignedLocals = prevAssigned;
 		currentLocalRemainingReads = prevRemainingReads;
 		currentThisReadCount = prevThisReadCount;
 		currentThisRemainingReads = prevThisRemainingReads;
@@ -11725,6 +11740,33 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var out:Array<TVar> = [for (v in capturedById) v];
 		out.sort((a, b) -> a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
 		return out;
+	}
+
+	/**
+		Collects the locals that a plain assignment (`x = value`) targets anywhere in `root`.
+
+		Why / What / How
+		- A local that is never read is declared as `let _` to keep its initializer's side effects without
+		  an unused-variable warning. A local declared without a value and assigned later (for example the
+		  per-element locals Haxe makes from a small array, each declared empty and then assigned) still has
+		  those assignments, so it needs a real name; the TVar lowering consults this set to choose.
+	**/
+	function collectAssignedLocals(root:TypedExpr):Map<Int, Bool> {
+		var assigned:Map<Int, Bool> = [];
+		function scan(e:TypedExpr):Void {
+			switch (e.expr) {
+				case TBinop(OpAssign, lhs, _):
+					switch (unwrapMetaParen(lhs).expr) {
+						case TLocal(v):
+							assigned.set(v.id, true);
+						case _:
+					}
+				case _:
+			}
+			TypedExprTools.iter(e, scan);
+		}
+		scan(root);
+		return assigned;
 	}
 
 	function collectLocalReadCounts(root:TypedExpr):Map<Int, Int> {
