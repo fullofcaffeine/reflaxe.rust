@@ -13,6 +13,9 @@ regexTarget = "match"
 paths = [
   # These fixtures intentionally embed disposable private keys to test local TLS loading and SNI.
   '''^test/snapshot/sys_ssl_sni/(?:Main\.hx|intended/src/main\.rs)$''',
+  # PEM parser tests use deliberately non-cryptographic public keys (RSA n=1, e=3) as container
+  # test vectors; they are not credentials and public keys are not secret.
+  '''^runtime/hxrt/tests/ssl_pem\.rs$''',
 ]
 regexes = [
   # Beads performance evidence records a SHA-256 digest after this exact non-secret label.
