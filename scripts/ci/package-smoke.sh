@@ -156,6 +156,11 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
 [lib]
 path = "src/lib.rs"
 
