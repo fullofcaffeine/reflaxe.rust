@@ -22,7 +22,7 @@ const columns = ["id", "case", "profile", "kind", "binary_bytes", "stripped_byte
   "runtime_mad_ms", "runtime_iterations"];
 const metrics = [columns.join("\t")];
 for (const family of ["hello", "array", "hot_loop", "hot_loop_inproc", "hot_loop_no_hxrt",
-  "bytes", "json", "json_schema_validate", "int64", "chat"]) {
+  "bytes", "json", "json_schema_validate", "int64", "particles", "chat"]) {
   const profiles = family === "hot_loop_no_hxrt" ? ["metal", "pure"]
     : family === "chat" ? ["portable", "metal"] : ["portable", "metal", "pure"];
   for (const profile of profiles) {
@@ -31,6 +31,14 @@ for (const family of ["hello", "array", "hot_loop", "hot_loop_inproc", "hot_loop
       100000, 90000, "inproc", 10, 10, 10, 0, 80].join("\t"));
   }
 }
+// The particles family also has an ordinary-class Haxe lane per profile and a second handwritten
+// reference, the Rc<RefCell> object model.
+for (const profile of ["portable", "metal"]) {
+  metrics.push([`particles_class_haxe_${profile}`, "particles", profile, "haxe",
+    100000, 90000, "inproc", 10, 10, 10, 0, 80].join("\t"));
+}
+metrics.push(["particles_pure_rust_rc", "particles", "pure_rc", "pure_rust",
+  100000, 90000, "inproc", 10, 10, 10, 0, 80].join("\t"));
 fs.writeFileSync(path.join(temporary, "metrics.tsv"), `${metrics.join("\n")}\n`);
 const historical = JSON.parse(fs.readFileSync(path.join(root, "scripts/ci/perf/hxrt-baseline.json"), "utf8"));
 delete historical.protocol;
