@@ -2262,6 +2262,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	override public function onCompileStart() {
+		// Typing has finished, so the classpath and working directory are final for this request.
+		RustSourcePosition.freezePathEnvironment();
 		// Extra files live on the compiler instance across warm requests. Remove the exact support
 		// paths registered by the previous request before any validation can stop this one.
 		for (path in supportCrateExtraFilePaths)

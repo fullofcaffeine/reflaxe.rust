@@ -65,6 +65,11 @@ class RustSourcePosition {
 		  both with the values the caches were filled under and clears every path-fact cache when either
 		  changed (for example a macro adding a classpath between after-typing rounds). The source tree
 		  itself is assumed not to change during one compilation.
+		- The compiler's own macros add classpaths only at startup, and user macros run while Haxe is typing,
+		  so the compiler calls `freezePathEnvironment()` when generation starts. The comparison then runs
+		  once instead of on every lookup (it was the largest single cost in a large program's generation
+		  profile). If a late build macro still added a classpath, only the report spelling of that file's
+		  path could change. `reset()` lifts the freeze, so standalone analyzers keep the per-call check.
 
 		How
 		- `MISSING` records a negative answer; real paths are never empty.
@@ -93,6 +98,9 @@ class RustSourcePosition {
 	/** Increments whenever the path-fact caches are cleared, so dependent caches elsewhere can follow. */
 	static var pathEnvironmentGeneration = 0;
 
+	/** Set by `freezePathEnvironment()` after typing; `syncPathEnvironment()` then trusts the cache. */
+	static var pathEnvironmentFrozen = false;
+
 	/** Cache marker for "no such regular file/directory"; real paths are never empty. */
 	static inline final MISSING = "";
 
@@ -104,6 +112,17 @@ class RustSourcePosition {
 		clearPathFacts();
 		cachedCwd = null;
 		cachedClassPath = [];
+		pathEnvironmentFrozen = false;
+	}
+
+	/**
+		Records the final working directory and classpath, then skips the per-lookup comparison until
+		`reset()`. Call it only after typing has finished, when the classpath is expected to be final.
+	**/
+	public static function freezePathEnvironment():Void {
+		pathEnvironmentFrozen = false;
+		syncPathEnvironment();
+		pathEnvironmentFrozen = true;
 	}
 
 	/**
@@ -127,6 +146,8 @@ class RustSourcePosition {
 
 	/** Clears the path-fact caches if the working directory or classpath changed since they were filled. */
 	static function syncPathEnvironment():Void {
+		if (pathEnvironmentFrozen)
+			return;
 		var cwd = Sys.getCwd();
 		#if macro
 		var classPath = Context.getClassPath();

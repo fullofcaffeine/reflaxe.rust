@@ -27266,6 +27266,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:freezePathEnvironment",
+          "kind": "function",
+          "name": "freezePathEnvironment",
+          "signature": "public static function freezePathEnvironment () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:pathFactsGeneration",
           "kind": "function",
           "name": "pathFactsGeneration",
