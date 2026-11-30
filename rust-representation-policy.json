@@ -28,7 +28,8 @@
         { "name": "SourceIterator", "id": "iterator", "meaning": "the Haxe method-shaped iterator protocol" },
         { "name": "SourcePortableFacade", "id": "portable_facade", "meaning": "a portable facade with an admitted native Rust representation" },
         { "name": "SourceCoreHandle", "id": "core_handle", "meaning": "a compiler-known Class or Enum numeric handle" },
-        { "name": "SourceBytesReference", "id": "bytes_reference", "meaning": "a shared haxe.io.Bytes reference" }
+        { "name": "SourceBytesReference", "id": "bytes_reference", "meaning": "a shared haxe.io.Bytes reference" },
+        { "name": "SourceValueStruct", "id": "value_struct", "meaning": "an immutable @:rustStruct final class value with no observable identity" }
       ]
     },
     {
@@ -162,7 +163,8 @@
         { "name": "ReasonHaxeIteratorContract", "id": "haxe_iterator_contract", "meaning": "the Haxe iterator protocol uses the runtime iterator adapter" },
         { "name": "ReasonAdmittedPortableFacade", "id": "admitted_portable_facade", "meaning": "a per-surface contract admits the native representation" },
         { "name": "ReasonHaxeCoreHandle", "id": "haxe_core_handle", "meaning": "Class and Enum values use compiler-known numeric handles" },
-        { "name": "ReasonHaxeBytesIdentity", "id": "haxe_bytes_identity", "meaning": "haxe.io.Bytes preserves shared identity and mutation" }
+        { "name": "ReasonHaxeBytesIdentity", "id": "haxe_bytes_identity", "meaning": "haxe.io.Bytes preserves shared identity and mutation" },
+        { "name": "ReasonHaxeValueStruct", "id": "haxe_value_struct", "meaning": "an immutable @:rustStruct class maps to a plain Rust Copy struct" }
       ]
     },
     {

@@ -46,18 +46,18 @@ src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:382
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:389
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:497
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:110
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:260
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:495
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:503
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:657
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:669
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:692
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:283
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:520
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:528
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:682
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:694
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:702
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:704
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:708
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:712
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:731
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:717
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:719
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:727
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:729
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:733
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:737
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:756
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:153
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:164
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:301
@@ -65,7 +65,7 @@ src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:327
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:332
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:336
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:338
-src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:746
+src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:750
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:118
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:149
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153
@@ -90,7 +90,7 @@ std/rust/_std/sys/Http.hx:370
 std/rust/_std/sys/Http.hx:373
 test/negative/dynamic_field_assignop/Main.hx:3
 test/negative/dynamic_field_unop/Main.hx:3
-test/compiler/RustRepresentationPlanContract.hx:129
+test/compiler/RustRepresentationPlanContract.hx:141
 test/compiler/RustRepresentationTypeContractMacro.hx # FILE_SCOPE_JUSTIFICATION: Compiler contract deliberately constructs and rejects Dynamic crossing plans, so every Dynamic mention belongs to the boundary under test.
 test/compiler/RustRepresentationTypeFixture.hx # FILE_SCOPE_JUSTIFICATION: Typed fixture deliberately supplies Dynamic fields, arguments, and results for representation-analysis contracts.
 test/negative/representation_borrow_dynamic_unsupported/GenericBorrow.hx # FILE_SCOPE_JUSTIFICATION: Negative fixture deliberately asks an unbounded borrowed generic value to cross into Dynamic and checks the exact compiler error.

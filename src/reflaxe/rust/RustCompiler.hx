@@ -73,6 +73,8 @@ import reflaxe.rust.ast.RustAST.RustWherePredicate;
 import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.DceLiveness;
+import reflaxe.rust.analyze.RustStructPolicy;
+import reflaxe.rust.analyze.RustStructValidator;
 import reflaxe.rust.analyze.MetalIslandAnalyzer;
 import reflaxe.rust.analyze.MetalIslandAnalyzer.MetalIslandDeclaration;
 import reflaxe.rust.analyze.MetalIslandAnalyzer.MetalIslandSnapshot;
@@ -743,10 +745,54 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	inline function rustHxRefType(inner:RustType):RustType {
+		if (programHasRustStructs)
+			rejectRustStructInReferenceType(inner, "HxRef<T>");
 		return rustCrateType(["HxRef"], [inner]);
 	}
 
+	/** Set by the struct validator; reference-shape checks cost nothing for programs without structs. **/
+	var programHasRustStructs = false;
+
+	/** Printed crate paths of every `@:rustStruct` class (`crate::vec2::Vec2`), built on first use per compile. **/
+	var rustStructTypeKeys:Null<Map<String, Bool>> = null;
+
+	/**
+		Fails the build when a reference wrapper (`HxRef`, `HxRc`, `HxRefCell`) is built around a
+		`@:rustStruct` type.
+
+		Why / What / How
+		- A struct is a plain Rust `Copy` value; any path that still wraps it in a shared reference cell
+		  produces Rust that either fails far from the source or silently restores reference semantics.
+		- This is the fail-closed check at the type constructors themselves, so a lowering path that
+		  forgot about structs cannot slip through. The struct validator rejects the source-level uses
+		  that would need a reference, so reaching this check is an internal compiler error.
+	**/
+	function rejectRustStructInReferenceType(inner:RustType, shape:String):Void {
+		if (rustStructTypeKeys == null) {
+			var planned = getUserClassesForModules();
+			if (planned.length == 0)
+				return;
+			rustStructTypeKeys = [];
+			for (cls in planned)
+				if (RustStructPolicy.isRustStruct(cls))
+					switch (rustCrateNominalType(rustModuleSegmentsForClass(cls), rustTypeNameForClass(cls), [])) {
+						case RNamed(path): rustStructTypeKeys.set(reflaxe.rust.ast.RustASTPrinter.printTypePath(path), true);
+						case _:
+					}
+		}
+		switch (inner) {
+			case RNamed(path) if (rustStructTypeKeys.exists(reflaxe.rust.ast.RustASTPrinter.printTypePath(path))):
+				#if eval
+				Context.error("internal compiler error: a lowering path tried to wrap `@:rustStruct` type `"
+					+ reflaxe.rust.ast.RustASTPrinter.printTypePath(path) + "` in `" + shape + "`; please report this", Context.currentPos());
+				#end
+			case _:
+		}
+	}
+
 	function rustRcType(inner:RustType):RustType {
+		if (programHasRustStructs)
+			rejectRustStructInReferenceType(inner, "HxRc<T>");
 		return wantsPreludeAliases() ? rustCrateType(["HxRc"], [inner]) : rustRelativeType(["std", "rc", "Rc"], [inner]);
 	}
 
@@ -755,6 +801,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function rustRefCellType(inner:RustType):RustType {
+		if (programHasRustStructs)
+			rejectRustStructInReferenceType(inner, "HxRefCell<T>");
 		return wantsPreludeAliases() ? rustCrateType(["HxRefCell"], [inner]) : rustRelativeType(["std", "cell", "RefCell"], [inner]);
 	}
 
@@ -2144,6 +2192,33 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Rejects `@:rustStruct` declarations and uses that would make copying a struct value observable.
+
+		Why / What / How
+		- A struct lowers to a plain Rust `Copy` value, which is only equivalent to a Haxe class reference
+		  when nothing observes identity, null, or Dynamic storage. `RustStructValidator` checks the
+		  complete typed program once, before lowering, and reports the first violation at its exact
+		  source position in user files.
+	**/
+	function enforceRustStructContracts(moduleTypes:Array<ModuleType>):Void {
+		var validation = RustStructValidator.validate(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition);
+		programHasRustStructs = validation.hasStructs;
+		rustStructTypeKeys = null;
+		var violation = validation.violation;
+		#if eval
+		if (violation != null) {
+			var id = switch (violation.kind) {
+				case StructShape: RustDiagnosticId.RustStructShape;
+				case StructUse: RustDiagnosticId.RustStructUse;
+				case StructPlacement: RustDiagnosticId.MetadataPlacement;
+				case StructDeriveArity: RustDiagnosticId.MetadataArity;
+			};
+			RustDiagnostic.error(id, violation.message, violation.pos);
+		}
+		#end
+	}
+
+	/**
 		Enforces alias-sensitive scoped borrow-region diagnostics.
 
 		Why
@@ -2171,6 +2246,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function shouldReportBorrowRegionDiagnostic(pos:haxe.macro.Expr.Position):Bool {
+		return isUserProjectPosition(pos);
+	}
+
+	/** Whether `pos` is in the user's project (positions without a file count as user code). **/
+	function isUserProjectPosition(pos:haxe.macro.Expr.Position):Bool {
 		var info = Context.getPosInfos(pos);
 		if (info == null || info.file == null)
 			return true;
@@ -2212,6 +2292,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		cachedMainClassResolved = false;
 		// Reset cached class hierarchy info per compilation.
 		classHasSubclass = null;
+		programHasRustStructs = false;
+		rustStructTypeKeys = null;
 		frameworkStdDir = null;
 		frameworkClassPathDir = null;
 		upstreamStdDirs = [];
@@ -2317,6 +2399,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// Keep reserved Rust facilities from silently becoming product metadata.
 		rejectReservedRustMetadata();
+		enforceRustStructContracts(completeTypedModules);
 
 		// Collect optional metal-lane declarations (`@:rustMetal` canonical, `@:haxeMetal` alias)
 		// for strict island checks in portable mode.
@@ -3955,7 +4038,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					ret: valueType,
 					body: {
 						stmts: [],
-						tail: ECall(rustField(ECall(rustField(ECall(rustSingleExpr(cellFn), []), "borrow"), []), "clone"), [])
+						// A `@:rustStruct` value is Copy: read it out of the cell instead of cloning it.
+						tail: RustStructPolicy.isRustStructType(cf.type) ? EUnary("*",
+							ECall(rustField(ECall(rustSingleExpr(cellFn), []), "borrow"), [])) : ECall(rustField(ECall(rustField(ECall(rustSingleExpr(cellFn),
+								[]), "borrow"), []), "clone"), [])
 					}
 				}));
 
@@ -4091,6 +4177,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			items.push(RComment(RustComment.line("Haxe interface -> Rust trait")));
 
 			items.push(RTrait(emitInterfaceTrait(classType, funcFields, classGenericDecls)));
+		} else if (RustStructPolicy.isRustStruct(classType)) {
+			var childModuleDecls = rustNestedChildModuleDeclItemsForSegments(rustModuleSegmentsForClass(classType));
+			if (childModuleDecls.length > 0)
+				items = items.concat(childModuleDecls);
+			emitStaticStorageItems();
+			for (item in compileRustStructItems(classType, funcFields))
+				items.push(item);
 		} else {
 			var childModuleDecls = rustNestedChildModuleDeclItemsForSegments(rustModuleSegmentsForClass(classType));
 			if (childModuleDecls.length > 0)
@@ -7538,6 +7631,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
 				[boxCompilerGeneratedStringLiteral("trait-default-null-access", "Null Access")]);
 		}
+		switch (followType(t)) {
+			case TInst(clsRef, _) if (RustStructPolicy.isRustStruct(clsRef.get())):
+				// A placeholder for a struct field that the constructor assigns before any use of `this`
+				// (RustStructValidator enforces that order): a side-effect-free zero value. Calling the
+				// user's constructor here would run its side effects and validation with made-up values.
+				var structClass = clsRef.get();
+				var ownerNames = rustModuleSegmentsForClass(structClass);
+				ownerNames.push(rustTypeNameForClass(structClass));
+				return ECall(rustCrateMemberExpr(ownerNames, [], RUST_STRUCT_ZEROED), []);
+			case _:
+		}
 		if (canUseNullClassReferenceDefault(t)) {
 			return nullFillExprForType(t, pos);
 		}
@@ -7714,6 +7818,140 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// fall back to throwing when/if an out-of-bounds write requires a fill value.
 		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
 			[boxCompilerGeneratedStringLiteral("array-fill-null-access", "Null Access")]);
+	}
+
+	/**
+		Emits an immutable `@:rustStruct` class as a plain Rust `Copy` struct and its inherent impl.
+
+		Why / What / How
+		- A struct value has no identity, so it needs no `HxRef`, lock, type id, reflection entry, or
+		  class trait: only `#[derive(Clone, Copy, Debug)]` (plus validated `@:rustDerive` entries), the
+		  final fields, `new`, the instance methods taking `self` by value, and the statics.
+		- Declaration and use rules were enforced before lowering, so this emitter assumes the validated
+		  shape (final fields, no supertypes, a straight-line constructor).
+	**/
+	function compileRustStructItems(classType:ClassType, funcFields:Array<ClassFuncData>):Array<RustItem> {
+		var items:Array<RustItem> = [];
+		var derives = mergeUniqueRustPaths([rustRelativePath(["Clone"]), rustRelativePath(["Copy"]), rustRelativePath(["Debug"])],
+			rustDerivePathsFromMeta(classType.meta));
+		var structFields:Array<reflaxe.rust.ast.RustAST.RustStructField> = [];
+		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+			var cf = spec.field;
+			structFields.push({
+				name: rustFieldName(classType, cf),
+				ty: toRustType(cf.type, cf.pos),
+				isPub: cf.isPublic,
+				vis: (!cf.isPublic && needsCrateVisibility(classType, cf)) ? RustVisibility.VPubCrate : null
+			});
+		}
+		items.push(RAttributed(RustAttributedItem.of([RustAttribute.pathList(rustRelativePath(["derive"]), derives)], RStruct({
+			name: rustTypeNameForClass(classType),
+			isPub: true,
+			generics: RustGenericParameters.empty(),
+			fields: structFields
+		}))));
+
+		var implItems:Array<RustAssociatedItem> = [];
+		// `__hx_zeroed()`: the side-effect-free placeholder that an owning class's constructor stores
+		// before it assigns the real value (see defaultValueExprForType).
+		var zeroedFields = [
+			for (spec in getAllInstanceVarFieldSpecsForStruct(classType))
+				{name: rustFieldName(classType, spec.field), expr: defaultValueExprForType(spec.field.type, spec.field.pos)}
+		];
+		implItems.push(AssocFunction(RustAssociatedFunction.declaration(VPubCrate, RUST_STRUCT_ZEROED, false, RustGenericParameters.empty(),
+			null, [], RNamed(RustPath.typeSelf([])), RustWhereClause.empty(), {stmts: [], tail: EStructLit(RustPath.typeSelf([]), zeroedFields)})));
+		var ctor = findConstructor(funcFields);
+		if (ctor != null)
+			implItems.push(AssocFunction(RustAssociatedFunction.fromFunction(compileRustStructConstructor(classType, ctor))));
+		for (f in funcFields) {
+			if (f.isStatic || f.expr == null || f.field.getHaxeName() == "new")
+				continue;
+			implItems.push(compileRustStructMethod(classType, f));
+		}
+		for (f in funcFields) {
+			if (!f.isStatic || f.expr == null)
+				continue;
+			implItems.push(AssocFunction(RustAssociatedFunction.fromFunction(compileStaticMethod(classType, f))));
+		}
+		items.push(RImpl(RustImpl.inherentItems(RustGenericParameters.empty(), rustClassTypeInstType(classType), RustWhereClause.empty(),
+			implItems)));
+		return items;
+	}
+
+	/**
+		Field name -> deferred Rust local while a `@:rustStruct` constructor body is lowered.
+
+		The constructor declares one uninitialized `let` per field, lowers each `this.f = e` (field
+		initializers included; Haxe has moved them into the body) to an assignment of that local, and
+		ends with the struct literal. Rust's definite-assignment check then proves every field is
+		assigned exactly once before the value exists.
+	**/
+	var currentRustStructCtorFieldLocals:Null<Map<String, String>> = null;
+
+	static inline final RUST_STRUCT_ZEROED = "__hx_zeroed";
+
+	function compileRustStructConstructor(classType:ClassType, f:ClassFuncData):reflaxe.rust.ast.RustAST.RustFunction {
+		var args:Array<reflaxe.rust.ast.RustAST.RustFnArg> = [];
+		var stmts:Array<RustStmt> = [];
+		var fieldLocals:Map<String, String> = [];
+		var literalFields:Array<{name:String, expr:RustExpr}> = [];
+		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+			var cf = spec.field;
+			var rustName = rustFieldName(classType, cf);
+			var local = "__hx_field_" + rustName;
+			fieldLocals.set(cf.getHaxeName(), local);
+			stmts.push(RLet(local, false, toRustType(cf.type, cf.pos), null));
+			literalFields.push({name: rustName, expr: rustSingleExpr(local)});
+		}
+		// Same saved-decision replay family as ordinary constructors, so Dynamic crossings inside the body
+		// (a validating `throw "..."`, `Sys.println`) consume the decisions early analysis saved.
+		withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(classType), "constructor-output:" + classKey(classType),
+			() -> withFunctionContext(f.expr, [for (a in f.args) a.getName()], f.ret, () -> {
+				for (a in f.args)
+					args.push({name: rustArgIdent(a.getName()), ty: toRustType(a.type, f.field.pos)});
+				var previous = currentRustStructCtorFieldLocals;
+				currentRustStructCtorFieldLocals = fieldLocals;
+				var bodyBlock = compileFunctionBody(f.expr, f.ret, true);
+				currentRustStructCtorFieldLocals = previous;
+				for (stmt in bodyBlock.stmts)
+					stmts.push(stmt);
+				if (bodyBlock.tail != null)
+					stmts.push(RSemi(bodyBlock.tail));
+			}));
+		return {
+			name: "new",
+			isPub: true,
+			generics: RustGenericParameters.empty(),
+			args: args,
+			ret: RNamed(RustPath.typeSelf([])),
+			body: {stmts: stmts, tail: EStructLit(RustPath.typeSelf([]), literalFields)}
+		};
+	}
+
+	/** Lowers a `@:rustStruct` instance method: the receiver is `self` by value (Copy), and `this` lowers to `self`. **/
+	function compileRustStructMethod(classType:ClassType, f:ClassFuncData):RustAssociatedItem {
+		var args:Array<RustFunctionParameter> = [];
+		var body = {stmts: [], tail: null};
+		var prevOwner = currentMethodOwnerType;
+		currentMethodOwnerType = classType;
+		var prevField = currentMethodField;
+		currentMethodField = f.field;
+		withFunctionContext(f.expr, [for (a in f.args) a.getName()], f.ret, () -> {
+			var prevThisIdent = currentThisIdent;
+			currentThisIdent = "self";
+			for (a in f.args)
+				args.push(RustFunctionParameter.named(rustArgIdent(a.getName()), toRustType(a.type, f.field.pos)));
+			body = compileFunctionBody(f.expr, f.ret, true, true);
+			currentThisIdent = prevThisIdent;
+		});
+		currentMethodOwnerType = prevOwner;
+		currentMethodField = prevField;
+		// Accessors of a public property stay public, as for ordinary class methods.
+		var isPub = f.field.isPublic || isAccessorForPublicPropertyInstance(classType, f.field);
+		var visibility = isPub ? VPub : (needsCrateVisibility(classType, f.field) ? VPubCrate : VPrivate);
+		var ret = rustReturnTypeForField(f.field, f.ret, f.field.pos);
+		return AssocFunction(RustAssociatedFunction.declaration(visibility, rustMethodName(classType, f.field), false,
+			rustGenericParamsForFunction(f), ReceiverValue(false), args, ret == RUnit ? null : ret, RustWhereClause.empty(), body));
 	}
 
 	function compileConstructor(classType:ClassType, varFields:Array<ClassVarData>, f:ClassFuncData):reflaxe.rust.ast.RustAST.RustFunction {
@@ -9163,10 +9401,31 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function rustHxRefClassInstType(classType:ClassType):RustType {
+		rejectRustStructReferenceShape(classType, "HxRef<T>");
 		return rustHxRefType(rustCrateClassInstType(classType));
 	}
 
+	/**
+		Fails the build when a reference-shaped lowering path receives a `@:rustStruct` class.
+
+		Why / What / How
+		- A struct is a plain Rust `Copy` value. A path that still builds `HxRef<T>` or `&HxCell<T>` for it
+		  would produce valid-looking but wrong Rust (or a rustc error far from the source).
+		- `RustStructValidator` rejects the source uses that need a reference; reaching this check means a
+		  lowering path missed the struct representation, so report it as an internal compiler error at
+		  the class's Haxe position.
+	**/
+	function rejectRustStructReferenceShape(classType:ClassType, shape:String):Void {
+		if (!RustStructPolicy.isRustStruct(classType))
+			return;
+		#if eval
+		Context.error("internal compiler error: a lowering path tried to represent `@:rustStruct` class `" + classType.name + "` as `"
+			+ shape + "`; please report this", classType.pos);
+		#end
+	}
+
 	function rustBorrowedRefCellClassInstType(classType:ClassType):RustType {
+		rejectRustStructReferenceShape(classType, "&HxRefCell<T>");
 		return RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null);
 	}
 
@@ -11647,7 +11906,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return switch (followType(t)) {
 			case TInst(clsRef, _): {
 					var cls = clsRef.get();
-					cls != null && !cls.isInterface && !cls.isExtern && shouldEmitClass(cls, false)
+					// A `@:rustStruct` value has no null reference.
+					cls != null && !cls.isInterface && !cls.isExtern && !RustStructPolicy.isRustStruct(cls) && shouldEmitClass(cls, false)
 					;
 				}
 			case _:
@@ -11862,7 +12122,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					case TThis:
 						consumeThisRead();
-						rustSingleExpr(currentThisIdent != null ? currentThisIdent : "self_");
+						// Inside a `@:rustStruct` method `this` is the by-value `self` receiver (a keyword expression).
+						currentThisIdent == "self" ? ESelf : rustSingleExpr(currentThisIdent != null ? currentThisIdent : "self_");
 					case _: unsupported(e, "const");
 				}
 
@@ -12604,8 +12865,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- The returned Rust expression is the formatted String value, ready for `format!` or assignment.
 	**/
 	function stringifyThroughDynamic(compiled:RustExpr, source:TypedExpr):RustExpr {
+		var structToString = rustStructToStringMethod(source.t);
+		if (structToString != null) {
+			// Haxe formats a class instance with its `toString`; a struct value calls it directly.
+			var call = ECall(rustGeneratedClassMemberExpr(structToString.owner, rustMethodName(structToString.owner, structToString.field)),
+				[compiled]);
+			var returned = toRustType(Context.getType("String"), source.pos);
+			return rustTypeIsNullableStringCarrier(returned) ? ECall(rustField(call, "to_haxe_string"), []) : call;
+		}
 		var dynamicValue = mapsToRustDynamic(source.t, source.pos) ? compiled : coerceExprToExpected(compiled, source, haxeDynamicBoundaryType());
 		return ECall(rustField(dynamicValue, "to_haxe_string"), []);
+	}
+
+	/** The `toString():String` method of a `@:rustStruct` value type, or null when `type` is not one or has none. **/
+	function rustStructToStringMethod(type:Type):Null<{owner:ClassType, field:ClassField}> {
+		return switch (followType(type)) {
+			case TInst(classRef, _):
+				var owner = classRef.get();
+				if (!RustStructPolicy.isRustStruct(owner))
+					null;
+				else {
+					var found:Null<ClassField> = null;
+					for (field in owner.fields.get())
+						if (field.getHaxeName() == "toString" && field.kind.match(FMethod(_)))
+							found = field;
+					found == null ? null : {owner: owner, field: found};
+				}
+			case _: null;
+		};
 	}
 
 	function compileTry(tryExpr:TypedExpr, catches:Array<{v:TVar, expr:TypedExpr}>, fullExpr:TypedExpr):RustExpr {
@@ -14797,7 +15084,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						ECall(rustField(rustSingleExpr(recvName), rustMethodName(actualCls, actualMethod)), callArgs);
 					} else {
 						var path = rustGeneratedClassMemberExpr(actualCls, rustMethodName(actualCls, actualMethod));
-						ECall(path, [EUnary("&", EUnary("*", rustSingleExpr(recvName)))].concat(callArgs));
+						var receiverArg = RustStructPolicy.isRustStruct(actualCls) ? rustSingleExpr(recvName) : EUnary("&",
+							EUnary("*", rustSingleExpr(recvName)));
+						ECall(path, [receiverArg].concat(callArgs));
 					};
 
 					var isVoid = TypeHelper.isVoid(sig.ret);
@@ -16022,6 +16311,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									return ECall(rustField(compileExpr(value), "clone"), []);
 								} else if (isDynamicType(ft)) {
 									return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
+								} else if (rustStructToStringMethod(value.t) != null) {
+									// A `@:rustStruct` value formats with its own `toString`, which already returns the
+									// target String representation.
+									var structToString = rustStructToStringMethod(value.t);
+									return ECall(rustGeneratedClassMemberExpr(structToString.owner,
+										rustMethodName(structToString.owner, structToString.field)), [compileExpr(value)]);
 								} else if (isCopyType(ft)) {
 									return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_string"), []));
 								} else if (!RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(value.t, useNullableStringRepresentation(), classHasSubclasses)) {
@@ -16998,7 +17293,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								if (objCls == null)
 									return unsupported(fullExpr, "instance method call");
 								var recvExpr = compileExpr(obj);
-								var callArgs:Array<RustExpr> = [EUnary("&", EUnary("*", recvExpr))];
+								// A `@:rustStruct` method takes `self` by value (Copy); class methods borrow the cell.
+								var callArgs:Array<RustExpr> = RustStructPolicy.isRustStruct(objCls) ? [recvExpr] : [EUnary("&", EUnary("*", recvExpr))];
 								var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (TypeTools.follow(cf.type)) {
 									case TFun(params, _): params;
 									case _: null;
@@ -18111,7 +18407,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		} else {
 			var recvOwner = if (isThisExpr(obj) && currentClassType != null) currentClassType else owner;
 			var path = rustGeneratedClassMemberExpr(recvOwner, rustMethodName(recvOwner, cf));
-			ECall(path, [EUnary("&", EUnary("*", rustSingleExpr(recvName)))].concat(callArgs));
+			// A `@:rustStruct` method takes `self` by value; the captured receiver is Copy.
+			var receiverArg = RustStructPolicy.isRustStruct(recvOwner) ? rustSingleExpr(recvName) : EUnary("&",
+				EUnary("*", rustSingleExpr(recvName)));
+			ECall(path, [receiverArg].concat(callArgs));
 		};
 
 		var isVoid = TypeHelper.isVoid(sig.ret);
@@ -18129,6 +18428,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileInstanceFieldRead(obj:TypedExpr, owner:ClassType, cf:ClassField, fullExpr:TypedExpr):RustExpr {
+		if (RustStructPolicy.isRustStruct(owner)) {
+			// A `@:rustStruct` value is read in place; every field is Copy.
+			return rustField(compileExpr(obj), rustFieldName(owner, cf));
+		}
 		function receiverClassForField(obj:TypedExpr, fallback:ClassType):ClassType {
 			// In inherited method shims, the typed AST may treat `this` as the base class, but codegen
 			// must dispatch against the concrete class being compiled.
@@ -18223,7 +18526,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			});
 		}
 
-		var tail = (!TypeHelper.isBool(fullExpr.t) && !TypeHelper.isInt(fullExpr.t) && !TypeHelper.isFloat(fullExpr.t)) ? ECall(rustField(access, "clone"),
+		var tail = (!TypeHelper.isBool(fullExpr.t) && !TypeHelper.isInt(fullExpr.t) && !TypeHelper.isFloat(fullExpr.t)
+			&& !RustStructPolicy.isRustStructType(fullExpr.t)) ? ECall(rustField(access, "clone"),
 			[]) : access;
 
 		return EBlock({
@@ -18233,6 +18537,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileInstanceFieldAssign(obj:TypedExpr, owner:ClassType, cf:ClassField, rhs:TypedExpr):RustExpr {
+		if (RustStructPolicy.isRustStruct(owner)) {
+			var local = currentRustStructCtorFieldLocals != null && isThisExpr(obj) ? currentRustStructCtorFieldLocals.get(cf.getHaxeName()) : null;
+			if (local == null) {
+				// The struct validator rejects every other write; reaching here means a path it missed.
+				#if eval
+				Context.error("internal compiler error: `@:rustStruct` field `" + cf.getHaxeName()
+					+ "` is written outside its constructor; please report this", rhs.pos);
+				#end
+				return rustSingleExpr(local);
+			}
+			// The validator admits only top-level `this.f = e` statements in a struct constructor, so the
+			// assignment's value is never used and a plain Rust assignment is enough.
+			var value = coerceExprToExpected(compileExprWithExpectedFunction(rhs, cf.type), rhs, cf.type);
+			return EAssign(rustSingleExpr(local), value);
+		}
 		function receiverClassForField(obj:TypedExpr, fallback:ClassType):ClassType {
 			// In inherited method shims, the typed AST may treat `this` as the base class, but codegen
 			// must dispatch against the concrete class being compiled.
@@ -21758,7 +22077,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var arguments = params == null ? [] : rustTypeArguments([for (parameter in params) toRustType(parameter, pos)]);
 						return RNamed(rustPathWithFinalArguments(path, arguments));
 					}
-					if (representationDecision != null
+					if (representationDecision != null && representationDecision.sourceKind == RustSourceValueKind.SourceValueStruct) {
+						// An immutable `@:rustStruct` class is a plain Rust `Copy` value: its bare nominal type.
+						rustCrateNominalType(rustModuleSegmentsForClass(cls), rustTypeNameForClass(cls), []);
+					} else if (representationDecision != null
 						&& representationDecision.representation == RustRepresentationKind.RepresentationSharedTraitObject) {
 						var traitObject = traitObjectRustType(t, pos);
 						traitObject == null ? RUnit : rustRcType(traitObject);
@@ -21771,6 +22093,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var traitObject = traitObjectRustType(t, pos);
 						traitObject == null ? RUnit : rustRcType(traitObject);
 					} else {
+						rejectRustStructReferenceShape(cls, "HxRef<T>");
 						rustHxRefType(rustCrateNominalType(rustModuleSegmentsForClass(cls), rustTypeNameForClass(cls),
 							params == null ? [] : [for (parameter in params) toRustType(parameter, pos)]));
 					}
@@ -21790,7 +22113,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (decision != null)
 			return decision.reuse == RustReusePolicy.ReuseCopy;
 		var ft = followType(t);
-		return TypeHelper.isBool(ft) || TypeHelper.isInt(ft) || TypeHelper.isFloat(ft);
+		// Without a source position the planner cannot decide; a `@:rustStruct` value is still a Copy value.
+		return TypeHelper.isBool(ft) || TypeHelper.isInt(ft) || TypeHelper.isFloat(ft) || RustStructPolicy.isRustStructType(ft);
 	}
 
 	var cachedHaxeDynamicType:Null<Type> = null;
@@ -22017,6 +22341,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					// Arrays are represented as `hxrt::array::Array<T>`, not `HxRef<_>`.
 					if (cls.pack.length == 0 && cls.module == "Array" && cls.name == "Array")
+						return false;
+					// A `@:rustStruct` class is a plain Rust `Copy` value, not a shared reference.
+					if (RustStructPolicy.isRustStruct(cls))
 						return false;
 					// Compiler-owned array-backed iterator adapters are `hxrt::iter::Iter<_>` values even
 					// though their source Haxe types are non-extern classes.

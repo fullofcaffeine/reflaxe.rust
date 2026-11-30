@@ -24,5 +24,5 @@ may improve without a SemVer break. A tool must not infer an identifier from Eng
 
 This contract covers admitted profile, async/no-hxrt, borrow-region, Send/Sync crossing,
 native-import, public/internal helper-boundary, structured metadata, Cargo, explicit Dynamic-field
-operator, and qualified reflection failures. Internal compiler assertions and experimental
+operator, qualified reflection, and `@:rustStruct` value-struct failures. Internal compiler assertions and experimental
 escape-hatch diagnostics remain outside the stable registry until explicitly admitted.

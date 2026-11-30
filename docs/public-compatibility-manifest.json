@@ -12244,6 +12244,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:ReasonHaxeValueStruct",
+          "kind": "enum-value",
+          "name": "ReasonHaxeValueStruct",
+          "signature": "var ReasonHaxeValueStruct = \"haxe_value_struct\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:id",
           "kind": "function",
           "name": "id",
@@ -12854,6 +12865,17 @@
           "kind": "enum-value",
           "name": "SourceBytesReference",
           "signature": "var SourceBytesReference = \"bytes_reference\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:SourceValueStruct",
+          "kind": "enum-value",
+          "name": "SourceValueStruct",
+          "signature": "var SourceValueStruct = \"value_struct\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -13596,6 +13618,251 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RustRawInjectionAuthorityAnalyzer.RustRawInjectionAuthorityDeclaration"
           ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RustStructPolicy",
+      "source": "src/reflaxe/rust/analyze/RustStructPolicy.hx",
+      "kind": "class",
+      "signature": "class RustStructPolicy",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:META",
+          "kind": "field",
+          "name": "META",
+          "signature": "public static inline final META = \":rustStruct\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isRustStruct",
+          "kind": "function",
+          "name": "isRustStruct",
+          "signature": "public static function isRustStruct (classType : Null < ClassType >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:mentionsStructValue",
+          "kind": "function",
+          "name": "mentionsStructValue",
+          "signature": "public static function mentionsStructValue (type : Null < Type >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isRustStructType",
+          "kind": "function",
+          "name": "isRustStructType",
+          "signature": "public static function isRustStructType (type : Null < Type >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RustStructValidator",
+      "source": "src/reflaxe/rust/analyze/RustStructValidator.hx",
+      "kind": "class",
+      "signature": "class RustStructValidator",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructValidation"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructValidation",
+        "reflaxe.rust.analyze.RustStructValidator.RustStructViolation",
+        "reflaxe.rust.analyze.RustStructValidator.RustStructViolationKind"
+      ],
+      "operations": [
+        {
+          "id": "function:validate",
+          "kind": "function",
+          "name": "validate",
+          "signature": "public static function validate (moduleTypes : Array < ModuleType >, metal : Bool, reportAt : Position -> Bool) : RustStructValidation",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RustStructValidator.RustStructValidation"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RustStructValidator.RustStructValidation",
+      "source": "src/reflaxe/rust/analyze/RustStructValidator.hx",
+      "kind": "typedef",
+      "signature": "typedef RustStructValidation =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructViolation"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructViolation",
+        "reflaxe.rust.analyze.RustStructValidator.RustStructViolationKind"
+      ],
+      "operations": [
+        {
+          "id": "field:hasStructs",
+          "kind": "field",
+          "name": "hasStructs",
+          "signature": "var hasStructs : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:violation",
+          "kind": "field",
+          "name": "violation",
+          "signature": "var violation : Null < RustStructViolation >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RustStructValidator.RustStructViolation"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RustStructValidator.RustStructViolation",
+      "source": "src/reflaxe/rust/analyze/RustStructValidator.hx",
+      "kind": "typedef",
+      "signature": "typedef RustStructViolation =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructViolationKind"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructViolationKind"
+      ],
+      "operations": [
+        {
+          "id": "field:kind",
+          "kind": "field",
+          "name": "kind",
+          "signature": "var kind : RustStructViolationKind",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RustStructValidator.RustStructViolationKind"
+          ]
+        },
+        {
+          "id": "field:message",
+          "kind": "field",
+          "name": "message",
+          "signature": "var message : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:pos",
+          "kind": "field",
+          "name": "pos",
+          "signature": "var pos : Position",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RustStructValidator.RustStructViolationKind",
+      "source": "src/reflaxe/rust/analyze/RustStructValidator.hx",
+      "kind": "enum",
+      "signature": "enum RustStructViolationKind",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-constructor:StructShape",
+          "kind": "enum-constructor",
+          "name": "StructShape",
+          "signature": "StructShape",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:StructUse",
+          "kind": "enum-constructor",
+          "name": "StructUse",
+          "signature": "StructUse",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:StructPlacement",
+          "kind": "enum-constructor",
+          "name": "StructPlacement",
+          "signature": "StructPlacement",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:StructDeriveArity",
+          "kind": "enum-constructor",
+          "name": "StructDeriveArity",
+          "signature": "StructDeriveArity",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -25815,6 +26082,28 @@
           "kind": "enum-value",
           "name": "ReflectionRegistryCollision",
           "signature": "var ReflectionRegistryCollision = \"HXRS-REFLECTION-REGISTRY-COLLISION\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:RustStructShape",
+          "kind": "enum-value",
+          "name": "RustStructShape",
+          "signature": "var RustStructShape = \"HXRS-RUST-STRUCT-SHAPE\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:RustStructUse",
+          "kind": "enum-value",
+          "name": "RustStructUse",
+          "signature": "var RustStructUse = \"HXRS-RUST-STRUCT-USE\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -41628,6 +41917,15 @@
       "name": "rustReturn",
       "contract": "metadata-experimental",
       "grammar": "compiler-recognized marker; no arguments",
+      "default": "absent",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "rustStruct",
+      "contract": "metadata-experimental",
+      "grammar": "marker on a final class with only final Int, Float, Bool, or struct fields; no arguments",
       "default": "absent",
       "evidenceIds": [
         "test:public-compatibility"

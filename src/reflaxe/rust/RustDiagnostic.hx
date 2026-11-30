@@ -60,6 +60,8 @@ enum abstract RustDiagnosticId(String) to String {
 	var DynamicFieldOperator = "HXRS-DYNAMIC-FIELD-OPERATOR";
 	var ReflectionUnsupported = "HXRS-REFLECTION-UNSUPPORTED";
 	var ReflectionRegistryCollision = "HXRS-REFLECTION-REGISTRY-COLLISION";
+	var RustStructShape = "HXRS-RUST-STRUCT-SHAPE";
+	var RustStructUse = "HXRS-RUST-STRUCT-USE";
 }
 
 /**

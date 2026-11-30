@@ -71,6 +71,18 @@ class RustRepresentationPlanContract {
 			"class runtime reasons must be complete and canonical");
 		expect(!classDecision.noHxrtEligible, "portable class identity is not a no-runtime value contract");
 
+		// An immutable `@:rustStruct` final class has no observable identity (every field is final and the
+		// compiler rejects identity operations), so it is a plain Rust Copy value with no runtime support.
+		var structDecision = RustRepresentationPlanner.decide(facts("Main.Vec2", SourceValueStruct, IdentityNone, MutationImmutable, EscapeMay,
+			SurfacePortableHaxe, NonNullable, BoundaryLocal, 20));
+		expect(structDecision.representation == RepresentationCopyValue, "an immutable struct value is a plain Rust Copy value");
+		expect(structDecision.ownership == OwnershipCopy && structDecision.reuse == ReuseCopy,
+			"an immutable struct value is copied on reuse, never cloned or moved");
+		expect(structDecision.reason == ReasonHaxeValueStruct, "immutable struct values need one stable selection reason");
+		expect(structDecision.nullEncoding == NullNotAdmitted, "a non-null struct value must not admit null");
+		expect(structDecision.runtimeRequirements().length == 0, "struct values need neither object identity nor reference mutation");
+		expect(structDecision.noHxrtEligible, "an immutable struct value is eligible for no-runtime lowering");
+
 		var nativeDecision = RustRepresentationPlanner.decide(facts("Main.Native", SourceNativeOwned, IdentityNone, MutationOwned, EscapeMay,
 			SurfaceRustNative, NonNullable, BoundaryLocal, 30));
 		expect(nativeDecision.representation == RepresentationOwnedValue, "owned native values stay owned Rust values");
@@ -141,6 +153,10 @@ class RustRepresentationPlanContract {
 			SurfacePortableHaxe, Nullable, BoundaryLocal, 125));
 		expect(nullableScalar.nullEncoding == NullOuterOption, "nullable scalar values need one explicit outer Option decision");
 
+		expectThrows(() -> facts("Main.BadStructIdentity", SourceValueStruct, IdentityStable, MutationImmutable, EscapeMay, SurfacePortableHaxe,
+			NonNullable, BoundaryLocal, 125), "an immutable struct value must not claim reference identity");
+		expectThrows(() -> facts("Main.BadStructMutation", SourceValueStruct, IdentityNone, MutationShared, EscapeMay, SurfacePortableHaxe,
+			NonNullable, BoundaryLocal, 127), "an immutable struct value must not admit shared or owned mutation");
 		expectThrows(() -> facts("Main.BadBorrow", SourceBorrowedRef, IdentityNone, MutationImmutable, EscapeMay, SurfaceRustNative, NonNullable,
 			BoundaryLocal, 130), "borrow tokens must not admit an escaping fact state");
 		expectThrows(() -> facts("Main.BadImmutableBorrow", SourceBorrowedRef, IdentityNone, MutationExclusiveBorrow, EscapeLocal, SurfaceRustNative,

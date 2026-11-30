@@ -103,7 +103,8 @@
             "iterator",
             "portable_facade",
             "core_handle",
-            "bytes_reference"
+            "bytes_reference",
+            "value_struct"
           ]
         },
         "identity": {
@@ -204,7 +205,8 @@
             "haxe_iterator_contract",
             "admitted_portable_facade",
             "haxe_core_handle",
-            "haxe_bytes_identity"
+            "haxe_bytes_identity",
+            "haxe_value_struct"
           ]
         },
         "runtimeRequirements": {

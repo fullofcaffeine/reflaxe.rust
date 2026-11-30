@@ -574,6 +574,16 @@ Agent policy:
   (`HxRef<T> = Arc<HxCell<T>>` with `RwLock` interior mutability); this representation is not public API:
   - concrete calls use `Class::method(&obj, ...)` where methods take `&HxCell<Class>`
   - polymorphic base/interface calls use trait objects (`HxDynRef<dyn ...>`) and `obj.method(...)` dispatch
+  - exception: an immutable `@:rustStruct` final class (`analyze/RustStructPolicy.isRustStruct`) is a plain
+    `#[derive(Clone, Copy, Debug)]` struct with `self`-by-value methods, called as `Class::method(value, ...)`
+    (see `docs/value-structs.md`). `analyze/RustStructValidator` rejects every operation that could observe
+    copying (`==`, null, Dynamic/generic storage, reflection, late field writes) before lowering, and
+    `RepresentationDecisionAnalyzer.rejectStructDynamicCrossing` rejects every recorded Dynamic crossing
+    of a struct value. Shape predicates that bypass the representation plan (`isHxRefValueType`,
+    `isCopyType`'s fallback, `canUseNullClassReferenceDefault`, field-read clones) exclude struct classes.
+    The reference-type constructors (`rustHxRefType`, `rustRcType`, `rustRefCellType`) fail closed with an
+    internal compiler error when handed a struct type, so a new reference-shaped path cannot silently
+    wrap a struct; placeholders for struct fields use the generated side-effect-free `__hx_zeroed()`.
 - For field assignment on `HxRef` (`obj.field = rhs`), evaluate `rhs` first, then take `borrow_mut()` (otherwise `RefCell` will panic at runtime when `rhs` reads other fields).
 - For void Haxe functions, don’t emit a tail expression just because the last expression has a non-void type (e.g. `OpAssign` is typed as the RHS); pass the expected return type into block compilation to decide whether a tail is allowed.
 - Escape hatch policy: **apps/examples should not use `__rust__` directly**. Put injections behind Haxe APIs in `std/` and keep examples “pure”.

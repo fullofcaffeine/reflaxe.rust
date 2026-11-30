@@ -31,7 +31,7 @@ function main() {
 
   const canonical = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
   const families = new Set(canonical.diagnostics.map((entry) => entry.family))
-  for (const family of ['profile', 'async', 'no-hxrt', 'borrow', 'send-sync', 'native-import', 'metadata', 'cargo', 'dynamic', 'reflection']) {
+  for (const family of ['profile', 'async', 'no-hxrt', 'borrow', 'send-sync', 'native-import', 'metadata', 'cargo', 'dynamic', 'reflection', 'value-struct']) {
     assert(families.has(family), `missing admitted diagnostic family ${family}`)
   }
 

@@ -71,7 +71,7 @@ class RustRepresentationTypeContractMacro {
 			case _: throw "representation type fixture must resolve to a class";
 		};
 		var expected = [
-			"scalar", "enumValue", "nativeOwned", "sharedIdentity", "polymorphic", "borrowed", "nullableBorrowed", "nativeHandle", "dynamicValue", "classHandle",
+			"scalar", "enumValue", "nativeOwned", "sharedIdentity", "valueStruct", "polymorphic", "borrowed", "nullableBorrowed", "nativeHandle", "dynamicValue", "classHandle",
 			"enumHandle", "stringValue",
 			"arrayValue", "anonymousValue", "functionValue", "iteratorValue", "nullableValue", "mapValue"
 		];

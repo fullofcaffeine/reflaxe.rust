@@ -8,6 +8,7 @@ class RustRepresentationTypeFixture {
 	static var nativeOwned:rust.Vec<Int>;
 	static var nativeOwnedDynamic:rust.Vec<Dynamic>;
 	static var sharedIdentity:RustRepresentationFixtureNode;
+	static var valueStruct:RustRepresentationFixtureVec;
 	static var polymorphic:RustRepresentationFixtureContract;
 	static var borrowed:rust.Ref<Int>;
 	static var borrowedArrayShape:Array<rust.Ref<Int>>;
@@ -57,6 +58,15 @@ typedef RustRepresentationParameterGrowing<T> = Array<RustRepresentationParamete
 
 class RustRepresentationAnonymousPair<A, B> {
 	public function new() {}
+}
+
+/** An immutable `@:rustStruct` final class: a plain Rust Copy value with no identity. **/
+@:rustStruct final class RustRepresentationFixtureVec {
+	public final x:Float;
+
+	public function new(x:Float) {
+		this.x = x;
+	}
 }
 
 class RustRepresentationFixtureNode {

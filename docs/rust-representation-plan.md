@@ -314,6 +314,7 @@ mistakes a runtime-backed value for a no-runtime program.
 | `sourceValueKinds` | `portable_facade` | a portable facade with an admitted native Rust representation |
 | `sourceValueKinds` | `core_handle` | a compiler-known Class or Enum numeric handle |
 | `sourceValueKinds` | `bytes_reference` | a shared haxe.io.Bytes reference |
+| `sourceValueKinds` | `value_struct` | an immutable @:rustStruct final class value with no observable identity |
 | `identityFacts` | `none` | the value has no observable reference identity |
 | `identityFacts` | `stable` | aliases must observe the same stable reference identity |
 | `mutationFacts` | `immutable` | the source value is immutable |
@@ -371,6 +372,7 @@ mistakes a runtime-backed value for a no-runtime program.
 | `representationReasons` | `admitted_portable_facade` | a per-surface contract admits the native representation |
 | `representationReasons` | `haxe_core_handle` | Class and Enum values use compiler-known numeric handles |
 | `representationReasons` | `haxe_bytes_identity` | haxe.io.Bytes preserves shared identity and mutation |
+| `representationReasons` | `haxe_value_struct` | an immutable @:rustStruct class maps to a plain Rust Copy struct |
 | `runtimeRequirements` | `object_identity` | Haxe object identity requires runtime-managed reference semantics |
 | `runtimeRequirements` | `reference_mutation` | shared reference mutation requires runtime-managed storage |
 | `runtimeRequirements` | `dynamic` | Dynamic-compatible values require runtime representation |

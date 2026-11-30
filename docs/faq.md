@@ -501,6 +501,23 @@ empty case back to that null handle.
 
 See [Null option](null-option.md).
 
+## Why are my small classes slow, and how do I get a plain Rust struct?
+
+Every Haxe class is a reference, so the compiler stores each instance behind a shared, locked
+handle (`HxRef<T>`). Small value types such as vectors or colors pay for an allocation and a lock
+on every field read.
+
+Mark the class `@:rustStruct`, declare it `final class`, and make every field `final` with type
+`Int`, `Float`, `Bool`, or another struct. The compiler then emits a plain
+`#[derive(Clone, Copy, Debug)]` Rust struct with `self` methods, stored inline in arrays and in
+other classes. Program output stays the same as on other Haxe targets: the compiler rejects the few
+operations that would show the difference between a copy and a reference, such as `==`, `null`,
+and `Dynamic`, at the exact line. The one opt-in exception is metal with
+`@:rustDerive("PartialEq")`, where `==` compares field values (Rust semantics), so two equal-valued
+structs compare equal where Haxe would compare identity.
+
+See [Value structs](value-structs.md).
+
 ## Does async/concurrency work?
 
 There is a typed, codegen-backed Rust-first async preview, but it is experimental and excluded from

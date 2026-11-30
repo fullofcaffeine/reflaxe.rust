@@ -176,6 +176,27 @@ class RepresentationDecisionAnalyzer {
 			return true;
 		}
 
+		/**
+			Rejects a `@:rustStruct` value (or a value containing one) entering Dynamic storage.
+
+			Why / What / How
+			- A struct value is copied wherever it goes; inside Dynamic storage each copy would become a
+			  separate runtime object, so identity (`==`, maps keyed by the value) would differ from Haxe.
+			- Every real Dynamic crossing is recorded through this analyzer (ordinary expression sites branch
+			  by branch, and compiler intrinsics such as constant-name `Reflect.field`), so this is the
+			  authoritative rejection; RustStructValidator only adds friendlier messages earlier.
+		**/
+		function rejectStructDynamicCrossing(actualType:Type, expected:Type, pos:haxe.macro.Expr.Position):Bool {
+			if (RepresentationTypeAnalyzer.classify(expected, nullableStringCompat, classHasSubclasses) != RustSourceValueKind.SourceDynamic
+				|| !RustStructPolicy.mentionsStructValue(actualType))
+				return false;
+			RustDiagnostic.error(RustDiagnosticId.RustStructUse,
+				"a `@:rustStruct` value (`" + TypeTools.toString(actualType)
+				+ "`) cannot be stored as Dynamic: each copy would become a separate runtime object with its own identity", // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+				pos);
+			return true;
+		}
+
 		function addCrossing(modulePath:String, label:String, actual:TypedExpr, expected:Type, ?relatedModulePath:String):Void {
 			if (actual == null || expected == null)
 				return;
@@ -235,6 +256,8 @@ class RepresentationDecisionAnalyzer {
 			for (site in emissionSites(actual)) {
 				if (RepresentationTypeAnalyzer.classify(expected, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic
 					&& rejectAnonymousBorrowedShape(site.t, site))
+					return;
+				if (rejectStructDynamicCrossing(site.t, expected, site.pos))
 					return;
 				var siteOrigin = originAt(modulePath, site.pos);
 				if (siteOrigin == null)
@@ -322,6 +345,8 @@ class RepresentationDecisionAnalyzer {
 		**/
 		function addAnchoredCrossing(modulePath:String, label:String, anchor:TypedExpr, actualType:Type, expected:Type):Void {
 			if (anchor == null || actualType == null || expected == null)
+				return;
+			if (rejectStructDynamicCrossing(actualType, expected, anchor.pos))
 				return;
 			var origin = originAt(modulePath, anchor.pos);
 			if (origin == null)

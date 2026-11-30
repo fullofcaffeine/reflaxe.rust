@@ -42,6 +42,7 @@ enum abstract RustSourceValueKind(String) to String {
 	var SourcePortableFacade = "portable_facade";
 	var SourceCoreHandle = "core_handle";
 	var SourceBytesReference = "bytes_reference";
+	var SourceValueStruct = "value_struct";
 
 	public inline function id():String {
 		return this;
@@ -70,6 +71,7 @@ enum abstract RustSourceValueKind(String) to String {
 			case "portable_facade": SourcePortableFacade;
 			case "core_handle": SourceCoreHandle;
 			case "bytes_reference": SourceBytesReference;
+			case "value_struct": SourceValueStruct;
 			case _: throw 'Unsupported RustSourceValueKind id: $value';
 		};
 	}
@@ -381,6 +383,7 @@ enum abstract RustRepresentationReason(String) to String {
 	var ReasonAdmittedPortableFacade = "admitted_portable_facade";
 	var ReasonHaxeCoreHandle = "haxe_core_handle";
 	var ReasonHaxeBytesIdentity = "haxe_bytes_identity";
+	var ReasonHaxeValueStruct = "haxe_value_struct";
 
 	public inline function id():String {
 		return this;
@@ -404,6 +407,7 @@ enum abstract RustRepresentationReason(String) to String {
 			case "admitted_portable_facade": ReasonAdmittedPortableFacade;
 			case "haxe_core_handle": ReasonHaxeCoreHandle;
 			case "haxe_bytes_identity": ReasonHaxeBytesIdentity;
+			case "haxe_value_struct": ReasonHaxeValueStruct;
 			case _: throw 'Unsupported RustRepresentationReason id: $value';
 		};
 	}
@@ -654,6 +658,10 @@ class RustRepresentationFacts {
 				require(surface == SurfacePortableFacade, "portable facade values require explicit facade admission");
 				require(identity == IdentityNone && (mutation == MutationImmutable || mutation == MutationOwned),
 					"admitted owned facade values cannot claim Haxe reference identity or shared mutation");
+			case SourceValueStruct:
+				require(identity == IdentityNone, "an immutable struct value has no observable reference identity");
+				require(mutation == MutationImmutable, "an immutable struct value admits no mutation");
+				require(surface == SurfacePortableHaxe, "an immutable struct value uses the portable Haxe surface contract");
 			case SourceScalar | SourceEnumValue | SourceCoreHandle:
 				require(identity == IdentityNone && (mutation == MutationImmutable || mutation == MutationOwned),
 					"ordinary values allow only immutable or uniquely owned mutation");
@@ -780,6 +788,11 @@ class RustRepresentationPlanner {
 				ownership = OwnershipCopy;
 				reuse = ReuseCopy;
 				reason = facts.sourceKind == SourceCoreHandle ? ReasonHaxeCoreHandle : ReasonHaxeScalar;
+			case SourceValueStruct:
+				representation = RepresentationCopyValue;
+				ownership = OwnershipCopy;
+				reuse = ReuseCopy;
+				reason = ReasonHaxeValueStruct;
 			case SourceEnumValue:
 				representation = RepresentationOwnedValue;
 				ownership = OwnershipMove;
