@@ -207,8 +207,9 @@ class SupportCrateRequestPlanner {
 			if (seen.indexOf(required) < 0)
 				return fail(RustDiagnosticId.MetadataValue, "`@:rustSupportCrate` is missing required field `" + required + "`.", entry.pos);
 		}
-		if (!isLowerRustIdentifier(name))
-			return fail(RustDiagnosticId.MetadataValue, "`@:rustSupportCrate.name` must be one lowercase Rust identifier.", entry.pos);
+		if (!CargoNameGrammar.isValid(name) || !isLowerRustIdentifier(name))
+			return fail(RustDiagnosticId.MetadataValue,
+				"`@:rustSupportCrate.name` must be a valid Cargo package name and one lowercase Rust identifier.", entry.pos);
 		var sourceRootSegments = normalizeSourceRoot(sourceRoot, entry.pos);
 		var parsedUnsafePolicy = switch (unsafePolicy) {
 			case "forbid": SupportCrateUnsafePolicy.Forbid;
@@ -278,6 +279,9 @@ class SupportCrateRequestPlanner {
 			}
 			if (!isCargoPackageName(name))
 				return fail(RustDiagnosticId.MetadataValue, "Support-crate dependency name must use lowercase Cargo package characters.", value.pos);
+			if (!CargoNameGrammar.isValidDependencyKey(name))
+				return fail(RustDiagnosticId.CargoDependencyKey,
+					"Support-crate dependency names must normalize to a lowercase Rust identifier that is not a Rust keyword or compiler-owned crate root.", value.pos);
 			if (!isExactVersion(version))
 				return fail(RustDiagnosticId.MetadataValue, "Support-crate dependencies require an exact registry version such as `=1.2.3`.", value.pos);
 			features = uniqueSorted(features, "dependency feature", value.pos, isCargoFeatureName);
@@ -406,19 +410,7 @@ class SupportCrateRequestPlanner {
 	}
 
 	static function isCargoPackageName(value:String):Bool {
-		if (value == null || value.length == 0 || value.length > 64)
-			return false;
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index);
-			var lower = code >= "a".code && code <= "z".code;
-			var digit = code >= "0".code && code <= "9".code;
-			if (!lower && !digit && code != "_".code && code != "-".code)
-				return false;
-			if (index == 0 && !lower)
-				return false;
-		}
-		var last = value.charCodeAt(value.length - 1);
-		return (last >= "a".code && last <= "z".code) || (last >= "0".code && last <= "9".code);
+		return CargoNameGrammar.isValid(value);
 	}
 
 	static function isCargoFeatureName(value:String):Bool {

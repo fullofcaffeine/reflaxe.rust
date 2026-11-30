@@ -69,6 +69,13 @@ fn main() {
         inner.to_string()
     ));
     if label == hxrt::string::HxString::from("__never__") {
-        crate::sys::Sys::println(hxrt::dynamic::from(label));
+        crate::sys::Sys::println({
+            let __hx_box_string = label;
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
     }
 }

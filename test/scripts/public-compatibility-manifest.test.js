@@ -9,8 +9,35 @@ const path = require('path')
 const repoRoot = path.resolve(__dirname, '..', '..')
 const checker = path.join(repoRoot, 'scripts', 'ci', 'public-compatibility-manifest-check.js')
 const sourceManifest = path.join(repoRoot, 'docs', 'public-compatibility-manifest.json')
+const operationEvidencePolicyPath = path.join(repoRoot, 'docs', 'operation-evidence-policy.json')
 const fixtureRoot = path.join(repoRoot, 'test', 'fixtures', 'public_compatibility_surface')
 const checkerModule = require(checker)
+
+const expectedRustCargoPolicy = {
+  name: 'rustCargo',
+  contract: 'metadata-experimental',
+  forms: [
+    {
+      name: 'structured object dependency form',
+      contract: 'metadata-stable',
+      grammar: 'v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:CargoPackageName }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; Cargo names use 1-64 lowercase ASCII letters/digits/-/_, start with a letter, end with a letter or digit, and must have unique normalized Rust crate identities; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly',
+      default: 'absent'
+    },
+    {
+      name: 'raw string passthrough form',
+      contract: 'metadata-experimental',
+      grammar: 'one compile-time constant raw Cargo dependency line',
+      default: 'absent'
+    }
+  ],
+  grammar: 'v1: exactly one compile-time constant structured object or experimental raw string parameter',
+  default: 'absent',
+  evidenceIds: [
+    'test:generated-artifact-contract',
+    'test:public-compatibility',
+    'test:rust-cargo-metadata-grammar'
+  ]
+}
 
 function run(args) {
   return cp.spawnSync(process.execPath, [checker, ...args], {
@@ -37,6 +64,7 @@ function operation(type, id) {
 function main() {
   assert(fs.existsSync(checker), 'public compatibility guard must exist')
   assert(fs.existsSync(sourceManifest), 'public compatibility manifest must exist')
+  assert(fs.existsSync(operationEvidencePolicyPath), 'checked operation evidence policy must exist')
 
   const baseline = run([])
   assert.strictEqual(baseline.status, 0, baseline.stderr || baseline.stdout)
@@ -90,6 +118,28 @@ function main() {
     }
   }
   const portableSysContract = canonical.contracts.find((entry) => entry.id === 'portable-sys-core')
+  assert.deepStrictEqual(portableSysContract.operationEvidenceRequirement, {
+    requiredProofClasses: ['target_runtime_behavior']
+  }, 'the portable system contract must require normal target behavior independently of qualification')
+  assert.deepStrictEqual(portableSysContract.operationContractExceptions.map((entry) => entry.operationId), [
+    'Sys#function:cpuTime',
+    'Sys#function:putEnv'
+  ], 'experimental Sys members must remain exact reviewed contract exceptions')
+  const getEnvOperation = operation(rootSys, 'function:getEnv')
+  assert.deepStrictEqual(getEnvOperation.additionalProofClasses, [
+    'haxe_semantic_oracle',
+    'target_runtime_failure'
+  ], 'Sys.getEnv must add semantic and failure proof without replacing normal target behavior')
+  assert.deepStrictEqual(getEnvOperation.proofEvidenceIds, [
+    'file:test/semantic_diff/sys_getenv_null',
+    'test:portable-sys-failures'
+  ], 'Sys.getEnv proof must cite only its reciprocally scoped executables')
+  const getEnvEvidence = canonical.evidence.find((entry) => entry.id === 'file:test/semantic_diff/sys_getenv_null')
+  assert.deepStrictEqual(getEnvEvidence.operationEvidence, {
+    adapter: 'semantic-diff',
+    case: 'sys_getenv_null',
+    operationIds: ['Sys#function:getEnv']
+  }, 'semantic evidence must derive its proof class from a discovered case and claim the exact operation')
   assert(portableSysContract.evidenceIds.includes('test:thread-event-loop-lifecycle'),
     'the portable thread/EventLoop contract must own executable lifecycle evidence')
   assert(portableSysContract.protectedContract.some((value) => value.includes('HXRT-THREAD-NOT-ALIVE')),
@@ -195,6 +245,35 @@ function main() {
   assert.strictEqual(canonical.defines.find((entry) => entry.name === 'rust_async').contract, 'build-experimental',
     'the rust_async build switch must stay experimental with the surface it enables')
 
+  const rustCargo = canonical.metadata.find((entry) => entry.name === 'rustCargo')
+  assert.deepStrictEqual(rustCargo, expectedRustCargoPolicy,
+    'rustCargo must be the exact canonical generated compatibility policy')
+  const structuredRustCargo = rustCargo.forms.find((entry) => entry.name === 'structured object dependency form')
+  const rawRustCargo = rustCargo.forms.find((entry) => entry.name === 'raw string passthrough form')
+  assert.strictEqual(structuredRustCargo.contract, 'metadata-stable', 'the closed structured rustCargo form must remain stable')
+  assert.match(structuredRustCargo.grammar, /^v1 closed object:/, 'the structured rustCargo form must name its grammar version')
+  assert.match(structuredRustCargo.grammar, /path excludes git/, 'the stable grammar must own Cargo source combinations')
+  assert.strictEqual(rawRustCargo.contract, 'metadata-experimental', 'raw Cargo lines must remain outside the stable grammar')
+  assert(rustCargo.evidenceIds.includes('test:rust-cargo-metadata-grammar'),
+    'the stable rustCargo form must retain executable grammar evidence')
+  assert(rustCargo.evidenceIds.includes('test:generated-artifact-contract'),
+    'the stable rustCargo form must retain generated Cargo and Cargo-parser evidence')
+  assert.match(structuredRustCargo.grammar, /optional:Bool=false/, 'the v1 grammar must record the optional default')
+  assert.match(structuredRustCargo.grammar, /defaultFeatures:Bool=true/, 'the v1 grammar must record the default-features default')
+  assert.match(structuredRustCargo.grammar, /empty features emits no key/, 'the v1 grammar must record empty-feature output')
+  const rustCrateDefine = canonical.defines.find((entry) => entry.name === 'rust_crate')
+  assert.strictEqual(rustCrateDefine.valueGrammar,
+    '1-64 lowercase ASCII letters/digits/-/_; starts with a letter; ends with a letter or digit',
+    'rust_crate must publish the exact closed Cargo package-name grammar')
+  const rustCargoDep = canonical.haxeTypes.find((entry) => entry.name === 'reflaxe.rust.macros.CargoMetaRegistry.RustCargoDep')
+  assert.deepStrictEqual(rustCargoDep.operations.map((entry) => entry.name), [
+    'name', 'version', 'features', 'optional', 'defaultFeatures', 'path', 'git', 'branch', 'tag', 'rev', 'packageName'
+  ], 'Haxe 4 optional structure fields must retain their real names in the compatibility graph')
+  for (const field of rustCargoDep.operations.slice(1)) {
+    assert.match(field.signature, new RegExp(`var \\?${field.name} :`),
+      `optional field ${field.name} must retain Haxe 4 question-mark syntax`)
+  }
+
   const rustMetal = canonical.metadata.find((entry) => entry.name === 'rustMetal')
   assert.strictEqual(rustMetal.contract, 'metadata-stable', '@:rustMetal must be the canonical stable metal-island metadata')
   const haxeMetal = canonical.metadata.find((entry) => entry.name === 'haxeMetal')
@@ -291,6 +370,76 @@ function main() {
     writeJson(invalidPromotionPath, invalidPromotion)
     expectFailure(run(['--manifest', invalidPromotionPath, '--skip-doc']), /admission state.*incompatible.*stable-candidate/)
 
+    const missingQualificationExclusions = structuredClone(manifest)
+    delete missingQualificationExclusions.contracts.find((entry) => entry.id === 'portable-tls').exclusions
+    const missingQualificationExclusionsPath = path.join(root, 'missing-qualification-exclusions.json')
+    writeJson(missingQualificationExclusionsPath, missingQualificationExclusions)
+    expectFailure(
+      run(['--manifest', missingQualificationExclusionsPath, '--skip-doc']),
+      /portable-tls\.exclusions must be an array/
+    )
+
+    const hiddenPortableOperation = structuredClone(manifest)
+    hiddenPortableOperation.haxeTypes.find((entry) => entry.name === 'Date')
+      .operations.find((entry) => entry.id === 'function:getTime').contract = 'public-experimental'
+    const hiddenPortableOperationPath = path.join(root, 'hidden-portable-operation.json')
+    writeJson(hiddenPortableOperationPath, hiddenPortableOperation)
+    expectFailure(
+      run(['--manifest', hiddenPortableOperationPath, '--skip-doc']),
+      /Date#function:getTime contract override.*not declared by portable-core/
+    )
+
+    const hiddenPortableType = structuredClone(manifest)
+    hiddenPortableType.haxeTypes.find((entry) => entry.name === 'haxe.io.Bytes').contract = 'public-experimental'
+    const hiddenPortableTypePath = path.join(root, 'hidden-portable-type.json')
+    writeJson(hiddenPortableTypePath, hiddenPortableType)
+    expectFailure(
+      run(['--manifest', hiddenPortableTypePath, '--skip-doc']),
+      /haxe\.io\.Bytes contract does not match checked policy/
+    )
+
+    const widenedEvidenceScope = structuredClone(manifest)
+    widenedEvidenceScope.evidence.find((entry) => entry.id === 'test:thread-event-loop-lifecycle')
+      .operationEvidence.operationIds.push('sys.net.Socket#function:connect')
+    widenedEvidenceScope.evidence.find((entry) => entry.id === 'test:thread-event-loop-lifecycle')
+      .operationEvidence.operationIds.sort()
+    const widenedSocketConnect = widenedEvidenceScope.haxeTypes.find((entry) => entry.name === 'sys.net.Socket')
+      .operations.find((entry) => entry.id === 'function:connect')
+    widenedSocketConnect.evidenceIds.push('test:thread-event-loop-lifecycle')
+    widenedSocketConnect.evidenceIds.sort()
+    widenedSocketConnect.proofEvidenceIds = ['test:thread-event-loop-lifecycle']
+    const widenedEvidenceScopePath = path.join(root, 'widened-evidence-scope.json')
+    writeJson(widenedEvidenceScopePath, widenedEvidenceScope)
+    expectFailure(
+      run(['--manifest', widenedEvidenceScopePath, '--skip-doc']),
+      /test:thread-event-loop-lifecycle operationEvidence does not match checked policy/
+    )
+
+    const deletedAdditionalRequirement = structuredClone(manifest)
+    delete deletedAdditionalRequirement.haxeTypes.find((entry) => entry.name === 'sys.thread.EventLoop')
+      .operations.find((entry) => entry.id === 'function:cancel').additionalProofClasses
+    const deletedAdditionalRequirementPath = path.join(root, 'deleted-additional-requirement.json')
+    writeJson(deletedAdditionalRequirementPath, deletedAdditionalRequirement)
+    expectFailure(
+      run(['--manifest', deletedAdditionalRequirementPath, '--skip-doc']),
+      /sys\.thread\.EventLoop#function:cancel additionalProofClasses does not match checked policy/
+    )
+
+    const wrongReciprocalEvidence = structuredClone(manifest)
+    const wrongReciprocalOperation = wrongReciprocalEvidence.haxeTypes.find((entry) => entry.name === 'Date')
+      .operations.find((entry) => entry.id === 'function:getTime')
+    wrongReciprocalOperation.evidenceIds.push('file:test/semantic_diff/sys_getenv_null')
+    wrongReciprocalOperation.evidenceIds.sort()
+    wrongReciprocalOperation.proofEvidenceIds = [
+        'file:test/semantic_diff/sys_getenv_null'
+      ]
+    const wrongReciprocalEvidencePath = path.join(root, 'wrong-reciprocal-evidence.json')
+    writeJson(wrongReciprocalEvidencePath, wrongReciprocalEvidence)
+    expectFailure(
+      run(['--manifest', wrongReciprocalEvidencePath, '--skip-doc']),
+      /sys_getenv_null does not claim Date#function:getTime/
+    )
+
     const familyOnlyAdmission = structuredClone(manifest)
     familyOnlyAdmission.evidence.push({
       id: 'test:synthetic-semantic-admission',
@@ -351,6 +500,50 @@ function main() {
     writeJson(invalidMetadataGrammarPath, invalidMetadataGrammar)
     expectFailure(run(['--manifest', invalidMetadataGrammarPath, '--skip-doc']), /metadata rustTest must declare grammar/)
 
+    const staleRustCargo = structuredClone(manifest)
+    const staleRustCargoIndex = staleRustCargo.metadata.findIndex((entry) => entry.name === 'rustCargo')
+    staleRustCargo.metadata[staleRustCargoIndex] = {
+      ...staleRustCargo.metadata[staleRustCargoIndex],
+      contract: 'metadata-stable',
+      default: 'present',
+      evidenceIds: [...staleRustCargo.metadata[staleRustCargoIndex].evidenceIds, 'test:old-rust-cargo-evidence'],
+      forms: [
+        ...staleRustCargo.metadata[staleRustCargoIndex].forms,
+        {
+          name: 'structured object dependency form',
+          contract: 'metadata-experimental',
+          grammar: 'stale text',
+          default: 'present'
+        },
+        {
+          name: 'unknown rustCargo form',
+          contract: 'metadata-experimental',
+          grammar: 'stale text',
+          default: 'present'
+        }
+      ]
+    }
+    assert.deepStrictEqual(
+      checkerModule.refreshManifest(staleRustCargo).metadata.find((entry) => entry.name === 'rustCargo'),
+      expectedRustCargoPolicy,
+      'refresh must replace stale, duplicate, and unknown rustCargo policy data'
+    )
+
+    for (const [label, mutate] of [
+      ['duplicate-form', (entry) => entry.forms.push(structuredClone(entry.forms[0]))],
+      ['unknown-form', (entry) => entry.forms.push({ name: 'unknown', contract: 'metadata-experimental', grammar: 'known-looking', default: 'absent' })],
+      ['stale-contract', (entry) => { entry.forms[0].contract = 'metadata-experimental' }],
+      ['stale-default', (entry) => { entry.forms[0].default = 'present' }],
+      ['stale-top-level-contract', (entry) => { entry.contract = 'metadata-stable' }],
+      ['stale-evidence', (entry) => entry.evidenceIds.push('test:public-compatibility-old')]
+    ]) {
+      const invalid = structuredClone(manifest)
+      mutate(invalid.metadata.find((entry) => entry.name === 'rustCargo'))
+      const invalidPath = path.join(root, `invalid-rust-cargo-${label}.json`)
+      writeJson(invalidPath, invalid)
+      expectFailure(run(['--manifest', invalidPath, '--skip-doc']), /metadata rustCargo must match the canonical v1 policy/)
+    }
+
     const invalidDefineDefault = structuredClone(manifest)
     delete invalidDefineDefault.defines.find((entry) => entry.name === 'reflaxe_rust_profile').default
     const invalidDefineDefaultPath = path.join(root, 'invalid-define-default.json')
@@ -360,6 +553,18 @@ function main() {
     const refreshedOnce = checkerModule.refreshManifest(structuredClone(canonical))
     const refreshedTwice = checkerModule.refreshManifest(structuredClone(refreshedOnce))
     assert.deepStrictEqual(refreshedTwice, refreshedOnce, 'surface generation must converge byte-for-byte after one refresh')
+
+    const staleEvidencePolicyProjection = structuredClone(canonical)
+    staleEvidencePolicyProjection.haxeTypes.find((entry) => entry.name === 'haxe.io.Bytes').contract = 'public-experimental'
+    staleEvidencePolicyProjection.evidence.find((entry) => entry.id === 'test:thread-event-loop-lifecycle')
+      .operationEvidence.operationIds.push('sys.net.Socket#function:connect')
+    delete staleEvidencePolicyProjection.haxeTypes.find((entry) => entry.name === 'sys.thread.EventLoop')
+      .operations.find((entry) => entry.id === 'function:cancel').additionalProofClasses
+    assert.deepStrictEqual(
+      checkerModule.refreshManifest(staleEvidencePolicyProjection),
+      canonical,
+      'refresh must regenerate all admission-sensitive fields from the checked policy'
+    )
 
     const first = run(['--render'])
     const second = run(['--render'])

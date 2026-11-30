@@ -7,6 +7,6 @@ pub struct KeyModsImpl {}
 
 impl KeyModsImpl {
     pub fn has(this1: i32, flag: i32) -> bool {
-        return (this1 & flag) != 0;
+        (this1 & flag) != 0
     }
 }

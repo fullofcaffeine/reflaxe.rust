@@ -382,7 +382,7 @@ impl ProbeHttp {
 
     fn has_on_data(self_: &crate::HxRefCell<ProbeHttp>) -> bool {
         let __hx_this: crate::HxRef<crate::probe_http::ProbeHttp> = self_.self_ref();
-        return !({
+        !({
             let __hx_dyn_recv = __hx_this.clone();
             let __hx_dyn = __hx_dyn_recv.borrow().__hx_dyn_on_data.clone();
             __hx_dyn
@@ -392,7 +392,7 @@ impl ProbeHttp {
                 let __b = __hx_this.borrow();
                 __b.empty_on_data.clone()
             }),
-        );
+        )
     }
 
     fn success(self_: &crate::HxRefCell<ProbeHttp>, data: crate::HxRef<hxrt::bytes::Bytes>) {
@@ -437,19 +437,21 @@ impl ProbeHttp {
             {
                 let __tmp = {
                     let _ = crate::haxe_io_encoding::Encoding::UTF8;
-                    ({
-                        let __b = __hx_this.borrow();
-                        __b.response_bytes.clone()
-                    })
-                    .borrow()
-                    .get_string(
-                        0,
+                    hxrt::string::HxString::from(
                         ({
                             let __b = __hx_this.borrow();
                             __b.response_bytes.clone()
                         })
                         .borrow()
-                        .length(),
+                        .get_string(
+                            0,
+                            ({
+                                let __b = __hx_this.borrow();
+                                __b.response_bytes.clone()
+                            })
+                            .borrow()
+                            .length(),
+                        ),
                     )
                 };
                 __hx_this.borrow_mut().response_as_string =
@@ -457,10 +459,10 @@ impl ProbeHttp {
                 __tmp
             };
         }
-        return hxrt::string::HxString::from({
+        hxrt::string::HxString::from({
             let __b = __hx_this.borrow();
             __b.response_as_string.clone()
-        });
+        })
     }
 }
 

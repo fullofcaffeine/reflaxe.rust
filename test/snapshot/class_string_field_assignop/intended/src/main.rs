@@ -61,14 +61,33 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     let acc: crate::HxRef<crate::accumulator::Accumulator> = crate::accumulator::Accumulator::new();
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        crate::accumulator::Accumulator::append(&*acc, hxrt::string::HxString::from("a")),
-    ));
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        crate::accumulator::Accumulator::append(&*acc, hxrt::string::HxString::from("-b")),
-    ));
-    crate::sys::Sys::println(hxrt::dynamic::from({
-        let __b = acc.borrow();
-        __b.text.clone()
-    }));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            crate::accumulator::Accumulator::append(&*acc, hxrt::string::HxString::from("a"));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            crate::accumulator::Accumulator::append(&*acc, hxrt::string::HxString::from("-b"));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = {
+            let __b = acc.borrow();
+            __b.text.clone()
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

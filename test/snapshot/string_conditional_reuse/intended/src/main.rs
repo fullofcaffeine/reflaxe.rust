@@ -79,16 +79,19 @@ fn render(
         } else {
             hxrt::string::HxString::from("empty")
         });
-    return hxrt::string::HxString::from(format!(
+    hxrt::string::HxString::from(format!(
         "{}{}{}{}{}{}{}",
         &final_text, "|", &last_text, "|", &notification, "|", &message
-    ));
+    ))
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(render(
-        hxrt::string::HxString::from("hello"),
-        true,
-        false,
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string = render(hxrt::string::HxString::from("hello"), true, false);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

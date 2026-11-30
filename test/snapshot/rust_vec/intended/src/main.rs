@@ -63,15 +63,15 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn is_even(n: i32) -> bool {
-    return n as f64 / 2 as f64 * 2 as f64 == n as f64;
+    n as f64 / 2 as f64 * 2 as f64 == n as f64
 }
 
 fn parse_even(n: i32) -> Result<i32, String> {
-    return if is_even(n) {
+    if is_even(n) {
         Result::Ok(n)
     } else {
         Result::Err(String::from("odd"))
-    };
+    }
 }
 
 fn main() {

@@ -20,10 +20,10 @@ impl Certificate {
         self_: &crate::HxRefCell<Certificate>,
     ) -> crate::HxRef<hxrt::ssl::Certificate> {
         let __hx_this: crate::HxRef<crate::sys_ssl_certificate::Certificate> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b.handle.clone()
-        };
+        }
     }
 
     pub fn subject(
@@ -31,14 +31,14 @@ impl Certificate {
         field: hxrt::string::HxString,
     ) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::sys_ssl_certificate::Certificate> = self_.self_ref();
-        return hxrt::string::HxString::from(
+        hxrt::string::HxString::from(
             {
                 let __b = __hx_this.borrow();
                 __b.handle.clone()
             }
             .borrow()
             .subject_field(field.as_str()),
-        );
+        )
     }
 
     pub fn issuer(
@@ -46,21 +46,21 @@ impl Certificate {
         field: hxrt::string::HxString,
     ) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::sys_ssl_certificate::Certificate> = self_.self_ref();
-        return hxrt::string::HxString::from(
+        hxrt::string::HxString::from(
             {
                 let __b = __hx_this.borrow();
                 __b.handle.clone()
             }
             .borrow()
             .issuer_field(field.as_str()),
-        );
+        )
     }
 
     pub fn next(
         self_: &crate::HxRefCell<Certificate>,
     ) -> crate::HxRef<crate::sys_ssl_certificate::Certificate> {
         let __hx_this: crate::HxRef<crate::sys_ssl_certificate::Certificate> = self_.self_ref();
-        return {
+        {
             match hxrt::ssl::cert_next(&{
                 let __b = __hx_this.borrow();
                 __b.handle.clone()
@@ -68,7 +68,7 @@ impl Certificate {
                 None => crate::HxRef::<crate::sys_ssl_certificate::Certificate>::null(),
                 Some(h) => crate::sys_ssl_certificate::Certificate::from_handle(h),
             }
-        };
+        }
     }
 
     pub fn add(self_: &crate::HxRefCell<Certificate>, pem: hxrt::string::HxString) {
@@ -95,21 +95,21 @@ impl Certificate {
 
     pub fn get_common_name(self_: &crate::HxRefCell<Certificate>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::sys_ssl_certificate::Certificate> = self_.self_ref();
-        return hxrt::string::HxString::from(
+        hxrt::string::HxString::from(
             {
                 let __b = __hx_this.borrow();
                 __b.handle.clone()
             }
             .borrow()
             .common_name(),
-        );
+        )
     }
 
     pub fn get_alt_names(
         self_: &crate::HxRefCell<Certificate>,
     ) -> hxrt::array::Array<hxrt::string::HxString> {
         let __hx_this: crate::HxRef<crate::sys_ssl_certificate::Certificate> = self_.self_ref();
-        return hxrt::array::Array::<hxrt::string::HxString>::from_vec(
+        hxrt::array::Array::<hxrt::string::HxString>::from_vec(
             {
                 let __b = __hx_this.borrow();
                 __b.handle.clone()
@@ -119,7 +119,7 @@ impl Certificate {
             .into_iter()
             .map(hxrt::string::HxString::from)
             .collect::<Vec<hxrt::string::HxString>>(),
-        );
+        )
     }
 
     pub fn get_not_before(
@@ -132,7 +132,7 @@ impl Certificate {
         }
         .borrow()
         .not_before_ms() as f64;
-        return crate::date::Date::from_time(ms);
+        crate::date::Date::from_time(ms)
     }
 
     pub fn get_not_after(self_: &crate::HxRefCell<Certificate>) -> crate::HxRef<crate::date::Date> {
@@ -143,38 +143,38 @@ impl Certificate {
         }
         .borrow()
         .not_after_ms() as f64;
-        return crate::date::Date::from_time(ms);
+        crate::date::Date::from_time(ms)
     }
 
     pub(crate) fn from_handle(
         handle: crate::HxRef<hxrt::ssl::Certificate>,
     ) -> crate::HxRef<crate::sys_ssl_certificate::Certificate> {
-        return crate::sys_ssl_certificate::Certificate::new(handle.clone());
+        crate::sys_ssl_certificate::Certificate::new(handle.clone())
     }
 
     pub fn load_file(
         file: hxrt::string::HxString,
     ) -> crate::HxRef<crate::sys_ssl_certificate::Certificate> {
         let h: crate::HxRef<hxrt::ssl::Certificate> = hxrt::ssl::cert_load_file(file.as_str());
-        return crate::sys_ssl_certificate::Certificate::new(h.clone());
+        crate::sys_ssl_certificate::Certificate::new(h.clone())
     }
 
     pub fn load_path(
         path: hxrt::string::HxString,
     ) -> crate::HxRef<crate::sys_ssl_certificate::Certificate> {
         let h: crate::HxRef<hxrt::ssl::Certificate> = hxrt::ssl::cert_load_path(path.as_str());
-        return crate::sys_ssl_certificate::Certificate::new(h.clone());
+        crate::sys_ssl_certificate::Certificate::new(h.clone())
     }
 
     pub fn from_string(
         str: hxrt::string::HxString,
     ) -> crate::HxRef<crate::sys_ssl_certificate::Certificate> {
         let h: crate::HxRef<hxrt::ssl::Certificate> = hxrt::ssl::cert_from_string(str.as_str());
-        return crate::sys_ssl_certificate::Certificate::new(h.clone());
+        crate::sys_ssl_certificate::Certificate::new(h.clone())
     }
 
     pub fn load_defaults() -> crate::HxRef<crate::sys_ssl_certificate::Certificate> {
         let h: crate::HxRef<hxrt::ssl::Certificate> = hxrt::ssl::cert_load_defaults();
-        return crate::sys_ssl_certificate::Certificate::new(h.clone());
+        crate::sys_ssl_certificate::Certificate::new(h.clone())
     }
 }

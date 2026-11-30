@@ -26,10 +26,11 @@ import reflaxe.rust.ast.RustPathAnalysis;
 
 	What
 	- Performs conservative block-local cleanup after expression lowering.
-	- Rewrites three patterns:
+	- Rewrites four patterns:
 	  1) `let x; x = rhs;` -> `let x = rhs;` (keeping `mut` only when later writes still need it)
 	  2) `let tmp = rhs;` where ordinary `tmp` is never mentioned again -> `let _ = rhs;`
 	  3) pure discarded statements like `x;` or `123;` -> removed
+	  4) `if condition { } else { work }` -> `if !condition { work }`
 
 	How
 	- Recursively rewrites nested blocks/expressions first, including trait defaults and associated
@@ -156,7 +157,13 @@ class StatementCleanupPass implements RustPass {
 			case EBlock(block):
 				EBlock(rewriteBlock(block));
 			case EIf(cond, thenExpr, elseExpr):
-				EIf(rewriteExpr(cond), rewriteExpr(thenExpr), elseExpr == null ? null : rewriteExpr(elseExpr));
+				var rewrittenCondition = rewriteExpr(cond);
+				var rewrittenThen = rewriteExpr(thenExpr);
+				var rewrittenElse = elseExpr == null ? null : rewriteExpr(elseExpr);
+				if (rewrittenElse != null && isEmptyUnitBlock(rewrittenThen) && !isEmptyUnitBlock(rewrittenElse))
+					EIf(negateCondition(rewrittenCondition), rewrittenElse, null);
+				else
+					EIf(rewrittenCondition, rewrittenThen, rewrittenElse);
 			case EMatch(scrutinee, arms):
 				EMatch(rewriteExpr(scrutinee), [for (arm in arms) rewriteMatchArm(arm)]);
 			case EAssign(lhs, rhs):
@@ -168,6 +175,43 @@ class StatementCleanupPass implements RustPass {
 			case EAwait(inner):
 				EAwait(rewriteExpr(inner));
 		};
+	}
+
+	/**
+		Recognizes the exact no-work branch that can be removed without changing its value.
+
+		Why / What / How
+		- Haxe can type a guarded switch arm as an `if` whose successful branch is an empty unit block.
+		- Only a structural block with no statements and no tail qualifies; calls, raw code, nested blocks,
+		  and other expressions are never guessed to be empty.
+		- Origin wrappers are transparent for inspection and remain attached when the enclosing `if` is rebuilt.
+	**/
+	function isEmptyUnitBlock(expression:RustExpr):Bool {
+		return switch (RustOriginTools.withoutExpressionOrigin(expression)) {
+			case EBlock(block): block.stmts.length == 0 && block.tail == null;
+			case _: false;
+		};
+	}
+
+	/**
+		Builds the structural complement of a Rust boolean condition.
+
+		Why / What / How
+		- Moving an `else` body into the `then` branch requires the opposite condition while preserving
+		  exactly one evaluation and the original left-to-right operand order.
+		- Equality complements keep common generated code readable; an existing `!` is removed,
+		  and every other condition receives one structural unary `!` node for the printer to parenthesize.
+		  Ordering comparisons deliberately keep `!`: `<` and `>=` are not complements for floating-point NaN.
+		- The complete origin chain on the original condition is copied onto the replacement expression.
+	**/
+	function negateCondition(condition:RustExpr):RustExpr {
+		var replacement = switch (RustOriginTools.withoutExpressionOrigin(condition)) {
+			case EUnary("!", inner): inner;
+			case EBinary("==", left, right): EBinary("!=", left, right);
+			case EBinary("!=", left, right): EBinary("==", left, right);
+			case core: EUnary("!", core);
+		};
+		return RustOriginTools.replaceExpressionPreservingOrigins(condition, replacement);
 	}
 
 	function rewriteStructLitField(field:RustStructLitField):RustStructLitField {

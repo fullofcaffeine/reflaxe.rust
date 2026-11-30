@@ -16,7 +16,7 @@ impl<T: Clone + Send + Sync> Sub<T> {
     }
 
     pub fn id(_self_: &crate::HxRefCell<Sub<T>>, x: T) -> T {
-        return x;
+        x
     }
 }
 

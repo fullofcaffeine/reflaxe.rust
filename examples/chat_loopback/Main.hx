@@ -28,9 +28,6 @@ class Main {
 	static inline final HEADLESS_MAX_TICKS = 20;
 
 	static function main():Void {
-		Harness.__link();
-		ChatTests.__link();
-
 		var args = Sys.args();
 		var serverPort = parseServerPort(args);
 		if (serverPort != null) {

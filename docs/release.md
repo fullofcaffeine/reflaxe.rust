@@ -28,21 +28,37 @@ publish ZIP + checksum and verify hosted SHA-256
 The tag identifies the exact commit that passed CI. There is no generated release commit, no
 release-time changelog commit, and no tracked patch-version synchronization step.
 
+The workflows also use exact commits for external GitHub Actions. Downloaded release tools must
+match an approved SHA-256 value before execution. See [CI Supply-Chain Security](ci-supply-chain-security.md)
+for the policy, update procedure, and reusable adoption checklist.
+
 ## Trigger And Authority
 
 The release job is the final job in `.github/workflows/ci.yml` and runs only for a push to `main`.
 It depends on the required security, Rust, Windows, harness, performance, and stdlib jobs from the
 same workflow run, checks out `${{ github.sha }}`, and alone receives `contents: write`.
 
-The dependency audit fails on every finding except a short-lived list of exact advisory URLs under
-the installed but unused `@semantic-release/npm` plugin. The project does not configure npm package
-publication. The exception also requires the exact unused dependency paths, rejects critical or new
-findings, and expires on 2026-09-30 so an available upstream npm fix replaces it instead of silently
-turning into permanent policy.
+The dependency audit (`scripts/ci/npm-audit-policy.js`) fails on every `npm audit` finding; there is
+no exception list. The project publishes a Haxelib package and never configures npm package
+publication, but `semantic-release` hard-depends on `@semantic-release/npm`, which installs a full copy
+of npm with its own bundled dependencies. Those bundled files used to account for every audit finding.
+`package.json` therefore replaces that plugin with the in-repo placeholder
+`tools/semantic-release-npm-disabled` (a root `devDependencies` entry plus an `overrides` reference), so
+neither the plugin nor its bundled npm is installed. Loading the placeholder throws, so adding
+`@semantic-release/npm` to `release.config.js` fails the release instead of running an unreviewed
+plugin. This replaced the earlier dated exception, which expired on 2026-09-30.
 
-Normal publication has no `workflow_dispatch` entry point. Manual operation is isolated in
-`.github/workflows/release-repair.yml`, which accepts only an existing `vMAJOR.MINOR.PATCH` tag and
-cannot derive, create, move, or delete a version tag.
+Normal publication has no `workflow_dispatch` entry point. Repair uses the `release-repair`
+`repository_dispatch` event in `.github/workflows/release-repair.yml`. GitHub loads that event's
+workflow definition from the default branch, so a selected branch cannot replace the reviewed
+write-capable workflow. The event accepts only an existing `vMAJOR.MINOR.PATCH` tag and cannot
+derive, create, move, or delete a version tag.
+
+```bash
+gh api repos/OWNER/REPOSITORY/dispatches --method POST --input - <<'JSON'
+{"event_type":"release-repair","client_payload":{"tag":"v0.82.0"}}
+JSON
+```
 
 ## Version Policy
 

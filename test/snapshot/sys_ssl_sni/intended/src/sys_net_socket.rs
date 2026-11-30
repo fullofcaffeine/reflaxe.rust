@@ -180,7 +180,7 @@ impl Socket {
             });
             __tmp
         };
-        return s;
+        s
     }
 
     pub fn peer(self_: &crate::HxRefCell<Socket>) -> crate::HxRef<hxrt::anon::Anon> {
@@ -197,7 +197,7 @@ impl Socket {
             host.borrow_mut().ip = __tmp;
             __tmp
         };
-        return {
+        {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -216,7 +216,7 @@ impl Socket {
                 );
             };
             __o
-        };
+        }
     }
 
     pub fn host(self_: &crate::HxRefCell<Socket>) -> crate::HxRef<hxrt::anon::Anon> {
@@ -233,7 +233,7 @@ impl Socket {
             host.borrow_mut().ip = __tmp;
             __tmp
         };
-        return {
+        {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -252,7 +252,7 @@ impl Socket {
                 );
             };
             __o
-        };
+        }
     }
 
     pub fn set_timeout(self_: &crate::HxRefCell<Socket>, timeout: f64) {
@@ -373,7 +373,7 @@ impl Socket {
             );
             crate::HxDynRef::new(__rc)
         };
-        return {
+        {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -400,7 +400,7 @@ impl Socket {
                 );
             };
             __o
-        };
+        }
     }
 }
 

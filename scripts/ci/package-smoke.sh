@@ -30,6 +30,7 @@ MKDIR_BIN=/bin/mkdir
 MKTEMP_BIN=/usr/bin/mktemp
 RM_BIN=/bin/rm
 UNZIP_BIN=/usr/bin/unzip
+UNAME_BIN=/usr/bin/uname
 
 root_dir="$(cd "$("$DIRNAME_BIN" "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root_dir"
@@ -125,7 +126,10 @@ HX
 
 write_support_crate_plan_main() {
   local dest_dir="$1"
+  "$MKDIR_BIN" -p "$dest_dir/native/demo_support/src"
   "$CAT_BIN" > "$dest_dir/SupportCratePlanMain.hx" <<'HX'
+import rust.process.CurrentProcess;
+
 @:native("demo_support::Api")
 @:rustSupportCrate({
   name: "demo_support",
@@ -134,12 +138,43 @@ write_support_crate_plan_main() {
   targets: ["*"],
   dependencies: []
 })
-extern class DemoSupportApi {}
+extern class DemoSupportApi {
+  public static function answer():Int;
+}
 
 class SupportCratePlanMain {
-  static function main() {}
+  static function main() {
+    if (DemoSupportApi.answer() != 42)
+      CurrentProcess.exit(1);
+  }
 }
 HX
+  "$CAT_BIN" > "$dest_dir/native/demo_support/Cargo.toml" <<'CARGO'
+[package]
+name = "demo_support"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+CARGO
+  "$CAT_BIN" > "$dest_dir/native/demo_support/src/lib.rs" <<'RS'
+pub struct Api;
+
+impl Api {
+    pub fn answer() -> i32 {
+        42
+    }
+}
+RS
 }
 
 log "verify package layout"
@@ -152,6 +187,10 @@ log "verify package layout"
 [[ -f "$pkg_dir/vendor/reflaxe/LICENSE" ]]
 [[ -f "$pkg_dir/vendor/reflaxe/provenance.json" ]]
 [[ -f "$pkg_dir/vendor/reflaxe/reflaxe-rust.patch" ]]
+[[ -x "$pkg_dir/native/support-crate-admission/darwin-arm64/hxrs-support-crate-admission" ]]
+[[ -f "$pkg_dir/native/support-crate-admission/darwin-arm64/binary-provenance.json" ]]
+[[ -f "$pkg_dir/native/support-crate-admission/darwin-arm64/dependency-inventory.json" ]]
+[[ -f "$pkg_dir/native/support-crate-admission/darwin-arm64/THIRD_PARTY_NOTICES.md" ]]
 [[ -f "$pkg_dir/provenance/stdlib-provenance-ledger.json" ]]
 [[ -f "$pkg_dir/src/reflaxe/rust/CompilerInit.hx" ]]
 [[ -f "$pkg_dir/src/haxe/Exception.cross.hx" ]]
@@ -256,24 +295,44 @@ NODE
 
 assert_emitted_std_modules "$app_dir/out"
 
-log "verify packaged support-crate declaration planner"
+log "verify packaged support-crate publication on admitted hosts"
 write_support_crate_plan_main "$app_dir"
 support_crate_log="$tmp_root/support-crate-plan.log"
-if (
-  cd "$app_dir"
-  "$RELEASE_HAXE_BIN" -cp . -lib reflaxe.rust -main SupportCratePlanMain -D rust_output=out_support_crate -D rust_no_build
-) >"$support_crate_log" 2>&1; then
-  echo "error: packaged support-crate declaration unexpectedly compiled" >&2
-  exit 1
-fi
-if ! match_fixed "[HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE]" "$support_crate_log"; then
-  echo "error: packaged compiler did not report the stable support-crate source-admission diagnostic" >&2
-  "$CAT_BIN" "$support_crate_log" >&2
-  exit 1
-fi
-if [[ -e "$app_dir/out_support_crate" ]]; then
-  echo "error: packaged support-crate declaration created Rust output before source admission" >&2
-  exit 1
+if [[ "$($UNAME_BIN -s)" == "Darwin" && "$($UNAME_BIN -m)" == "arm64" ]]; then
+  (
+    cd "$app_dir"
+    "$RELEASE_HAXE_BIN" -lib reflaxe.rust -main SupportCratePlanMain \
+      -D reflaxe_rust_profile=metal -D rust_no_hxrt -D rust_output=out_support_crate -D rust_no_build
+  ) >"$support_crate_log" 2>&1
+  [[ -f "$app_dir/out_support_crate/support-crates/demo_support/src/lib.rs" ]]
+  match_fixed 'demo_support = { path = "support-crates/demo_support" }' "$app_dir/out_support_crate/Cargo.toml"
+  match_fixed '#![forbid(unsafe_code)]' "$app_dir/out_support_crate/src/main.rs"
+  if match_regex '/private/|/Users/' "$app_dir/out_support_crate/support-crates/plan.json"; then
+    echo "error: packaged support-crate plan leaked a machine-local path" >&2
+    exit 1
+  fi
+  (
+    cd "$app_dir/out_support_crate"
+    "$RELEASE_CARGO_BIN" build -q --offline
+  )
+else
+  if (
+    cd "$app_dir"
+    "$RELEASE_HAXE_BIN" -lib reflaxe.rust -main SupportCratePlanMain \
+      -D reflaxe_rust_profile=metal -D rust_no_hxrt -D rust_output=out_support_crate -D rust_no_build
+  ) >"$support_crate_log" 2>&1; then
+    echo "error: unsupported host unexpectedly admitted packaged support-crate source" >&2
+    exit 1
+  fi
+  if ! match_fixed "[HXRS-SUPPORT-CRATE-SOURCE-ADMISSION-UNAVAILABLE]" "$support_crate_log"; then
+    echo "error: packaged compiler did not report the stable support-crate source-admission diagnostic" >&2
+    "$CAT_BIN" "$support_crate_log" >&2
+    exit 1
+  fi
+  if [[ -e "$app_dir/out_support_crate" ]]; then
+    echo "error: unsupported-host support-crate request created Rust output" >&2
+    exit 1
+  fi
 fi
 
 if [[ -z "${CARGO_TARGET_DIR:-}" ]]; then

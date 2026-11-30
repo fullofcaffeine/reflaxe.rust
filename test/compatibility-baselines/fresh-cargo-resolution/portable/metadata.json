@@ -17,12 +17,12 @@
     "root": "hx_app@0.0.1:path",
     "nodes": [
       {
-        "id": "bitflags@2.13.1:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "bitflags@2.13.2:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": []
       },
       {
-        "id": "cfg-if@1.0.4:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "cfg-if@1.0.5:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": []
       },
@@ -72,7 +72,7 @@
         ]
       },
       {
-        "id": "libc@0.2.189:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "libc@0.2.191:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [
           "default",
           "std"
@@ -132,7 +132,7 @@
         "dependencies": [
           {
             "name": "cfg_if",
-            "package": "cfg-if@1.0.4:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "cfg-if@1.0.5:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -142,7 +142,7 @@
           },
           {
             "name": "libc",
-            "package": "libc@0.2.189:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "libc@0.2.191:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -152,7 +152,7 @@
           },
           {
             "name": "smallvec",
-            "package": "smallvec@1.15.2:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "smallvec@1.16.4:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -190,7 +190,7 @@
         "dependencies": [
           {
             "name": "unicode_ident",
-            "package": "unicode-ident@1.0.24:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "unicode-ident@1.0.27:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -227,7 +227,7 @@
         "dependencies": [
           {
             "name": "bitflags",
-            "package": "bitflags@2.13.1:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "bitflags@2.13.2:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -308,7 +308,7 @@
           },
           {
             "name": "syn",
-            "package": "syn@3.0.3:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -319,12 +319,12 @@
         ]
       },
       {
-        "id": "smallvec@1.15.2:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "smallvec@1.16.4:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": []
       },
       {
-        "id": "syn@3.0.3:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [
           "clone-impls",
           "derive",
@@ -355,7 +355,7 @@
           },
           {
             "name": "unicode_ident",
-            "package": "unicode-ident@1.0.24:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "unicode-ident@1.0.27:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -366,7 +366,7 @@
         ]
       },
       {
-        "id": "unicode-ident@1.0.24:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "unicode-ident@1.0.27:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": []
       },
@@ -379,9 +379,9 @@
   },
   "packages": [
     {
-      "id": "bitflags@2.13.1:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "bitflags@2.13.2:registry+https://github.com/rust-lang/crates.io-index",
       "name": "bitflags",
-      "version": "2.13.1",
+      "version": "2.13.2",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.56.0",
       "enabledFeatures": [],
@@ -518,9 +518,9 @@
       ]
     },
     {
-      "id": "cfg-if@1.0.4:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "cfg-if@1.0.5:registry+https://github.com/rust-lang/crates.io-index",
       "name": "cfg-if",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.32.0",
       "enabledFeatures": [],
@@ -761,9 +761,9 @@
           "target": null
         },
         {
-          "name": "rustls-pemfile",
+          "name": "rustls-pki-types",
           "rename": null,
-          "requirement": "^2",
+          "requirement": "^1.9",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "kind": "normal",
           "optional": true,
@@ -866,9 +866,9 @@
       ]
     },
     {
-      "id": "libc@0.2.189:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "libc@0.2.191:registry+https://github.com/rust-lang/crates.io-index",
       "name": "libc",
-      "version": "0.2.189",
+      "version": "0.2.191",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.65.0",
       "enabledFeatures": [
@@ -1408,9 +1408,9 @@
       ]
     },
     {
-      "id": "smallvec@1.15.2:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "smallvec@1.16.4:registry+https://github.com/rust-lang/crates.io-index",
       "name": "smallvec",
-      "version": "1.15.2",
+      "version": "1.16.4",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": null,
       "enabledFeatures": [],
@@ -1445,28 +1445,6 @@
           "kind": "normal",
           "optional": true,
           "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "debugger_test",
-          "rename": null,
-          "requirement": "^0.1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "debugger_test_parser",
-          "rename": null,
-          "requirement": "^0.1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
           "features": [],
           "target": null
         },
@@ -1506,9 +1484,9 @@
       ]
     },
     {
-      "id": "syn@3.0.3:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
       "name": "syn",
-      "version": "3.0.3",
+      "version": "3.0.9",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.71.0",
       "enabledFeatures": [
@@ -1689,9 +1667,9 @@
       ]
     },
     {
-      "id": "unicode-ident@1.0.24:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "unicode-ident@1.0.27:registry+https://github.com/rust-lang/crates.io-index",
       "name": "unicode-ident",
-      "version": "1.0.24",
+      "version": "1.0.27",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.71.0",
       "enabledFeatures": [],

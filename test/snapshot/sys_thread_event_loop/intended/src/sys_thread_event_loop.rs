@@ -30,7 +30,7 @@ impl EventLoop {
             event.clone(),
             interval_ms,
         );
-        return id as i32;
+        id as i32
     }
 
     pub fn cancel(self_: &crate::HxRefCell<EventLoop>, event_handler: i32) {
@@ -89,7 +89,7 @@ impl EventLoop {
             let __b = __hx_this.borrow();
             __b._thread_id
         });
-        return if next_at == -2.0 {
+        if next_at == -2.0 {
             crate::sys_thread_next_event_time::NextEventTime::Now
         } else {
             if next_at == -1.0 {
@@ -101,18 +101,18 @@ impl EventLoop {
                     crate::sys_thread_next_event_time::NextEventTime::At(next_at)
                 }
             }
-        };
+        }
     }
 
     pub fn wait(self_: &crate::HxRefCell<EventLoop>, timeout: Option<f64>) -> bool {
         let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        return hxrt::thread::event_loop_wait(
+        hxrt::thread::event_loop_wait(
             {
                 let __b = __hx_this.borrow();
                 __b._thread_id
             },
             timeout,
-        );
+        )
     }
 
     pub fn loop_(self_: &crate::HxRefCell<EventLoop>) {
@@ -133,6 +133,6 @@ impl EventLoop {
             loop_.borrow_mut()._thread_id = __tmp;
             __tmp
         };
-        return loop_;
+        loop_
     }
 }

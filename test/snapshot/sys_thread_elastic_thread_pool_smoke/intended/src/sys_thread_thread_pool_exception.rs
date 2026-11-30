@@ -55,10 +55,10 @@ impl ThreadPoolException {
     pub fn get_message(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
             self_.self_ref();
-        return hxrt::string::HxString::from({
+        hxrt::string::HxString::from({
             let __b = __hx_this.borrow();
             __b._message.clone()
-        });
+        })
     }
 
     pub fn get_stack(
@@ -66,10 +66,10 @@ impl ThreadPoolException {
     ) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
         let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
             self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._stack.clone()
-        };
+        }
     }
 
     pub fn get_previous(
@@ -77,43 +77,43 @@ impl ThreadPoolException {
     ) -> crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> {
         let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
             self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._previous.clone()
-        };
+        }
     }
 
     pub fn get_native(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::dynamic::Dynamic {
         let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
             self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._native.clone()
-        };
+        }
     }
 
     fn unwrap(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::dynamic::Dynamic {
         let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
             self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._native.clone()
-        };
+        }
     }
 
     pub fn to_string(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
             self_.self_ref();
-        return hxrt::string::HxString::from({
+        hxrt::string::HxString::from({
             let __b = __hx_this.borrow();
             __b._message.clone()
-        });
+        })
     }
 
     pub fn details(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
             self_.self_ref();
-        return hxrt::string::HxString::from(format!(
+        hxrt::string::HxString::from(format!(
             "{}{}{}",
             "Exception: ",
             crate::sys_thread_thread_pool_exception::ThreadPoolException::to_string(&*__hx_this),
@@ -122,7 +122,7 @@ impl ThreadPoolException {
                     &*__hx_this
                 )
             )
-        ));
+        ))
     }
 }
 

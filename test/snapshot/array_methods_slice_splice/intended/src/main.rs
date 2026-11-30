@@ -61,18 +61,42 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn main() {
     let xs: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3, 4, 5]);
     let s1: hxrt::array::Array<i32> = xs.slice(1, Some(4));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        s1.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(s1.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let removed: hxrt::array::Array<i32> = xs.splice(-2, 10);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        removed.join(hxrt::string::HxString::from(",")),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        xs.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(removed.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(xs.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let ys: hxrt::array::Array<i32> = xs.concat(hxrt::array::Array::<i32>::from_vec(vec![9, 10]));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        ys.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(ys.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

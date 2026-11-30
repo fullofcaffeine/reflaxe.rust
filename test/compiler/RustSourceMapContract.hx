@@ -13,6 +13,9 @@ import reflaxe.rust.ast.RustAST.RustAttribute;
 import reflaxe.rust.ast.RustAST.RustAttributedItem;
 import reflaxe.rust.ast.RustAST.RustComment;
 import reflaxe.rust.ast.RustAST.RustFile;
+import reflaxe.rust.ast.RustAST.RustExpr;
+import reflaxe.rust.ast.RustAST.RustStmt;
+import reflaxe.rust.ast.RustAST.RustType;
 import reflaxe.rust.ast.RustAST.RustGeneratedOriginReason;
 import reflaxe.rust.ast.RustAST.RustMember;
 import reflaxe.rust.ast.RustAST.RustOrigin;
@@ -154,6 +157,8 @@ class RustSourceMapContract {
 					ret: reflaxe.rust.ast.RustAST.RustType.RUnit,
 					body: {
 						stmts: [
+							RLet("cast_shift", false, null, EBinary("<<",
+								RustOriginTools.sourceExpression(ECast(ELitInt(7), RI32), expressionPos), ELitInt(2))),
 							reflaxe.rust.ast.RustAST.RustStmt.RSemi(RustOriginTools.sourceExpression(
 								reflaxe.rust.ast.RustAST.RustExpr.ERaw(RustRawCode.targetCodeInjectionAt("third();  ", rawPos)), expressionPos)),
 							reflaxe.rust.ast.RustAST.RustStmt.RSemi(reflaxe.rust.ast.RustAST.RustExpr.ERaw(
@@ -171,6 +176,12 @@ class RustSourceMapContract {
 		expect(printerEdgePlain.indexOf("third();;") == -1,
 			"raw expression semicolon normalization regressed");
 		var edgeDocument = RustSourceMap.decode(RustSourceMap.encode([printerEdgeMapped], Sys.getCwd()));
+		var castText = "(7 as i32)";
+		var castStart = printerEdgePlain.indexOf(castText + " << 2");
+		expect(castStart >= 0, "cast before left shift must be grouped to avoid Rust generic-argument parsing");
+		expectSourceOrigin(RustSourceMap.lookup(edgeDocument,
+			RustcGeneratedSpan.at("src/printer_edges.rs", castStart, castStart + castText.length), printerEdgePlain),
+			expressionPos, "parenthesized cast lost its complete source mapping");
 		var generatedTypedStart = printerEdgePlain.indexOf("// compiler-generated typed");
 		var generatedTypedHit = RustSourceMap.lookup(edgeDocument,
 			RustcGeneratedSpan.at("src/printer_edges.rs", generatedTypedStart, generatedTypedStart + 2), printerEdgePlain);
@@ -204,6 +215,8 @@ class RustSourceMapContract {
 			ret: reflaxe.rust.ast.RustAST.RustType.RI32,
 			body: {
 				stmts: [
+					RLet("grouped", false, null,
+						EBinary("&", RustOriginTools.sourceExpression(EBinary("+", ELitInt(3), ELitInt(4)), expressionPos), ELitInt(7))),
 					RustOriginTools.sourceStatement(reflaxe.rust.ast.RustAST.RustStmt.RLet("borrow_alias", false, null,
 						RustOriginTools.sourceExpression(reflaxe.rust.ast.RustAST.RustExpr.ECall(RustOriginTools.sourceExpression(
 							reflaxe.rust.ast.RustAST.RustExpr.EField(RustOriginTools.sourceExpression(local("owner"), itemPos),
@@ -312,6 +325,11 @@ class RustSourceMapContract {
 		expect(encodedFirst.indexOf(normalizedRoot) == -1, "source map leaked the absolute project root");
 
 		var decoded = RustSourceMap.decode(encodedFirst);
+		var groupedStart = plain.indexOf("(3 + 4)");
+		expect(groupedStart >= 0, "origin-wrapped arithmetic must retain explicit bitwise grouping");
+		expectSourceOrigin(RustSourceMap.lookup(decoded,
+			RustcGeneratedSpan.at("src/contract.rs", groupedStart, groupedStart + "(3 + 4)".length), plain), expressionPos,
+			"readability parentheses discarded the arithmetic expression's exact source origin");
 		var stagedStart = plain.indexOf("let staged");
 		var stagedHit = RustSourceMap.lookup(decoded,
 			RustcGeneratedSpan.at("src/contract.rs", stagedStart, stagedStart + "let staged".length), plain);

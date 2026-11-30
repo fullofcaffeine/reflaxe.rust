@@ -37,10 +37,10 @@ impl BytesBuffer {
 
     pub fn get_length(self_: &crate::HxRefCell<BytesBuffer>) -> i32 {
         let __hx_this: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._length
-        };
+        }
     }
 
     pub fn add_byte(self_: &crate::HxRefCell<BytesBuffer>, byte: i32) {
@@ -130,10 +130,7 @@ impl BytesBuffer {
         crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*__hx_this, v & 255);
         crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*__hx_this, v >> 8 & 255);
         crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*__hx_this, v >> 16 & 255);
-        crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(
-            &*__hx_this,
-            (v as u32 >> 24 as u32) as i32,
-        );
+        crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*__hx_this, (v as u32 >> 24) as i32);
     }
 
     pub fn add_int64(
@@ -232,6 +229,6 @@ impl BytesBuffer {
             __hx_this.borrow_mut().chunks = __tmp.clone();
             __tmp
         };
-        return out;
+        out
     }
 }

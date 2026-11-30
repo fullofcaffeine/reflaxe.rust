@@ -62,14 +62,14 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn quick(label: String) -> hxrt::async_::HxFuture<String> {
     return Box::pin(async move {
         hxrt::async_::sleep_ms(1).await;
-        return label;
+        label
     });
 }
 
 fn slow(label: String) -> hxrt::async_::HxFuture<String> {
     return Box::pin(async move {
         hxrt::async_::sleep_ms(20).await;
-        return label;
+        label
     });
 }
 
@@ -85,7 +85,7 @@ fn flow() -> hxrt::async_::HxFuture<String> {
             quick(String::from("right-fast")),
         )
         .await;
-        return format!("{}{}{}", &first, "|", &second);
+        format!("{}{}{}", &first, "|", &second)
     });
 }
 

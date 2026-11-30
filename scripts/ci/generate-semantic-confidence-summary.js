@@ -26,6 +26,7 @@
 const cp = require('child_process')
 const fs = require('fs')
 const path = require('path')
+const { buildOperationCoverage } = require('./operation-evidence-policy')
 
 const rootDir = path.resolve(__dirname, '../..')
 const defaultOutDir = path.join(rootDir, 'docs')
@@ -34,6 +35,8 @@ const defaultMdRel = 'docs/semantic-confidence-summary.md'
 const tier1Path = path.join(rootDir, 'test/upstream_std_modules.txt')
 const tier2Path = path.join(rootDir, 'test/upstream_std_modules_tier2.txt')
 const candidateAuditPath = path.join(rootDir, 'docs/portable-stdlib-candidates.json')
+const publicCompatibilityManifestPath = path.join(rootDir, 'docs/public-compatibility-manifest.json')
+const operationEvidencePolicyPath = path.join(rootDir, 'docs/operation-evidence-policy.json')
 const portableSemanticRoot = path.join(rootDir, 'test/semantic_diff')
 const laneSemanticRoot = path.join(rootDir, 'test/semantic_diff_lanes')
 const snapshotRoot = path.join(rootDir, 'test/snapshot')
@@ -47,7 +50,8 @@ function parseArgs(argv) {
   const args = {
     mode: 'stdout',
     outDir: defaultOutDir,
-    outDirExplicit: false
+    outDirExplicit: false,
+    compatibilityManifestPath: publicCompatibilityManifestPath
   }
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -67,6 +71,12 @@ function parseArgs(argv) {
       if (i >= argv.length) fail('--out-dir requires a value')
       args.outDir = path.resolve(rootDir, argv[i])
       args.outDirExplicit = true
+      continue
+    }
+    if (arg === '--compatibility-manifest') {
+      i += 1
+      if (i >= argv.length) fail('--compatibility-manifest requires a value')
+      args.compatibilityManifestPath = path.resolve(rootDir, argv[i])
       continue
     }
     fail(`unknown argument: ${arg}`)
@@ -302,7 +312,7 @@ const bucketDefinitions = [
     id: 'portable-sys-failure-boundaries',
     class: 'targeted_semantic_parity',
     label: 'Portable Sys and standard-stream failure boundaries',
-    scope: 'Invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission',
+    scope: 'POSIX invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission',
     evidence: [
       'test/semantic_diff/sys_core_failure_paths',
       'test/runtime_e2e/portable_sys_failures',
@@ -310,10 +320,10 @@ const bucketDefinitions = [
     ],
     commands: [
       'python3 test/run-semantic-diff.py --case sys_core_failure_paths',
-      'npm run test:portable-sys-failures'
+      'python3 scripts/ci/check-portable-sys-failures.py'
     ],
     notes:
-      'Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that broken stdout/stderr are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Sys.cpuTime remains experimental until a real process CPU clock is implemented.'
+      'The full subprocess command is operation evidence only on POSIX and fails elsewhere instead of treating skipped descriptor cases as proof. Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that direct Sys.print and stdout/stderr writeBytes failures are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Flush failure remains unproved. Sys.cpuTime remains experimental until a real process CPU clock is implemented.'
   },
   {
     id: 'sys-process-failure-paths',
@@ -411,7 +421,7 @@ const bucketDefinitions = [
       'examples/thread_pool_smoke'
     ],
     commands: [
-      'npm run test:thread-event-loop-lifecycle',
+      'python3 scripts/ci/check-thread-event-loop-lifecycle.py',
       'bash test/run-snapshots.sh --case sys_thread_event_loop',
       'bash test/run-snapshots.sh --case sys_thread_event_loop_repeat_cancel',
       'bash test/run-snapshots.sh --case sys_thread_deque_basic',
@@ -469,7 +479,7 @@ function buildBuckets() {
   })
 }
 
-function buildReport() {
+function buildReport(compatibilityManifestPath) {
   const tier1Modules = uniqueSorted(parseModuleList(tier1Path))
   const tier2Modules = uniqueSorted(parseModuleList(tier2Path))
   const candidateAudit = readJson(candidateAuditPath)
@@ -477,6 +487,7 @@ function buildReport() {
   const laneCases = discoverCaseIds(laneSemanticRoot, { requireMainHx: true })
   const snapshotCases = discoverCaseIds(snapshotRoot)
   const buckets = buildBuckets()
+  const operationCoverage = buildOperationCoverage(readJson(compatibilityManifestPath), rootDir)
 
   const countsByClass = {
     compile_inventory: buckets.filter((bucket) => bucket.class === 'compile_inventory').length,
@@ -485,7 +496,7 @@ function buildReport() {
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 3,
     contract: 'semantic-confidence-summary',
     description:
       'Deterministic evidence rollup that separates compile/inventory closure, targeted semantic/runtime parity, and snapshot/smoke-only confidence.',
@@ -493,6 +504,8 @@ function buildReport() {
       tier1Path: relativeRepoPath(tier1Path),
       tier2Path: relativeRepoPath(tier2Path),
       candidateAuditPath: relativeRepoPath(candidateAuditPath),
+      publicCompatibilityManifestPath: relativeRepoPath(publicCompatibilityManifestPath),
+      operationEvidencePolicyPath: relativeRepoPath(operationEvidencePolicyPath),
       portableSemanticRoot: relativeRepoPath(portableSemanticRoot),
       laneSemanticRoot: relativeRepoPath(laneSemanticRoot),
       snapshotRoot: relativeRepoPath(snapshotRoot)
@@ -516,7 +529,8 @@ function buildReport() {
       portableSemanticDiff: portableCases,
       laneSemanticDiff: laneCases
     },
-    buckets
+    buckets,
+    operationCoverage
   }
 }
 
@@ -560,6 +574,7 @@ function renderMarkdown(report) {
   lines.push('- Reads Tier1/Tier2 module lists and the portable stdlib candidate audit.')
   lines.push('- Discovers semantic-diff / lane-diff / snapshot case counts directly from the repo.')
   lines.push('- Categorizes explicit high-risk buckets with file-backed evidence references.')
+  lines.push('- Reads the public compatibility operation graph plus its checked evidence policy and reports proof gaps without duplicating the full operation inventory.')
   lines.push('- Emits stable JSON/Markdown with no timestamps or machine-local paths.')
   lines.push('')
   lines.push('## Coverage Counts')
@@ -575,6 +590,12 @@ function renderMarkdown(report) {
   lines.push(`- Compile/inventory buckets: \`${report.counts.bucketsByClass.compile_inventory}\``)
   lines.push(`- Targeted semantic/runtime buckets: \`${report.counts.bucketsByClass.targeted_semantic_parity}\``)
   lines.push(`- Snapshot/smoke-only buckets: \`${report.counts.bucketsByClass.snapshot_or_smoke_only}\``)
+  lines.push(`- Operations exposed by portable candidate/admitted types: \`${report.operationCoverage.counts.operations}\``)
+  lines.push(`- Operations satisfying executable proof: \`${report.operationCoverage.counts.covered}\``)
+  lines.push(`- Explicitly qualified operations: \`${report.operationCoverage.counts.qualified}\``)
+  lines.push(`- Qualified operations still missing executable proof: \`${report.operationCoverage.counts.qualifiedMissing}\``)
+  lines.push(`- Operations missing required proof: \`${report.operationCoverage.counts.missing}\``)
+  lines.push(`- Explicitly excluded operations retained in coverage: \`${report.operationCoverage.counts.excluded}\``)
   lines.push('')
   lines.push('## Portable Scope')
   lines.push('')
@@ -584,6 +605,14 @@ function renderMarkdown(report) {
       .map((value) => `\`${value}\``)
       .join(', ')}`
   )
+  lines.push('')
+  lines.push('## Checked Evidence Commands')
+  lines.push('')
+  lines.push('These exact commands are owned by the evidence adapters. Package script bodies must match the checked runner commands before any operation can be covered.')
+  lines.push('')
+  for (const execution of report.operationCoverage.evidenceExecutions) {
+    lines.push(`- \`${execution.evidenceId}\`: \`${execution.command.join(' ')}\``)
+  }
   lines.push('')
   lines.push('## Compile / Inventory Closure')
   lines.push('')
@@ -607,6 +636,32 @@ function renderMarkdown(report) {
   lines.push('')
   lines.push(`- Portable semantic-diff cases (${report.discoveredCases.portableSemanticDiff.length}): ${report.discoveredCases.portableSemanticDiff.map((value) => `\`${value}\``).join(', ')}`)
   lines.push(`- Lane semantic-diff cases (${report.discoveredCases.laneSemanticDiff.length}): ${report.discoveredCases.laneSemanticDiff.map((value) => `\`${value}\``).join(', ')}`)
+  lines.push('')
+  lines.push('## Operation Proof Queue')
+  lines.push('')
+  lines.push('The JSON artifact names every operation exposed by a portable candidate/admitted type. Qualification records platform or claim boundaries; it does not satisfy executable proof. The grouped queue below stays readable; each matching JSON group contains the exact operation IDs.')
+  lines.push('')
+  const missingGroups = report.operationCoverage.groups.filter((entry) => entry.status === 'missing')
+  if (missingGroups.length === 0) {
+    lines.push('- None.')
+  } else {
+    for (const group of missingGroups) {
+      const qualifier = group.qualified ? ' Explicit qualification remains in force.' : ''
+      const operationLabel = group.operationIds.length === 1 ? 'operation' : 'operations'
+      lines.push(`- \`${group.contract}\`: ${group.operationIds.length} ${operationLabel} missing ${group.missingProofClasses.map((value) => `\`${value}\``).join(', ')}.${qualifier}`)
+    }
+  }
+  const excludedGroups = report.operationCoverage.groups.filter((entry) => entry.status === 'excluded')
+  if (excludedGroups.length > 0) {
+    lines.push('')
+    lines.push('Explicit reviewed exclusions:')
+    lines.push('')
+    for (const group of excludedGroups) {
+      for (const operationId of group.operationIds) {
+        lines.push(`- \`${operationId}\` is classified by \`${group.contract}\`: ${group.exclusionReason}`)
+      }
+    }
+  }
   lines.push('')
   lines.push('## Interpretation Rule')
   lines.push('')
@@ -639,7 +694,7 @@ function checkOutputs(outDir, jsonText, mdText) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2))
-  const report = buildReport()
+  const report = buildReport(args.compatibilityManifestPath)
   const jsonText = stableJson(report)
   const mdText = renderMarkdown(report)
 

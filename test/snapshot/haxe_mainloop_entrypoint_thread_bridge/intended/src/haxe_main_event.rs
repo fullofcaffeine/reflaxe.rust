@@ -134,6 +134,6 @@ impl MainEvent {
     }
 
     fn stamp() -> f64 {
-        return crate::sys::Sys::time();
+        crate::sys::Sys::time()
     }
 }

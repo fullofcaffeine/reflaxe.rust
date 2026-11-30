@@ -59,11 +59,11 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn add1(x: i32) -> i32 {
-    return x + 1;
+    x + 1
 }
 
 fn apply(f: crate::HxDynRef<dyn Fn(i32) -> i32 + Send + Sync>, x: i32) -> i32 {
-    return f(x);
+    f(x)
 }
 
 fn main() {

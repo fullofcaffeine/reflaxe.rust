@@ -83,6 +83,6 @@ impl<T: Clone + Send + Sync> Deque<T> {
         crate::sys_thread_mutex::Mutex::acquire(&*m);
         let v: Option<T> = items.shift();
         crate::sys_thread_mutex::Mutex::release(&*m);
-        return v;
+        v
     }
 }

@@ -60,9 +60,14 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     let xs: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3]);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        xs.toString(),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(xs.toString());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let ys: hxrt::array::Array<i32> = {
         let _g: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
         {
@@ -73,9 +78,15 @@ fn main() {
         }
         _g
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        ys.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(ys.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let zs: hxrt::array::Array<i32> = {
         let _g_2: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
         {
@@ -88,9 +99,15 @@ fn main() {
         }
         _g_2
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        zs.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(zs.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let mut it_current: i32 = 0;
     let it_array: hxrt::array::Array<i32> = zs;
     let mut sum: i32 = 0;

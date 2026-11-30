@@ -27,9 +27,9 @@ impl Foo {
 
     pub fn get_x(self_: &crate::HxRefCell<Foo>) -> i32 {
         let __hx_this: crate::HxRef<crate::foo::Foo> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b.x
-        };
+        }
     }
 }

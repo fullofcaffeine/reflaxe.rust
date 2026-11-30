@@ -199,11 +199,11 @@
       "id": "test:hxrt-performance",
       "label": "HXRT and no-hxrt performance protocol",
       "evidenceClass": "executable",
-      "description": "The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.",
+      "description": "The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.",
       "paths": [
         "scripts/ci/perf-hxrt-overhead.sh",
         "docs/perf-hxrt-overhead.md",
-        "test/perf/hot_loop_no_hxrt"
+        "test/perf/hot_loop_inproc/Main.hx"
       ],
       "commands": [
         "npm run test:perf:hxrt"
@@ -245,6 +245,21 @@
       ],
       "commands": [
         "npm run test:fresh-cargo-resolution"
+      ]
+    },
+    {
+      "id": "test:rust-cargo-metadata-grammar",
+      "label": "Closed structured Cargo metadata grammar",
+      "evidenceClass": "executable",
+      "description": "Mutation fixtures reject unknown, repeated, mistyped, control-character, conflicting, and unsupported structured dependency declarations with repeatable source-facing diagnostics; generated-output checks cover every field/default and parse the result through Cargo.",
+      "paths": [
+        "src/reflaxe/rust/macros/CargoMetaRegistry.hx",
+        "test/scripts/rust-cargo-metadata-grammar.test.js",
+        "scripts/ci/check-generated-artifact-contract.sh"
+      ],
+      "commands": [
+        "npm run test:rust-cargo-metadata-grammar",
+        "npm run test:generated-artifact-contract"
       ]
     },
     {
@@ -530,16 +545,17 @@
       ],
       "counterexamples": [
         "Owned file, command, TCP, and UDP operations compile and run behind typed rust.* facades with no bundled hxrt.",
-        "Fresh dependency resolution and Cargo builds exercise actual Rust dependency graphs rather than mocked extern declarations."
+        "Fresh dependency resolution and Cargo builds exercise actual Rust dependency graphs rather than mocked extern declarations.",
+        "The closed @:rustCargo v1 grammar rejects unknown fields, invalid source combinations, and cross-declaration conflicts before generating Cargo.toml."
       ],
       "evidenceIds": [
         "test:metal-policy",
         "contract:native-facades",
         "test:fresh-cargo-resolution",
+        "test:rust-cargo-metadata-grammar",
         "test:snapshots-and-clippy"
       ],
       "qualifications": [
-        "The @:rustCargo grammar still needs a structured stable contract before broad third-party dependency admission.",
         "Where clauses, associated types, object safety, orphan diagnostics, HRTB, const generics, macro-heavy setup, and contained unsafe need a representative real-crate matrix.",
         "Some helpers remain classified as lowering candidates or hxrt bridges and must not be presented as zero-cost native values."
       ],
@@ -554,7 +570,6 @@
       ],
       "blockingBeads": [],
       "remainingGapBeads": [
-        "haxe_rust-p6hs.10",
         "haxe.rust-oo3.98.2",
         "haxe.rust-oo3.98.6"
       ]

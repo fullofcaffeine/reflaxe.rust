@@ -21,7 +21,7 @@ impl Key {
     ) -> crate::HxRef<crate::sys_ssl_key::Key> {
         let pub_: bool = is_public == Some(true);
         let h: crate::HxRef<hxrt::ssl::Key> = hxrt::ssl::key_load_file(file.as_str(), pub_ as bool);
-        return crate::sys_ssl_key::Key::new(h.clone());
+        crate::sys_ssl_key::Key::new(h.clone())
     }
 
     pub fn read_pem(
@@ -31,7 +31,7 @@ impl Key {
     ) -> crate::HxRef<crate::sys_ssl_key::Key> {
         let h: crate::HxRef<hxrt::ssl::Key> =
             hxrt::ssl::key_read_pem(data.as_str(), is_public as bool);
-        return crate::sys_ssl_key::Key::new(h.clone());
+        crate::sys_ssl_key::Key::new(h.clone())
     }
 
     pub fn read_der(
@@ -40,6 +40,6 @@ impl Key {
     ) -> crate::HxRef<crate::sys_ssl_key::Key> {
         let h: crate::HxRef<hxrt::ssl::Key> =
             hxrt::ssl::key_read_der(data.borrow().as_slice(), is_public as bool);
-        return crate::sys_ssl_key::Key::new(h.clone());
+        crate::sys_ssl_key::Key::new(h.clone())
     }
 }

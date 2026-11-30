@@ -17,7 +17,7 @@ impl ChannelOwner {
 
     pub fn label(self_: &crate::HxRefCell<ChannelOwner>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::channel_owner::ChannelOwner> = self_.self_ref();
-        return hxrt::string::HxString::from(
+        hxrt::string::HxString::from(
             if ({
                 let __b = __hx_this.borrow();
                 __b.channel.clone()
@@ -34,6 +34,6 @@ impl ChannelOwner {
                     .label(),
                 )
             },
-        );
+        )
     }
 }

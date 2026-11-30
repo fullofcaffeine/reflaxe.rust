@@ -60,13 +60,34 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        hxrt::path::directory(hxrt::string::HxString::from("alpha/beta/gamma.txt").as_str()),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        hxrt::path::directory(hxrt::string::HxString::from("single.txt").as_str()),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        hxrt::path::directory(hxrt::string::HxString::from("/root/file.txt").as_str()),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(hxrt::path::directory(
+            hxrt::string::HxString::from("alpha/beta/gamma.txt").as_str(),
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(hxrt::path::directory(
+            hxrt::string::HxString::from("single.txt").as_str(),
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(hxrt::path::directory(
+            hxrt::string::HxString::from("/root/file.txt").as_str(),
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

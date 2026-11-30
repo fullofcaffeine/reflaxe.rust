@@ -86,7 +86,7 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
 - Evidence:
   - `test:hxref-lifecycle` (executable): Rust Drop counters and weak observers prove alias-visible identity and deterministic cleanup for admitted acyclic HxRef payloads while preserving the explicit strong-cycle boundary.
   - `test:semantic-differential` (executable): Haxe and generated Rust are compared on curated semantic oracles; the generated confidence report separately classifies semantic, compile-inventory, and smoke-only proof.
-  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.
+  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.
 - Qualifications:
   - Strong HxRef cycles are retained; applications currently need explicit cycle breaking or a Rust-shaped graph model.
   - The current portable class path can pay Arc, lock, clone, allocation, and broad generic-bound costs that are not yet proved on class-heavy workloads.
@@ -116,7 +116,7 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
   - `test:metal-policy` (executable): Positive and negative compiler fixtures exercise fail-closed no-hxrt eligibility, emitted-runtime rejection, scoped borrow escape checks, overlap checks, typed native facades, and warning-clean Cargo builds.
   - `test:diagnostic-contract` (executable): The diagnostic registry and runtime fixture check keep borrow, no-hxrt, metadata, Cargo, dynamic, and reflection failures source-facing and versioned.
   - `contract:native-facades` (generated): Every shipped Rust helper island declares its Haxe owner, no-hxrt or hxrt-bridge contract, lowering rationale, dependencies, forbidden growth, evidence owner, and line budget.
-  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.
+  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.
 - Qualifications: none for this exact narrow claim.
 - Does not mean:
   - Portable Haxe compatibility can currently omit hxrt.
@@ -228,13 +228,14 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
 - Concrete counterexamples to the impossibility argument:
   - Owned file, command, TCP, and UDP operations compile and run behind typed rust.* facades with no bundled hxrt.
   - Fresh dependency resolution and Cargo builds exercise actual Rust dependency graphs rather than mocked extern declarations.
+  - The closed @:rustCargo v1 grammar rejects unknown fields, invalid source combinations, and cross-declaration conflicts before generating Cargo.toml.
 - Evidence:
   - `test:metal-policy` (executable): Positive and negative compiler fixtures exercise fail-closed no-hxrt eligibility, emitted-runtime rejection, scoped borrow escape checks, overlap checks, typed native facades, and warning-clean Cargo builds.
   - `contract:native-facades` (generated): Every shipped Rust helper island declares its Haxe owner, no-hxrt or hxrt-bridge contract, lowering rationale, dependencies, forbidden growth, evidence owner, and line budget.
   - `test:fresh-cargo-resolution` (executable): Representative portable and metal dependency graphs use reviewed locks, reproduce immutable normalized metadata with frozen Cargo commands on the supported minimum Rust, and reject incompatible Rust requirements.
+  - `test:rust-cargo-metadata-grammar` (executable): Mutation fixtures reject unknown, repeated, mistyped, control-character, conflicting, and unsupported structured dependency declarations with repeatable source-facing diagnostics; generated-output checks cover every field/default and parse the result through Cargo.
   - `test:snapshots-and-clippy` (executable): Characterized Rust output, Cargo builds, rustfmt expectations, deny-warnings coverage, and curated Clippy checks detect output-shape regressions.
 - Qualifications:
-  - The @:rustCargo grammar still needs a structured stable contract before broad third-party dependency admission.
   - Where clauses, associated types, object safety, orphan diagnostics, HRTB, const generics, macro-heavy setup, and contained unsafe need a representative real-crate matrix.
   - Some helpers remain classified as lowering candidates or hxrt bridges and must not be presented as zero-cost native values.
 - Does not mean:
@@ -243,7 +244,7 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
   - Raw Rust snippets in application code are a supported substitute for typed interop.
 - Owner Beads: `haxe_rust-p6hs.10`, `haxe.rust-oo3.98.6`
 - Blocking Beads: none
-- Remaining-gap Beads: `haxe_rust-p6hs.10`, `haxe.rust-oo3.98.2`, `haxe.rust-oo3.98.6`
+- Remaining-gap Beads: `haxe.rust-oo3.98.2`, `haxe.rust-oo3.98.6`
 
 ### stdlib.portable-contract
 
@@ -290,7 +291,7 @@ This manifest **does not authorize stable 1.0** and is independent from the stab
 - Evidence:
   - `test:snapshots-and-clippy` (executable): Characterized Rust output, Cargo builds, rustfmt expectations, deny-warnings coverage, and curated Clippy checks detect output-shape regressions.
   - `test:metal-policy` (executable): Positive and negative compiler fixtures exercise fail-closed no-hxrt eligibility, emitted-runtime rejection, scoped borrow escape checks, overlap checks, typed native facades, and warning-clean Cargo builds.
-  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.
+  - `test:hxrt-performance` (executable): The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.
   - `contract:native-facades` (generated): Every shipped Rust helper island declares its Haxe owner, no-hxrt or hxrt-bridge contract, lowering rationale, dependencies, forbidden growth, evidence owner, and line budget.
   - `contract:typed-rust-ir` (generated): A single policy generates the two exact author-controlled raw factories and inventories every production call site; compiler-owned paths, declarations, static storage, defaults, and recovery expressions remain structural.
 - Qualifications:
@@ -432,8 +433,8 @@ The registry names evidence authorities; it intentionally does not copy their ch
 ### test:hxrt-performance
 
 - Class: `executable`
-- Purpose: The benchmark protocol tracks size, startup, throughput, and selected output-shape counters, including a metal no-hxrt lower-bound signal.
-- Paths: [`scripts/ci/perf-hxrt-overhead.sh`](../scripts/ci/perf-hxrt-overhead.sh), [`docs/perf-hxrt-overhead.md`](perf-hxrt-overhead.md), [`test/perf/hot_loop_no_hxrt`](../test/perf/hot_loop_no_hxrt)
+- Purpose: The benchmark protocol tracks size, whole-process batch timing, and selected output-shape counters. Observable arithmetic checks guard the shared portable/metal/no-hxrt workload; historical hot-loop ratios require replacement measurements.
+- Paths: [`scripts/ci/perf-hxrt-overhead.sh`](../scripts/ci/perf-hxrt-overhead.sh), [`docs/perf-hxrt-overhead.md`](perf-hxrt-overhead.md), [`test/perf/hot_loop_inproc/Main.hx`](../test/perf/hot_loop_inproc/Main.hx)
 - Commands: `npm run test:perf:hxrt`
 
 ### test:full-harness
@@ -456,6 +457,13 @@ The registry names evidence authorities; it intentionally does not copy their ch
 - Purpose: Representative portable and metal dependency graphs use reviewed locks, reproduce immutable normalized metadata with frozen Cargo commands on the supported minimum Rust, and reject incompatible Rust requirements.
 - Paths: [`scripts/ci/fresh-cargo-resolution.js`](../scripts/ci/fresh-cargo-resolution.js), [`test/compatibility-baselines/fresh-cargo-resolution`](../test/compatibility-baselines/fresh-cargo-resolution), [`docs/rust-toolchain-policy.md`](rust-toolchain-policy.md)
 - Commands: `npm run test:fresh-cargo-resolution`
+
+### test:rust-cargo-metadata-grammar
+
+- Class: `executable`
+- Purpose: Mutation fixtures reject unknown, repeated, mistyped, control-character, conflicting, and unsupported structured dependency declarations with repeatable source-facing diagnostics; generated-output checks cover every field/default and parse the result through Cargo.
+- Paths: [`src/reflaxe/rust/macros/CargoMetaRegistry.hx`](../src/reflaxe/rust/macros/CargoMetaRegistry.hx), [`test/scripts/rust-cargo-metadata-grammar.test.js`](../test/scripts/rust-cargo-metadata-grammar.test.js), [`scripts/ci/check-generated-artifact-contract.sh`](../scripts/ci/check-generated-artifact-contract.sh)
+- Commands: `npm run test:rust-cargo-metadata-grammar`, `npm run test:generated-artifact-contract`
 
 ### docs:lifetime-boundary
 

@@ -26,11 +26,11 @@ Environment:
   HXRT_PERF_HELLO_ITERS     Startup loop count for hello case (default: 300)
   HXRT_PERF_ARRAY_ITERS     Startup loop count for array case (default: 300)
   HXRT_PERF_HOT_LOOP_ITERS  Startup loop count for hot_loop case (default: 300)
-  HXRT_PERF_HOT_LOOP_INPROC_RUNS In-process sample count for hot_loop_inproc binaries (default: 80)
-  HXRT_PERF_HOT_LOOP_NO_HXRT_INPROC_RUNS In-process sample count for hot_loop_no_hxrt binaries (default: 20)
-  HXRT_PERF_BYTES_INPROC_RUNS In-process sample count for bytes microbench binaries (default: 60)
-  HXRT_PERF_JSON_INPROC_RUNS In-process sample count for json and json_schema_validate binaries (default: 60)
-  HXRT_PERF_INT64_INPROC_RUNS In-process sample count for int64 microbench binaries (default: 20)
+  HXRT_PERF_HOT_LOOP_INPROC_RUNS Process-batch sample count for hot_loop_inproc binaries (default: 80)
+  HXRT_PERF_HOT_LOOP_NO_HXRT_INPROC_RUNS Process-batch sample count for hot_loop_no_hxrt binaries (default: 20)
+  HXRT_PERF_BYTES_INPROC_RUNS Process-batch sample count for bytes microbench binaries (default: 60)
+  HXRT_PERF_JSON_INPROC_RUNS Process-batch sample count for json and json_schema_validate binaries (default: 60)
+  HXRT_PERF_INT64_INPROC_RUNS Process-batch sample count for int64 microbench binaries (default: 20)
   HXRT_PERF_CHAT_ITERS      Startup loop count for chat headless case (default: 40)
   HXRT_PERF_PORTABLE_METAL_ARRAY_MAX
                             Runtime ratio budget for portable-vs-metal array convergence (default: 1.08)
@@ -197,20 +197,31 @@ measure_inprocess_stats_ms() {
   local bin="$1"
   local sample_count="$2"
   local timing_log="$3"
-  HXRT_PERF_BIN="$bin" HXRT_PERF_RUNS="$sample_count" node <<'NODE' > "$timing_log"
+  local expected_stdout_hex="${4:-}"
+  HXRT_PERF_BIN="$bin" HXRT_PERF_RUNS="$sample_count" HXRT_PERF_EXPECTED_STDOUT_HEX="$expected_stdout_hex" node <<'NODE' > "$timing_log"
 const { spawnSync } = require("child_process");
 
 const bin = process.env.HXRT_PERF_BIN || "";
 const runs = Number(process.env.HXRT_PERF_RUNS || "0");
-if (!bin || !Number.isFinite(runs) || runs <= 0) {
-  console.error("invalid in-process timing inputs");
+const expectedHex = process.env.HXRT_PERF_EXPECTED_STDOUT_HEX || "";
+if (!bin || !Number.isInteger(runs) || runs <= 0) {
+  console.error("invalid process-batch timing inputs");
   process.exit(2);
 }
+if (expectedHex && !/^(?:[0-9a-fA-F]{2})+$/.test(expectedHex)) {
+  console.error("invalid expected benchmark checksum");
+  process.exit(2);
+}
+const expectedOutput = expectedHex ? Buffer.from(expectedHex, "hex") : null;
 
 const samplesMs = [];
 for (let i = 0; i < runs; i += 1) {
   const startedNs = process.hrtime.bigint();
-  const runResult = spawnSync(bin, [], { stdio: "ignore" });
+  const runResult = spawnSync(bin, [], {
+    stdio: expectedOutput ? ["ignore", "pipe", "pipe"] : "ignore",
+    maxBuffer: 1024 * 1024,
+  });
+  const elapsedNs = Number(process.hrtime.bigint() - startedNs);
   if (runResult.error) {
     console.error(runResult.error.message);
     process.exit(1);
@@ -218,7 +229,10 @@ for (let i = 0; i < runs; i += 1) {
   if (runResult.status !== 0) {
     process.exit(runResult.status || 1);
   }
-  const elapsedNs = Number(process.hrtime.bigint() - startedNs);
+  if (expectedOutput && !runResult.stdout.equals(expectedOutput)) {
+    console.error("benchmark stdout did not match the expected checksum");
+    process.exit(1);
+  }
   samplesMs.push(elapsedNs / 1e6);
 }
 
@@ -245,7 +259,7 @@ NODE
   local stats_line
   stats_line="$(tr -d '\r' < "$timing_log" | tail -n 1)"
   if [[ -z "${stats_line:-}" ]]; then
-    fail "failed to parse in-process timing from $(display_path "$timing_log")"
+    fail "failed to parse process-batch timing from $(display_path "$timing_log")"
   fi
   printf "%s\n" "$stats_line"
 }
@@ -334,36 +348,33 @@ edition = "2021"
 [dependencies]
 EOF
   cat > "$crate_dir/src/main.rs" <<'EOF'
+use std::hint::black_box;
+use std::io::{self, Write};
+
 fn crunch(mut acc: i32, n: i32) -> i32 {
     let mut i: i32 = 0;
     while i < n {
-        acc = acc + ((i * 31 ^ (i as u32 >> 3) as i32) & 0x7fff_ffff) & 0x7fff_ffff;
+        acc = acc.wrapping_add((i * 31 ^ (i as u32 >> 3) as i32) & 0x7fff_ffff) & 0x7fff_ffff;
         i += 1;
     }
     acc
 }
 
 fn main() {
-    const INNER_ITERS: i32 = 4_000_000;
-    const OUTER_RUNS: i32 = 24;
-
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
-
-    let seed = (millis as i32) & 0xffff;
+    // Keep the real inputs opaque to optimization without putting a barrier
+    // inside the arithmetic kernel. The checked output makes the result useful.
+    let inner_iters = black_box(4_000_000);
+    let outer_runs = black_box(24);
+    let seed = black_box(0x2bad);
     let mut acc = crunch(seed, 1_024);
 
     let mut run: i32 = 0;
-    while run < OUTER_RUNS {
-        acc = crunch((acc + run) & 0x7fff_ffff, INNER_ITERS);
+    while run < outer_runs {
+        acc = crunch(acc.wrapping_add(run) & 0x7fff_ffff, inner_iters);
         run += 1;
     }
 
-    if acc == -1 {
-        println!("unreachable");
-    }
+    io::stdout().write_all(&acc.to_le_bytes()).expect("write benchmark checksum");
 }
 EOF
 }
@@ -861,16 +872,23 @@ record_metric_inproc() {
   local bin_path="$5"
   local run_count="$6"
   local output_log="$7"
+  local expected_stdout_hex=""
+  case "$case_name" in
+    hot_loop_inproc|hot_loop_no_hxrt)
+      # Independent summation oracle: perf-hot-loop-observability.test.js.
+      expected_stdout_hex="c10a3700"
+      ;;
+  esac
 
   local runtime_metric_ms
   local runtime_mean_ms
   local runtime_median_ms
   local runtime_mad_ms
   IFS=$'\t' read -r runtime_metric_ms runtime_mean_ms runtime_median_ms runtime_mad_ms < <(
-    measure_inprocess_stats_ms "$bin_path" "$run_count" "$output_log"
+    measure_inprocess_stats_ms "$bin_path" "$run_count" "$output_log" "$expected_stdout_hex"
   )
   if [[ -z "${runtime_metric_ms:-}" || -z "${runtime_mean_ms:-}" || -z "${runtime_median_ms:-}" || -z "${runtime_mad_ms:-}" ]]; then
-    fail "failed to parse in-process timing stats from $(display_path "$output_log")"
+    fail "failed to parse process-batch timing stats from $(display_path "$output_log")"
   fi
   record_metric_row "$id" "$case_name" "$profile" "$kind" "$bin_path" "inproc" \
     "$runtime_metric_ms" "$runtime_mean_ms" "$runtime_median_ms" "$runtime_mad_ms" "$run_count"
@@ -1023,7 +1041,7 @@ hot_loop_no_hxrt_case_dir="$work_dir/hot_loop_no_hxrt/metal"
 hot_loop_no_hxrt_out_dir="$hot_loop_no_hxrt_case_dir/out"
 hot_loop_no_hxrt_target_dir="$hot_loop_no_hxrt_case_dir/target"
 mkdir -p "$hot_loop_no_hxrt_case_dir"
-"$haxe_bin" -cp "$root_dir/test/perf/hot_loop_no_hxrt" -lib reflaxe.rust \
+"$haxe_bin" -cp "$root_dir/test/perf/hot_loop_inproc" -lib reflaxe.rust \
   -D reflaxe_rust_profile=metal \
   -D rust_no_hxrt \
   -D "rust_output=$hot_loop_no_hxrt_out_dir" \
@@ -1487,6 +1505,8 @@ const current = {
     rustc: rustcVersion,
   },
   protocol: {
+    hotLoopWorkload: "opaque-input-checksum-v1",
+    inprocTimingScope: "whole_process_including_startup_and_output",
     runtimeRatioBasis: "runtime_metric_ms",
     startupRuntimeMetric: "mean_ms",
     inprocRuntimeMetric: "median_ms",
@@ -1533,6 +1553,7 @@ fs.writeFileSync(currentJsonPath, `${JSON.stringify(current, null, 2)}\n`);
 const baselinePayload = {
   schemaVersion: 1,
   generatedAt: current.generatedAt,
+  protocol: current.protocol,
   thresholds: current.thresholds,
   runtimeLoops: current.runtimeLoops,
   derivedBaseline: current.derived,
@@ -1642,6 +1663,7 @@ function compareOptionalBaselineGroup(groupLabel, currentGroup, baselineGroup, o
 }
 
 let baselineLoaded = null;
+let hotLoopBaselineCompatible = updateBaseline ? true : null;
 if (!updateBaseline) {
   if (!fs.existsSync(baselinePath)) {
     warnings.push(`baseline file not found: ${baselineDisplay}`);
@@ -1650,20 +1672,30 @@ if (!updateBaseline) {
     }
   } else {
     baselineLoaded = JSON.parse(fs.readFileSync(baselinePath, "utf8"));
+    hotLoopBaselineCompatible = baselineLoaded.protocol?.hotLoopWorkload === current.protocol.hotLoopWorkload
+      && baselineLoaded.protocol?.inprocTimingScope === current.protocol.inprocTimingScope;
+    if (!hotLoopBaselineCompatible) {
+      const mismatch = "hot_loop_protocol_mismatch: historical hot-loop ratios are not comparable to "
+        + `${current.protocol.hotLoopWorkload} / ${current.protocol.inprocTimingScope}; collect and review a matching baseline`;
+      warnings.push(mismatch);
+      if (activeGate != null) hardFailures.push(`${activeGate.label}.${mismatch}`);
+    }
     const baselineDerived = baselineLoaded.derivedBaseline || {};
     compareGroup("hello_overhead", current.derived.helloOverheadRatios, baselineDerived.helloOverheadRatios, { includeRuntime: false });
     compareGroup("array_overhead", current.derived.arrayOverheadRatios, baselineDerived.arrayOverheadRatios, { includeRuntime: false });
     compareGroup("hot_loop_overhead", current.derived.hotLoopOverheadRatios, baselineDerived.hotLoopOverheadRatios, {
       includeRuntime: false,
     });
-    compareGroup("hot_loop_inproc_overhead", current.derived.hotLoopInprocOverheadRatios, baselineDerived.hotLoopInprocOverheadRatios, {
-      includeRuntime: true,
-      runtimeProfiles: ["metal"],
-    });
-    compareGroup("hot_loop_no_hxrt_overhead", current.derived.hotLoopNoHxrtOverheadRatios, baselineDerived.hotLoopNoHxrtOverheadRatios, {
-      includeRuntime: true,
-      runtimeProfiles: ["metal"],
-    });
+    if (hotLoopBaselineCompatible) {
+      compareGroup("hot_loop_inproc_overhead", current.derived.hotLoopInprocOverheadRatios, baselineDerived.hotLoopInprocOverheadRatios, {
+        includeRuntime: true,
+        runtimeProfiles: ["metal"],
+      });
+      compareGroup("hot_loop_no_hxrt_overhead", current.derived.hotLoopNoHxrtOverheadRatios, baselineDerived.hotLoopNoHxrtOverheadRatios, {
+        includeRuntime: true,
+        runtimeProfiles: ["metal"],
+      });
+    }
     compareGroup("bytes_overhead", current.derived.bytesOverheadRatios, baselineDerived.bytesOverheadRatios, {
       includeRuntime: true,
       runtimeProfiles: ["metal"],
@@ -1701,20 +1733,22 @@ if (!updateBaseline) {
         runtimePct: activeGate.runtimeFailPct,
         sink: hardFailures,
       });
-      compareGroup("hot_loop_inproc_overhead", current.derived.hotLoopInprocOverheadRatios, baselineDerived.hotLoopInprocOverheadRatios, {
-        includeRuntime: true,
-        runtimeProfiles: ["metal"],
-        sizePct: activeGate.sizeFailPct,
-        runtimePct: activeGate.runtimeFailPct,
-        sink: hardFailures,
-      });
-      compareGroup("hot_loop_no_hxrt_overhead", current.derived.hotLoopNoHxrtOverheadRatios, baselineDerived.hotLoopNoHxrtOverheadRatios, {
-        includeRuntime: true,
-        runtimeProfiles: ["metal"],
-        sizePct: activeGate.sizeFailPct,
-        runtimePct: activeGate.runtimeFailPct,
-        sink: hardFailures,
-      });
+      if (hotLoopBaselineCompatible) {
+        compareGroup("hot_loop_inproc_overhead", current.derived.hotLoopInprocOverheadRatios, baselineDerived.hotLoopInprocOverheadRatios, {
+          includeRuntime: true,
+          runtimeProfiles: ["metal"],
+          sizePct: activeGate.sizeFailPct,
+          runtimePct: activeGate.runtimeFailPct,
+          sink: hardFailures,
+        });
+        compareGroup("hot_loop_no_hxrt_overhead", current.derived.hotLoopNoHxrtOverheadRatios, baselineDerived.hotLoopNoHxrtOverheadRatios, {
+          includeRuntime: true,
+          runtimeProfiles: ["metal"],
+          sizePct: activeGate.sizeFailPct,
+          runtimePct: activeGate.runtimeFailPct,
+          sink: hardFailures,
+        });
+      }
       // bytes tracks a real stdlib-heavy hot path, but its runtime ratios are too
       // scheduler/cache-sensitive to be release blockers on shared runners. Keep runtime in the
       // warning stream and artifacts; hard-gate bytes size only.
@@ -1837,6 +1871,7 @@ const comparison = {
   gateThresholds,
   baselinePath: baselineDisplay,
   baselineAvailable: baselineLoaded != null || updateBaseline,
+  hotLoopBaselineCompatible,
   convergenceChecks,
   gateConvergenceChecks,
   failureCount: hardFailures.length,
@@ -1919,15 +1954,15 @@ summaryLines.push("");
 summaryLines.push(ratioTable("Hello Overhead (x vs pure Rust hello; startup-weighted)", current.derived.helloOverheadRatios));
 summaryLines.push(ratioTable("Array Overhead (x vs pure Rust array loop; startup-weighted)", current.derived.arrayOverheadRatios));
 summaryLines.push(ratioTable("Hot Loop Overhead (x vs pure Rust hot loop case; startup-weighted)", current.derived.hotLoopOverheadRatios));
-summaryLines.push(ratioTable("Hot Loop In-Process Overhead (x vs pure Rust hot loop in-process throughput)", current.derived.hotLoopInprocOverheadRatios));
-summaryLines.push(ratioTable("Hot Loop No-HXRT Overhead (x vs pure Rust in-process hot loop throughput; metal + rust_no_hxrt)", current.derived.hotLoopNoHxrtOverheadRatios));
+summaryLines.push(ratioTable("Hot Loop Process-Batch Overhead (x vs pure Rust hot loop process-batch throughput)", current.derived.hotLoopInprocOverheadRatios));
+summaryLines.push(ratioTable("Hot Loop No-HXRT Overhead (x vs pure Rust process-batch hot loop throughput; metal + rust_no_hxrt)", current.derived.hotLoopNoHxrtOverheadRatios));
 summaryLines.push(ratioTable("Bytes Overhead (x vs pure Rust bytes microbench throughput)", current.derived.bytesOverheadRatios));
 summaryLines.push(ratioTable("JSON Overhead (x vs pure Rust json microbench throughput)", current.derived.jsonOverheadRatios));
 summaryLines.push(ratioTable("JSON Schema Validate Overhead (x vs pure Rust parseValue/schema-validation throughput)", current.derived.jsonSchemaValidateOverheadRatios));
 summaryLines.push(ratioTable("Int64 Overhead (x vs pure Rust int64 microbench throughput)", current.derived.int64OverheadRatios));
 summaryLines.push(ratioTable("Chat Profile Spread (x vs fastest/smallest chat profile in this run; startup-weighted)", current.derived.chatRelativeToMin));
 
-summaryLines.push("### In-Process Runtime Stats (median/MAD)");
+summaryLines.push("### Process-Batch Runtime Stats (median/MAD)");
 summaryLines.push(`- hot_loop_inproc portable: mean=${current.runtimeStats.hotLoopInproc.portable.meanMs.toFixed(3)}ms, median=${current.runtimeStats.hotLoopInproc.portable.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.hotLoopInproc.portable.madMs.toFixed(3)}ms, n=${current.runtimeStats.hotLoopInproc.portable.iterations}`);
 summaryLines.push(`- hot_loop_inproc metal: mean=${current.runtimeStats.hotLoopInproc.metal.meanMs.toFixed(3)}ms, median=${current.runtimeStats.hotLoopInproc.metal.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.hotLoopInproc.metal.madMs.toFixed(3)}ms, n=${current.runtimeStats.hotLoopInproc.metal.iterations}`);
 summaryLines.push(`- hot_loop_inproc pure: mean=${current.runtimeStats.hotLoopInproc.pure.meanMs.toFixed(3)}ms, median=${current.runtimeStats.hotLoopInproc.pure.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.hotLoopInproc.pure.madMs.toFixed(3)}ms, n=${current.runtimeStats.hotLoopInproc.pure.iterations}`);
@@ -2017,12 +2052,12 @@ const metalHotLoopTarget = 1.05;
 const metalHotLoopRatio = Number(current.derived.hotLoopInprocOverheadRatios.metal.runtimeRatio);
 const metalNoHxrtHotLoopRatio = Number(current.derived.hotLoopNoHxrtOverheadRatios.metal.runtimeRatio);
 summaryLines.push("### Target Tracking");
-summaryLines.push(`- metal hot-loop in-process runtime target: <= ${metalHotLoopTarget.toFixed(3)}x pure Rust`);
+summaryLines.push(`- metal hot-loop process-batch runtime target: <= ${metalHotLoopTarget.toFixed(3)}x pure Rust`);
 summaryLines.push(
-  `- metal hot-loop in-process runtime current: ${metalHotLoopRatio.toFixed(3)}x ` +
+  `- metal hot-loop process-batch runtime current: ${metalHotLoopRatio.toFixed(3)}x ` +
     `(${metalHotLoopRatio <= metalHotLoopTarget ? "target met" : "target not met"})`
 );
-summaryLines.push(`- metal no-hxrt hot-loop in-process runtime current: ${metalNoHxrtHotLoopRatio.toFixed(3)}x pure Rust`);
+summaryLines.push(`- metal no-hxrt hot-loop process-batch runtime current: ${metalNoHxrtHotLoopRatio.toFixed(3)}x pure Rust`);
 summaryLines.push("");
 
 if (warnings.length > 0) {

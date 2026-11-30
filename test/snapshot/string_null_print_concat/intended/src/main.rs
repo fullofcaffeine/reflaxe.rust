@@ -60,9 +60,20 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     let s: hxrt::string::HxString = hxrt::string::HxString::null();
-    crate::sys::Sys::println(hxrt::dynamic::from(s.clone()));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "x", &s
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = s.clone();
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!("{}{}", "x", &s));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

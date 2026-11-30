@@ -9,7 +9,8 @@ const { deflateRawSync } = require('zlib')
 const FIXED_MTIME = new Date(2000, 0, 1, 0, 0, 0)
 const DOS_TIME = 0
 const DOS_DATE = ((FIXED_MTIME.getFullYear() - 1980) << 9) | ((FIXED_MTIME.getMonth() + 1) << 5) | FIXED_MTIME.getDate()
-const FILE_ATTRIBUTES = 0o100644 * 0x10000
+const REGULAR_FILE_MODE = 0o100644
+const EXECUTABLE_FILE_MODE = 0o100755
 const UTF8_FLAG = 0x0800
 const DEFLATE_METHOD = 8
 
@@ -43,9 +44,8 @@ function compareEntryNames(left, right) {
  *
  * What
  * Create one canonical ZIP representation for a prepared package directory: sorted UTF-8 paths,
- * fixed timestamps, normalized file permissions, Node's pinned built-in DEFLATE implementation,
- * and no
- * symbolic links or special files.
+ * fixed timestamps, normalized regular/executable permission classes, Node's pinned built-in
+ * DEFLATE implementation, and no symbolic links or special files.
  *
  * How
  * Walk with `lstat`, reject anything except directories and regular files, insert entries in sorted
@@ -95,7 +95,11 @@ function collectFiles(root) {
       if (!stat.isFile()) {
         throw new Error(`special file is not allowed in release archive: ${nextSegments.join('/')}`)
       }
-      files.push({ absolute, name: nextSegments.join('/') })
+      files.push({
+        absolute,
+        executable: (stat.mode & 0o111) !== 0,
+        name: nextSegments.join('/')
+      })
     }
   }
 
@@ -139,7 +143,8 @@ function centralHeader(entry) {
   header.writeUInt16LE(0, 32)
   header.writeUInt16LE(0, 34)
   header.writeUInt16LE(0, 36)
-  header.writeUInt32LE(FILE_ATTRIBUTES, 38)
+  const mode = entry.executable ? EXECUTABLE_FILE_MODE : REGULAR_FILE_MODE
+  header.writeUInt32LE(mode * 0x10000, 38)
   header.writeUInt32LE(entry.offset, 42)
   entry.name.copy(header, 46)
   return header
@@ -168,7 +173,7 @@ function zipBytes(sourceDirectory) {
     if (bytes.length >= 0xffffffff || compressed.length >= 0xffffffff) {
       throw new Error(`release archive entry is too large for canonical ZIP32: ${file.name}`)
     }
-    return { bytes, compressed, crc: crc32(bytes), name, offset: 0 }
+    return { bytes, compressed, crc: crc32(bytes), executable: file.executable, name, offset: 0 }
   })
   const local = []
   let offset = 0

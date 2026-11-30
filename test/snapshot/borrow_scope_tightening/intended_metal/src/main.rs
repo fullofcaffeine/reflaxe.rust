@@ -60,10 +60,10 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn read_value(counter: crate::HxRef<crate::counter::Counter>) -> i32 {
-    return {
+    {
         let __b = counter.borrow();
         __b.value
-    };
+    }
 }
 
 fn main() {

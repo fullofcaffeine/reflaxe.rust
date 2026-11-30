@@ -9,6 +9,6 @@ pub struct Domain {}
 
 impl Domain {
     pub fn touch() -> i32 {
-        return 1;
+        1
     }
 }

@@ -27,7 +27,10 @@ seed_outputs() {
     "$tmp_root/test/positive/command_case/m54_cwd_dir" \
     "$tmp_root/test/negative/negative_case/out_negative" \
     "$tmp_root/examples/demo/out" \
-    "$tmp_root/examples/demo/out_ci"
+    "$tmp_root/examples/demo/out_ci" \
+    "$tmp_root/tools/support-crate-admission-helper/out" \
+    "$tmp_root/tools/support-crate-admission-helper/out_verify" \
+    "$tmp_root/tools/support-crate-admission-helper/out_barrier"
 
   touch \
     "$tmp_root/test/snapshot/snap_case/out/Cargo.toml" \
@@ -41,7 +44,10 @@ seed_outputs() {
     "$tmp_root/test/positive/command_case/m54_cwd_dir/preserved_probe.rs" \
     "$tmp_root/test/negative/negative_case/out_negative/Cargo.toml" \
     "$tmp_root/examples/demo/out/Cargo.toml" \
-    "$tmp_root/examples/demo/out_ci/Cargo.toml"
+    "$tmp_root/examples/demo/out_ci/Cargo.toml" \
+    "$tmp_root/tools/support-crate-admission-helper/out/Cargo.toml" \
+    "$tmp_root/tools/support-crate-admission-helper/out_verify/Cargo.toml" \
+    "$tmp_root/tools/support-crate-admission-helper/out_barrier/Cargo.toml"
 }
 
 seed_caches() {
@@ -59,6 +65,10 @@ seed_caches() {
     "$tmp_root/.cache/fresh-cargo-resolution/observation/fallback" \
     "$tmp_root/.cache/portable-native-import-diagnostics/out_json" \
     "$tmp_root/test/.cache/semantic-diff-target" \
+    "$tmp_root/scripts/ci/__pycache__" \
+    "$tmp_root/test/scripts/__pycache__" \
+    "$tmp_root/examples/demo/__pycache__" \
+    "$tmp_root/tools/helper/__pycache__" \
     "$tmp_root/.cache/preserved-cache" \
     "$tmp_root/test/snapshot/snap_case/preserved" \
     "$tmp_root/test/positive/positive_case/preserved" \
@@ -79,6 +89,10 @@ seed_caches() {
     "$tmp_root/.cache/fresh-cargo-resolution/observation/fallback/Cargo.lock" \
     "$tmp_root/.cache/portable-native-import-diagnostics/out_json/Cargo.toml" \
     "$tmp_root/test/.cache/semantic-diff-target/artifact" \
+    "$tmp_root/scripts/ci/__pycache__/tool.cpython-314.pyc" \
+    "$tmp_root/test/scripts/__pycache__/test.cpython-314.pyc" \
+    "$tmp_root/examples/demo/__pycache__/example.cpython-314.pyc" \
+    "$tmp_root/tools/helper/__pycache__/helper.cpython-314.pyc" \
     "$tmp_root/.cache/preserved-cache/artifact" \
     "$tmp_root/test/snapshot/snap_case/preserved/file" \
     "$tmp_root/test/positive/positive_case/preserved/file" \
@@ -108,6 +122,9 @@ assert_outputs_absent() {
   assert_absent "test/negative/negative_case/out_negative"
   assert_absent "examples/demo/out"
   assert_absent "examples/demo/out_ci"
+  assert_absent "tools/support-crate-admission-helper/out"
+  assert_absent "tools/support-crate-admission-helper/out_verify"
+  assert_absent "tools/support-crate-admission-helper/out_barrier"
 }
 
 assert_caches_absent() {
@@ -123,6 +140,10 @@ assert_caches_absent() {
   assert_absent ".cache/fresh-cargo-resolution"
   assert_absent ".cache/portable-native-import-diagnostics"
   assert_absent "test/.cache"
+  assert_absent "scripts/ci/__pycache__"
+  assert_absent "test/scripts/__pycache__"
+  assert_absent "examples/demo/__pycache__"
+  assert_absent "tools/helper/__pycache__"
 }
 
 seed_outputs
@@ -133,6 +154,10 @@ assert_outputs_absent
 assert_present ".cache/examples-target"
 assert_present ".cache/perf-hxrt"
 assert_present "test/.cache"
+assert_present "scripts/ci/__pycache__/tool.cpython-314.pyc"
+assert_present "test/scripts/__pycache__/test.cpython-314.pyc"
+assert_present "examples/demo/__pycache__/example.cpython-314.pyc"
+assert_present "tools/helper/__pycache__/helper.cpython-314.pyc"
 assert_present ".cache/preserved-cache/artifact"
 assert_present "test/snapshot/snap_case/preserved/file"
 assert_present "test/positive/positive_case/preserved/file"

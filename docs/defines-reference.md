@@ -9,11 +9,17 @@ control live in the [public compatibility manifest](public-compatibility-manifes
 - `rust_output=<dir>`
   - Required for Rust generation. Also acts as the stable signal that Rust target compilation is active.
 - `rust_crate=<name>`
-  - Override generated Cargo crate name.
+  - Override the generated Cargo package name.
+  - Use 1 to 64 lowercase ASCII letters, digits, hyphens, or underscores.
+  - Start with a letter and end with a letter or digit. The compiler rejects invalid names before it changes generated output.
 - `rust_no_build` or `rust_codegen_only`
   - Generate Rust only; skip Cargo invocation.
 - `rust_build_release` or `rust_release`
   - Use release build mode (`cargo build --release`).
+- `rust_test_build`
+  - Discover otherwise unreferenced `@:rustTest` methods below the main class's source root.
+  - `cargo hx test` and watcher test mode supply this define automatically. Use it only for test
+    generation so ordinary builds do not retain test-only modules.
 - `rust_target=<triple>`
   - Pass Cargo target triple.
 - `rust_no_gitignore`

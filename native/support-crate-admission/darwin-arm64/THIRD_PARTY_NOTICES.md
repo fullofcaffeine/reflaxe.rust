@@ -8,6 +8,13 @@ This inventory does not replace professional legal advice.
 The helper and `hxrt` are package-owned and use GPL-3.0-only. Their full
 license text is the repository root `LICENSE`.
 
+## Governed support dependencies
+
+The same package directory also ships these exact reviewed source packages.
+The compiler can copy them into a generated support workspace without contacting a registry.
+
+- cfg-if@1.0.4 — MIT — `support-dependencies/cfg-if-1.0.4/LICENSE-MIT`
+
 ## Registry dependencies
 
 - bitflags@2.13.1 — MIT OR Apache-2.0 — https://crates.io/crates/bitflags/2.13.1

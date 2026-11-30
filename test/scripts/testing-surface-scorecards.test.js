@@ -71,4 +71,16 @@ expectFailure((manifest) => {
   manifest.representativeWorkflow.expectedResult.source = 'implementation-under-test'
 }, /expected result source must be independent of the implementation under test/)
 
+expectFailure((manifest) => {
+  manifest.affectedTestObservation.selectionEffect = 'skip-unselected-tests'
+}, /report-only with no selection effect/)
+
+expectFailure((manifest) => {
+  manifest.affectedTestObservation.unknownPathFallback = 'sentinels-only'
+}, /all-surfaces unknown-path fallback/)
+
+expectFailure((manifest) => {
+  manifest.affectedTestObservation.pathRules[0].surfaces = ['imaginary-surface']
+}, /path rule refers to unknown surface/)
+
 console.log('[testing-surface-scorecards] contract mutations passed')

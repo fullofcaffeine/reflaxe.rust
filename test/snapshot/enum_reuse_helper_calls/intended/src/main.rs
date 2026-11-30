@@ -60,7 +60,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn label(value: crate::token_value::TokenValue) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match value {
+    hxrt::string::HxString::from(match value {
         crate::token_value::TokenValue::Text(__p) => {
             let _g: hxrt::string::HxString = hxrt::string::HxString::from(__p);
             hxrt::string::HxString::from({
@@ -80,11 +80,11 @@ fn label(value: crate::token_value::TokenValue) -> hxrt::string::HxString {
             })
         }
         crate::token_value::TokenValue::Missing => hxrt::string::HxString::from("missing"),
-    });
+    })
 }
 
 fn is_present(value: crate::token_value::TokenValue) -> bool {
-    return match value {
+    match value {
         crate::token_value::TokenValue::Text(__p) => {
             let _ = hxrt::string::HxString::from(__p);
             true
@@ -94,7 +94,7 @@ fn is_present(value: crate::token_value::TokenValue) -> bool {
             true
         }
         crate::token_value::TokenValue::Missing => false,
-    };
+    }
 }
 
 fn describe(value: crate::token_value::TokenValue) -> hxrt::string::HxString {
@@ -105,14 +105,26 @@ fn describe(value: crate::token_value::TokenValue) -> hxrt::string::HxString {
         } else {
             hxrt::string::HxString::from("absent")
         });
-    return hxrt::string::HxString::from(format!("{}{}{}", &first, ":", &second));
+    hxrt::string::HxString::from(format!("{}{}{}", &first, ":", &second))
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(
-        crate::token_value::TokenValue::Text(hxrt::string::HxString::from("alpha")),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(
-        crate::token_value::TokenValue::Missing,
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(crate::token_value::TokenValue::Text(
+            hxrt::string::HxString::from("alpha"),
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(crate::token_value::TokenValue::Missing);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

@@ -1,11 +1,13 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "contract": "semantic-confidence-summary",
   "description": "Deterministic evidence rollup that separates compile/inventory closure, targeted semantic/runtime parity, and snapshot/smoke-only confidence.",
   "source": {
     "tier1Path": "test/upstream_std_modules.txt",
     "tier2Path": "test/upstream_std_modules_tier2.txt",
     "candidateAuditPath": "docs/portable-stdlib-candidates.json",
+    "publicCompatibilityManifestPath": "docs/public-compatibility-manifest.json",
+    "operationEvidencePolicyPath": "docs/operation-evidence-policy.json",
     "portableSemanticRoot": "test/semantic_diff",
     "laneSemanticRoot": "test/semantic_diff_lanes",
     "snapshotRoot": "test/snapshot"
@@ -16,9 +18,9 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 37,
+    "portableSemanticDiffCases": 48,
     "laneSemanticDiffCases": 2,
-    "snapshotCases": 141,
+    "snapshotCases": 150,
     "bucketsByClass": {
       "compile_inventory": 2,
       "targeted_semantic_parity": 8,
@@ -56,7 +58,13 @@
       "array_key_value_iterator_boundary",
       "array_string_element_append",
       "bytes_extended_api",
+      "captured_numeric_compound",
+      "closure_block_return",
+      "closure_branch_return",
       "closure_capture_mutation",
+      "closure_return_shared",
+      "closure_return_this_nested",
+      "copy_assignment_value",
       "dynamic_access_iterator_boundary",
       "exception_dynamic_payload",
       "exceptions_typed_dynamic",
@@ -64,8 +72,13 @@
       "function_value_mutable_callbacks",
       "generic_base_specialization",
       "generic_interface_specialization",
+      "generic_nullable_string_return",
       "inherited_interface_self_coercion",
       "int64_parity",
+      "int_shift_captured",
+      "int_shift_compound_effects",
+      "int_shift_counts",
+      "int_shift_fields",
       "iterator_helper_boundary",
       "json_stringify_replacer",
       "map_key_value_iterator_manual",
@@ -249,7 +262,7 @@
       "id": "portable-sys-failure-boundaries",
       "class": "targeted_semantic_parity",
       "label": "Portable Sys and standard-stream failure boundaries",
-      "scope": "Invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission",
+      "scope": "POSIX invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission",
       "evidence": [
         "test/semantic_diff/sys_core_failure_paths",
         "test/runtime_e2e/portable_sys_failures",
@@ -257,9 +270,9 @@
       ],
       "commands": [
         "python3 test/run-semantic-diff.py --case sys_core_failure_paths",
-        "npm run test:portable-sys-failures"
+        "python3 scripts/ci/check-portable-sys-failures.py"
       ],
-      "notes": "Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that broken stdout/stderr are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Sys.cpuTime remains experimental until a real process CPU clock is implemented."
+      "notes": "The full subprocess command is operation evidence only on POSIX and fails elsewhere instead of treating skipped descriptor cases as proof. Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that direct Sys.print and stdout/stderr writeBytes failures are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Flush failure remains unproved. Sys.cpuTime remains experimental until a real process CPU clock is implemented."
     },
     {
       "id": "sys-process-failure-paths",
@@ -373,7 +386,7 @@
         "examples/thread_pool_smoke"
       ],
       "commands": [
-        "npm run test:thread-event-loop-lifecycle",
+        "python3 scripts/ci/check-thread-event-loop-lifecycle.py",
         "bash test/run-snapshots.sh --case sys_thread_event_loop",
         "bash test/run-snapshots.sh --case sys_thread_event_loop_repeat_cancel",
         "bash test/run-snapshots.sh --case sys_thread_deque_basic",
@@ -415,5 +428,1168 @@
       ],
       "notes": "Important platform confidence signal. Still a curated smoke subset, not blanket Windows parity."
     }
-  ]
+  ],
+  "operationCoverage": {
+    "proofClasses": [
+      "compile_shape",
+      "haxe_semantic_oracle",
+      "target_runtime_behavior",
+      "target_runtime_failure",
+      "lifecycle_subprocess"
+    ],
+    "evidenceExecutions": [
+      {
+        "evidenceId": "file:test/semantic_diff/int64_parity",
+        "command": [
+          "python3",
+          "test/run-semantic-diff.py",
+          "--evidence-case",
+          "int64_parity"
+        ]
+      },
+      {
+        "evidenceId": "file:test/semantic_diff/json_stringify_replacer",
+        "command": [
+          "python3",
+          "test/run-semantic-diff.py",
+          "--evidence-case",
+          "json_stringify_replacer"
+        ]
+      },
+      {
+        "evidenceId": "file:test/semantic_diff/sys_getenv_null",
+        "command": [
+          "python3",
+          "test/run-semantic-diff.py",
+          "--evidence-case",
+          "sys_getenv_null"
+        ]
+      },
+      {
+        "evidenceId": "test:portable-sys-failures",
+        "command": [
+          "python3",
+          "scripts/ci/check-portable-sys-failures.py"
+        ]
+      },
+      {
+        "evidenceId": "test:public-compatibility",
+        "command": [
+          "node",
+          "test/scripts/public-compatibility-manifest.test.js"
+        ]
+      },
+      {
+        "evidenceId": "test:thread-event-loop-lifecycle",
+        "command": [
+          "python3",
+          "scripts/ci/check-thread-event-loop-lifecycle.py"
+        ]
+      }
+    ],
+    "counts": {
+      "operations": 603,
+      "covered": 73,
+      "missing": 528,
+      "excluded": 2,
+      "qualified": 481,
+      "qualifiedMissing": 435
+    },
+    "groups": [
+      {
+        "status": "missing",
+        "sourceContract": "portable-core",
+        "contract": "portable-core",
+        "admission": "candidate",
+        "qualified": false,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": []
+          }
+        ],
+        "operationIds": [
+          "ArrayTools#function:exists",
+          "ArrayTools#function:filter",
+          "ArrayTools#function:find",
+          "ArrayTools#function:fold",
+          "ArrayTools#function:map",
+          "Date#constructor:new",
+          "Date#function:fromString",
+          "Date#function:fromTime",
+          "Date#function:getDate",
+          "Date#function:getDay",
+          "Date#function:getFullYear",
+          "Date#function:getHours",
+          "Date#function:getMinutes",
+          "Date#function:getMonth",
+          "Date#function:getSeconds",
+          "Date#function:getTime",
+          "Date#function:getTimezoneOffset",
+          "Date#function:getUTCDate",
+          "Date#function:getUTCDay",
+          "Date#function:getUTCFullYear",
+          "Date#function:getUTCHours",
+          "Date#function:getUTCMinutes",
+          "Date#function:getUTCMonth",
+          "Date#function:getUTCSeconds",
+          "Date#function:now",
+          "Date#function:toString",
+          "haxe.functional.Result#enum-constructor:Error",
+          "haxe.functional.Result#enum-constructor:Ok",
+          "haxe.Int32#function:ucompare",
+          "haxe.Int32#function:wrappingAdd",
+          "haxe.Int32#function:wrappingMul",
+          "haxe.Int32#function:wrappingNeg",
+          "haxe.Int32#function:wrappingSub",
+          "haxe.Int64#function:eq",
+          "haxe.Int64#function:getHigh",
+          "haxe.Int64#function:getLow",
+          "haxe.Int64#function:is",
+          "haxe.Int64#function:neq",
+          "haxe.Int64#function:or",
+          "haxe.Int64#function:toString",
+          "haxe.Int64Helper#function:fromFloat",
+          "haxe.Int64Helper#function:parseString",
+          "haxe.json.Value#enum-constructor:JArray",
+          "haxe.json.Value#enum-constructor:JBool",
+          "haxe.json.Value#enum-constructor:JNull",
+          "haxe.json.Value#enum-constructor:JNumber",
+          "haxe.json.Value#enum-constructor:JObject",
+          "haxe.json.Value#enum-constructor:JString",
+          "haxe.Json#function:parse",
+          "haxe.Json#function:parseValue",
+          "Lambda#function:array",
+          "Lambda#function:concat",
+          "Lambda#function:count",
+          "Lambda#function:empty",
+          "Lambda#function:exists",
+          "Lambda#function:filter",
+          "Lambda#function:find",
+          "Lambda#function:findIndex",
+          "Lambda#function:flatMap",
+          "Lambda#function:flatten",
+          "Lambda#function:fold",
+          "Lambda#function:foldi",
+          "Lambda#function:foreach",
+          "Lambda#function:has",
+          "Lambda#function:indexOf",
+          "Lambda#function:iter",
+          "Lambda#function:list",
+          "Lambda#function:map",
+          "Lambda#function:mapi",
+          "StringBuf#constructor:new",
+          "StringBuf#field:length",
+          "StringBuf#function:add",
+          "StringBuf#function:addChar",
+          "StringBuf#function:addSub",
+          "StringBuf#function:toString",
+          "StringTools#function:contains",
+          "StringTools#function:endsWith",
+          "StringTools#function:fastCodeAt",
+          "StringTools#function:hex",
+          "StringTools#function:isEof",
+          "StringTools#function:isSpace",
+          "StringTools#function:iterator",
+          "StringTools#function:keyValueIterator",
+          "StringTools#function:lpad",
+          "StringTools#function:ltrim",
+          "StringTools#function:replace",
+          "StringTools#function:rpad",
+          "StringTools#function:rtrim",
+          "StringTools#function:startsWith",
+          "StringTools#function:trim",
+          "StringTools#function:unsafeCodeAt",
+          "StringTools#function:urlDecode",
+          "StringTools#function:urlEncode"
+        ]
+      },
+      {
+        "status": "covered",
+        "sourceContract": "portable-call-stack-shape",
+        "contract": "portable-call-stack-shape",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "compile_shape"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "compile_shape",
+            "evidenceIds": [
+              "test:public-compatibility"
+            ]
+          }
+        ],
+        "qualification": "The haxe.CallStack and StackItem API shape only; native frame capture and non-empty stack contents are not admitted.",
+        "operationIds": [
+          "haxe.CallStack.StackItem#enum-constructor:CFunction",
+          "haxe.CallStack.StackItem#enum-constructor:FilePos",
+          "haxe.CallStack.StackItem#enum-constructor:LocalFunction",
+          "haxe.CallStack.StackItem#enum-constructor:Method",
+          "haxe.CallStack.StackItem#enum-constructor:Module",
+          "haxe.CallStack#field:length",
+          "haxe.CallStack#function:callStack",
+          "haxe.CallStack#function:copy",
+          "haxe.CallStack#function:exceptionStack",
+          "haxe.CallStack#function:get",
+          "haxe.CallStack#function:subtract",
+          "haxe.CallStack#function:toString"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-reference-collections",
+        "contract": "portable-reference-collections",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "Collection and iterator declarations plus the aliasing, identity, and iterator boundaries named by targeted semantic fixtures; unproved members remain candidates rather than blanket reference-semantics claims.",
+        "operationIds": [
+          "haxe.Constraints.IMap#function:clear",
+          "haxe.Constraints.IMap#function:copy",
+          "haxe.Constraints.IMap#function:exists",
+          "haxe.Constraints.IMap#function:get",
+          "haxe.Constraints.IMap#function:iterator",
+          "haxe.Constraints.IMap#function:keys",
+          "haxe.Constraints.IMap#function:keyValueIterator",
+          "haxe.Constraints.IMap#function:remove",
+          "haxe.Constraints.IMap#function:set",
+          "haxe.Constraints.IMap#function:toString",
+          "haxe.ds.EnumValueMap#constructor:new",
+          "haxe.ds.EnumValueMap#field:keysMap",
+          "haxe.ds.EnumValueMap#field:valuesMap",
+          "haxe.ds.EnumValueMap#function:clear",
+          "haxe.ds.EnumValueMap#function:copy",
+          "haxe.ds.EnumValueMap#function:exists",
+          "haxe.ds.EnumValueMap#function:get",
+          "haxe.ds.EnumValueMap#function:iterator",
+          "haxe.ds.EnumValueMap#function:keys",
+          "haxe.ds.EnumValueMap#function:keyValueIterator",
+          "haxe.ds.EnumValueMap#function:remove",
+          "haxe.ds.EnumValueMap#function:set",
+          "haxe.ds.EnumValueMap#function:toString",
+          "haxe.ds.IntMap#constructor:new",
+          "haxe.ds.IntMap#field:h",
+          "haxe.ds.IntMap#function:clear",
+          "haxe.ds.IntMap#function:copy",
+          "haxe.ds.IntMap#function:exists",
+          "haxe.ds.IntMap#function:get",
+          "haxe.ds.IntMap#function:iterator",
+          "haxe.ds.IntMap#function:keys",
+          "haxe.ds.IntMap#function:keyValueIterator",
+          "haxe.ds.IntMap#function:remove",
+          "haxe.ds.IntMap#function:set",
+          "haxe.ds.IntMap#function:toString",
+          "haxe.ds.List#constructor:new",
+          "haxe.ds.List#field:length",
+          "haxe.ds.List#function:add",
+          "haxe.ds.List#function:iterator",
+          "haxe.ds.ObjectMap#constructor:new",
+          "haxe.ds.ObjectMap#field:keysMap",
+          "haxe.ds.ObjectMap#field:valuesMap",
+          "haxe.ds.ObjectMap#function:clear",
+          "haxe.ds.ObjectMap#function:copy",
+          "haxe.ds.ObjectMap#function:exists",
+          "haxe.ds.ObjectMap#function:get",
+          "haxe.ds.ObjectMap#function:iterator",
+          "haxe.ds.ObjectMap#function:keys",
+          "haxe.ds.ObjectMap#function:keyValueIterator",
+          "haxe.ds.ObjectMap#function:remove",
+          "haxe.ds.ObjectMap#function:set",
+          "haxe.ds.ObjectMap#function:toString",
+          "haxe.ds.StringMap#constructor:new",
+          "haxe.ds.StringMap#field:h",
+          "haxe.ds.StringMap#function:clear",
+          "haxe.ds.StringMap#function:copy",
+          "haxe.ds.StringMap#function:exists",
+          "haxe.ds.StringMap#function:get",
+          "haxe.ds.StringMap#function:iterator",
+          "haxe.ds.StringMap#function:keys",
+          "haxe.ds.StringMap#function:keyValueIterator",
+          "haxe.ds.StringMap#function:remove",
+          "haxe.ds.StringMap#function:set",
+          "haxe.ds.StringMap#function:toString",
+          "haxe.iterators.DynamicAccessIterator#constructor:new",
+          "haxe.iterators.DynamicAccessIterator#function:hasNext",
+          "haxe.iterators.DynamicAccessIterator#function:next",
+          "haxe.iterators.DynamicAccessKeyValueIterator#constructor:new",
+          "haxe.iterators.DynamicAccessKeyValueIterator#function:hasNext",
+          "haxe.iterators.DynamicAccessKeyValueIterator#function:next",
+          "haxe.iterators.MapKeyValueIterator#constructor:new",
+          "haxe.iterators.MapKeyValueIterator#function:hasNext",
+          "haxe.iterators.MapKeyValueIterator#function:next",
+          "haxe.iterators.StringIterator#constructor:new",
+          "haxe.iterators.StringIterator#function:hasNext",
+          "haxe.iterators.StringIterator#function:next",
+          "haxe.iterators.StringIteratorUnicode#constructor:new",
+          "haxe.iterators.StringIteratorUnicode#function:hasNext",
+          "haxe.iterators.StringIteratorUnicode#function:next",
+          "haxe.iterators.StringIteratorUnicode#function:unicodeIterator",
+          "haxe.iterators.StringKeyValueIterator#constructor:new",
+          "haxe.iterators.StringKeyValueIterator#function:hasNext",
+          "haxe.iterators.StringKeyValueIterator#function:next",
+          "haxe.iterators.StringKeyValueIteratorUnicode#constructor:new",
+          "haxe.iterators.StringKeyValueIteratorUnicode#function:hasNext",
+          "haxe.iterators.StringKeyValueIteratorUnicode#function:next",
+          "haxe.iterators.StringKeyValueIteratorUnicode#function:unicodeKeyValueIterator"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-mainloop",
+        "contract": "portable-mainloop",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "lifecycle_subprocess"
+        ],
+        "missingProofClasses": [
+          "lifecycle_subprocess"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "lifecycle_subprocess",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "Only the target-side MainLoop and EntryPoint paths documented in the concurrency posture.",
+        "operationIds": [
+          "haxe.EntryPoint#field:threadCount",
+          "haxe.EntryPoint#function:addThread",
+          "haxe.EntryPoint#function:run",
+          "haxe.EntryPoint#function:runInMainThread",
+          "haxe.EntryPoint#function:wakeup",
+          "haxe.MainLoop.MainEvent#field:active",
+          "haxe.MainLoop.MainEvent#field:callback",
+          "haxe.MainLoop.MainEvent#field:isBlocking",
+          "haxe.MainLoop.MainEvent#field:next",
+          "haxe.MainLoop.MainEvent#field:nextRun",
+          "haxe.MainLoop.MainEvent#field:prev",
+          "haxe.MainLoop.MainEvent#field:priority",
+          "haxe.MainLoop.MainEvent#function:call",
+          "haxe.MainLoop.MainEvent#function:delay",
+          "haxe.MainLoop.MainEvent#function:stop",
+          "haxe.MainLoop#field:threadCount",
+          "haxe.MainLoop#function:add",
+          "haxe.MainLoop#function:addThread",
+          "haxe.MainLoop#function:hasEvents",
+          "haxe.MainLoop#function:runInMainThread"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-exceptions",
+        "contract": "portable-exceptions",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "Exception declarations plus the targeted typed and Dynamic throw/catch paths named by the semantic-confidence report; this does not imply complete native payload, stack, or every subtype edge.",
+        "operationIds": [
+          "haxe.Exception#field:message",
+          "haxe.Exception#field:native",
+          "haxe.Exception#field:previous"
+        ]
+      },
+      {
+        "status": "covered",
+        "sourceContract": "portable-exceptions",
+        "contract": "portable-call-stack-shape",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "compile_shape"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "compile_shape",
+            "evidenceIds": [
+              "test:public-compatibility"
+            ]
+          }
+        ],
+        "qualification": "The haxe.CallStack and StackItem API shape only; native frame capture and non-empty stack contents are not admitted.",
+        "operationIds": [
+          "haxe.Exception#field:stack"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-http",
+        "contract": "portable-http",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "Documented local-server status, body, error, and callback behavior.",
+        "operationIds": [
+          "haxe.http.HttpBase#constructor:new",
+          "haxe.http.HttpBase#field:responseBytes",
+          "haxe.http.HttpBase#field:responseData",
+          "haxe.http.HttpBase#field:url",
+          "haxe.http.HttpBase#function:addHeader",
+          "haxe.http.HttpBase#function:addParameter",
+          "haxe.http.HttpBase#function:onBytes",
+          "haxe.http.HttpBase#function:onData",
+          "haxe.http.HttpBase#function:onError",
+          "haxe.http.HttpBase#function:onStatus",
+          "haxe.http.HttpBase#function:request",
+          "haxe.http.HttpBase#function:setHeader",
+          "haxe.http.HttpBase#function:setParameter",
+          "haxe.http.HttpBase#function:setPostBytes",
+          "haxe.http.HttpBase#function:setPostData",
+          "sys.Http#constructor:new",
+          "sys.Http#field:cnxTimeout",
+          "sys.Http#field:noShutdown",
+          "sys.Http#field:responseHeaders",
+          "sys.Http#function:customRequest",
+          "sys.Http#function:fileTransfer",
+          "sys.Http#function:fileTransfert",
+          "sys.Http#function:getResponseHeaderValues",
+          "sys.Http#function:request",
+          "sys.Http#function:requestUrl"
+        ]
+      },
+      {
+        "status": "covered",
+        "sourceContract": "portable-core",
+        "contract": "portable-core",
+        "admission": "candidate",
+        "qualified": false,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": [
+              "file:test/semantic_diff/int64_parity"
+            ]
+          }
+        ],
+        "operationIds": [
+          "haxe.Int64#field:high",
+          "haxe.Int64#field:low",
+          "haxe.Int64#function:add",
+          "haxe.Int64#function:and",
+          "haxe.Int64#function:compare",
+          "haxe.Int64#function:copy",
+          "haxe.Int64#function:div",
+          "haxe.Int64#function:divMod",
+          "haxe.Int64#function:fromFloat",
+          "haxe.Int64#function:isInt64",
+          "haxe.Int64#function:isNeg",
+          "haxe.Int64#function:isZero",
+          "haxe.Int64#function:make",
+          "haxe.Int64#function:mod",
+          "haxe.Int64#function:mul",
+          "haxe.Int64#function:neg",
+          "haxe.Int64#function:ofInt",
+          "haxe.Int64#function:parseString",
+          "haxe.Int64#function:shl",
+          "haxe.Int64#function:shr",
+          "haxe.Int64#function:sub",
+          "haxe.Int64#function:toInt",
+          "haxe.Int64#function:toStr",
+          "haxe.Int64#function:ucompare",
+          "haxe.Int64#function:ushr",
+          "haxe.Int64#function:xor"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-io-core",
+        "contract": "portable-io-core",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "The haxe.io API shape plus operation-specific Bytes/runtime evidence named by the semantic-confidence report; remaining stream failures and lifecycle behavior stay explicitly unproved.",
+        "operationIds": [
+          "haxe.io.Bytes#field:length",
+          "haxe.io.Bytes#function:alloc",
+          "haxe.io.Bytes#function:blit",
+          "haxe.io.Bytes#function:compare",
+          "haxe.io.Bytes#function:fill",
+          "haxe.io.Bytes#function:get",
+          "haxe.io.Bytes#function:getDouble",
+          "haxe.io.Bytes#function:getFloat",
+          "haxe.io.Bytes#function:getInt32",
+          "haxe.io.Bytes#function:getInt64",
+          "haxe.io.Bytes#function:getString",
+          "haxe.io.Bytes#function:getUInt16",
+          "haxe.io.Bytes#function:ofHex",
+          "haxe.io.Bytes#function:ofString",
+          "haxe.io.Bytes#function:set",
+          "haxe.io.Bytes#function:setDouble",
+          "haxe.io.Bytes#function:setFloat",
+          "haxe.io.Bytes#function:setInt32",
+          "haxe.io.Bytes#function:setInt64",
+          "haxe.io.Bytes#function:setUInt16",
+          "haxe.io.Bytes#function:sub",
+          "haxe.io.Bytes#function:toHex",
+          "haxe.io.Bytes#function:toString",
+          "haxe.io.BytesBuffer#constructor:new",
+          "haxe.io.BytesBuffer#field:length",
+          "haxe.io.BytesBuffer#function:add",
+          "haxe.io.BytesBuffer#function:addByte",
+          "haxe.io.BytesBuffer#function:addBytes",
+          "haxe.io.BytesBuffer#function:addDouble",
+          "haxe.io.BytesBuffer#function:addFloat",
+          "haxe.io.BytesBuffer#function:addInt32",
+          "haxe.io.BytesBuffer#function:addInt64",
+          "haxe.io.BytesBuffer#function:addString",
+          "haxe.io.BytesBuffer#function:getBytes",
+          "haxe.io.BytesOutput#constructor:new",
+          "haxe.io.BytesOutput#field:length",
+          "haxe.io.BytesOutput#function:getBytes",
+          "haxe.io.Encoding#enum-constructor:RawNative",
+          "haxe.io.Encoding#enum-constructor:UTF8",
+          "haxe.io.Eof#constructor:new",
+          "haxe.io.FPHelper#function:doubleToI64",
+          "haxe.io.FPHelper#function:floatToI32",
+          "haxe.io.FPHelper#function:i32ToFloat",
+          "haxe.io.FPHelper#function:i64ToDouble",
+          "haxe.io.Input#field:bigEndian",
+          "haxe.io.Input#function:close",
+          "haxe.io.Input#function:read",
+          "haxe.io.Input#function:readAll",
+          "haxe.io.Input#function:readByte",
+          "haxe.io.Input#function:readBytes",
+          "haxe.io.Input#function:readDouble",
+          "haxe.io.Input#function:readFloat",
+          "haxe.io.Input#function:readFullBytes",
+          "haxe.io.Input#function:readInt16",
+          "haxe.io.Input#function:readInt24",
+          "haxe.io.Input#function:readInt32",
+          "haxe.io.Input#function:readInt8",
+          "haxe.io.Input#function:readLine",
+          "haxe.io.Input#function:readString",
+          "haxe.io.Input#function:readUInt16",
+          "haxe.io.Input#function:readUInt24",
+          "haxe.io.Input#function:readUntil",
+          "haxe.io.Output#field:bigEndian",
+          "haxe.io.Output#function:close",
+          "haxe.io.Output#function:flush",
+          "haxe.io.Output#function:prepare",
+          "haxe.io.Output#function:write",
+          "haxe.io.Output#function:writeByte",
+          "haxe.io.Output#function:writeBytes",
+          "haxe.io.Output#function:writeDouble",
+          "haxe.io.Output#function:writeFloat",
+          "haxe.io.Output#function:writeFullBytes",
+          "haxe.io.Output#function:writeInput",
+          "haxe.io.Output#function:writeInt16",
+          "haxe.io.Output#function:writeInt24",
+          "haxe.io.Output#function:writeInt32",
+          "haxe.io.Output#function:writeInt8",
+          "haxe.io.Output#function:writeString",
+          "haxe.io.Output#function:writeUInt16",
+          "haxe.io.Output#function:writeUInt24"
+        ]
+      },
+      {
+        "status": "covered",
+        "sourceContract": "portable-core",
+        "contract": "portable-core",
+        "admission": "candidate",
+        "qualified": false,
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": [
+              "file:test/semantic_diff/json_stringify_replacer"
+            ]
+          }
+        ],
+        "operationIds": [
+          "haxe.Json#function:stringify"
+        ]
+      },
+      {
+        "status": "covered",
+        "sourceContract": "portable-db-types",
+        "contract": "portable-db-types",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "compile_shape"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "compile_shape",
+            "evidenceIds": [
+              "test:public-compatibility"
+            ]
+          }
+        ],
+        "qualification": "Shared DB interface/type shapes used by separately qualified drivers.",
+        "operationIds": [
+          "sys.db.Connection#function:addValue",
+          "sys.db.Connection#function:close",
+          "sys.db.Connection#function:commit",
+          "sys.db.Connection#function:dbName",
+          "sys.db.Connection#function:escape",
+          "sys.db.Connection#function:lastInsertId",
+          "sys.db.Connection#function:quote",
+          "sys.db.Connection#function:request",
+          "sys.db.Connection#function:rollback",
+          "sys.db.Connection#function:startTransaction",
+          "sys.db.ResultSet#field:length",
+          "sys.db.ResultSet#field:nfields",
+          "sys.db.ResultSet#function:getFieldsNames",
+          "sys.db.ResultSet#function:getFloatResult",
+          "sys.db.ResultSet#function:getIntResult",
+          "sys.db.ResultSet#function:getResult",
+          "sys.db.ResultSet#function:hasNext",
+          "sys.db.ResultSet#function:next",
+          "sys.db.ResultSet#function:results"
+        ]
+      },
+      {
+        "status": "covered",
+        "sourceContract": "portable-mysql-compile",
+        "contract": "portable-mysql-compile",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "compile_shape"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "compile_shape",
+            "evidenceIds": [
+              "test:public-compatibility"
+            ]
+          }
+        ],
+        "qualification": "Dependency and generated-code compile contract only.",
+        "operationIds": [
+          "sys.db.Mysql#function:connect"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-sqlite",
+        "contract": "portable-sqlite",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "In-memory SQLite runtime smoke boundary.",
+        "operationIds": [
+          "sys.db.Sqlite#function:open"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-sys-core",
+        "contract": "portable-sys-core",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "Linux full CI plus the specifically documented Windows smoke operations; macOS is local-only evidence.",
+        "operationIds": [
+          "sys.FileStat#field:atime",
+          "sys.FileStat#field:ctime",
+          "sys.FileStat#field:dev",
+          "sys.FileStat#field:gid",
+          "sys.FileStat#field:ino",
+          "sys.FileStat#field:mode",
+          "sys.FileStat#field:mtime",
+          "sys.FileStat#field:nlink",
+          "sys.FileStat#field:rdev",
+          "sys.FileStat#field:size",
+          "sys.FileStat#field:uid",
+          "sys.FileSystem#function:absolutePath",
+          "sys.FileSystem#function:createDirectory",
+          "sys.FileSystem#function:deleteDirectory",
+          "sys.FileSystem#function:deleteFile",
+          "sys.FileSystem#function:exists",
+          "sys.FileSystem#function:fullPath",
+          "sys.FileSystem#function:isDirectory",
+          "sys.FileSystem#function:readDirectory",
+          "sys.FileSystem#function:rename",
+          "sys.FileSystem#function:stat",
+          "sys.io.File#function:append",
+          "sys.io.File#function:copy",
+          "sys.io.File#function:getBytes",
+          "sys.io.File#function:getContent",
+          "sys.io.File#function:read",
+          "sys.io.File#function:saveBytes",
+          "sys.io.File#function:saveContent",
+          "sys.io.File#function:update",
+          "sys.io.File#function:write",
+          "sys.io.FileInput#constructor:new",
+          "sys.io.FileInput#function:close",
+          "sys.io.FileInput#function:eof",
+          "sys.io.FileInput#function:readByte",
+          "sys.io.FileInput#function:readBytes",
+          "sys.io.FileInput#function:seek",
+          "sys.io.FileInput#function:tell",
+          "sys.io.FileOutput#constructor:new",
+          "sys.io.FileOutput#function:close",
+          "sys.io.FileOutput#function:flush",
+          "sys.io.FileOutput#function:seek",
+          "sys.io.FileOutput#function:tell",
+          "sys.io.FileOutput#function:writeByte",
+          "sys.io.FileOutput#function:writeBytes",
+          "sys.io.FileSeek#enum-constructor:SeekBegin",
+          "sys.io.FileSeek#enum-constructor:SeekCur",
+          "sys.io.FileSeek#enum-constructor:SeekEnd",
+          "sys.io.Process#constructor:new",
+          "sys.io.Process#field:stderr",
+          "sys.io.Process#field:stdin",
+          "sys.io.Process#field:stdout",
+          "sys.io.Process#function:close",
+          "sys.io.Process#function:exitCode",
+          "sys.io.Process#function:getPid",
+          "sys.io.Process#function:kill",
+          "sys.io.Stderr#constructor:new",
+          "sys.io.Stderr#function:flush",
+          "sys.io.Stderr#function:writeByte",
+          "sys.io.Stdin#constructor:new",
+          "sys.io.Stdin#function:readBytes",
+          "sys.io.Stdout#constructor:new",
+          "sys.io.Stdout#function:flush",
+          "sys.io.Stdout#function:writeByte",
+          "sys.thread.Condition#constructor:new",
+          "sys.thread.Condition#function:acquire",
+          "sys.thread.Condition#function:broadcast",
+          "sys.thread.Condition#function:release",
+          "sys.thread.Condition#function:signal",
+          "sys.thread.Condition#function:tryAcquire",
+          "sys.thread.Condition#function:wait",
+          "sys.thread.Deque#constructor:new",
+          "sys.thread.Deque#function:add",
+          "sys.thread.Deque#function:pop",
+          "sys.thread.Deque#function:push",
+          "sys.thread.ElasticThreadPool#constructor:new",
+          "sys.thread.ElasticThreadPool#field:isShutdown",
+          "sys.thread.ElasticThreadPool#field:maxThreadsCount",
+          "sys.thread.ElasticThreadPool#field:threadsCount",
+          "sys.thread.ElasticThreadPool#function:run",
+          "sys.thread.ElasticThreadPool#function:shutdown",
+          "sys.thread.EventLoop.NextEventTime#enum-constructor:AnyTime",
+          "sys.thread.EventLoop.NextEventTime#enum-constructor:At",
+          "sys.thread.EventLoop.NextEventTime#enum-constructor:Never",
+          "sys.thread.EventLoop.NextEventTime#enum-constructor:Now",
+          "sys.thread.EventLoop#constructor:new",
+          "sys.thread.EventLoop#function:wait",
+          "sys.thread.FixedThreadPool#constructor:new",
+          "sys.thread.FixedThreadPool#field:isShutdown",
+          "sys.thread.FixedThreadPool#field:threadsCount",
+          "sys.thread.FixedThreadPool#function:run",
+          "sys.thread.FixedThreadPool#function:shutdown",
+          "sys.thread.IThreadPool#field:isShutdown",
+          "sys.thread.IThreadPool#field:threadsCount",
+          "sys.thread.IThreadPool#function:run",
+          "sys.thread.IThreadPool#function:shutdown",
+          "sys.thread.Lock#constructor:new",
+          "sys.thread.Lock#function:release",
+          "sys.thread.Lock#function:wait",
+          "sys.thread.Mutex#constructor:new",
+          "sys.thread.Mutex#function:acquire",
+          "sys.thread.Mutex#function:release",
+          "sys.thread.Mutex#function:tryAcquire",
+          "sys.thread.NoEventLoopException#constructor:new",
+          "sys.thread.Semaphore#constructor:new",
+          "sys.thread.Semaphore#function:acquire",
+          "sys.thread.Semaphore#function:release",
+          "sys.thread.Semaphore#function:tryAcquire",
+          "sys.thread.Thread#field:events",
+          "sys.thread.Thread#function:readMessage",
+          "sys.thread.Thread#function:readMessageAs",
+          "sys.thread.Thread#function:runWithEventLoop",
+          "sys.thread.Tls#constructor:new",
+          "sys.thread.Tls#field:value",
+          "Sys#function:args",
+          "Sys#function:environment",
+          "Sys#function:executablePath",
+          "Sys#function:exit",
+          "Sys#function:getChar",
+          "Sys#function:getCwd",
+          "Sys#function:println",
+          "Sys#function:programPath",
+          "Sys#function:setTimeLocale",
+          "Sys#function:sleep",
+          "Sys#function:stderr",
+          "Sys#function:stdin",
+          "Sys#function:stdout",
+          "Sys#function:systemName",
+          "Sys#function:time"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-sys-core",
+        "contract": "portable-sys-core",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior",
+          "target_runtime_failure"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          },
+          {
+            "proofClass": "target_runtime_failure",
+            "evidenceIds": [
+              "test:portable-sys-failures"
+            ]
+          }
+        ],
+        "qualification": "Linux full CI plus the specifically documented Windows smoke operations; macOS is local-only evidence.",
+        "operationIds": [
+          "sys.io.Stderr#function:writeBytes",
+          "sys.io.Stdin#function:readByte",
+          "sys.io.Stdout#function:writeBytes",
+          "Sys#function:command",
+          "Sys#function:print",
+          "Sys#function:setCwd"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-net-tcp",
+        "contract": "portable-net-tcp",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "Targeted blocking TCP behavior on documented local-server lanes.",
+        "operationIds": [
+          "sys.net._SocketIO.SocketInput#constructor:new",
+          "sys.net._SocketIO.SocketInput#function:close",
+          "sys.net._SocketIO.SocketInput#function:readByte",
+          "sys.net._SocketIO.SocketInput#function:readBytes",
+          "sys.net._SocketIO.SocketOutput#constructor:new",
+          "sys.net._SocketIO.SocketOutput#function:close",
+          "sys.net._SocketIO.SocketOutput#function:writeByte",
+          "sys.net._SocketIO.SocketOutput#function:writeBytes",
+          "sys.net.Address#constructor:new",
+          "sys.net.Address#field:host",
+          "sys.net.Address#field:port",
+          "sys.net.Address#function:clone",
+          "sys.net.Address#function:compare",
+          "sys.net.Address#function:getHost",
+          "sys.net.Host#constructor:new",
+          "sys.net.Host#field:host",
+          "sys.net.Host#field:ip",
+          "sys.net.Host#function:localhost",
+          "sys.net.Host#function:reverse",
+          "sys.net.Host#function:toString",
+          "sys.net.Socket#constructor:new",
+          "sys.net.Socket#field:custom",
+          "sys.net.Socket#field:input",
+          "sys.net.Socket#field:output",
+          "sys.net.Socket#function:accept",
+          "sys.net.Socket#function:bind",
+          "sys.net.Socket#function:close",
+          "sys.net.Socket#function:connect",
+          "sys.net.Socket#function:host",
+          "sys.net.Socket#function:listen",
+          "sys.net.Socket#function:peer",
+          "sys.net.Socket#function:read",
+          "sys.net.Socket#function:select",
+          "sys.net.Socket#function:setBlocking",
+          "sys.net.Socket#function:setFastSend",
+          "sys.net.Socket#function:setTimeout",
+          "sys.net.Socket#function:shutdown",
+          "sys.net.Socket#function:waitForRead",
+          "sys.net.Socket#function:write"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-net-udp",
+        "contract": "portable-net-udp",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "Curated UDP smoke behavior only.",
+        "operationIds": [
+          "sys.net.UdpSocket#constructor:new",
+          "sys.net.UdpSocket#function:bind",
+          "sys.net.UdpSocket#function:readFrom",
+          "sys.net.UdpSocket#function:sendTo",
+          "sys.net.UdpSocket#function:setBroadcast"
+        ]
+      },
+      {
+        "status": "missing",
+        "sourceContract": "portable-tls",
+        "contract": "portable-tls",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "missingProofClasses": [
+          "target_runtime_behavior"
+        ],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": []
+          }
+        ],
+        "qualification": "Buildable TLS/SNI path; runtime behavior remains certificate-, network-, and environment-sensitive.",
+        "operationIds": [
+          "sys.ssl.Certificate#field:altNames",
+          "sys.ssl.Certificate#field:commonName",
+          "sys.ssl.Certificate#field:handle",
+          "sys.ssl.Certificate#field:notAfter",
+          "sys.ssl.Certificate#field:notBefore",
+          "sys.ssl.Certificate#function:__hxrtHandle",
+          "sys.ssl.Certificate#function:add",
+          "sys.ssl.Certificate#function:addDER",
+          "sys.ssl.Certificate#function:fromString",
+          "sys.ssl.Certificate#function:issuer",
+          "sys.ssl.Certificate#function:loadDefaults",
+          "sys.ssl.Certificate#function:loadFile",
+          "sys.ssl.Certificate#function:loadPath",
+          "sys.ssl.Certificate#function:next",
+          "sys.ssl.Certificate#function:subject",
+          "sys.ssl.Digest#function:make",
+          "sys.ssl.Digest#function:sign",
+          "sys.ssl.Digest#function:verify",
+          "sys.ssl.DigestAlgorithm#enum-value:MD5",
+          "sys.ssl.DigestAlgorithm#enum-value:RIPEMD160",
+          "sys.ssl.DigestAlgorithm#enum-value:SHA1",
+          "sys.ssl.DigestAlgorithm#enum-value:SHA224",
+          "sys.ssl.DigestAlgorithm#enum-value:SHA256",
+          "sys.ssl.DigestAlgorithm#enum-value:SHA384",
+          "sys.ssl.DigestAlgorithm#enum-value:SHA512",
+          "sys.ssl.Key#field:handle",
+          "sys.ssl.Key#function:loadFile",
+          "sys.ssl.Key#function:readDER",
+          "sys.ssl.Key#function:readPEM",
+          "sys.ssl.Socket#constructor:new",
+          "sys.ssl.Socket#field:DEFAULT_CA",
+          "sys.ssl.Socket#field:DEFAULT_VERIFY_CERT",
+          "sys.ssl.Socket#field:verifyCert",
+          "sys.ssl.Socket#function:accept",
+          "sys.ssl.Socket#function:addSNICertificate",
+          "sys.ssl.Socket#function:connect",
+          "sys.ssl.Socket#function:handshake",
+          "sys.ssl.Socket#function:peerCertificate",
+          "sys.ssl.Socket#function:setCA",
+          "sys.ssl.Socket#function:setCertificate",
+          "sys.ssl.Socket#function:setHostname"
+        ]
+      },
+      {
+        "status": "covered",
+        "sourceContract": "portable-sys-core",
+        "contract": "portable-sys-core",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior",
+          "lifecycle_subprocess"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": [
+              "test:thread-event-loop-lifecycle"
+            ]
+          },
+          {
+            "proofClass": "lifecycle_subprocess",
+            "evidenceIds": [
+              "test:thread-event-loop-lifecycle"
+            ]
+          }
+        ],
+        "qualification": "Linux full CI plus the specifically documented Windows smoke operations; macOS is local-only evidence.",
+        "operationIds": [
+          "sys.thread.EventLoop#function:cancel",
+          "sys.thread.EventLoop#function:loop",
+          "sys.thread.EventLoop#function:progress",
+          "sys.thread.EventLoop#function:promise",
+          "sys.thread.EventLoop#function:repeat",
+          "sys.thread.EventLoop#function:run",
+          "sys.thread.EventLoop#function:runPromised",
+          "sys.thread.Thread#function:create",
+          "sys.thread.Thread#function:createWithEventLoop",
+          "sys.thread.Thread#function:current",
+          "sys.thread.Thread#function:readMessageString",
+          "sys.thread.Thread#function:sendMessage"
+        ]
+      },
+      {
+        "status": "excluded",
+        "sourceContract": "portable-sys-core",
+        "contract": "public-experimental",
+        "admission": "experimental",
+        "qualified": false,
+        "requiredProofClasses": [],
+        "missingProofClasses": [],
+        "proofEvidence": [],
+        "exclusionReason": "Process CPU time has no admitted implementation or compatibility promise.",
+        "operationIds": [
+          "Sys#function:cpuTime"
+        ]
+      },
+      {
+        "status": "covered",
+        "sourceContract": "portable-sys-core",
+        "contract": "portable-sys-core",
+        "admission": "candidate",
+        "qualified": true,
+        "requiredProofClasses": [
+          "target_runtime_behavior",
+          "haxe_semantic_oracle",
+          "target_runtime_failure"
+        ],
+        "missingProofClasses": [],
+        "proofEvidence": [
+          {
+            "proofClass": "target_runtime_behavior",
+            "evidenceIds": [
+              "file:test/semantic_diff/sys_getenv_null"
+            ]
+          },
+          {
+            "proofClass": "haxe_semantic_oracle",
+            "evidenceIds": [
+              "file:test/semantic_diff/sys_getenv_null"
+            ]
+          },
+          {
+            "proofClass": "target_runtime_failure",
+            "evidenceIds": [
+              "test:portable-sys-failures"
+            ]
+          }
+        ],
+        "qualification": "Linux full CI plus the specifically documented Windows smoke operations; macOS is local-only evidence.",
+        "operationIds": [
+          "Sys#function:getEnv"
+        ]
+      },
+      {
+        "status": "excluded",
+        "sourceContract": "portable-sys-core",
+        "contract": "public-experimental",
+        "admission": "experimental",
+        "qualified": false,
+        "requiredProofClasses": [],
+        "missingProofClasses": [],
+        "proofEvidence": [],
+        "exclusionReason": "Concurrent process-environment mutation remains experimental because platform safety guarantees differ.",
+        "operationIds": [
+          "Sys#function:putEnv"
+        ]
+      }
+    ]
+  }
 }

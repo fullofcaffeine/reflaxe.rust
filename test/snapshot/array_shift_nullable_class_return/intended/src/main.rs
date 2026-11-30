@@ -62,13 +62,13 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn take(
     items: hxrt::array::Array<crate::HxRef<crate::box_::Box>>,
 ) -> crate::HxRef<crate::box_::Box> {
-    return {
+    {
         let __hx_opt = items.shift();
         match __hx_opt {
             Some(__v) => __v,
             None => crate::HxRef::null(),
         }
-    };
+    }
 }
 
 fn main() {
@@ -81,17 +81,27 @@ fn main() {
     crate::sys::Sys::println(if first.is_null() {
         hxrt::dynamic::from(hxrt::string::HxString::from("null"))
     } else {
-        hxrt::dynamic::from({
+        let __hx_box_string = {
             let __b = first.borrow();
             __b.label.clone()
-        })
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
     });
     crate::sys::Sys::println(if second.is_null() {
         hxrt::dynamic::from(hxrt::string::HxString::from("null"))
     } else {
-        hxrt::dynamic::from({
+        let __hx_box_string = {
             let __b = second.borrow();
             __b.label.clone()
-        })
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
     });
 }

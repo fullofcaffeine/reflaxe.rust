@@ -16,7 +16,7 @@ impl Holder {
 
     pub fn label(self_: &crate::HxRefCell<Holder>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::holder::Holder> = self_.self_ref();
-        return hxrt::string::HxString::from({
+        hxrt::string::HxString::from({
             let __hx_recv = {
                 let __b = __hx_this.borrow();
                 __b.fields.clone()
@@ -30,6 +30,6 @@ impl Holder {
                 }
             };
             __hx_value
-        });
+        })
     }
 }

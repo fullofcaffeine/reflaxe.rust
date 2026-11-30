@@ -215,19 +215,33 @@ pub(crate) fn __hx_enum_constructs(type_id: u32) -> hxrt::array::Array<hxrt::str
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "sha256=",
-        crate::haxe_crypto_sha256::Sha256::encode(hxrt::string::HxString::from("hello"))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "sha256=",
+            crate::haxe_crypto_sha256::Sha256::encode(hxrt::string::HxString::from("hello"))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let b: crate::HxRef<hxrt::bytes::Bytes> = crate::HxRef::new(hxrt::bytes::Bytes::of_string(
         hxrt::string::HxString::from("hi").as_str(),
     ));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "b64=",
-        crate::haxe_crypto_base64::Base64::encode(b.clone(), true)
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "b64=",
+            crate::haxe_crypto_base64::Base64::encode(b.clone(), true)
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let obj: crate::HxRef<hxrt::anon::Anon> = {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
@@ -247,10 +261,14 @@ fn main() {
             >::null(),
             hxrt::string::HxString::null(),
         ));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "json=", &json
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!("{}{}", "json=", &json));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let parsed: crate::haxe_json_value::Value =
         crate::haxe_json::Json::parse_value(hxrt::string::HxString::from(json.clone()));
     let parsed_a: i32 = if (match parsed.clone() {
@@ -312,18 +330,29 @@ fn main() {
     } else {
         -1
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "parsed.a=",
-        hxrt::dynamic::from(parsed_a).to_haxe_string()
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "parsed.a=",
+            hxrt::dynamic::from(parsed_a).to_haxe_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let ser: hxrt::string::HxString = hxrt::string::HxString::from(
         crate::haxe_serializer::Serializer::run(hxrt::dynamic::from_ref(obj.clone())),
     );
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "ser=", &ser
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!("{}{}", "ser=", &ser));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let unser: crate::HxRef<hxrt::anon::Anon> = {
         let __hx_dyn =
             crate::haxe_unserializer::Unserializer::run(hxrt::string::HxString::from(ser.clone()));
@@ -336,9 +365,16 @@ fn main() {
                 .clone()
         }
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "unser.b=",
-        unser.borrow().get::<hxrt::string::HxString>("b")
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "unser.b=",
+            unser.borrow().get::<hxrt::string::HxString>("b")
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

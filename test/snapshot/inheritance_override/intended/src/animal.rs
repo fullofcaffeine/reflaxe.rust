@@ -12,7 +12,7 @@ impl Animal {
     }
 
     pub fn speak(_self_: &crate::HxRefCell<Animal>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("animal");
+        hxrt::string::HxString::from("animal")
     }
 }
 

@@ -36,6 +36,10 @@ const REQUIRED_ENTRIES = [
   'THIRD_PARTY_NOTICES.md',
   'extraParams.hxml',
   'haxelib.json',
+  'native/support-crate-admission/darwin-arm64/THIRD_PARTY_NOTICES.md',
+  'native/support-crate-admission/darwin-arm64/binary-provenance.json',
+  'native/support-crate-admission/darwin-arm64/dependency-inventory.json',
+  'native/support-crate-admission/darwin-arm64/hxrs-support-crate-admission',
   'release-metadata.json',
   'release-sbom.json',
   'provenance/stdlib-provenance-ledger.json',
@@ -58,7 +62,7 @@ const ALLOWED_ROOT_FILES = new Set([
   'release-sbom.json',
   'run.n'
 ])
-const ALLOWED_ROOT_DIRECTORIES = new Set(['provenance', 'runtime', 'src', 'vendor'])
+const ALLOWED_ROOT_DIRECTORIES = new Set(['native', 'provenance', 'runtime', 'src', 'vendor'])
 
 /**
  * Why
@@ -72,8 +76,9 @@ const ALLOWED_ROOT_DIRECTORIES = new Set(['provenance', 'runtime', 'src', 'vendo
  *
  * How
  * A small central-directory reader exposes names, flags, methods, and Unix attributes that high-
- * level unzip maps normally hide. Only after structural validation succeeds are local headers
- * cross-checked and file bytes decoded with Node's built-in raw DEFLATE implementation.
+ * level unzip maps normally hide. Entries must use the canonical regular-file mode or the canonical
+ * executable-file mode. Only after structural validation succeeds are local headers cross-checked
+ * and file bytes decoded with Node's built-in raw DEFLATE implementation.
  */
 
 function findEndOfCentralDirectory(buffer) {
@@ -119,7 +124,9 @@ function centralDirectoryEntries(buffer) {
     if (method !== 0 && method !== 8) throw new Error(`unsupported ZIP compression method for ${name}`)
     const unixMode = externalAttributes >>> 16
     if ((unixMode & 0o170000) === 0o120000) throw new Error(`symbolic link entry is not allowed: ${name}`)
-    if ((unixMode & 0o777) !== 0o644) throw new Error(`archive entry mode must be 0644: ${name}`)
+    if (unixMode !== 0o100644 && unixMode !== 0o100755) {
+      throw new Error(`archive entry mode must be normalized to 0644 or 0755: ${name}`)
+    }
     entries.push({ compressedSize, crc, flags, localOffset, method, name, uncompressedSize, unixMode })
     offset = nameEnd + extraLength + commentLength
   }
@@ -341,6 +348,17 @@ function verifyReleaseArtifact({
     'runtime/hxrt/Cargo.toml',
     path.join(sourceRoot, 'runtime', 'hxrt', 'Cargo.toml')
   )
+  const supportAdmissionRoot = path.join(sourceRoot, 'native', 'support-crate-admission')
+  const expectedSupportAdmissionEntries = filesBelow(supportAdmissionRoot, 'native/support-crate-admission').sort(compareEntryNames)
+  const packagedSupportAdmissionEntries = names
+    .filter((name) => name.startsWith('native/support-crate-admission/'))
+    .sort(compareEntryNames)
+  if (JSON.stringify(packagedSupportAdmissionEntries) !== JSON.stringify(expectedSupportAdmissionEntries)) {
+    throw new Error('packaged support-crate admission file inventory differs from the reviewed source')
+  }
+  for (const archiveName of expectedSupportAdmissionEntries) {
+    requireExactFile(files, archiveName, path.join(sourceRoot, archiveName))
+  }
   const vendorRoot = path.join(sourceRoot, 'vendor', 'reflaxe')
   const expectedVendorEntries = filesBelow(vendorRoot, 'vendor/reflaxe').sort(compareEntryNames)
   const packagedVendorEntries = names

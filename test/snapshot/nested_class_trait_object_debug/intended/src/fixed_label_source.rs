@@ -18,10 +18,10 @@ impl FixedLabelSource {
 
     pub fn label(self_: &crate::HxRefCell<FixedLabelSource>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::fixed_label_source::FixedLabelSource> = self_.self_ref();
-        return hxrt::string::HxString::from({
+        hxrt::string::HxString::from({
             let __b = __hx_this.borrow();
             __b.value.clone()
-        });
+        })
     }
 }
 

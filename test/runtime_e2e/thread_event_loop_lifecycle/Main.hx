@@ -205,6 +205,15 @@ class Main {
 		Sys.println("promised_throw_continued=true");
 	}
 
+	static function publicLoopDrains():Void {
+		var loop = Thread.current().events;
+		var ran = false;
+		loop.run(() -> ran = true);
+		loop.loop();
+		Sys.println("public_loop_ran=" + ran);
+		Sys.println("public_loop_returned=true");
+	}
+
 	static function main():Void {
 		var mode = Sys.args()[0];
 		switch (mode) {
@@ -216,6 +225,7 @@ class Main {
 			case "repeat-cancel-later-due": repeatCancelLaterDue();
 			case "promised-underflow": promisedUnderflow();
 			case "promised-throw-balance": promisedThrowBalance();
+			case "public-loop-drains": publicLoopDrains();
 			case _: throw "unknown mode: " + mode;
 		}
 	}

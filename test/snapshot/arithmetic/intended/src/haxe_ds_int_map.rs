@@ -26,49 +26,37 @@ impl<T: Clone + Send + Sync + 'static + std::fmt::Debug> IntMap<T> {
 
     pub fn get(self_: &crate::HxRefCell<IntMap<T>>, key: i32) -> Option<T> {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::intMapGetCloned(
-            __hx_this.clone(),
-            key,
-        );
+        crate::map_storage_tools_nullable::MapStorageTools::intMapGetCloned(__hx_this.clone(), key)
     }
 
     pub fn exists(self_: &crate::HxRefCell<IntMap<T>>, key: i32) -> bool {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::intMapExists(
-            __hx_this.clone(),
-            key,
-        );
+        crate::map_storage_tools_nullable::MapStorageTools::intMapExists(__hx_this.clone(), key)
     }
 
     pub fn remove(self_: &crate::HxRefCell<IntMap<T>>, key: i32) -> bool {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::intMapRemoveExists(
+        crate::map_storage_tools_nullable::MapStorageTools::intMapRemoveExists(
             __hx_this.clone(),
             key,
-        );
+        )
     }
 
     pub fn keys(self_: &crate::HxRefCell<IntMap<T>>) -> hxrt::iter::Iter<i32> {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::intMapKeysOwned(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools_nullable::MapStorageTools::intMapKeysOwned(__hx_this.clone())
     }
 
     pub fn iterator(self_: &crate::HxRefCell<IntMap<T>>) -> hxrt::iter::Iter<T> {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::intMapValuesOwned(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools_nullable::MapStorageTools::intMapValuesOwned(__hx_this.clone())
     }
 
     pub fn key_value_iterator(
         self_: &crate::HxRefCell<IntMap<T>>,
     ) -> hxrt::iter::Iter<crate::HxRef<hxrt::anon::Anon>> {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::intMapKeyValuesOwned(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools_nullable::MapStorageTools::intMapKeyValuesOwned(__hx_this.clone())
     }
 
     pub fn copy(
@@ -81,16 +69,16 @@ impl<T: Clone + Send + Sync + 'static + std::fmt::Debug> IntMap<T> {
             out.clone(),
             __hx_this.clone(),
         );
-        return out;
+        out
     }
 
     pub fn to_string(self_: &crate::HxRefCell<IntMap<T>>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        return hxrt::string::HxString::from(
+        hxrt::string::HxString::from(
             crate::map_storage_tools_nullable::MapStorageTools::intMapDebugString(
                 __hx_this.clone(),
             ),
-        );
+        )
     }
 
     pub fn clear(self_: &crate::HxRefCell<IntMap<T>>) {

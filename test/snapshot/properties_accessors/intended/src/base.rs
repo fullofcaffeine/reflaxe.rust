@@ -16,19 +16,19 @@ impl Base {
 
     pub fn set_x(self_: &crate::HxRefCell<Base>, v: i32) -> i32 {
         let __hx_this: crate::HxRef<crate::base::Base> = self_.self_ref();
-        return {
+        {
             let __tmp = v;
             __hx_this.borrow_mut().x = __tmp;
             __tmp
-        };
+        }
     }
 
     pub fn get_y(self_: &crate::HxRefCell<Base>) -> i32 {
         let __hx_this: crate::HxRef<crate::base::Base> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._y
-        };
+        }
     }
 
     pub fn set_y(self_: &crate::HxRefCell<Base>, v: i32) -> i32 {
@@ -38,10 +38,10 @@ impl Base {
             __hx_this.borrow_mut()._y = __tmp;
             __tmp
         };
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._y
-        };
+        }
     }
 }
 

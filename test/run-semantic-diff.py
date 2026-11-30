@@ -10,7 +10,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
+import sys
 import time
 from typing import Iterable
 
@@ -20,6 +22,12 @@ except ImportError:
     fcntl = None
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+# Importing the shared helper must not write scripts/ci/__pycache__: package checks treat every
+# file under a package root as release input, so a stray .pyc fails the release-input guard.
+sys.dont_write_bytecode = True
+from python_tool_commands import project_haxe_command
+
 SEMANTIC_CORE_ROOT = ROOT / "test" / "semantic_diff"
 SEMANTIC_LANES_ROOT = ROOT / "test" / "semantic_diff_lanes"
 CACHE_ROOT = ROOT / "test" / ".cache"
@@ -58,7 +66,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--failed", action="store_true", help="Re-run only previously failing cases")
     parser.add_argument("--timeout", type=int, default=180, help="Timeout per command in seconds")
     parser.add_argument("--lock-timeout", type=int, default=30, help="Seconds to wait for harness lock (0 = fail fast)")
-    return parser.parse_args()
+    parser.add_argument(
+        "--evidence-case",
+        default="",
+        help="Run exactly one canonical core case as registered operation evidence",
+    )
+    args = parser.parse_args()
+    if args.evidence_case:
+        if args.suite != "core" or args.list or args.case or args.pattern or args.changed or args.failed:
+            parser.error("--evidence-case cannot be combined with suite, list, case, pattern, changed, or failed filters")
+        args.case = [args.evidence_case]
+    return args
 
 
 def run_lock_for_suite(suite: str) -> Path:
@@ -218,13 +236,43 @@ def normalize_stdout(text: str) -> str:
 
 
 def run_command(
-    cmd: list[str], cwd: Path, timeout_s: int, env: dict[str, str] | None = None
+    cmd: list[str],
+    cwd: Path,
+    timeout_s: int,
+    env: dict[str, str] | None = None,
+    unset_env: set[str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     merged_env = os.environ.copy()
     merged_env["HAXE_NO_SERVER"] = "1"
     if env:
         merged_env.update(env)
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout_s, env=merged_env)
+    for name in unset_env or set():
+        merged_env.pop(name, None)
+    if os.name != "posix":
+        # Windows has no killpg equivalent. Preserve its existing behavior until
+        # a tested Job Object owner can contain launcher descendants (haxe_rust-fgr9).
+        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout_s, env=merged_env)
+
+    # Lix can launch Haxe as a child. Killing only Lix lets that compiler keep
+    # writing after the case times out. A fresh session gives this invocation
+    # its own process group; no other harness or editor process belongs to it.
+    # Compiler launchers must keep children in this process group (no setpgid
+    # or setsid escape); this is group ownership, not arbitrary tree containment.
+    with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, env=merged_env, start_new_session=True) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout_s)
+        except BaseException:
+            # Clean up on timeout and interruption. SIGKILL also stops children
+            # that ignore SIGTERM. Drain pipes and reap the direct child before
+            # returning control to the case runner; retain the original error.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.communicate()
+            raise
+        return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
 
 
 def command_output(proc: subprocess.CompletedProcess[str]) -> str:
@@ -237,8 +285,7 @@ def command_output(proc: subprocess.CompletedProcess[str]) -> str:
 
 
 def build_interp_cmd(case: SemanticCase) -> list[str]:
-    return [
-        "haxe",
+    return project_haxe_command(ROOT, [
         "-cp",
         str(case.case_path),
         "-cp",
@@ -250,7 +297,7 @@ def build_interp_cmd(case: SemanticCase) -> list[str]:
         "-main",
         "Main",
         "--interp",
-    ]
+    ])
 
 
 def read_case_rust_defines(case: SemanticCase) -> list[str]:
@@ -269,8 +316,7 @@ def read_case_rust_defines(case: SemanticCase) -> list[str]:
 
 def build_rust_cmd(case: SemanticCase) -> list[str]:
     out_dir = case.case_path / "out"
-    cmd = [
-        "haxe",
+    cmd = project_haxe_command(ROOT, [
         "-cp",
         str(case.case_path),
         "-lib",
@@ -291,7 +337,7 @@ def build_rust_cmd(case: SemanticCase) -> list[str]:
         "no_traces",
         "-main",
         "Main",
-    ]
+    ])
     for define in read_case_rust_defines(case):
         cmd.extend(["-D", define])
     return cmd
@@ -333,23 +379,44 @@ def run_case(case: SemanticCase, args: argparse.Namespace) -> CaseResult:
     try:
         ensure_no_out(case)
 
-        ref_proc = run_command(build_interp_cmd(case), cwd=ROOT, timeout_s=args.timeout)
+        unset_env = (
+            {"__REFLAXE_RUST_SEMANTIC_DIFF_MISSING_ENV__"}
+            if args.evidence_case == "sys_getenv_null" and case.case_id == "sys_getenv_null"
+            else set()
+        )
+        ref_proc = run_command(
+            build_interp_cmd(case), cwd=ROOT, timeout_s=args.timeout, unset_env=unset_env
+        )
         if ref_proc.returncode != 0:
             return CaseResult(case.case_id, False, "reference", command_output(ref_proc), time.monotonic() - started)
         reference_stdout = normalize_stdout(ref_proc.stdout)
+        if args.evidence_case == "sys_getenv_null" and reference_stdout != "missing\n":
+            return CaseResult(
+                case.case_id,
+                False,
+                "evidence precondition",
+                f"sys_getenv_null reference must print exactly 'missing\\n', got {reference_stdout!r}",
+                time.monotonic() - started,
+            )
 
-        rust_compile_proc = run_command(build_rust_cmd(case), cwd=ROOT, timeout_s=args.timeout)
+        rust_compile_proc = run_command(
+            build_rust_cmd(case), cwd=ROOT, timeout_s=args.timeout, unset_env=unset_env
+        )
         if rust_compile_proc.returncode != 0:
             return CaseResult(case.case_id, False, "compile", command_output(rust_compile_proc), time.monotonic() - started)
 
         out_dir = case.case_path / "out"
         cargo_env = {"CARGO_TARGET_DIR": str(cargo_target_dir(suite, case.case_id))}
 
-        cargo_build_proc = run_command(["cargo", "build", "-q"], cwd=out_dir, timeout_s=args.timeout, env=cargo_env)
+        cargo_build_proc = run_command(
+            ["cargo", "build", "-q"], cwd=out_dir, timeout_s=args.timeout, env=cargo_env, unset_env=unset_env
+        )
         if cargo_build_proc.returncode != 0:
             return CaseResult(case.case_id, False, "cargo build", command_output(cargo_build_proc), time.monotonic() - started)
 
-        cargo_run_proc = run_command(["cargo", "run", "-q"], cwd=out_dir, timeout_s=args.timeout, env=cargo_env)
+        cargo_run_proc = run_command(
+            ["cargo", "run", "-q"], cwd=out_dir, timeout_s=args.timeout, env=cargo_env, unset_env=unset_env
+        )
         if cargo_run_proc.returncode != 0:
             return CaseResult(case.case_id, False, "runtime", command_output(cargo_run_proc), time.monotonic() - started)
         rust_stdout = normalize_stdout(cargo_run_proc.stdout)
@@ -402,6 +469,17 @@ def main() -> int:
         for case in cases:
             print(case.case_id)
         return 0
+
+    if args.case:
+        known_case_ids = {case.case_id for case in cases}
+        requested_case_ids = {item.strip() for item in args.case if item.strip()}
+        unknown_case_ids = sorted(requested_case_ids - known_case_ids)
+        if unknown_case_ids:
+            print(
+                "Unknown semantic diff case(s): " + ", ".join(unknown_case_ids),
+                file=sys.stderr,
+            )
+            return 2
 
     selected = apply_filters(cases, args, semantic_root, last_failed_file)
     if not selected:

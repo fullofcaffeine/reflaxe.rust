@@ -63,7 +63,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn object_fields(
     value: crate::haxe_json_value::Value,
 ) -> hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> {
-    return if (match value.clone() {
+    if (match value.clone() {
         crate::haxe_json_value::Value::JString(__p) => 3,
         crate::haxe_json_value::Value::JObject(__p0, __p1) => 4,
         crate::haxe_json_value::Value::JNumber(__p) => 2,
@@ -115,7 +115,7 @@ fn object_fields(
         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
             "expected object",
         )));
-    };
+    }
 }
 
 fn read_optional_field(
@@ -127,7 +127,7 @@ fn read_optional_field(
             return Some(field.borrow().get::<crate::haxe_json_value::Value>("value"));
         }
     }
-    return None;
+    None
 }
 
 fn describe_optional_field(
@@ -137,7 +137,7 @@ fn describe_optional_field(
     {
         let _g: Option<crate::haxe_json_value::Value> =
             read_optional_field(fields.clone(), hxrt::string::HxString::from(name));
-        return hxrt::string::HxString::from(if _g.is_none() {
+        hxrt::string::HxString::from(if _g.is_none() {
             hxrt::string::HxString::from("missing")
         } else {
             hxrt::string::HxString::from(match _g.clone() {
@@ -171,7 +171,7 @@ fn describe_optional_field(
                 }
                 _ => hxrt::string::HxString::from("other"),
             })
-        });
+        })
     }
 }
 
@@ -181,34 +181,76 @@ fn main() {
             "{\"name\":\"Ada\",\"score\":4.5,\"enabled\":true,\"tags\":[\"haxe\"],\"empty\":null}",
         )),
     );
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "name=",
-        describe_optional_field(fields.clone(), hxrt::string::HxString::from("name"))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "score=",
-        describe_optional_field(fields.clone(), hxrt::string::HxString::from("score"))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "enabled=",
-        describe_optional_field(fields.clone(), hxrt::string::HxString::from("enabled"))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "tags=",
-        describe_optional_field(fields.clone(), hxrt::string::HxString::from("tags"))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "empty=",
-        describe_optional_field(fields.clone(), hxrt::string::HxString::from("empty"))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "missing=",
-        describe_optional_field(fields.clone(), hxrt::string::HxString::from("missing"))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "name=",
+            describe_optional_field(fields.clone(), hxrt::string::HxString::from("name"))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "score=",
+            describe_optional_field(fields.clone(), hxrt::string::HxString::from("score"))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "enabled=",
+            describe_optional_field(fields.clone(), hxrt::string::HxString::from("enabled"))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "tags=",
+            describe_optional_field(fields.clone(), hxrt::string::HxString::from("tags"))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "empty=",
+            describe_optional_field(fields.clone(), hxrt::string::HxString::from("empty"))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "missing=",
+            describe_optional_field(fields.clone(), hxrt::string::HxString::from("missing"))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

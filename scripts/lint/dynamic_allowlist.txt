@@ -1,23 +1,30 @@
-# Dynamic allowlist entries.
+# Legacy Dynamic allowlist entries.
+# New narrow approvals belong on the source line: // dynamic-usage-guard: allow REASON
+# RustCompiler approvals have moved to those annotations; do not reintroduce coordinates.
 # - `path` allows every `Dynamic` mention in that file.
 # - `path:line` allows only that exact line.
-# Keep this list minimal. Any non-listed `.hx`/`.cross.hx` `Dynamic` mention fails CI.
+# Keep this list minimal. A Dynamic mention without a source approval or legacy entry fails CI.
 
 # Rust compiler dynamic bridge points (line-scoped; see docs/dynamic-boundaries.md)
 src/reflaxe/rust/DynamicBoundary.hx:23
-src/reflaxe/rust/RustCompiler.hx:1180
-src/reflaxe/rust/RustCompiler.hx:1883
-src/reflaxe/rust/RustCompiler.hx:2005
-src/reflaxe/rust/RustCompiler.hx:2499
-src/reflaxe/rust/RustCompiler.hx:2795
-src/reflaxe/rust/RustCompiler.hx:2796
-src/reflaxe/rust/RustCompiler.hx:2803
-src/reflaxe/rust/RustCompiler.hx:2806
-src/reflaxe/rust/RustCompiler.hx:2814
-src/reflaxe/rust/RustCompiler.hx:10839
-src/reflaxe/rust/RustCompiler.hx:13636
-src/reflaxe/rust/RustCompiler.hx:13655
-src/reflaxe/rust/RustCompiler.hx:19875
+# Package policy JSON is decoded into checked records immediately; no Dynamic value enters planning or emission.
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:236
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:345
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:346
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:355
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:364
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:370
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:377
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:383
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:390
+src/reflaxe/rust/SupportCrateDependencyPolicy.hx:397
+# Cargo metadata JSON is decoded into checked package facts immediately; no Dynamic value enters execution records.
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:350
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:356
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:540
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:549
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:555
+src/reflaxe/rust/SupportCrateExecutionPlanner.hx:561
 src/reflaxe/rust/RustSourceMap.hx:419
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:77
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:81
@@ -40,17 +47,17 @@ src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:389
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:497
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:110
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:260
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:486
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:494
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:630
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:642
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:665
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:667
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:675
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:677
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:681
-src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:685
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:495
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:503
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:657
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:669
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:692
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:694
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:702
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:704
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:708
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:712
+src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:731
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:153
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:164
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:301
@@ -65,7 +72,9 @@ src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:203
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:275
 src/reflaxe/rust/CompilerBootstrap.hx:63
-src/reflaxe/rust/CompilerInit.hx:51
+src/reflaxe/rust/CompilerInit.hx:56
+# The macro-host filesystem API can throw legacy untyped payloads; this boundary converts every failure to Null<String> immediately.
+src/reflaxe/rust/macros/RustTestRootDiscovery.hx:422
 std/rust/_std/haxe/BoundaryTypes.hx:27
 std/rust/_std/haxe/BoundaryTypes.hx:29
 std/rust/_std/haxe/BoundaryTypes.hx:31
@@ -106,6 +115,7 @@ test/semantic_diff/sys_net_failure_paths/Main.hx # FILE_SCOPE_JUSTIFICATION: Sem
 test/semantic_diff/sys_process_failure_paths/Main.hx # FILE_SCOPE_JUSTIFICATION: Semantic diff fixture intentionally uses Dynamic catch-all handling for process failure boundary coverage.
 test/semantic_diff/typed_catch_subclass/Main.hx # FILE_SCOPE_JUSTIFICATION: Semantic diff fixture intentionally mixes typed catches with Dynamic fallback at the exception boundary.
 test/snapshot/catch_dynamic/Main.hx # FILE_SCOPE_JUSTIFICATION: Snapshot fixture intentionally validates Dynamic throw/catch and reflection behavior.
+test/snapshot/enum_value_constructor_access/EnumProbe.hx:3
 test/snapshot/json_parse_value_boundary/Main.hx # FILE_SCOPE_JUSTIFICATION: Snapshot fixture intentionally validates the JSON parse Dynamic boundary before returning to typed code.
 test/snapshot/reflect_basic/Main.hx # FILE_SCOPE_JUSTIFICATION: Snapshot fixture intentionally validates Reflect behavior over Dynamic JSON values.
 test/snapshot/throw_tail_nonvoid/Main.hx:12

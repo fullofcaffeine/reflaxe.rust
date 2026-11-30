@@ -12,7 +12,7 @@ impl Sub {
     }
 
     pub fn f(_self_: &crate::HxRefCell<Sub>, x: i32) -> i32 {
-        return x + 2;
+        x + 2
     }
 }
 

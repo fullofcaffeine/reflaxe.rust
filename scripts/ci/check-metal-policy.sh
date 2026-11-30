@@ -102,6 +102,7 @@ run_negative_case() {
 run_positive_compile_case() {
 	local fixture_rel="$1"
 	local success_label="$2"
+	local expected_main_regex="${3:-}"
 	local case_start="$SECONDS"
 	local fixture_dir="$root_dir/$fixture_rel"
 	local log_file="$fixture_dir/.compile.log"
@@ -115,10 +116,47 @@ run_positive_compile_case() {
 		sed "s|$root_dir|.|g" "$log_file"
 		exit 1
 	fi
+	if [[ -n "$expected_main_regex" ]] && ! match_regex "$expected_main_regex" "$fixture_dir/out/src/main.rs"; then
+		echo "[metal-policy] error: generated main file lost required output for ${success_label}."
+		sed "s|$root_dir|.|g" "$fixture_dir/out/src/main.rs"
+		exit 1
+	fi
 
 	rm -f "$log_file"
 	rm -rf "$fixture_dir/out"
 	finish_policy_case "$success_label" "$case_start"
+}
+
+run_main_scaffolding_retention_case() {
+	local fixture_rel="$1"
+	local failure_label="$2"
+	local case_start="$SECONDS"
+	local fixture_dir="$root_dir/$fixture_rel"
+	local out_dir="$fixture_dir/out"
+	local log_file="$fixture_dir/.compile.log"
+	local main_rs="$out_dir/src/main.rs"
+	echo "[metal-policy] case: ${failure_label}"
+
+	rm -rf "$out_dir"
+	rm -f "$log_file"
+	if ! (cd "$fixture_dir" && haxe compile.hxml) >"$log_file" 2>&1; then
+		echo "[metal-policy] error: expected compile success for ${failure_label}."
+		sed "s|$root_dir|.|g" "$log_file"
+		exit 1
+	fi
+	if ! match_regex 'type HxRef<' "$main_rs" || ! match_regex 'crate::HxRef<' "$main_rs"; then
+		echo "[metal-policy] error: main-body shared-reference use lost its required alias for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
+	if ! (cd "$out_dir" && cargo fmt -q && cargo fmt --check && cargo build -q); then
+		echo "[metal-policy] error: main-body scaffolding fixture failed rustfmt or cargo build for ${failure_label}."
+		exit 1
+	fi
+
+	rm -f "$log_file"
+	rm -rf "$out_dir"
+	finish_policy_case "$failure_label" "$case_start"
 }
 
 run_internal_helper_boundary_cases() {
@@ -139,7 +177,8 @@ run_internal_helper_boundary_cases() {
 	run_positive_compile_case "test/positive/internal_helper_public_facades" \
 		'public facades may retain internal transitive implementation types'
 	run_positive_compile_case "test/positive/internal_helper_public_exception" \
-		'public experimental helper exception permits fully qualified members'
+		'public experimental helper exception permits fully qualified members' \
+		'type HxRef<'
 }
 
 if [[ "${REFLAXE_INTERNAL_HELPER_BOUNDARY_ONLY:-0}" == "1" ]]; then
@@ -1441,6 +1480,7 @@ run_no_hxrt_success_case() {
 	local fixture_rel="$1"
 	local hxml_file="$2"
 	local failure_label="$3"
+	local expect_pruned="${4:-0}"
 	local case_start="$SECONDS"
 	local fixture_dir="$root_dir/$fixture_rel"
 	local out_dir="$fixture_dir/out_no_hxrt"
@@ -1479,6 +1519,12 @@ run_no_hxrt_success_case() {
 
 	if tree_match_regex 'hxrt::|hxrt\.' "$out_dir/src"; then
 		echo "[metal-policy] error: rust_no_hxrt case still references hxrt paths for ${failure_label}."
+		sed "s|$root_dir|.|g" "$out_dir/src/main.rs"
+		exit 1
+	fi
+	if [[ "$expect_pruned" == "1" ]] \
+		&& { match_regex 'type Hx(Rc|DynRef|RefCell|Ref)<' "$out_dir/src/main.rs" || match_regex 'fn __hx_is_subtype_type_id\(' "$out_dir/src/main.rs"; }; then
+		echo "[metal-policy] error: fully compiler-owned minimal crate emitted unused shared-reference or subtype scaffolding for ${failure_label}."
 		sed "s|$root_dir|.|g" "$out_dir/src/main.rs"
 		exit 1
 	fi
@@ -2371,12 +2417,42 @@ run_current_process_binary_io_case() {
 		echo "[metal-policy] error: current-process crate did not enforce safe-only Rust for ${failure_label}."
 		exit 1
 	fi
+	# Extra Rust sources are opaque to typed lowering because macros can synthesize identifiers.
+	# Keep the complete scaffolding whenever such a source module is present.
+	if ! match_regex 'type HxRc<' "$main_rs" || ! match_regex 'type HxDynRef<' "$main_rs" \
+		|| ! match_regex 'type HxRefCell<' "$main_rs" || ! match_regex 'type HxRef<' "$main_rs" \
+		|| ! match_regex 'fn __hx_is_subtype_type_id\(' "$main_rs"; then
+		echo "[metal-policy] error: current-process extra Rust source lost conservative crate scaffolding for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
 	if [[ -f "$out_dir/src/vec_tools.rs" ]] || match_regex 'mod vec_tools' "$main_rs"; then
 		echo "[metal-policy] error: a direct Vec operation pulled the hxrt-backed VecTools helper into ${failure_label}."
 		exit 1
 	fi
-	if ! match_regex '\.is_empty\(\)' "$main_rs" || ! match_regex 'Vec::<i32>::new\(\)' "$main_rs"; then
-		echo "[metal-policy] error: current-process Haxe source did not lower to direct native Vec operations for ${failure_label}."
+	if ! match_regex '\.is_empty\(\)' "$main_rs" || ! match_regex 'vec!\[-1\]' "$main_rs" \
+		|| ! match_regex 'vec!\[67, 83, 84, 82, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0\]' "$main_rs"; then
+		echo "[metal-policy] error: current-process Haxe source did not lower typed Vec literals to direct native vec! expressions for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
+	if ! match_regex 'if count != 0' "$main_rs" || match_regex 'if count == 0' "$main_rs"; then
+		echo "[metal-policy] error: an empty guarded arm did not lower to a direct one-sided condition for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
+	if ! match_regex 'fn pop_was_none' "$main_rs" || match_regex 'return match _g' "$main_rs"; then
+		echo "[metal-policy] error: a final native Option switch remained an explicit Rust return for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
+	if ! match_regex 'fn unlinked_rust_tests_retained_without_link' "$main_rs"; then
+		echo "[metal-policy] error: an unreferenced rustTest method was not retained as an explicit test root for ${failure_label}."
+		sed "s|$root_dir|.|g" "$main_rs"
+		exit 1
+	fi
+	if match_regex 'return vec!\[67, 83, 84, 82' "$main_rs"; then
+		echo "[metal-policy] error: the final greeting value remained an explicit Rust return for ${failure_label}."
 		sed "s|$root_dir|.|g" "$main_rs"
 		exit 1
 	fi
@@ -2409,7 +2485,7 @@ run_current_process_binary_io_case() {
 		echo "[metal-policy] error: current-process fixture contains hxrt in its dependency tree for ${failure_label}."
 		exit 1
 	fi
-	if ! (cd "$out_dir" && cargo clippy --all-targets -- -D warnings -A clippy::needless-return -A clippy::single-match -A clippy::vec-init-then-push); then
+	if ! (cd "$out_dir" && cargo clippy --all-targets -- -D warnings -A clippy::single-match); then
 		echo "[metal-policy] error: current-process fixture failed Clippy for ${failure_label}."
 		exit 1
 	fi
@@ -3031,6 +3107,18 @@ run_native_process_output_shape_case() {
 	finish_policy_case "$failure_label" "$case_start"
 }
 
+if [[ "${REFLAXE_SCAFFOLDING_ONLY:-0}" == "1" ]]; then
+	run_no_hxrt_success_case "test/positive/metal_no_hxrt_scaffolding_minimal" "compile.hxml" \
+		'fully compiler-owned minimal crate prunes unused scaffolding' 1
+	run_main_scaffolding_retention_case "test/positive/metal_scaffolding_main_use" \
+		'main-body shared-reference use retains its required crate alias'
+	run_positive_compile_case "test/positive/internal_helper_public_exception" \
+		'raw main body keeps conservative crate scaffolding' 'type HxRef<'
+	run_current_process_binary_io_case "test/positive/metal_no_hxrt_current_process" "compile.hxml" \
+		'extra Rust source keeps conservative crate scaffolding'
+	exit 0
+fi
+
 if [[ "${REFLAXE_CURRENT_PROCESS_ONLY:-0}" == "1" ]]; then
 	run_current_process_binary_io_case "test/positive/metal_no_hxrt_current_process" "compile.hxml" \
 		'rust.process.CurrentProcess emits safe direct binary standard IO'
@@ -3049,6 +3137,10 @@ run_negative_case "test/negative/metal_fs_raw_escape" 'Strict mode forbids `__ru
 	'raw std::fs escape in app code must use typed rust.fs facade'
 run_negative_case "test/negative/metal_process_raw_escape" 'Strict mode forbids `__rust__\(\)` code injection in application code' \
 	'raw std::process escape in app code must use typed rust.process facade'
+run_negative_case "test/negative/metal_vec_literal_type_mismatch" 'String should be Int' \
+	'typed rust.Vec literal rejects incompatible element values'
+run_negative_case "test/negative/metal_vec_literal_nonliteral" '`rust\.Vec\.of\(\.\.\.\)` requires an array literal.*Use `VecTools\.fromArray\(\.\.\.\)`' \
+	'typed rust.Vec literal rejects stored Haxe arrays'
 run_negative_case "test/negative/metal_stringly_dsl_app_api" '`rust\.metal\.Code\.expr` is a controlled raw Rust escape hatch' \
 	'stringly rust.metal.Code app API requires scoped raw authority'
 run_negative_case "test/negative/metal_reflect" 'metal profile forbids reflection/runtime-introspection modules' \
@@ -3387,6 +3479,10 @@ run_optional_fallback_group "examples/chat_loopback" "compile.metal.hxml" 'Metal
 	'metal fallback top-modules keeps profile.RemoteRuntime raw fallback below 21 after typed catch/downcast lowering'
 run_no_hxrt_success_case "test/positive/metal_no_hxrt_minimal" "compile.hxml" \
 	'rust_no_hxrt emits runtime-free minimal crate'
+run_no_hxrt_success_case "test/positive/metal_no_hxrt_scaffolding_minimal" "compile.hxml" \
+	'fully compiler-owned minimal crate prunes unused scaffolding' 1
+run_main_scaffolding_retention_case "test/positive/metal_scaffolding_main_use" \
+	'main-body shared-reference use retains its required crate alias'
 run_native_file_output_shape_case "test/positive/metal_no_hxrt_native_file" "compile.hxml" \
 	'rust.fs.NativeFiles emits direct std::fs no-hxrt output'
 run_native_tcp_output_shape_case "test/positive/metal_no_hxrt_native_tcp" "compile.hxml" \

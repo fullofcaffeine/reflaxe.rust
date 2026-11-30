@@ -65,8 +65,8 @@ fn main() {
             hxrt::anon::Anon::new(),
         ))) == hxrt::string::HxString::null(),
     ));
-    crate::sys::Sys::println(hxrt::dynamic::from(crate::holder::Holder::label(
-        &*crate::holder::Holder::new({
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::holder::Holder::label(&*crate::holder::Holder::new({
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -76,6 +76,11 @@ fn main() {
                 );
             };
             __o
-        }),
-    )));
+        }));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

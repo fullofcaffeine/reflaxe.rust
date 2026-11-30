@@ -15,8 +15,13 @@ if ! command -v gitleaks >/dev/null 2>&1; then
 fi
 
 CONFIG_ARGS=()
-if [ -f "$ROOT_DIR/.gitleaks.toml" ]; then
-  CONFIG_ARGS+=(--config "$ROOT_DIR/.gitleaks.toml")
+CONFIG_PATH="${GITLEAKS_CONFIG_PATH:-$ROOT_DIR/.gitleaks.toml}"
+if [ -n "${GITLEAKS_CONFIG_PATH:-}" ] && [ ! -f "$CONFIG_PATH" ]; then
+	echo "[gitleaks] ERROR: approved config does not exist: $CONFIG_PATH" >&2
+	exit 1
+fi
+if [ -f "$CONFIG_PATH" ]; then
+	CONFIG_ARGS+=(--config "$CONFIG_PATH")
 fi
 
 GITLEAKS_HELP="$(gitleaks --help 2>&1 || true)"

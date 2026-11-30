@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "platform": "darwin-arm64",
-  "binarySha256": "8bd0cab5f86501f92b6600472867542e48252d8ffa3606c3061408115bf124d5",
+  "binarySha256": "c853d5ce9525ad3a3d150cf2364863e0077877435b46ab88ac61c8dc22655fc0",
   "binaryMode": "0755",
   "sourceInputs": {
-    "repositoryFileCount": 2400,
+    "repositoryFileCount": 2410,
     "haxeStdFileCount": 2646,
-    "sha256": "7a9ff4600da370fae41f4df7e3a0c7a0f3b1761cff774307e520a5694ca0a0f2"
+    "sha256": "70cf7c8e1e26ebd4cd824188ccb9b3dd46194fd5b52e523ef8a6e63da9a8750a"
   },
   "build": {
     "cargoTarget": "aarch64-apple-darwin",
@@ -16,7 +16,7 @@
     "linkerSha256": "14a051d9b2ab1cf1cde36e6fc37ecedfa3d6ee3f9575b77f09ee8a06205157c8",
     "cargoConfigSha256": "e85c2be7f271351e782d5b14a6f07a82953a87f35392f0b852d19f2ff7b69441",
     "rustflags": "",
-    "cargoEncodedRustflags": "",
+    "cargoEncodedRustflags": "--remap-path-prefix=<repository-root>=hxrs-source",
     "cargoIncremental": false,
     "cargoOffline": true,
     "cargoVendored": true,
@@ -30,8 +30,8 @@
       "fileCount": 2646,
       "sha256": "959ebfd020f561a3c4efbf32ad49bafb8f7cc14064c94d822bb37fa914e7a0c7"
     },
-    "node": "v23.9.0",
-    "nodeExecutableSha256": "063d3c1dae74adc84899f31152f830f2e5e1546afe51fdb16c250f89cd41fdc4",
+    "node": "v22.14.0",
+    "nodeExecutableSha256": "e2d4915d03eda6a2f00a09920e7eeb7a04ad123f9aaad61b1481179fe1bf50e0",
     "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25) (Homebrew)\ncommit-hash: ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96\nhost: aarch64-apple-darwin\nrelease: 1.96.0\nLLVM version: 22.1.6",
     "rustcExecutableSha256": "5837d01bce1d878da485c25b3668cc313d6c12f7d4e77c4ff84faf8b7c5d5c3f",
     "cargo": "cargo 1.96.0 (30a34c682 2026-05-25) (Homebrew)\nrelease: 1.96.0\ncommit-hash: 30a34c6821b57de0aaec83a901aca39f88f6778c\nhost: aarch64-apple-darwin",

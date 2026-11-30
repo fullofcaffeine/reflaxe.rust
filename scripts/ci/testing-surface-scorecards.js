@@ -114,6 +114,39 @@ function validate(manifest) {
     nonEmpty(surface.lastCleanProof, `${surface.id}.lastCleanProof`)
   }
 
+  const observation = manifest.affectedTestObservation
+  if (!observation || observation.mode !== 'report-only' || observation.selectionEffect !== 'none')
+    fail('affected-test observation must remain report-only with no selection effect')
+  if (observation.unknownPathFallback !== 'all-surfaces')
+    fail('affected-test observation must use the all-surfaces unknown-path fallback')
+  if (!Array.isArray(observation.alwaysRunSentinels) || observation.alwaysRunSentinels.length === 0)
+    fail('affected-test observation needs at least one always-run sentinel')
+  observation.alwaysRunSentinels.forEach((sentinel, index) => {
+    nonEmpty(sentinel.command, `affectedTestObservation.alwaysRunSentinels[${index}].command`)
+    nonEmpty(sentinel.reason, `affectedTestObservation.alwaysRunSentinels[${index}].reason`)
+  })
+  if (!Array.isArray(observation.pathRules) || observation.pathRules.length === 0)
+    fail('affected-test observation needs path rules')
+  if (!Array.isArray(observation.nonProductPathRules))
+    fail('affected-test observation needs non-product path rules')
+  for (const [index, rule] of observation.nonProductPathRules.entries()) {
+    if (!Array.isArray(rule.prefixes) || rule.prefixes.length === 0)
+      fail(`affectedTestObservation.nonProductPathRules[${index}] needs prefixes`)
+    rule.prefixes.forEach((prefix) => nonEmpty(prefix, `affectedTestObservation.nonProductPathRules[${index}].prefix`))
+    nonEmpty(rule.reason, `affectedTestObservation.nonProductPathRules[${index}].reason`)
+  }
+  for (const [index, rule] of observation.pathRules.entries()) {
+    if (!Array.isArray(rule.prefixes) || rule.prefixes.length === 0)
+      fail(`affectedTestObservation.pathRules[${index}] needs prefixes`)
+    if (!Array.isArray(rule.surfaces) || rule.surfaces.length === 0)
+      fail(`affectedTestObservation.pathRules[${index}] needs surfaces`)
+    rule.prefixes.forEach((prefix) => nonEmpty(prefix, `affectedTestObservation.pathRules[${index}].prefix`))
+    rule.surfaces.forEach((surface) => {
+      if (!surfaceIds.includes(surface)) fail(`affected-test path rule refers to unknown surface: ${surface}`)
+    })
+    nonEmpty(rule.reason, `affectedTestObservation.pathRules[${index}].reason`)
+  }
+
   if (!Array.isArray(manifest.conclusionAudit)) fail('conclusionAudit must be an array')
   for (const entry of manifest.conclusionAudit) {
     nonEmpty(entry.conclusion, 'conclusionAudit.conclusion')
@@ -235,6 +268,22 @@ function render(manifest) {
     lines.push('', `Last clean proof: ${surface.lastCleanProof}.`, '', '**Remaining limits**', '')
     for (const risk of surface.residualRisks) lines.push(`- ${risk}`)
   }
+
+  const observation = manifest.affectedTestObservation
+  lines.push('', '## Affected-test observation', '',
+    `Mode: **${observation.mode}**. Selection effect: **${observation.selectionEffect}**.`, '',
+    'The CI report explains which product surfaces and unique owner commands match each changed path. It does not remove, condition, or replace any required pull-request test. An unknown path selects all surfaces.', '',
+    `Full comparison: ${observation.fullComparison}`, '', '**Always-run sentinels**', '')
+  for (const sentinel of observation.alwaysRunSentinels)
+    lines.push(`- \`${sentinel.command}\` — ${sentinel.reason}`)
+  lines.push('', '**Conservative path rules**', '',
+    '| Path prefixes | Suggested surfaces | Reason |',
+    '| --- | --- | --- |')
+  for (const rule of observation.pathRules)
+    lines.push(`| ${rule.prefixes.map((prefix) => `\`${escapeCell(prefix)}\``).join(', ')} | ${rule.surfaces.join(', ')} | ${escapeCell(rule.reason)} |`)
+  lines.push('', '**Known non-product paths**', '')
+  for (const rule of observation.nonProductPathRules)
+    lines.push(`- ${rule.prefixes.map((prefix) => `\`${prefix}\``).join(', ')} — ${rule.reason}`)
 
   lines.push('', '## Feedback rings', '',
     '| Ring | Purpose | Current command/owner | Selection | Cache rule |',

@@ -62,20 +62,20 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn build_number(seed: i32) -> i32 {
-    return seed * 10 + 2;
+    seed * 10 + 2
 }
 
 fn build_mode(n: i32) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(if n > 10 {
+    hxrt::string::HxString::from(if n > 10 {
         hxrt::string::HxString::from("run")
     } else {
         hxrt::string::HxString::from("stop")
-    });
+    })
 }
 
 fn make_payload(seed: i32) -> crate::HxRef<hxrt::anon::Anon> {
     let n: i32 = build_number(seed);
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -92,11 +92,11 @@ fn make_payload(seed: i32) -> crate::HxRef<hxrt::anon::Anon> {
             __b.set_dyn("functionNumber", hxrt::dynamic::from(n));
         };
         __o
-    };
+    }
 }
 
 fn forward(seed: i32) -> crate::HxRef<hxrt::anon::Anon> {
-    return make_payload(seed);
+    make_payload(seed)
 }
 
 fn describe(p: crate::HxRef<hxrt::anon::Anon>) -> hxrt::string::HxString {
@@ -114,7 +114,7 @@ fn optional_field(
     object: crate::haxe_json_value::Value,
     name: hxrt::string::HxString,
 ) -> crate::haxe_json_value::Value {
-    return if (match object.clone() {
+    if (match object.clone() {
         crate::haxe_json_value::Value::JString(__p) => 3,
         crate::haxe_json_value::Value::JObject(__p0, __p1) => 4,
         crate::haxe_json_value::Value::JNumber(__p) => 2,
@@ -149,7 +149,7 @@ fn optional_field(
         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
             "expected object",
         )));
-    };
+    }
 }
 
 fn string_field(
@@ -160,7 +160,7 @@ fn string_field(
     {
         let _g: crate::haxe_json_value::Value =
             optional_field(object.clone(), hxrt::string::HxString::from(name.clone()));
-        return hxrt::string::HxString::from(match _g {
+        hxrt::string::HxString::from(match _g {
             crate::haxe_json_value::Value::JNull => hxrt::string::HxString::from(fallback),
             crate::haxe_json_value::Value::JString(__p) => {
                 let _g_2: hxrt::string::HxString = hxrt::string::HxString::from(__p);
@@ -169,10 +169,16 @@ fn string_field(
                     value
                 })
             }
-            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                format!("{}{}", "expected string field: ", &name),
-            ))),
-        });
+            _ => hxrt::exception::throw({
+                let __hx_box_string =
+                    hxrt::string::HxString::from(format!("{}{}", "expected string field: ", &name));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            }),
+        })
     }
 }
 
@@ -184,7 +190,7 @@ fn bool_field(
     {
         let _g: crate::haxe_json_value::Value =
             optional_field(object.clone(), hxrt::string::HxString::from(name.clone()));
-        return match _g {
+        match _g {
             crate::haxe_json_value::Value::JNull => fallback,
             crate::haxe_json_value::Value::JBool(__p) => {
                 let _g_2: bool = __p;
@@ -193,10 +199,16 @@ fn bool_field(
                     value
                 }
             }
-            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                format!("{}{}", "expected bool field: ", &name),
-            ))),
-        };
+            _ => hxrt::exception::throw({
+                let __hx_box_string =
+                    hxrt::string::HxString::from(format!("{}{}", "expected bool field: ", &name));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            }),
+        }
     }
 }
 
@@ -208,7 +220,7 @@ fn int_field(
     {
         let _g: crate::haxe_json_value::Value =
             optional_field(object.clone(), hxrt::string::HxString::from(name.clone()));
-        return match _g {
+        match _g {
             crate::haxe_json_value::Value::JNull => fallback,
             crate::haxe_json_value::Value::JNumber(__p) => {
                 let _g_2: f64 = __p;
@@ -217,10 +229,16 @@ fn int_field(
                     value as i32
                 }
             }
-            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                format!("{}{}", "expected int field: ", &name),
-            ))),
-        };
+            _ => hxrt::exception::throw({
+                let __hx_box_string =
+                    hxrt::string::HxString::from(format!("{}{}", "expected int field: ", &name));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            }),
+        }
     }
 }
 
@@ -232,7 +250,7 @@ fn mode_field(
     {
         let _g: crate::haxe_json_value::Value =
             optional_field(object.clone(), hxrt::string::HxString::from(name.clone()));
-        return hxrt::string::HxString::from(match _g {
+        hxrt::string::HxString::from(match _g {
             crate::haxe_json_value::Value::JNull => hxrt::string::HxString::from(fallback),
             crate::haxe_json_value::Value::JString(__p) => {
                 let _g_2: hxrt::string::HxString = hxrt::string::HxString::from(__p);
@@ -241,15 +259,21 @@ fn mode_field(
                     value
                 })
             }
-            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                format!("{}{}", "expected mode field: ", &name),
-            ))),
-        });
+            _ => hxrt::exception::throw({
+                let __hx_box_string =
+                    hxrt::string::HxString::from(format!("{}{}", "expected mode field: ", &name));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            }),
+        })
     }
 }
 
 fn payload_from_value(value: crate::haxe_json_value::Value) -> crate::HxRef<hxrt::anon::Anon> {
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -287,15 +311,15 @@ fn payload_from_value(value: crate::haxe_json_value::Value) -> crate::HxRef<hxrt
             );
         };
         __o
-    };
+    }
 }
 
 fn make_binding_from_payload() -> crate::HxRef<crate::binding::Binding> {
-    return crate::binding::Binding::new(forward(4));
+    crate::binding::Binding::new(forward(4))
 }
 
 fn make_binding_from_literal() -> crate::HxRef<crate::binding::Binding> {
-    return crate::binding::Binding::new({
+    crate::binding::Binding::new({
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -311,7 +335,7 @@ fn make_binding_from_literal() -> crate::HxRef<crate::binding::Binding> {
             __b.set_dyn("functionNumber", hxrt::dynamic::from(-1));
         };
         __o
-    });
+    })
 }
 
 fn make_binding_from_json_value() -> crate::HxRef<crate::binding::Binding> {
@@ -319,30 +343,62 @@ fn make_binding_from_json_value() -> crate::HxRef<crate::binding::Binding> {
         crate::haxe_json::Json::parse_value(hxrt::string::HxString::from(
             "{\"enabled\":true,\"label\":\"json\",\"mode\":\"run\",\"functionNumber\":12}",
         ));
-    return crate::binding::Binding::new(payload_from_value(value.clone()));
+    crate::binding::Binding::new(payload_from_value(value.clone()))
 }
 
 fn main() {
     let p: crate::HxRef<hxrt::anon::Anon> = forward(4);
     crate::sys::Sys::println(hxrt::dynamic::from(p.borrow().get::<bool>("enabled")));
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        p.borrow().get::<hxrt::string::HxString>("label"),
-    ));
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        p.borrow().get::<hxrt::string::HxString>("mode"),
-    ));
+    crate::sys::Sys::println({
+        let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("label");
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("mode");
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(p.borrow().get::<i32>("functionNumber")));
     crate::sys::Sys::println(hxrt::dynamic::from(
         p.borrow().get::<i32>("functionNumber") + 1,
     ));
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(p.clone())));
-    crate::sys::Sys::println(hxrt::dynamic::from(crate::binding::Binding::summary(
-        &*make_binding_from_payload(),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(crate::binding::Binding::summary(
-        &*make_binding_from_literal(),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(crate::binding::Binding::summary(
-        &*make_binding_from_json_value(),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(p.clone());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::binding::Binding::summary(&*make_binding_from_payload());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::binding::Binding::summary(&*make_binding_from_literal());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::binding::Binding::summary(&*make_binding_from_json_value());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

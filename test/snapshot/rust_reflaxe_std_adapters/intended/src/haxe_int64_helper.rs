@@ -68,17 +68,16 @@ impl Int64Helper {
                                 let __b = multiplier.borrow();
                                 __b.low.clone()
                             }) as u32
-                                >> 16 as u32) as i32;
+                                >> 16) as i32;
                             let bl: i32 = digit_low & mask;
-                            let bh: i32 = (digit_low as u32 >> 16 as u32) as i32;
+                            let bh: i32 = (digit_low as u32 >> 16) as i32;
                             let p00: i32 = al * bl;
                             let mut p10: i32 = ah * bl;
                             let mut p01: i32 = al * bh;
                             let p11: i32 = ah * bh;
                             let mut low: i32 = p00;
-                            let mut high: i32 = p11
-                                + (p01 as u32 >> 16 as u32) as i32
-                                + (p10 as u32 >> 16 as u32) as i32;
+                            let mut high: i32 =
+                                p11 + (p01 as u32 >> 16) as i32 + (p10 as u32 >> 16) as i32;
                             {
                                 p01 = p01 << 16;
                                 p01
@@ -180,17 +179,16 @@ impl Int64Helper {
                                 let __b = multiplier.borrow();
                                 __b.low.clone()
                             }) as u32
-                                >> 16 as u32) as i32;
+                                >> 16) as i32;
                             let bl_2: i32 = digit_low & mask_2;
-                            let bh_2: i32 = (digit_low as u32 >> 16 as u32) as i32;
+                            let bh_2: i32 = (digit_low as u32 >> 16) as i32;
                             let p00_2: i32 = al_2 * bl_2;
                             let mut p10_2: i32 = ah_2 * bl_2;
                             let mut p01_2: i32 = al_2 * bh_2;
                             let p11_2: i32 = ah_2 * bh_2;
                             let mut low_3: i32 = p00_2;
-                            let mut high_3: i32 = p11_2
-                                + (p01_2 as u32 >> 16 as u32) as i32
-                                + (p10_2 as u32 >> 16 as u32) as i32;
+                            let mut high_3: i32 =
+                                p11_2 + (p01_2 as u32 >> 16) as i32 + (p10_2 as u32 >> 16) as i32;
                             {
                                 p01_2 = p01_2 << 16;
                                 p01_2
@@ -292,17 +290,16 @@ impl Int64Helper {
                         let __b = multiplier.borrow();
                         __b.low.clone()
                     }) as u32
-                        >> 16 as u32) as i32;
+                        >> 16) as i32;
                     let bl_3: i32 = base_low & mask_3;
-                    let bh_3: i32 = (base_low as u32 >> 16 as u32) as i32;
+                    let bh_3: i32 = (base_low as u32 >> 16) as i32;
                     let p00_3: i32 = al_3 * bl_3;
                     let mut p10_3: i32 = ah_3 * bl_3;
                     let mut p01_3: i32 = al_3 * bh_3;
                     let p11_3: i32 = ah_3 * bh_3;
                     let mut low_5: i32 = p00_3;
-                    let mut high_5: i32 = p11_3
-                        + (p01_3 as u32 >> 16 as u32) as i32
-                        + (p10_3 as u32 >> 16 as u32) as i32;
+                    let mut high_5: i32 =
+                        p11_3 + (p01_3 as u32 >> 16) as i32 + (p10_3 as u32 >> 16) as i32;
                     {
                         p01_3 = p01_3 << 16;
                         p01_3
@@ -354,7 +351,7 @@ impl Int64Helper {
                 };
             }
         }
-        return current;
+        current
     }
 
     pub fn from_float(f: f64) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
@@ -405,16 +402,16 @@ impl Int64Helper {
                             this1_2
                         } else {
                             if b_2 < 32 {
-                                let high_2: i32 =
-                                    a_high << b_2 | (a_low as u32 >> (32 - b_2) as u32) as i32;
-                                let low_2: i32 = a_low << b_2;
+                                let high_2: i32 = a_high << (b_2 & 31)
+                                    | (a_low as u32 >> ((32 - b_2) & 31)) as i32;
+                                let low_2: i32 = a_low << (b_2 & 31);
                                 let x_3: crate::HxRef<crate::haxe_int64_int64::Int64> =
                                     crate::haxe_int64_int64::Int64::new(high_2, low_2);
                                 let this1_3: crate::HxRef<crate::haxe_int64_int64::Int64> =
                                     x_3.clone();
                                 this1_3
                             } else {
-                                let high_3: i32 = a_low << b_2 - 32;
+                                let high_3: i32 = a_low << ((b_2 - 32) & 31);
                                 let x_4: crate::HxRef<crate::haxe_int64_int64::Int64> =
                                     crate::haxe_int64_int64::Int64::new(high_3, 0);
                                 let this1_4: crate::HxRef<crate::haxe_int64_int64::Int64> =
@@ -485,6 +482,6 @@ impl Int64Helper {
                 this1_6
             };
         }
-        return result;
+        result
     }
 }

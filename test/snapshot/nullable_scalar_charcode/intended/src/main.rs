@@ -62,7 +62,7 @@ fn describe(value: Option<i32>) -> hxrt::string::HxString {
     if value.is_none() {
         return hxrt::string::HxString::from("none");
     }
-    return hxrt::string::HxString::from(format!(
+    hxrt::string::HxString::from(format!(
         "{}{}",
         "value:",
         ({
@@ -73,15 +73,15 @@ fn describe(value: Option<i32>) -> hxrt::string::HxString {
             }
         })
         .to_haxe_string()
-    ));
+    ))
 }
 
 fn same_as_seven(value: Option<i32>) -> bool {
-    return value == Some(7);
+    value == Some(7)
 }
 
 fn not_seven(value: Option<i32>) -> bool {
-    return value != Some(7);
+    value != Some(7)
 }
 
 fn quote(value: hxrt::string::HxString) -> hxrt::string::HxString {
@@ -138,7 +138,7 @@ fn quote(value: hxrt::string::HxString) -> hxrt::string::HxString {
             }
         }
     }
-    return hxrt::string::HxString::from(format!("{}{}", &out, "\""));
+    hxrt::string::HxString::from(format!("{}{}", &out, "\""))
 }
 
 fn parse_hex_byte(value: hxrt::string::HxString) -> i32 {
@@ -148,7 +148,7 @@ fn parse_hex_byte(value: hxrt::string::HxString) -> i32 {
     if parsed.is_none() {
         return -1;
     }
-    return if hxrt::string::len(value.as_str()) == 2 {
+    if hxrt::string::len(value.as_str()) == 2 {
         let __hx_opt = parsed;
         match __hx_opt {
             Some(__v) => __v,
@@ -163,7 +163,7 @@ fn parse_hex_byte(value: hxrt::string::HxString) -> i32 {
             }
         }) as f64
             / 257 as f64) as i32
-    };
+    }
 }
 
 fn digit_value(value: hxrt::string::HxString) -> i32 {
@@ -194,12 +194,19 @@ fn digit_value(value: hxrt::string::HxString) -> i32 {
             }
         }) - 48;
     }
-    return -1;
+    -1
 }
 
 fn main() {
     let mut n: Option<i32> = None;
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(n)));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(n);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(same_as_seven(n)));
     crate::sys::Sys::println(hxrt::dynamic::from(not_seven(n)));
     {
@@ -207,24 +214,43 @@ fn main() {
         n = Some(__tmp);
         __tmp
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(n)));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(n);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(same_as_seven(n)));
     crate::sys::Sys::println(hxrt::dynamic::from(not_seven(n)));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "scalar:",
-        ({
-            let __hx_opt = n;
-            match __hx_opt {
-                Some(__v) => hxrt::dynamic::from(__v),
-                None => hxrt::dynamic::Dynamic::null(),
-            }
-        })
-        .to_haxe_string()
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(quote(hxrt::string::HxString::from(
-        "a\n\"\\\t",
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "scalar:",
+            ({
+                let __hx_opt = n;
+                match __hx_opt {
+                    Some(__v) => hxrt::dynamic::from(__v),
+                    None => hxrt::dynamic::Dynamic::null(),
+                }
+            })
+            .to_haxe_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = quote(hxrt::string::HxString::from("a\n\"\\\t"));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(parse_hex_byte(
         hxrt::string::HxString::from("ff"),
     )));

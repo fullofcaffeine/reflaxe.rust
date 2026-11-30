@@ -69,6 +69,6 @@ impl Base64 {
                 }
             }
         }
-        return hxrt::string::HxString::from(str);
+        hxrt::string::HxString::from(str)
     }
 }

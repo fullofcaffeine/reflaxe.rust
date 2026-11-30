@@ -55,14 +55,18 @@ echo "[codex-hxrust] compiler: reflaxe.rust ${compiler_version} (${compiler_rev}
 echo "[codex-hxrust] app: ${app_rev} (${APP_LABEL})"
 echo "[codex-hxrust] mode: ${MODE}"
 
+# Select this compiler worktree through the application's documented boundary.
+# An inherited checkout must not turn this command into evidence for another compiler.
+export HAXE_RUST_ROOT="$ROOT_DIR"
+
 case "$MODE" in
   generated-cargo)
     (cd "$APP_DIR" && npm run test:generated-cargo)
     ;;
   metal)
-    (cd "$APP_DIR" && npm run hx:metal)
+    (cd "$APP_DIR" && bash scripts/run-haxe-rust.sh hxml/metal.checkout.hxml)
     ;;
   portable)
-    (cd "$APP_DIR" && npm run hx:portable)
+    (cd "$APP_DIR" && bash scripts/run-haxe-rust.sh hxml/portable.checkout.hxml)
     ;;
 esac

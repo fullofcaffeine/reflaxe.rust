@@ -40,6 +40,14 @@ Current support includes:
   - You do not need to opt into `rust.*` APIs or manually model `Fn` / `FnMut` just to write
     normal portable Haxe callbacks.
 
+A closure that returns a captured class, record, or array keeps that value available
+for later calls. The compiler clones the shared handle when needed, including when
+a block produces the returned value. This also applies to callbacks that return
+lexical `this` and to nested callbacks that return an outer captured value.
+The clone preserves shared identity; it does
+not copy the object contents. An ordinary final local read can still move without
+a clone when no later use needs that handle.
+
 ## Constraints (important)
 
 The remaining constraints are now narrower than “mutable callbacks might not work”:
@@ -59,6 +67,10 @@ Decisive semantic fixtures:
 
 - `test/semantic_diff/function_value_mutable_callbacks`
 - `test/semantic_diff/closure_capture_mutation`
+- `test/semantic_diff/closure_return_shared`
+- `test/semantic_diff/closure_block_return`
+- `test/semantic_diff/closure_branch_return`
+- `test/semantic_diff/closure_return_this_nested`
 - `test/semantic_diff/this_method_closure`
 
 Shape snapshots:

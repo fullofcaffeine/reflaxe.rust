@@ -7,18 +7,18 @@ pub struct SliceTools {}
 
 impl SliceTools {
     pub fn from_vec<T>(v: &Vec<T>) -> &[T] {
-        return v;
+        v
     }
 
     pub fn len<T>(s: &[T]) -> i32 {
-        return crate::slice_tools::SliceTools::len(s);
+        crate::slice_tools::SliceTools::len(s)
     }
 
     pub fn get<T>(s: &[T], index: i32) -> Option<&T> {
-        return crate::slice_tools::SliceTools::get(s, index);
+        crate::slice_tools::SliceTools::get(s, index)
     }
 
     pub fn to_array<T: Clone>(s: &[T]) -> hxrt::array::Array<T> {
-        return crate::slice_tools::SliceTools::toArray(s);
+        crate::slice_tools::SliceTools::toArray(s)
     }
 }

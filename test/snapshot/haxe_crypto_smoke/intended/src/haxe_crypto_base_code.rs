@@ -19,10 +19,10 @@ impl BaseCode {
             });
         let len: i32 = base.borrow().length();
         let mut nbits: i32 = 1;
-        while len > 1 << nbits {
+        while len > 1 << (nbits & 31) {
             nbits = nbits + 1;
         }
-        if nbits > 8 || len != 1 << nbits {
+        if nbits > 8 || len != 1 << (nbits & 31) {
             hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                 "BaseCode : base length must be a power of two.",
             )));
@@ -64,7 +64,7 @@ impl BaseCode {
         ));
         let mut buf: i32 = 0;
         let mut curbits: i32 = 0;
-        let mask: i32 = (1 << nbits) - 1;
+        let mask: i32 = (1 << (nbits & 31)) - 1;
         let mut pin: i32 = 0;
         let mut pout: i32 = 0;
         while pout < size {
@@ -95,7 +95,7 @@ impl BaseCode {
                     let __next = pout + 1;
                     std::mem::replace(&mut pout, __next)
                 },
-                base.borrow().get(buf >> curbits & mask),
+                base.borrow().get(buf >> (curbits & 31) & mask),
             );
         }
         if curbits > 0 {
@@ -104,9 +104,9 @@ impl BaseCode {
                     let __next = pout + 1;
                     std::mem::replace(&mut pout, __next)
                 },
-                base.borrow().get(buf << nbits - curbits & mask),
+                base.borrow().get(buf << ((nbits - curbits) & 31) & mask),
             );
         }
-        return out;
+        out
     }
 }

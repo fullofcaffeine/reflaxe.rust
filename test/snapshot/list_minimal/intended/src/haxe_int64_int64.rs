@@ -19,8 +19,8 @@ impl Int64 {
 
     pub fn to_string(self_: &crate::HxRefCell<Int64>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::haxe_int64_int64::Int64> = self_.self_ref();
-        return hxrt::string::HxString::from(crate::haxe_int64_int64_impl_::Int64Impl::to_string(
+        hxrt::string::HxString::from(crate::haxe_int64_int64_impl_::Int64Impl::to_string(
             __hx_this,
-        ));
+        ))
     }
 }

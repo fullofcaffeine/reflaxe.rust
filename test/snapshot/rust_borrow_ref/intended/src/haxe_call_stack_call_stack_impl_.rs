@@ -7,57 +7,57 @@ pub struct CallStackImpl {}
 
 impl CallStackImpl {
     pub fn get_length(this1: hxrt::array::Array<crate::haxe_stack_item::StackItem>) -> i32 {
-        return this1.len() as i32;
+        this1.len() as i32
     }
 
     pub fn call_stack() -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        return hxrt::array::Array::<crate::haxe_stack_item::StackItem>::new();
+        hxrt::array::Array::<crate::haxe_stack_item::StackItem>::new()
     }
 
     pub fn exception_stack(
         _full_stack: bool,
     ) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        return hxrt::array::Array::<crate::haxe_stack_item::StackItem>::new();
+        hxrt::array::Array::<crate::haxe_stack_item::StackItem>::new()
     }
 
     pub fn to_string(_stack: hxrt::array::Array<crate::haxe_stack_item::StackItem>) -> String {
-        return String::from("");
+        String::from("")
     }
 
-    pub(crate) fn exception_to_string(e: crate::HxRef<crate::haxe_exception::Exception>) -> String {
-        return format!(
+    fn exception_to_string(e: crate::HxRef<crate::haxe_exception::Exception>) -> String {
+        format!(
             "{}{}{}",
             "Exception: ",
             crate::haxe_exception::Exception::to_string(&*e),
             crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
                 crate::haxe_exception::Exception::get_stack(&*e)
             )
-        );
+        )
     }
 
     pub fn subtract(
         this1: hxrt::array::Array<crate::haxe_stack_item::StackItem>,
         _stack: hxrt::array::Array<crate::haxe_stack_item::StackItem>,
     ) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        return this1;
+        this1
     }
 
     pub fn copy(
         this1: hxrt::array::Array<crate::haxe_stack_item::StackItem>,
     ) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        return this1.copy();
+        this1.copy()
     }
 
     pub fn get(
         this1: hxrt::array::Array<crate::haxe_stack_item::StackItem>,
         index: i32,
     ) -> crate::haxe_stack_item::StackItem {
-        return this1.get_unchecked(index as usize);
+        this1.get_unchecked(index as usize)
     }
 
-    pub(crate) fn as_array(
+    fn as_array(
         this1: hxrt::array::Array<crate::haxe_stack_item::StackItem>,
     ) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        return this1;
+        this1
     }
 }

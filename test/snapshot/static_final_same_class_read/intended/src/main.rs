@@ -71,7 +71,7 @@ pub(crate) fn __hx_static_set_counter(value: i32) {
 }
 
 fn label_2() -> hxrt::string::HxString {
-    return hxrt::string::HxString::from("static-final");
+    hxrt::string::HxString::from("static-final")
 }
 
 fn next() -> i32 {
@@ -80,11 +80,18 @@ fn next() -> i32 {
         crate::__hx_static_set_counter(__tmp);
         __tmp
     };
-    return crate::__hx_static_get_counter();
+    crate::__hx_static_get_counter()
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(label_2()));
+    crate::sys::Sys::println({
+        let __hx_box_string = label_2();
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(next()));
     crate::sys::Sys::println(hxrt::dynamic::from(next()));
 }

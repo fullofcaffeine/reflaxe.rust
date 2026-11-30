@@ -9,10 +9,12 @@ import reflaxe.preprocessors.ExpressionPreprocessor;
 import reflaxe.preprocessors.ExpressionPreprocessor.*;
 import reflaxe.rust.macros.AsyncSyntaxMacro;
 import reflaxe.rust.macros.BoundaryEnforcer;
+import reflaxe.rust.macros.RustTestRootDiscovery;
 import reflaxe.rust.macros.StrictModeEnforcer;
 import reflaxe.rust.ProfileResolver;
 import reflaxe.rust.RustProfile;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
+import sys.FileSystem;
 
 /**
  * Initialization and registration of the Rust compiler.
@@ -47,7 +49,10 @@ class CompilerInit {
 			var srcDir = Path.directory(reflaxeDir); // .../src
 			var libraryRoot = Path.directory(srcDir); // .../
 			var standardLibrary = Path.normalize(Path.join([libraryRoot, "std"]));
-			Compiler.addClassPath(standardLibrary);
+			// Source checkouts own a separate std tree. Release packages flatten those files into src,
+			// so adding the absent source-only path would create a false active classpath.
+			if (FileSystem.exists(standardLibrary) && FileSystem.isDirectory(standardLibrary))
+				Compiler.addClassPath(standardLibrary);
 		} catch (e:Dynamic) {}
 
 		var profile = ProfileResolver.resolve();
@@ -69,6 +74,7 @@ class CompilerInit {
 
 		// Repository policy: keep examples/snapshots "pure" (no __rust__ escape hatches).
 		BoundaryEnforcer.init();
+		RustTestRootDiscovery.init();
 
 		// Metal policy: enable strict app-boundary mode by default so raw `__rust__` does not leak
 		// into project sources. Framework-provided typed facades remain available.

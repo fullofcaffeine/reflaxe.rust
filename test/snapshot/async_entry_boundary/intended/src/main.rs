@@ -61,7 +61,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn compute_answer(seed: i32) -> hxrt::async_::HxFuture<i32> {
     return Box::pin(async move {
         hxrt::async_::sleep_ms(1).await;
-        return seed + 1;
+        seed + 1
     });
 }
 

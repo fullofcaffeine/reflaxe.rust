@@ -142,9 +142,14 @@ failure, or an exception after process creation.
 The two reads detect differences that are visible between those reads. They do
 not create an atomic filesystem snapshot against a hostile writer.
 
-The compiler hashes the helper before it executes the packaged pathname. The
-installed haxe.rust directory is trusted. This stage does not claim that macOS
-executes the same already-open inode that the compiler hashed.
+The compiler reads and hashes the packaged helper through one open file. It
+copies those bytes into a private owner-only directory. Then it validates and
+starts only the private copy. A replacement at the packaged path cannot change
+the helper that starts.
+
+This boundary trusts other processes that run as the same operating-system
+user. Such a process can modify another process's owner-only temporary
+directory. This stage does not claim protection from that process.
 
 ## Build and verification
 
@@ -154,7 +159,10 @@ Build and publish the current-host helper into the package tree:
 npm run build:support-crate-admission-helper
 ```
 
-Rebuild it in a separate directory and verify the package:
+The build also regenerates the compiler's helper digest from the built bytes,
+then records source provenance with that final pin. Do not edit the pin by hand.
+
+Rebuild it in a separate directory and verify the package without repairing it:
 
 ```sh
 npm run test:support-crate-admission-package
@@ -167,8 +175,15 @@ The second command requires all these facts to match:
 - filesystem mode `0755` and Git mode `100755`;
 - the compiler's hard-coded digest;
 - source-input and toolchain provenance;
+- absence of checkout and home paths in the packaged binary;
 - the Cargo lock, dependency graph, checksums, features, and licenses;
 - the generated third-party notice inventory.
+
+The build remaps the checkout prefix in Rust source locations to `hxrs-source`.
+This keeps vendored panic locations useful without embedding a local directory
+or making the binary depend on the checkout location. The provenance record
+uses `<repository-root>` for the local side of this fixed mapping. Caller-supplied
+Rust flags remain excluded.
 
 The package build does not use downloaded Cargo source directories. All locked
 Cargo dependency sources are checked in under `vendor/`. Cargo gets a new empty

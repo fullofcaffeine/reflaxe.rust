@@ -62,6 +62,20 @@ fn main() {
     let mut s: hxrt::string::HxString = hxrt::string::HxString::from("x");
     let t: hxrt::string::HxString = s;
     s = hxrt::string::HxString::from("y");
-    println!("{}", hxrt::dynamic::from(t));
-    println!("{}", hxrt::dynamic::from(s));
+    println!("{}", {
+        let __hx_box_string = t;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    println!("{}", {
+        let __hx_box_string = s;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

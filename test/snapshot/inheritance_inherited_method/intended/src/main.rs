@@ -68,7 +68,21 @@ fn main() {
             __tmp.as_arc_opt().unwrap().clone();
         __up
     };
-    println!("{}", hxrt::dynamic::from(a.speak()));
+    println!("{}", {
+        let __hx_box_string = a.speak();
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let d: crate::HxRef<crate::dog::Dog> = crate::dog::Dog::new();
-    println!("{}", hxrt::dynamic::from(crate::dog::Dog::speak(&*d)));
+    println!("{}", {
+        let __hx_box_string = crate::dog::Dog::speak(&*d);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

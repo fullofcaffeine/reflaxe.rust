@@ -201,7 +201,14 @@ fn run_request(
         let __tmp = {
             let __rc: crate::HxRc<dyn Fn(hxrt::string::HxString) + Send + Sync> =
                 crate::HxRc::new(move |msg: hxrt::string::HxString| {
-                    hxrt::exception::throw(hxrt::dynamic::from(msg));
+                    hxrt::exception::throw({
+                        let __hx_box_string = msg;
+                        if __hx_box_string.is_null() {
+                            hxrt::dynamic::Dynamic::null()
+                        } else {
+                            hxrt::dynamic::from(__hx_box_string)
+                        }
+                    });
                 });
             crate::HxDynRef::new(__rc)
         };
@@ -215,7 +222,7 @@ fn run_request(
         __hx_value
     })();
     crate::sys_thread_lock::Lock::wait(&*done, None);
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -235,7 +242,7 @@ fn run_request(
             );
         };
         __o
-    };
+    }
 }
 
 fn read_request(
@@ -297,7 +304,7 @@ fn read_request(
             .read_full_bytes(bytes.clone(), 0, content_length);
         body = hxrt::string::HxString::from(bytes.borrow().to_string());
     }
-    return {
+    {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
             let mut __b = __o.borrow_mut();
@@ -306,25 +313,25 @@ fn read_request(
             __b.set_dyn("body", hxrt::dynamic::from(body));
         };
         __o
-    };
+    }
 }
 
 fn join_header_values(
     values: hxrt::array::Array<hxrt::string::HxString>,
 ) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(if values.is_null() {
+    hxrt::string::HxString::from(if values.is_null() {
         hxrt::string::HxString::from("null")
     } else {
         hxrt::string::HxString::from(values.join(hxrt::string::HxString::from("|")))
-    });
+    })
 }
 
 fn stringify_null(value: hxrt::string::HxString) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(if value.is_null() {
+    hxrt::string::HxString::from(if value.is_null() {
         hxrt::string::HxString::from("null")
     } else {
         hxrt::string::HxString::from(value)
-    });
+    })
 }
 
 fn extract_boundary(content_type: hxrt::string::HxString) -> hxrt::string::HxString {
@@ -340,11 +347,11 @@ fn extract_boundary(content_type: hxrt::string::HxString) -> hxrt::string::HxStr
     if boundary_index < 0 {
         return hxrt::string::HxString::null();
     }
-    return hxrt::string::HxString::from(hxrt::string::substr(
+    hxrt::string::HxString::from(hxrt::string::substr(
         content_type.as_str(),
         boundary_index + hxrt::string::len(marker.as_str()),
         None,
-    ));
+    ))
 }
 
 fn parse_decimal_int(text: hxrt::string::HxString) -> i32 {
@@ -377,7 +384,7 @@ fn parse_decimal_int(text: hxrt::string::HxString) -> i32 {
             value = value * 10 + numeric;
         }
     }
-    return value;
+    value
 }
 
 fn main() {
@@ -429,59 +436,101 @@ fn main() {
         },
         hxrt::string::HxString::from("form-ok"),
     );
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "formMethod=",
-        form.borrow()
-            .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-            .borrow()
-            .get::<hxrt::string::HxString>("method")
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "formType=",
-        stringify_null(hxrt::string::HxString::from(
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "formMethod=",
             form.borrow()
                 .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
                 .borrow()
-                .get::<hxrt::string::HxString>("contentType")
-        ))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "formBody=",
-        form.borrow()
-            .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-            .borrow()
-            .get::<hxrt::string::HxString>("body")
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "cookies=",
-        join_header_values(crate::sys_http::Http::get_response_header_values(
-            &*form
+                .get::<hxrt::string::HxString>("method")
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "formType=",
+            stringify_null(hxrt::string::HxString::from(
+                form.borrow()
+                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
+                    .borrow()
+                    .get::<hxrt::string::HxString>("contentType")
+            ))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "formBody=",
+            form.borrow()
+                .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
                 .borrow()
-                .get::<crate::HxRef<crate::sys_http::Http>>("http"),
-            hxrt::string::HxString::from("Set-Cookie")
-        ))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "missingWasNull=",
-        crate::sys_http::Http::get_response_header_values(
-            &*form
-                .borrow()
-                .get::<crate::HxRef<crate::sys_http::Http>>("http"),
-            hxrt::string::HxString::from("X-Missing")
-        )
-        .is_null()
-        .to_string()
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "formResponse=",
-        form.borrow().get::<hxrt::string::HxString>("responseData")
-    ))));
+                .get::<hxrt::string::HxString>("body")
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "cookies=",
+            join_header_values(crate::sys_http::Http::get_response_header_values(
+                &*form
+                    .borrow()
+                    .get::<crate::HxRef<crate::sys_http::Http>>("http"),
+                hxrt::string::HxString::from("Set-Cookie")
+            ))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "missingWasNull=",
+            crate::sys_http::Http::get_response_header_values(
+                &*form
+                    .borrow()
+                    .get::<crate::HxRef<crate::sys_http::Http>>("http"),
+                hxrt::string::HxString::from("X-Missing")
+            )
+            .is_null()
+            .to_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "formResponse=",
+            form.borrow().get::<hxrt::string::HxString>("responseData")
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let multipart: crate::HxRef<hxrt::anon::Anon> = run_request(
         {
             let __rc: crate::HxRc<dyn Fn(i32) -> crate::HxRef<hxrt::anon::Anon> + Send + Sync> =
@@ -553,97 +602,139 @@ fn main() {
                 .borrow()
                 .get::<hxrt::string::HxString>("contentType"),
         )));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "multipartMethod=",
-        multipart
-            .borrow()
-            .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-            .borrow()
-            .get::<hxrt::string::HxString>("method")
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "multipartType=",
-        stringify_null(hxrt::string::HxString::from(
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "multipartMethod=",
             multipart
                 .borrow()
                 .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
                 .borrow()
-                .get::<hxrt::string::HxString>("contentType")
-        ))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "multipartHasToken=",
-        (hxrt::string::index_of(
-            multipart
-                .borrow()
-                .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                .borrow()
-                .get::<hxrt::string::HxString>("body")
-                .as_str(),
-            hxrt::string::HxString::from("name=\"token\"").as_str(),
-            None
-        ) >= 0
-            && hxrt::string::index_of(
+                .get::<hxrt::string::HxString>("method")
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "multipartType=",
+            stringify_null(hxrt::string::HxString::from(
+                multipart
+                    .borrow()
+                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
+                    .borrow()
+                    .get::<hxrt::string::HxString>("contentType")
+            ))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "multipartHasToken=",
+            (hxrt::string::index_of(
                 multipart
                     .borrow()
                     .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
                     .borrow()
                     .get::<hxrt::string::HxString>("body")
                     .as_str(),
-                hxrt::string::HxString::from("\r\n\r\nabc\r\n").as_str(),
+                hxrt::string::HxString::from("name=\"token\"").as_str(),
                 None
-            ) >= 0)
-            .to_string()
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "multipartHasFile=",
-        (hxrt::string::index_of(
-            multipart
-                .borrow()
-                .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                .borrow()
-                .get::<hxrt::string::HxString>("body")
-                .as_str(),
-            hxrt::string::HxString::from("name=\"upload\"; filename=\"note.txt\"").as_str(),
-            None
-        ) >= 0
-            && hxrt::string::index_of(
-                multipart
-                    .borrow()
-                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                    .borrow()
-                    .get::<hxrt::string::HxString>("body")
-                    .as_str(),
-                hxrt::string::HxString::from("file-body").as_str(),
-                None
-            ) >= 0)
-            .to_string()
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "multipartHasClosingBoundary=",
-        (!boundary.is_null()
-            && crate::string_tools::StringTools::ends_with(
-                hxrt::string::HxString::from(
+            ) >= 0
+                && hxrt::string::index_of(
                     multipart
                         .borrow()
                         .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
                         .borrow()
                         .get::<hxrt::string::HxString>("body")
-                ),
-                hxrt::string::HxString::from(format!("{}{}{}", "--", &boundary, "--"))
-            ))
-        .to_string()
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "multipartResponse=",
-        multipart
-            .borrow()
-            .get::<hxrt::string::HxString>("responseData")
-    ))));
+                        .as_str(),
+                    hxrt::string::HxString::from("\r\n\r\nabc\r\n").as_str(),
+                    None
+                ) >= 0)
+                .to_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "multipartHasFile=",
+            (hxrt::string::index_of(
+                multipart
+                    .borrow()
+                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
+                    .borrow()
+                    .get::<hxrt::string::HxString>("body")
+                    .as_str(),
+                hxrt::string::HxString::from("name=\"upload\"; filename=\"note.txt\"").as_str(),
+                None
+            ) >= 0
+                && hxrt::string::index_of(
+                    multipart
+                        .borrow()
+                        .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
+                        .borrow()
+                        .get::<hxrt::string::HxString>("body")
+                        .as_str(),
+                    hxrt::string::HxString::from("file-body").as_str(),
+                    None
+                ) >= 0)
+                .to_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "multipartHasClosingBoundary=",
+            (!boundary.is_null()
+                && crate::string_tools::StringTools::ends_with(
+                    hxrt::string::HxString::from(
+                        multipart
+                            .borrow()
+                            .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
+                            .borrow()
+                            .get::<hxrt::string::HxString>("body")
+                    ),
+                    hxrt::string::HxString::from(format!("{}{}{}", "--", &boundary, "--"))
+                ))
+            .to_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "multipartResponse=",
+            multipart
+                .borrow()
+                .get::<hxrt::string::HxString>("responseData")
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

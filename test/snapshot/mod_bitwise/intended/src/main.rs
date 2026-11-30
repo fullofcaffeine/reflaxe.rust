@@ -67,7 +67,7 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(a ^ b));
     crate::sys::Sys::println(hxrt::dynamic::from(a << 2));
     crate::sys::Sys::println(hxrt::dynamic::from(a >> 1));
-    crate::sys::Sys::println(hxrt::dynamic::from((a as u32 >> 1 as u32) as i32));
+    crate::sys::Sys::println(hxrt::dynamic::from((a as u32 >> 1) as i32));
     crate::sys::Sys::println(hxrt::dynamic::from(!a));
     let mut c: i32 = 1;
     {

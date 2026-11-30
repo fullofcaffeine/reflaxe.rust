@@ -6,6 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
+const { withHelperDigest } = require('./locator-digest')
 
 const helperRoot = __dirname
 const repoRoot = path.resolve(helperRoot, '..', '..')
@@ -41,6 +42,7 @@ const packagedBinary = path.join(packagedDirectory, 'hxrs-support-crate-admissio
 const inventoryPath = path.join(packagedDirectory, 'dependency-inventory.json')
 const provenancePath = path.join(packagedDirectory, 'binary-provenance.json')
 const noticesPath = path.join(packagedDirectory, 'THIRD_PARTY_NOTICES.md')
+const supportDependencyPolicyPath = path.join(packagedDirectory, 'support-dependency-policy.json')
 const cargoVendorConfig = path.join(helperRoot, 'cargo-vendor-config.toml')
 
 function utf8Compare(left, right) {
@@ -118,7 +120,9 @@ const cargoEnvironment = {
   CARGO_NET_OFFLINE: 'true',
   RUSTC: resolvedRustc,
   RUSTFLAGS: '',
-  CARGO_ENCODED_RUSTFLAGS: '',
+  // Keep vendored panic/file locations independent of this checkout's path.
+  // Encoded flags preserve paths with spaces as one rustc argument.
+  CARGO_ENCODED_RUSTFLAGS: `--remap-path-prefix=${repoRoot}=hxrs-source`,
   SDKROOT: sdkRoot,
   MACOSX_DEPLOYMENT_TARGET: '11.0',
   CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: linker,
@@ -189,6 +193,7 @@ function sourceInputIdentity() {
     'tools/support-crate-admission-helper/native',
     'tools/support-crate-admission-helper/compile.hxml',
     'tools/support-crate-admission-helper/build.js',
+    'tools/support-crate-admission-helper/locator-digest.js',
     'tools/support-crate-admission-helper/Cargo.lock',
     'tools/support-crate-admission-helper/cargo-vendor-config.toml',
     'tools/support-crate-admission-helper/vendor',
@@ -296,6 +301,10 @@ function dependencyInventory() {
 }
 
 function thirdPartyNotices(inventory) {
+  const supportDependencyPolicy = JSON.parse(fs.readFileSync(supportDependencyPolicyPath, 'utf8'))
+  if (supportDependencyPolicy.schemaVersion !== 1 || !Array.isArray(supportDependencyPolicy.packages)) {
+    throw new Error('support dependency policy has an unsupported shape')
+  }
   const lines = [
     '# Support-crate admission helper: third-party notices',
     '',
@@ -307,9 +316,27 @@ function thirdPartyNotices(inventory) {
     'The helper and `hxrt` are package-owned and use GPL-3.0-only. Their full',
     'license text is the repository root `LICENSE`.',
     '',
-    '## Registry dependencies',
+    '## Governed support dependencies',
+    '',
+    'The same package directory also ships these exact reviewed source packages.',
+    'The compiler can copy them into a generated support workspace without contacting a registry.',
     ''
   ]
+  for (const item of supportDependencyPolicy.packages) {
+    if (typeof item.name !== 'string' || typeof item.version !== 'string' ||
+        typeof item.license !== 'string' || typeof item.relativeRoot !== 'string' ||
+        !Array.isArray(item.files)) {
+      throw new Error('support dependency policy contains an invalid package')
+    }
+    const licenseFile = item.files.find(file => typeof file.path === 'string' && file.path.startsWith('LICENSE'))
+    if (!licenseFile) throw new Error(`support dependency policy omits a license file for ${item.name}@${item.version}`)
+    lines.push(`- ${item.name}@${item.version} — ${item.license} — \`${item.relativeRoot}/${licenseFile.path}\``)
+  }
+  lines.push(
+    '',
+    '## Registry dependencies',
+    ''
+  )
   for (const item of inventory.packages.filter(item => item.source !== 'package-owned')) {
     lines.push(`- ${item.ref} — ${item.license} — https://crates.io/crates/${item.name}/${item.version}`)
   }
@@ -342,7 +369,8 @@ function provenance(binaryBytes) {
       linkerSha256: sha256(fs.readFileSync(linker)),
       cargoConfigSha256: sha256(fs.readFileSync(path.join(repoRoot, '.cargo', 'config.toml'))),
       rustflags: '',
-      cargoEncodedRustflags: '',
+      // The concrete prefix is local execution data, never publication data.
+      cargoEncodedRustflags: cargoEnvironment.CARGO_ENCODED_RUSTFLAGS.replace(repoRoot, '<repository-root>'),
       cargoIncremental: false,
       cargoOffline: true,
       cargoVendored: true,
@@ -363,11 +391,16 @@ function provenance(binaryBytes) {
   }
 }
 
-function verifyLocatorDigest(expected) {
-  const locator = fs.readFileSync(path.join(repoRoot, 'src', 'reflaxe', 'rust', 'SupportCrateAdmissionHelperLocator.hx'), 'utf8')
-  const match = /DARWIN_ARM64_SHA256:String = "([0-9a-f]{64})"/.exec(locator)
-  assert.ok(match, 'helper locator does not contain one closed darwin-arm64 digest')
-  assert.equal(match[1], expected, 'helper locator digest does not match the packaged binary')
+// The build owns this generated pin. Check mode must never repair it.
+function synchronizeLocatorDigest(expected) {
+  const locatorPath = path.join(repoRoot, 'src', 'reflaxe', 'rust', 'SupportCrateAdmissionHelperLocator.hx')
+  const locator = fs.readFileSync(locatorPath, 'utf8')
+  const generated = withHelperDigest(locator, expected)
+  if (check) {
+    assert.equal(locator, generated, 'helper locator digest does not match the packaged binary')
+  } else if (locator !== generated) {
+    fs.writeFileSync(locatorPath, generated)
+  }
 }
 
 function verifyGitMode() {
@@ -397,18 +430,29 @@ run(resolvedCargo, [
 
 const builtBinary = path.join(outputRoot, 'target', cargoTarget, 'release', 'hxrs_support_crate_admission')
 const builtBytes = fs.readFileSync(builtBinary)
+for (const privatePrefix of [repoRoot, os.homedir()]) {
+  assert.equal(builtBytes.includes(Buffer.from(privatePrefix)), false, 'built helper contains a checkout or home path')
+}
 const inventory = dependencyInventory()
+// Record source identity after generating the compiler pin. The independent
+// --check rebuild must reproduce the same binary using that final source.
+synchronizeLocatorDigest(sha256(builtBytes))
 const record = provenance(builtBytes)
 const notices = thirdPartyNotices(inventory)
 
 if (check) {
   const packagedBytes = fs.readFileSync(packagedBinary)
-  assert.deepEqual(builtBytes, packagedBytes, 'fresh helper build differs from the packaged binary')
+  if (!builtBytes.equals(packagedBytes)) {
+    throw new Error(
+      'fresh helper build differs from the packaged binary\n' +
+      `built sha256: ${sha256(builtBytes)}\n` +
+      `packaged sha256: ${sha256(packagedBytes)}`
+    )
+  }
   assert.equal(fs.lstatSync(packagedBinary).mode & 0o777, 0o755, 'packaged helper mode must be 0755')
   assert.equal(fs.readFileSync(inventoryPath, 'utf8'), canonicalJson(inventory), 'dependency inventory is stale')
   assert.equal(fs.readFileSync(provenancePath, 'utf8'), canonicalJson(record), 'binary provenance is stale')
   assert.equal(fs.readFileSync(noticesPath, 'utf8'), notices, 'third-party notices are stale')
-  verifyLocatorDigest(record.binarySha256)
   verifyGitMode()
   process.stdout.write(`verified ${path.relative(repoRoot, packagedBinary)} ${record.binarySha256}\n`)
 } else {

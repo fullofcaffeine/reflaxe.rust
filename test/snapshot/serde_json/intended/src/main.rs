@@ -65,5 +65,12 @@ fn main() {
         crate::person::Person::new(hxrt::string::HxString::from("Alice"), 30);
     let json: hxrt::string::HxString =
         hxrt::string::HxString::from(crate::rust_serde_serde_json::SerdeJson::to_string(person));
-    crate::sys::Sys::println(hxrt::dynamic::from(json));
+    crate::sys::Sys::println({
+        let __hx_box_string = json;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

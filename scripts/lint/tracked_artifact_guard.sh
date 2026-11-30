@@ -11,7 +11,9 @@ hits="$(
     | awk '
       $0 ~ "(^|/)\\.DS_Store$" { print; next }
       $0 ~ "(^|/)\\.compile_fallback_(optional|group)\\.log$" { print; next }
-      $0 ~ "^examples/[^/]+/out(_[^/]+)?/" { print; next }
+      # Generated crate directories (`out/`, `out_metal/`, `out_tokio/`, ...) anywhere in the tree;
+      # snapshot goldens live in `intended*/`, never in `out*/`.
+      $0 ~ "(^|/)out(_[^/]+)?/" { print; next }
     '
 )"
 

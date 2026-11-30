@@ -5,7 +5,6 @@
 **/
 class Main {
 	static function main() {
-		StoryboardTests.__link();
 		Sys.println(Harness.scenarioOutput());
 	}
 }

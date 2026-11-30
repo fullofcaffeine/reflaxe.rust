@@ -139,6 +139,8 @@ Goals of the runtime type:
 - `Portable`: `Array<T>` means **Haxe array semantics** (shared, mutable, reusable).
 - `Metal`: users should prefer `rust.Vec<T>` when they explicitly want Rust ownership semantics.
   Conversions between `Array<T>` and `rust.Vec<T>` must be explicit and documented.
+- `rust.Vec.of([first, second])` lowers the exact typed array literal to `vec![first, second]`.
+  This form does not create a Haxe `Array`. Stored arrays still require `VecTools.fromArray`.
 
 ## Evidence
 
@@ -149,4 +151,6 @@ The current contract is covered by:
 - `test/snapshot/array_shift_nullable_class_return` for `Array<Class>.shift()` returned as `Null<Class>`.
 - `test/snapshot/rust_array_slice_views` plus the metal policy slice-view output-shape gate for
   zero-clone slice-borrow helpers.
+- `test/snapshot/rust_vec_literal` for no-hxrt native literals, value order, and direct `vec![...]`
+  output.
 - `runtime/hxrt/src/array.rs` for the concrete `hxrt::array::Array<T>` implementation.

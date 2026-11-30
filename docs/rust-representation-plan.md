@@ -66,6 +66,30 @@ materializes an owned inner value by copying or cloning `T`; the short-lived bor
 the Dynamic container. These are reviewed correctness and output-quality changes, not byte-neutral
 plumbing. Exact snapshots and focused Rust/runtime tests cover the changed forms.
 
+Generic nullable returns need the same conversion before their result is used. An instance method
+whose receiver supplies `T` and whose return type is `Null<T>` emits `Option<T>`, even when a caller
+instantiates `T` with portable `String`.
+The caller unwraps `Some(value)` to the string and maps `None` to `HxString::null()`, because that
+concrete string representation already carries null. This happens before a typed assignment or a
+Dynamic conversion, so a map lookup cannot box the enclosing Rust option as an unrelated object.
+Native non-null Rust strings retain their separate representation contract.
+This focused conversion does not establish coverage for static generic methods, method-owned type
+parameters, or trait-dispatched returns.
+
+Ordinary Dynamic crossings also preserve null equality for a portable string. After any saved borrow
+materialization, the compiler evaluates the string once and checks its existing null sentinel. Null
+becomes Dynamic null; a present string uses the existing payload boxing. The literal text `"null"`
+remains a present string. Concretely typed anonymous fields retain their exact string carrier instead,
+because typed reads retrieve that carrier. Passing such a typed field value to Dynamic then applies
+the ordinary conversion. This does not establish broader reflection behavior for fields read through
+an already-Dynamic record alias.
+
+Native byte-to-text operations (`Bytes.getString`, `toString`, and `toHex`) wrap their
+Rust `String` result at the lowering site into the selected Haxe string representation.
+This includes the optional-encoding branch of `getString`. Direct Dynamic arguments and
+`Std.string` calls therefore receive the same carrier as typed assignments. The wrapper
+is profile-aware and leaves native non-null Rust strings unchanged.
+
 Anonymous-object fields no longer ask the runtime to discover a conversion through the generic
 `Anon::set<T>` helper. Generated Rust first performs the saved conversion, then calls `set_dyn` with
 the finished `Dynamic` value. For a concretely declared field, the conversion preserves the field's real storage carrier—an
@@ -184,6 +208,13 @@ Adding another saved decision or temporary compiler marker requires a concrete c
 - report unsupported source at its exact Haxe location instead of silently choosing a weaker form;
 - prove the generated Rust shape and runtime behavior with a focused test; and
 - leave the printer responsible only for formatting the already chosen Rust structure.
+
+The printer makes arithmetic grouping explicit inside bitwise expressions. For example,
+an addition used by a mask prints as `(a + b) & mask`. This preserves the AST's
+evaluation order, avoids Clippy precedence warnings, and keeps the expression's
+source mapping attached to the grouped output. It does not change ownership or
+runtime representation. `npm run test:rust-binary-precedence` checks the printed
+form, repeatability, native lint results, and arithmetic results.
 
 Checks that can reject invalid typed Haxe without looking at Rust structure run before the builder.
 For example, returning a scoped `rust.Ref<T>` or `rust.Slice<T>` is reported at that Haxe return or

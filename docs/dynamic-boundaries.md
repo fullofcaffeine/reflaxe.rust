@@ -5,7 +5,8 @@ This document is the source of truth for intentional `Dynamic` usage in `reflaxe
 ## Policy
 
 - Default rule: do not use `Dynamic`.
-- Allowlist rule: prefer exact `path:line` entries in `scripts/lint/dynamic_allowlist.txt`.
+- Approval rule: prefer a justified same-line source annotation (see Source-local approvals below).
+  Existing coordinate entries in `scripts/lint/dynamic_allowlist.txt` remain valid during migration.
 - Exception rule: any future file-scoped allowlist entry is temporary and must include
   `# FILE_SCOPE_JUSTIFICATION: ...` inline in the allowlist.
 
@@ -26,7 +27,7 @@ This document is the source of truth for intentional `Dynamic` usage in `reflaxe
 - Exit criteria: remove this entry only if upstream/runtime contracts no longer require a dynamic
   carrier type name literal.
 
-### `src/reflaxe/rust/RustCompiler.hx` family std pin report parser (line-scoped)
+### `src/reflaxe/rust/RustCompiler.hx` family std pin report parser (source-annotated)
 
 - Why: `buildFamilyStdPinReportSnapshot()` records `family/family_std_pin.json` metadata in compiler
   report artifacts. Haxe's `haxe.Json.parse` API returns `Dynamic`, so the parser must cross a small
@@ -120,3 +121,15 @@ Exit criteria:
 2. Keep allowlist entries as narrow as possible.
 3. If a file-scoped entry is unavoidable, add `# FILE_SCOPE_JUSTIFICATION: ...` on that line.
 4. Update this document whenever allowlist entries are added, removed, widened, or narrowed.
+
+## Source-local approvals
+
+Why: line-number approvals drift when unrelated compiler code moves.
+What: RustCompiler boundary approvals now live beside the exact approved source line.
+How: use a trailing `// dynamic-usage-guard: allow REASON` comment with a concrete
+reason. The comment-aware scanner accepts only a real line comment on that line;
+strings, block comments, empty reasons, and a preceding annotation do not approve a use.
+An annotation does not approve neighboring lines or an entire function. The legacy
+allowlist remains for other reviewed boundaries while they migrate; do not duplicate
+a source annotation with a coordinate entry. Run `npm run test:dynamic-usage-guard`
+and the guard after a boundary change.

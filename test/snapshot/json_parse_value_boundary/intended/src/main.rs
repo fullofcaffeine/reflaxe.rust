@@ -69,16 +69,21 @@ fn find_field(
             return entry.borrow().get::<crate::haxe_json_value::Value>("value");
         }
     }
-    hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "missing field: ", &name
-    ))))
+    hxrt::exception::throw({
+        let __hx_box_string =
+            hxrt::string::HxString::from(format!("{}{}", "missing field: ", &name));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    })
 }
 
 fn object_fields(
     value: crate::haxe_json_value::Value,
 ) -> hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> {
-    return if (match value.clone() {
+    if (match value.clone() {
         crate::haxe_json_value::Value::JString(__p) => 3,
         crate::haxe_json_value::Value::JObject(__p0, __p1) => 4,
         crate::haxe_json_value::Value::JNumber(__p) => 2,
@@ -130,11 +135,11 @@ fn object_fields(
         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
             "expected object",
         )));
-    };
+    }
 }
 
 fn render_value(value: crate::haxe_json_value::Value) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match value {
+    hxrt::string::HxString::from(match value {
         crate::haxe_json_value::Value::JNull => hxrt::string::HxString::from("null"),
         crate::haxe_json_value::Value::JBool(__p) => {
             let _g: bool = __p;
@@ -203,52 +208,87 @@ fn render_value(value: crate::haxe_json_value::Value) -> hxrt::string::HxString 
                 ))
             })
         }
-    });
+    })
 }
 
 fn main() {
     let parsed: crate::haxe_json_value::Value = crate::haxe_json::Json::parse_value(hxrt::string::HxString::from("{\"name\":\"Ada\",\"score\":4.5,\"flags\":[true,false],\"meta\":{\"ok\":true},\"empty\":null}"));
     let fields: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> = object_fields(parsed.clone());
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "name=",
-        render_value(find_field(
-            fields.clone(),
-            hxrt::string::HxString::from("name")
-        ))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "score=",
-        render_value(find_field(
-            fields.clone(),
-            hxrt::string::HxString::from("score")
-        ))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "flags=",
-        render_value(find_field(
-            fields.clone(),
-            hxrt::string::HxString::from("flags")
-        ))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "meta=",
-        render_value(find_field(
-            fields.clone(),
-            hxrt::string::HxString::from("meta")
-        ))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "empty=",
-        render_value(find_field(
-            fields.clone(),
-            hxrt::string::HxString::from("empty")
-        ))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "name=",
+            render_value(find_field(
+                fields.clone(),
+                hxrt::string::HxString::from("name")
+            ))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "score=",
+            render_value(find_field(
+                fields.clone(),
+                hxrt::string::HxString::from("score")
+            ))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "flags=",
+            render_value(find_field(
+                fields.clone(),
+                hxrt::string::HxString::from("flags")
+            ))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "meta=",
+            render_value(find_field(
+                fields.clone(),
+                hxrt::string::HxString::from("meta")
+            ))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "empty=",
+            render_value(find_field(
+                fields.clone(),
+                hxrt::string::HxString::from("empty")
+            ))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let dyn_: hxrt::dynamic::Dynamic =
         crate::haxe_json::Json::parse(hxrt::string::HxString::from("{\"n\":3,\"label\":\"ok\"}"));
     {
@@ -281,8 +321,12 @@ fn main() {
         )
         .join(hxrt::string::HxString::from("\\n")),
     );
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "pretty=", &pretty
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!("{}{}", "pretty=", &pretty));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

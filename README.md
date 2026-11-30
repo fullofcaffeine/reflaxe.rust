@@ -14,19 +14,22 @@ This project lets you write Haxe and ship native Rust binaries, with a path for 
 Release policy and maturity are documented in [SemVer And Release Posture](docs/semver-release-posture.md);
 the exact current version is the latest immutable GitHub Release tag.
 
-Architecture and contract confidence is strong, and the validated implementation baseline is broad
-and evidence-backed.
+The repository has broad compile coverage, but runtime proof varies by operation. The generated
+evidence report tracks `603` portable operations. Executable tests prove `73`, while `528` still
+lack required proof and `2` remain explicit exclusions.
 
-Production shorthand: use it for controlled production on validated lanes, not as a blanket promise
-that every arbitrary Haxe/std/sys edge behaves identically on every platform. If your app touches
-networking, TLS, DB, processes, or threading, add app-specific smoke tests around those paths.
-Portable core `Sys`/standard-stream failures are Haxe-catchable on the validated lane; `Sys.cpuTime`
-remains explicitly experimental rather than pretending wall time is CPU time, and `Sys.putEnv`
-remains experimental outside a provably single-threaded process-startup boundary on non-Windows.
-The independent 2026-07-13 review rates current bounded production
-`READY_WITH_BOUNDED_SCOPE` and stable `1.0` `NOT_READY`; the verified findings and narrow closure
-program are recorded in the
+Use `reflaxe.rust` for controlled production only on paths that your application tests. Do not treat
+compile coverage as proof that every Haxe, standard-library, or system operation behaves identically
+on every platform. If your application uses networking, TLS, databases, processes, or threads, add
+application-specific smoke tests for those paths.
+Portable core `Sys` and standard-stream failures are Haxe-catchable on the validated path.
+`Sys.cpuTime` stays experimental because wall time is not CPU time. `Sys.putEnv` stays experimental
+outside a proven single-threaded startup boundary on non-Windows hosts.
+The independent 2026-07-13 review rates bounded production `READY_WITH_BOUNDED_SCOPE`. It rates
+stable `1.0` `NOT_READY`. The verified findings and narrow closure program are recorded in the
 [production-readiness audit disposition](docs/production-readiness-audit-2026-07-13.md).
+Read the exact operation counts and proof classes in the
+[semantic confidence summary](docs/semantic-confidence-summary.md).
 
 <!-- BEGIN GENERATED ARCHITECTURE CAPABILITY SUMMARY -->
 Architecture-claim status: **3 closed**, **7 qualified**, **1 open**.
@@ -62,6 +65,11 @@ Review the exact evidence, exclusions, and blocking Beads in the [generated arch
 - Generic helper methods propagate generated class payload bounds in their Rust signatures, so a
   helper returning `Payload<T>` emits the same `T: Clone + Send + Sync` contract required by
   `Payload<T>` instead of relying on runtime indirection.
+- Generic abstract calls apply each concrete owner type to callback parameters. For example,
+  `Window<Int>.mapValues(Int->Int)` emits `Fn(i32) -> i32` instead of a free Rust `T`.
+- Generic methods keep their type parameters and operation-specific Rust bounds when subclasses
+  inherit them. For example, `a != b` on `T` emits `T: PartialEq`. Generated class traits preserve
+  these signatures without making unrelated polymorphic methods unavailable through base-class values.
 - Rust-native systems facades are growing beside portable `sys.*` APIs. Current slices include
   `rust.fs.NativeFiles` for typed no-hxrt file/path work and `rust.process.NativeCommands` for a
   narrow owned-command process subset with `rust.process.CommandOutput`, `rust.process.CommandSpec`,
@@ -98,7 +106,8 @@ Review the exact evidence, exclusions, and blocking Beads in the [generated arch
 - Evaluating production use: [Production Readiness guide](docs/production-readiness.md), then [feature support matrix](docs/feature-support-matrix.md)
 - Portable-first path: [Profiles](docs/profiles.md), [Portable near-native guidance](docs/portable-near-native-guidance.md), [Examples Matrix](docs/examples-matrix.md)
 - Metal-first path: [Metal profile](docs/metal-profile.md), [Portable vs metal authoring](docs/portable-vs-metal-authoring.md), [profile_storyboard / metal examples](docs/examples-matrix.md)
-- Release / operations path: [Production Readiness guide](docs/production-readiness.md), [Semver and release posture](docs/semver-release-posture.md), [Weekly CI Evidence runbook](docs/weekly-ci-evidence.md)
+- Contained Rust: [Support-crate facility](docs/support-crate-facility.md) describes source admission, offline Cargo validation, and publication on Apple Silicon macOS.
+- Release / operations path: [Production Readiness guide](docs/production-readiness.md), [Semver and release posture](docs/semver-release-posture.md), [CI supply-chain security](docs/ci-supply-chain-security.md), [Weekly CI Evidence runbook](docs/weekly-ci-evidence.md)
 - Tooling / workflow: [Dev Watcher guide](docs/dev-watcher.md), [Async/Await guide](docs/async-await.md), [Documentation Index](docs/index.md)
 
 ## Scaffold A New Project (Generator)
@@ -173,6 +182,10 @@ cargo hx test
 ```
 
 That path exercises the same project-local workflow users should keep in application repos.
+`cargo hx test` discovers methods marked with `@:rustTest` below the main class source root. The app
+does not need a fake call to keep its test class reachable. Ordinary builds do not retain these
+unreferenced test modules. See
+[Haxe-authored Rust tests](docs/haxe-rust-tests.md).
 
 ## Fast Dev Loop (Watcher)
 
@@ -213,6 +226,10 @@ Rule of thumb:
   shipped `haxe.*` or `rust.*` surfaces that match your portability intent.
 - Use `rust.*`/`rust.metal.*` when the source itself should be Rust-native. Treat awkward source
   code written only to appease current codegen as a compiler/API gap to report or fixture.
+- Use `rust.Vec.of([first, second])` for a typed native vector literal. The Metal backend emits
+  `vec![first, second]` directly and does not create a Haxe `Array` value.
+- Write a normal final `return value` when that is clearest in Haxe. For non-`Void` functions, the
+  backend emits the value as the Rust block tail while it keeps early returns explicit.
 - Use scoped borrow helpers (`Borrow.withRef/withMut`, slice/str helpers) for Rust-like borrowed
   views; direct token escapes, first-wave alias escapes, escaped wrappers/throws, and overlapping
   local mutable scopes are diagnosed before Rust code is emitted.
@@ -229,6 +246,9 @@ Read more: [Profiles guide](docs/profiles.md), [Rusty migration guide](docs/rust
 [HXRT overhead benchmarks](docs/perf-hxrt-overhead.md),
 [Consumer runtime benchmark corpus](docs/consumer-runtime-benchmark-corpus.md), and
 [Lifetime encoding design](docs/lifetime-encoding.md).
+
+Historical hot-loop ratios do not establish near-native performance: optimization removed the handwritten benchmark's workload.
+See the [performance evidence limit](docs/perf-hxrt-overhead.md#current-evidence-limit) for the repair and remaining validation.
 
 ## Examples
 
@@ -258,7 +278,7 @@ Coverage map: [docs/examples-matrix.md](docs/examples-matrix.md).
 - Snapshot tests: `bash test/run-snapshots.sh`
 - Upstream stdlib sweep: `bash test/run-upstream-stdlib-sweep.sh`
 - Template task-matrix smoke: `bash scripts/ci/template-smoke.sh`
-- Independent `codex-hxrust` consumer compatibility: `npm run test:codex-hxrust` (requires the sibling checkout; skips when absent)
+- Independent `codex-hxrust` consumer compatibility: `npm run test:codex-hxrust` (tests this compiler checkout; requires the sibling app checkout and skips when absent)
 - Windows-safe smoke subset: `bash scripts/ci/windows-smoke.sh`
 - Metal idiom count guard: `npm run test:metal-idiom`
 - Native facade manifest guard: `npm run guard:native-facade-manifest`

@@ -36,6 +36,16 @@ During compilation, the backend collects `@:rustTest` methods and emits:
 - One Rust `#[test]` wrapper per Haxe test method
 - Optional shared `OnceLock<Mutex<()>>` lock for serialized tests
 
+The application does not have to call the test class. `cargo hx test` supplies `-D rust_test_build`.
+The compiler then finds candidate modules below the main class source root. Haxe types these
+candidates. The compiler keeps methods whose typed metadata contains `@:rustTest`. Comments, string
+literals, and inactive `#if` branches do not make a module a test root. Thus, a fake `__link()`
+method is not necessary.
+
+An ordinary build does not enable this discovery and does not retain an unreferenced test module.
+If a custom test command invokes Haxe directly instead of using `cargo hx test`, add
+`-D rust_test_build` to that test-only HXML or command.
+
 Wrapper call shape:
 
 - `crate::<module>::<Type>::<method>()`
@@ -46,6 +56,9 @@ This is why tests must live in **non-main classes** (the main class emits free f
 
 - Tests remain fully typed in Haxe.
 - No app-side `__rust__` is required.
+- In a test build, loading a test module follows Haxe's normal DCE rules. Public sibling fields in
+  that module can remain generated. The old application link call had the same effect. Unrelated
+  modules stay dead.
 - Failures propagate as normal Rust test failures (`panic` / failed assert), so CI output stays native and familiar.
 
 ## Example references

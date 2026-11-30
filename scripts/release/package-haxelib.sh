@@ -222,6 +222,7 @@ copy_file_required_to_build_as \
 # Target-specific runtime/compiler assets not covered by generic Reflaxe build flow.
 copy_dir_required_to_build "runtime"
 prune_runtime_dev_artifacts
+copy_dir_required_to_build "native/support-crate-admission"
 copy_dir_required_to_build "vendor"
 
 "$RELEASE_NODE_BIN" "$root_dir/scripts/release/deterministic-zip.js" "$build_dir" "$out_abs"

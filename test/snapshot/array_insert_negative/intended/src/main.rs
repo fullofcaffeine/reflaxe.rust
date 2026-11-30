@@ -66,15 +66,33 @@ fn main() {
             hxrt::string::HxString::from("c"),
         ]);
     xs.insert(-1, hxrt::string::HxString::from("X"));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        xs.join(hxrt::string::HxString::from("")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(xs.join(hxrt::string::HxString::from("")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     xs.insert(-100, hxrt::string::HxString::from("Y"));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        xs.join(hxrt::string::HxString::from("")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(xs.join(hxrt::string::HxString::from("")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     xs.insert(999, hxrt::string::HxString::from("Z"));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        xs.join(hxrt::string::HxString::from("")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(xs.join(hxrt::string::HxString::from("")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

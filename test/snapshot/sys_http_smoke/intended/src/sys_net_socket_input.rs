@@ -66,7 +66,7 @@ impl SocketInput {
                 0xaa32ee11u32,
             ));
         }
-        return out;
+        out
     }
 
     pub fn close(self_: &crate::HxRefCell<SocketInput>) {
@@ -87,7 +87,7 @@ impl SocketInput {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn read_all(
@@ -135,7 +135,7 @@ impl SocketInput {
                 Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
             },
         };
-        return crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*total);
+        crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*total)
     }
 
     pub fn read_full_bytes(
@@ -198,7 +198,7 @@ impl SocketInput {
                 remaining
             };
         }
-        return s;
+        s
     }
 
     pub fn read_until(self_: &crate::HxRefCell<SocketInput>, end: i32) -> hxrt::string::HxString {
@@ -263,23 +263,23 @@ impl SocketInput {
 
     pub fn read_float(self_: &crate::HxRefCell<SocketInput>) -> f64 {
         let __hx_this: crate::HxRef<crate::sys_net_socket_input::SocketInput> = self_.self_ref();
-        return crate::haxe_io_fp_helper::FPHelper::i32_to_float(
+        crate::haxe_io_fp_helper::FPHelper::i32_to_float(
             crate::sys_net_socket_input::SocketInput::read_int32(&*__hx_this),
-        );
+        )
     }
 
     pub fn read_double(self_: &crate::HxRefCell<SocketInput>) -> f64 {
         let __hx_this: crate::HxRef<crate::sys_net_socket_input::SocketInput> = self_.self_ref();
         let i1: i32 = crate::sys_net_socket_input::SocketInput::read_int32(&*__hx_this);
         let i2: i32 = crate::sys_net_socket_input::SocketInput::read_int32(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             crate::haxe_io_fp_helper::FPHelper::i64_to_double(i2, i1)
         } else {
             crate::haxe_io_fp_helper::FPHelper::i64_to_double(i1, i2)
-        };
+        }
     }
 
     pub fn read_int8(self_: &crate::HxRefCell<SocketInput>) -> i32 {
@@ -288,7 +288,7 @@ impl SocketInput {
         if n >= 128 {
             return n - 256;
         }
-        return n;
+        n
     }
 
     pub fn read_int16(self_: &crate::HxRefCell<SocketInput>) -> i32 {
@@ -306,21 +306,21 @@ impl SocketInput {
         if n >= 32768 {
             return n - 65536;
         }
-        return n;
+        n
     }
 
     pub fn read_u_int16(self_: &crate::HxRefCell<SocketInput>) -> i32 {
         let __hx_this: crate::HxRef<crate::sys_net_socket_input::SocketInput> = self_.self_ref();
         let ch1: i32 = crate::sys_net_socket_input::SocketInput::read_byte(&*__hx_this);
         let ch2: i32 = crate::sys_net_socket_input::SocketInput::read_byte(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             ch1 << 8 | ch2
         } else {
             ch1 | ch2 << 8
-        };
+        }
     }
 
     pub fn read_int24(self_: &crate::HxRefCell<SocketInput>) -> i32 {
@@ -339,7 +339,7 @@ impl SocketInput {
         if n >= 8388608 {
             return n - 16777216;
         }
-        return n;
+        n
     }
 
     pub fn read_u_int24(self_: &crate::HxRefCell<SocketInput>) -> i32 {
@@ -347,14 +347,14 @@ impl SocketInput {
         let ch1: i32 = crate::sys_net_socket_input::SocketInput::read_byte(&*__hx_this);
         let ch2: i32 = crate::sys_net_socket_input::SocketInput::read_byte(&*__hx_this);
         let ch3: i32 = crate::sys_net_socket_input::SocketInput::read_byte(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             ch1 << 16 | ch2 << 8 | ch3
         } else {
             ch1 | ch2 << 8 | ch3 << 16
-        };
+        }
     }
 
     pub fn read_int32(self_: &crate::HxRefCell<SocketInput>) -> i32 {
@@ -363,14 +363,14 @@ impl SocketInput {
         let ch2: i32 = crate::sys_net_socket_input::SocketInput::read_byte(&*__hx_this);
         let ch3: i32 = crate::sys_net_socket_input::SocketInput::read_byte(&*__hx_this);
         let ch4: i32 = crate::sys_net_socket_input::SocketInput::read_byte(&*__hx_this);
-        return if {
+        if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
             ch4 | ch3 << 8 | ch2 << 16 | ch1 << 24
         } else {
             ch1 | ch2 << 8 | ch3 << 16 | ch4 << 24
-        };
+        }
     }
 
     pub fn read_string(
@@ -384,7 +384,7 @@ impl SocketInput {
         crate::sys_net_socket_input::SocketInput::read_full_bytes(&*__hx_this, b.clone(), 0, len);
         return hxrt::string::HxString::from({
             let _ = encoding;
-            b.borrow().get_string(0, len)
+            hxrt::string::HxString::from(b.borrow().get_string(0, len))
         });
     }
 

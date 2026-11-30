@@ -29,6 +29,8 @@ import sys
 import tempfile
 from collections.abc import Callable
 
+# Direct invocations also preserve the source tree used by package checks.
+sys.dont_write_bytecode = True
 from python_tool_commands import project_haxe_command
 
 
@@ -231,6 +233,11 @@ def main() -> int:
             "promised-throw-balance",
             "promised_throw_caught=true\npromised_throw_next=never\n"
             "promised_throw_continued=true\n",
+        )
+        assert_mode(
+            executable,
+            "public-loop-drains",
+            "public_loop_ran=true\npublic_loop_returned=true\n",
         )
 
     print("[thread-event-loop-lifecycle] OK")

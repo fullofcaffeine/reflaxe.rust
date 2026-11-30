@@ -22,10 +22,10 @@ impl FileOutput {
 
     fn get_handle(self_: &crate::HxRefCell<FileOutput>) -> crate::HxRef<hxrt::fs::FileHandle> {
         let __hx_this: crate::HxRef<crate::sys_io_file_output::FileOutput> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b.handle.clone()
-        };
+        }
     }
 
     pub fn close(self_: &crate::HxRefCell<FileOutput>) {
@@ -63,7 +63,7 @@ impl FileOutput {
         if len == 0 {
             return 0;
         }
-        return crate::file_native::FileNative::writeBytes(
+        crate::file_native::FileNative::writeBytes(
             {
                 let __b = __hx_this.borrow();
                 __b.handle.clone()
@@ -71,7 +71,7 @@ impl FileOutput {
             s.clone(),
             pos,
             len,
-        );
+        )
     }
 
     pub fn flush(self_: &crate::HxRefCell<FileOutput>) {
@@ -107,10 +107,10 @@ impl FileOutput {
 
     pub fn tell(self_: &crate::HxRefCell<FileOutput>) -> i32 {
         let __hx_this: crate::HxRef<crate::sys_io_file_output::FileOutput> = self_.self_ref();
-        return crate::file_native::FileNative::tell({
+        crate::file_native::FileNative::tell({
             let __b = __hx_this.borrow();
             __b.handle.clone()
-        });
+        })
     }
 
     pub fn set_big_endian(self_: &crate::HxRefCell<FileOutput>, b: bool) -> bool {
@@ -120,7 +120,7 @@ impl FileOutput {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn write(self_: &crate::HxRefCell<FileOutput>, s: crate::HxRef<hxrt::bytes::Bytes>) {
@@ -287,10 +287,7 @@ impl FileOutput {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
-            crate::sys_io_file_output::FileOutput::write_byte(
-                &*__hx_this,
-                (x as u32 >> 24 as u32) as i32,
-            );
+            crate::sys_io_file_output::FileOutput::write_byte(&*__hx_this, (x as u32 >> 24) as i32);
             crate::sys_io_file_output::FileOutput::write_byte(&*__hx_this, x >> 16 & 255);
             crate::sys_io_file_output::FileOutput::write_byte(&*__hx_this, x >> 8 & 255);
             crate::sys_io_file_output::FileOutput::write_byte(&*__hx_this, x & 255);
@@ -298,10 +295,7 @@ impl FileOutput {
             crate::sys_io_file_output::FileOutput::write_byte(&*__hx_this, x & 255);
             crate::sys_io_file_output::FileOutput::write_byte(&*__hx_this, x >> 8 & 255);
             crate::sys_io_file_output::FileOutput::write_byte(&*__hx_this, x >> 16 & 255);
-            crate::sys_io_file_output::FileOutput::write_byte(
-                &*__hx_this,
-                (x as u32 >> 24 as u32) as i32,
-            );
+            crate::sys_io_file_output::FileOutput::write_byte(&*__hx_this, (x as u32 >> 24) as i32);
         }
     }
 

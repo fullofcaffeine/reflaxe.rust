@@ -7,11 +7,11 @@ pub struct FPHelper {}
 
 impl FPHelper {
     pub fn float_to_i32(v: f64) -> i32 {
-        return crate::fp_helper::FPHelper::floatToI32(v);
+        crate::fp_helper::FPHelper::floatToI32(v)
     }
 
     pub fn i32_to_float(v: i32) -> f64 {
-        return crate::fp_helper::FPHelper::i32ToFloat(v);
+        crate::fp_helper::FPHelper::i32ToFloat(v)
     }
 
     pub fn double_to_i64(v: f64) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
@@ -21,11 +21,11 @@ impl FPHelper {
             let x: crate::HxRef<crate::haxe_int64_int64::Int64> =
                 crate::haxe_int64_int64::Int64::new(high, low);
             let this1: crate::HxRef<crate::haxe_int64_int64::Int64> = x;
-            return this1;
+            this1
         }
     }
 
     pub fn i64_to_double(low: i32, high: i32) -> f64 {
-        return crate::fp_helper::FPHelper::i64ToDouble(low, high);
+        crate::fp_helper::FPHelper::i64ToDouble(low, high)
     }
 }

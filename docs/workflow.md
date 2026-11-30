@@ -144,11 +144,20 @@ Before pushing to `main`, run the closest local equivalent of CI:
 
 - `bash scripts/ci/local.sh`
 - `bash scripts/ci/perf-hxrt-overhead.sh` (already included by `scripts/ci/local.sh`)
+- `npm run guard:ci-supply-chain` after a workflow action or downloaded CI tool changes
 
-The GitHub push/PR workflow shards the expensive harness work into parallel jobs for speed, then
-keeps `Snapshots + Examples` as an aggregate required check. Local runs stay intentionally boring:
+GitHub validates pushes to `main` and every pull request, including pull requests stacked on another
+feature branch. An open feature branch is validated once in pull-request context instead of running
+the same suite for both its push and its pull request. Use manual workflow dispatch when a
+branch without a pull request needs remote validation.
+
+Each GitHub run shards the expensive harness work into parallel jobs, then keeps
+`Snapshots + Examples` as an aggregate required check. Local runs stay unchanged:
 `npm run test:all` is still the full harness, and `HARNESS_STAGES=... bash scripts/ci/harness.sh`
 is only for focused shard debugging.
+
+See [CI Supply-Chain Security](ci-supply-chain-security.md) for action pins, downloaded-tool
+checksums, and the required update procedure.
 
 ## HXRT overhead tracking
 
@@ -158,3 +167,19 @@ To track runtime footprint regressions explicitly:
 - baseline update: `bash scripts/ci/perf-hxrt-overhead.sh --update-baseline`
 
 See [HXRT overhead benchmarks](perf-hxrt-overhead.md) for methodology and warning policy.
+
+## Semantic-diff command timeouts
+
+`npm run test:semantic-diff` compares interpreted Haxe output with generated Rust.
+On POSIX, each command runs in its own process group. When a command times out
+or the runner is interrupted during output capture, the runner terminates that
+group and drains its output before continuing. This prevents a compiler child
+from writing after its launcher has timed out. Launchers must keep their children in that process group: creating a new group
+or session escapes this cleanup. This is process-group ownership, not containment
+of arbitrary daemonizing descendants.
+
+`npm run test:semantic-command-timeout` checks output capture, environment handling,
+exit status, and owned-child cleanup without invoking a compiler. The POSIX cases
+also check that an unrelated process survives. Windows still uses the prior
+single-process timeout behavior; descendant containment remains open under
+`haxe_rust-fgr9`. No timeout duration or compiler acceptance criterion is relaxed.

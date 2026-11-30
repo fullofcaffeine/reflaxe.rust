@@ -1,4 +1,5 @@
 import rust.Result;
+import rust.Option;
 import rust.Vec;
 import rust.process.CurrentProcess;
 import rust.process.CurrentProcessError;
@@ -42,8 +43,10 @@ class Main {
 	}
 
 	static function verifyClosedErrors():Void {
-		final invalidByte = new Vec<Int>();
-		invalidByte.push(-1);
+		if (!popWasNone(Vec.of([])) || popWasNone(Vec.of([0])))
+			CurrentProcess.exit(EXIT_INTERNAL);
+
+		final invalidByte = Vec.of([-1]);
 		switch CurrentProcess.writeStdout(invalidByte) {
 			case Ok(_): CurrentProcess.exit(EXIT_INTERNAL);
 			case Err(error): requireInvalidInput(error);
@@ -55,23 +58,23 @@ class Main {
 		}
 	}
 
+	static function popWasNone(values:Vec<Int>):Bool {
+		return switch values.pop() {
+			case None: true;
+			case Some(_): false;
+		};
+	}
+
 	static function requireInvalidInput(error:CurrentProcessError):Void {
 		if (!error.isInvalidInput() || error.isRead() || error.isWrite() || error.isFlush())
 			CurrentProcess.exit(EXIT_INTERNAL);
 	}
 
 	static function greeting():Vec<Int> {
-		final bytes = new Vec<Int>();
-		bytes.push("C".code);
-		bytes.push("S".code);
-		bytes.push("T".code);
-		bytes.push("R".code);
-		bytes.push(1);
-		bytes.push(0);
-		bytes.push(1);
-		bytes.push(0);
-		for (_ in 0...8)
-			bytes.push(0);
-		return bytes;
+		return Vec.of([
+			"C".code, "S".code, "T".code, "R".code,
+			1, 0, 1, 0,
+			0, 0, 0, 0, 0, 0, 0, 0
+		]);
 	}
 }

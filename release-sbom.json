@@ -597,13 +597,13 @@
     },
     {
       "type": "library",
-      "bom-ref": "urn:reflaxe-rust:cargo-requirement:b063a305812ae6a33468c34921da6750",
-      "name": "rustls-pemfile",
+      "bom-ref": "urn:reflaxe-rust:cargo-requirement:5250a8689fb02f72a2483b08dbd11b26",
+      "name": "rustls-pki-types",
       "scope": "optional",
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://crates.io/crates/rustls-pemfile"
+          "url": "https://crates.io/crates/rustls-pki-types"
         }
       ],
       "properties": [
@@ -617,11 +617,11 @@
         },
         {
           "name": "reflaxe.rust:local-dependency-name",
-          "value": "rustls-pemfile"
+          "value": "rustls-pki-types"
         },
         {
           "name": "reflaxe.rust:version-requirement",
-          "value": "^2"
+          "value": "^1.9"
         },
         {
           "name": "reflaxe.rust:version-kind",
@@ -957,7 +957,7 @@
         "urn:reflaxe-rust:cargo-requirement:c61026ace4c1873af9f53df065e8be60",
         "urn:reflaxe-rust:cargo-requirement:915761d06e83513fc971ec5dcdeb622c",
         "urn:reflaxe-rust:cargo-requirement:89b172dd1af2a3c213ea440bf7800ef1",
-        "urn:reflaxe-rust:cargo-requirement:b063a305812ae6a33468c34921da6750",
+        "urn:reflaxe-rust:cargo-requirement:5250a8689fb02f72a2483b08dbd11b26",
         "urn:reflaxe-rust:cargo-requirement:827d1b49ee40229cbe232f54d0a1b19c",
         "urn:reflaxe-rust:cargo-requirement:5c27d7dc89a6720456d3d076678d6452",
         "urn:reflaxe-rust:cargo-requirement:10f7cee09a42e85495ed2251f839a525",
@@ -1038,7 +1038,7 @@
       "dependsOn": []
     },
     {
-      "ref": "urn:reflaxe-rust:cargo-requirement:b063a305812ae6a33468c34921da6750",
+      "ref": "urn:reflaxe-rust:cargo-requirement:5250a8689fb02f72a2483b08dbd11b26",
       "dependsOn": []
     },
     {

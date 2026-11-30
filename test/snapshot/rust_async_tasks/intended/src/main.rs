@@ -62,7 +62,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn produce(label: String, ms: i32) -> hxrt::async_::HxFuture<String> {
     return Box::pin(async move {
         hxrt::async_::sleep_ms(ms).await;
-        return label;
+        label
     });
 }
 
@@ -90,7 +90,7 @@ fn flow() -> hxrt::async_::HxFuture<String> {
             }
             Option::None => String::from("timeout"),
         };
-        return format!("{}{}{}{}{}", &via_task, "|", &via_spawn, "|", &timeout_text);
+        format!("{}{}{}{}{}", &via_task, "|", &via_spawn, "|", &timeout_text)
     });
 }
 

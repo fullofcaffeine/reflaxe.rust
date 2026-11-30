@@ -7,6 +7,6 @@ pub struct SerdeJson {}
 
 impl SerdeJson {
     pub fn to_string<T: serde::Serialize>(value: crate::HxRef<T>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from(serde_json::to_string(&*value.borrow()).unwrap());
+        hxrt::string::HxString::from(serde_json::to_string(&*value.borrow()).unwrap())
     }
 }

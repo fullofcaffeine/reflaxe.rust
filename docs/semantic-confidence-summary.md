@@ -15,6 +15,7 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 - Reads Tier1/Tier2 module lists and the portable stdlib candidate audit.
 - Discovers semantic-diff / lane-diff / snapshot case counts directly from the repo.
 - Categorizes explicit high-risk buckets with file-backed evidence references.
+- Reads the public compatibility operation graph plus its checked evidence policy and reports proof gaps without duplicating the full operation inventory.
 - Emits stable JSON/Markdown with no timestamps or machine-local paths.
 
 ## Coverage Counts
@@ -24,17 +25,34 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 - Portable candidate importable modules: `184`
 - Portable candidate covered in Tier2: `184`
 - Portable candidate missing from Tier2: `0`
-- Portable semantic-diff cases: `37`
+- Portable semantic-diff cases: `48`
 - Lane semantic-diff cases: `2`
-- Snapshot cases: `141`
+- Snapshot cases: `150`
 - Compile/inventory buckets: `2`
 - Targeted semantic/runtime buckets: `8`
 - Snapshot/smoke-only buckets: `7`
+- Operations exposed by portable candidate/admitted types: `603`
+- Operations satisfying executable proof: `73`
+- Explicitly qualified operations: `481`
+- Qualified operations still missing executable proof: `435`
+- Operations missing required proof: `528`
+- Explicitly excluded operations retained in coverage: `2`
 
 ## Portable Scope
 
 - Included roots: `Std`, `StringTools`, `Math`, `Date`, `haxe.`, `sys.`
 - Excluded target-specific prefixes: `cpp.`, `cs.`, `hl.`, `java.`, `js.`, `jvm.`, `lua.`, `neko.`, `php.`, `python.`, `rust.`
+
+## Checked Evidence Commands
+
+These exact commands are owned by the evidence adapters. Package script bodies must match the checked runner commands before any operation can be covered.
+
+- `file:test/semantic_diff/int64_parity`: `python3 test/run-semantic-diff.py --evidence-case int64_parity`
+- `file:test/semantic_diff/json_stringify_replacer`: `python3 test/run-semantic-diff.py --evidence-case json_stringify_replacer`
+- `file:test/semantic_diff/sys_getenv_null`: `python3 test/run-semantic-diff.py --evidence-case sys_getenv_null`
+- `test:portable-sys-failures`: `python3 scripts/ci/check-portable-sys-failures.py`
+- `test:public-compatibility`: `node test/scripts/public-compatibility-manifest.test.js`
+- `test:thread-event-loop-lifecycle`: `python3 scripts/ci/check-thread-event-loop-lifecycle.py`
 
 ## Compile / Inventory Closure
 
@@ -154,15 +172,15 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 
 ### Portable Sys and standard-stream failure boundaries
 - Class: `targeted_semantic_parity`
-- Scope: Invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission
+- Scope: POSIX invalid cwd/environment input, direct-spawn failure, broken stdout/stderr, stdin error versus EOF, and explicit cpuTime non-admission
 - Evidence:
   - `test/semantic_diff/sys_core_failure_paths`
   - `test/runtime_e2e/portable_sys_failures`
   - `runtime/hxrt/src/sys.rs`
 - Commands:
   - `python3 test/run-semantic-diff.py --case sys_core_failure_paths`
-  - `npm run test:portable-sys-failures`
-- Notes: Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that broken stdout/stderr are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Sys.cpuTime remains experimental until a real process CPU clock is implemented.
+  - `python3 scripts/ci/check-portable-sys-failures.py`
+- Notes: The full subprocess command is operation evidence only on POSIX and fails elsewhere instead of treating skipped descriptor cases as proof. Invalid cwd follows the Haxe oracle. Malformed environment input and direct executable spawn failure are documented Rust-target catchable errors. Real process descriptors prove that direct Sys.print and stdout/stderr writeBytes failures are typed haxe.io.Error, stdin read errors are not EOF, and execution continues after each caught failure. Flush failure remains unproved. Sys.cpuTime remains experimental until a real process CPU clock is implemented.
 
 ### Process failure / exit behavior
 - Class: `targeted_semantic_parity`
@@ -262,7 +280,7 @@ This summary rolls up the current evidence buckets without pretending that Tier2
   - `examples/sys_thread_smoke`
   - `examples/thread_pool_smoke`
 - Commands:
-  - `npm run test:thread-event-loop-lifecycle`
+  - `python3 scripts/ci/check-thread-event-loop-lifecycle.py`
   - `bash test/run-snapshots.sh --case sys_thread_event_loop`
   - `bash test/run-snapshots.sh --case sys_thread_event_loop_repeat_cancel`
   - `bash test/run-snapshots.sh --case sys_thread_deque_basic`
@@ -297,8 +315,30 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 
 ## Discovered Semantic-Diff Suites
 
-- Portable semantic-diff cases (37): `anonymous_iterator_aliasing`, `anonymous_key_value_aliasing`, `array_index_updates`, `array_key_value_iterator_boundary`, `array_string_element_append`, `bytes_extended_api`, `closure_capture_mutation`, `dynamic_access_iterator_boundary`, `exception_dynamic_payload`, `exceptions_typed_dynamic`, `field_compound_rhs_mutation`, `function_value_mutable_callbacks`, `generic_base_specialization`, `generic_interface_specialization`, `inherited_interface_self_coercion`, `int64_parity`, `iterator_helper_boundary`, `json_stringify_replacer`, `map_key_value_iterator_manual`, `null_string_concat`, `nullable_array_literals`, `polymorphic_field_updates`, `portable_option_result_basics`, `reflect_dynamic_receivers`, `static_field_updates`, `static_property_updates`, `sys_core_failure_paths`, `sys_getenv_null`, `sys_http_callback_contract`, `sys_net_failure_paths`, `sys_process_failure_paths`, `this_method_closure`, `type_reflection_registry`, `typed_catch_interface`, `typed_catch_subclass`, `unicode_string_iterator_boundary`, `virtual_dispatch`
+- Portable semantic-diff cases (48): `anonymous_iterator_aliasing`, `anonymous_key_value_aliasing`, `array_index_updates`, `array_key_value_iterator_boundary`, `array_string_element_append`, `bytes_extended_api`, `captured_numeric_compound`, `closure_block_return`, `closure_branch_return`, `closure_capture_mutation`, `closure_return_shared`, `closure_return_this_nested`, `copy_assignment_value`, `dynamic_access_iterator_boundary`, `exception_dynamic_payload`, `exceptions_typed_dynamic`, `field_compound_rhs_mutation`, `function_value_mutable_callbacks`, `generic_base_specialization`, `generic_interface_specialization`, `generic_nullable_string_return`, `inherited_interface_self_coercion`, `int64_parity`, `int_shift_captured`, `int_shift_compound_effects`, `int_shift_counts`, `int_shift_fields`, `iterator_helper_boundary`, `json_stringify_replacer`, `map_key_value_iterator_manual`, `null_string_concat`, `nullable_array_literals`, `polymorphic_field_updates`, `portable_option_result_basics`, `reflect_dynamic_receivers`, `static_field_updates`, `static_property_updates`, `sys_core_failure_paths`, `sys_getenv_null`, `sys_http_callback_contract`, `sys_net_failure_paths`, `sys_process_failure_paths`, `this_method_closure`, `type_reflection_registry`, `typed_catch_interface`, `typed_catch_subclass`, `unicode_string_iterator_boundary`, `virtual_dispatch`
 - Lane semantic-diff cases (2): `lane_clean_arithmetic`, `lane_clean_dispatch`
+
+## Operation Proof Queue
+
+The JSON artifact names every operation exposed by a portable candidate/admitted type. Qualification records platform or claim boundaries; it does not satisfy executable proof. The grouped queue below stays readable; each matching JSON group contains the exact operation IDs.
+
+- `portable-core`: 93 operations missing `haxe_semantic_oracle`.
+- `portable-reference-collections`: 87 operations missing `haxe_semantic_oracle`. Explicit qualification remains in force.
+- `portable-mainloop`: 20 operations missing `lifecycle_subprocess`. Explicit qualification remains in force.
+- `portable-exceptions`: 3 operations missing `haxe_semantic_oracle`. Explicit qualification remains in force.
+- `portable-http`: 25 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-io-core`: 80 operations missing `haxe_semantic_oracle`. Explicit qualification remains in force.
+- `portable-sqlite`: 1 operation missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-sys-core`: 128 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-sys-core`: 6 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-net-tcp`: 39 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-net-udp`: 5 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+- `portable-tls`: 41 operations missing `target_runtime_behavior`. Explicit qualification remains in force.
+
+Explicit reviewed exclusions:
+
+- `Sys#function:cpuTime` is classified by `public-experimental`: Process CPU time has no admitted implementation or compatibility promise.
+- `Sys#function:putEnv` is classified by `public-experimental`: Concurrent process-environment mutation remains experimental because platform safety guarantees differ.
 
 ## Interpretation Rule
 

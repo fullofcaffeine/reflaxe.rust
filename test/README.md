@@ -36,8 +36,18 @@ npm run test:testing-surface-scorecards
 ```
 
 The scorecard does not skip tests. It keeps portable, representation/metal, runtime, no-hxrt,
-diagnostic/source-map, and Cargo/package/platform claims separate while semantic affected-test selection
-remains planned as report-only work under `haxe.rust-oo3.101`.
+diagnostic/source-map, and Cargo/package/platform claims separate. CI uploads an affected-test report,
+but the report does not remove any pull-request test.
+
+Run the pinned official Haxe 4.3.7 portable smoke:
+
+```sh
+npm run test:official-haxe-portable
+```
+
+This smoke uses three reviewed upstream files. Read `docs/official-haxe-portable-qualification.json`
+for their exact digests, observation levels, adaptations, and claim limits. After the successful run,
+the smoke builds a separate injected-failure variant and requires its exact nonzero exit code.
 
 Run semantic diff suites directly:
 

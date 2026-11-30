@@ -7,27 +7,27 @@ pub struct OptionTools {}
 
 impl OptionTools {
     pub fn is_some<T: Clone>(o: Option<T>) -> bool {
-        return match o {
+        match o {
             Option::Some(__p) => {
                 let _ = __p;
                 true
             }
             Option::None => false,
-        };
+        }
     }
 
     pub fn is_none<T: Clone>(o: Option<T>) -> bool {
-        return !(match o {
+        !(match o {
             Option::Some(__p) => {
                 let _ = __p;
                 true
             }
             Option::None => false,
-        });
+        })
     }
 
     pub fn unwrap_or<T: Clone>(o: Option<T>, fallback: T) -> T {
-        return match o {
+        match o {
             Option::Some(__p) => {
                 let _g: T = __p;
                 {
@@ -36,11 +36,11 @@ impl OptionTools {
                 }
             }
             Option::None => fallback,
-        };
+        }
     }
 
     pub fn unwrap<T: Clone>(o: Option<T>) -> T {
-        return match o {
+        match o {
             Option::Some(__p) => {
                 let _g: T = __p;
                 {
@@ -51,11 +51,11 @@ impl OptionTools {
             Option::None => hxrt::exception::throw(hxrt::dynamic::from(String::from(
                 "called Option.unwrap() on None",
             ))),
-        };
+        }
     }
 
     pub fn expect<T: Clone>(o: Option<T>, message: String) -> T {
-        return match o {
+        match o {
             Option::Some(__p) => {
                 let _g: T = __p;
                 {
@@ -64,11 +64,11 @@ impl OptionTools {
                 }
             }
             Option::None => hxrt::exception::throw(hxrt::dynamic::from(message)),
-        };
+        }
     }
 
     pub fn ok_or<T: Clone>(o: Option<T>, err: String) -> Result<T, String> {
-        return match o {
+        match o {
             Option::Some(__p) => {
                 let _g: T = __p;
                 {
@@ -77,6 +77,6 @@ impl OptionTools {
                 }
             }
             Option::None => Result::Err(err),
-        };
+        }
     }
 }

@@ -1,6 +1,14 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-03-25T16:26:12.473Z",
+  "generatedAt": "2026-11-30T12:19:16.799Z",
+  "protocol": {
+    "hotLoopWorkload": "opaque-input-checksum-v1",
+    "inprocTimingScope": "whole_process_including_startup_and_output",
+    "runtimeRatioBasis": "runtime_metric_ms",
+    "startupRuntimeMetric": "mean_ms",
+    "inprocRuntimeMetric": "median_ms",
+    "inprocDispersion": "mad_ms"
+  },
   "thresholds": {
     "sizeWarnPct": 5,
     "runtimeWarnPct": 10,
@@ -11,142 +19,160 @@
     "hello": 300,
     "array": 300,
     "hot_loop": 300,
-    "hot_loop_inproc": 80,
-    "hot_loop_no_hxrt": 20,
+    "hot_loop_inproc": 60,
+    "hot_loop_no_hxrt": 60,
     "bytes": 60,
     "json": 60,
+    "json_schema_validate": 60,
     "int64": 20,
     "chat": 40
   },
   "derivedBaseline": {
     "helloOverheadRatios": {
       "portable": {
-        "binaryRatio": 1.1532020739910314,
-        "strippedRatio": 1.1426985344583955,
-        "runtimeRatio": 0.7698411904761905
+        "binaryRatio": 1.1864339903509873,
+        "strippedRatio": 1.1798524655999663,
+        "runtimeRatio": 1.0454554752070342
       },
       "metal": {
-        "binaryRatio": 1.1532020739910314,
-        "strippedRatio": 1.1426985344583955,
-        "runtimeRatio": 0.7857142857142856
+        "binaryRatio": 1.1862905106085335,
+        "strippedRatio": 1.1796833717317325,
+        "runtimeRatio": 1.0454554752070342
       }
     },
     "arrayOverheadRatios": {
       "portable": {
-        "binaryRatio": 1.1531320067264574,
-        "strippedRatio": 1.1426985344583955,
-        "runtimeRatio": 1.0416665625
+        "binaryRatio": 1.187155897491078,
+        "strippedRatio": 1.1808517383493606,
+        "runtimeRatio": 0.9565208884691789
       },
       "metal": {
-        "binaryRatio": 1.1531320067264574,
-        "strippedRatio": 1.1426985344583955,
-        "runtimeRatio": 0.8541665625
+        "binaryRatio": 1.187155897491078,
+        "strippedRatio": 1.1808517383493606,
+        "runtimeRatio": 0.9565208884691789
       }
     },
     "hotLoopOverheadRatios": {
       "portable": {
-        "binaryRatio": 1.1889284965401552,
-        "strippedRatio": 1.1850141185962082,
-        "runtimeRatio": 1.0880503773584906
+        "binaryRatio": 1.1902904740055766,
+        "strippedRatio": 1.1777565354723412,
+        "runtimeRatio": 0.9799996040000792
       },
       "metal": {
-        "binaryRatio": 1.1889284965401552,
-        "strippedRatio": 1.1850141185962082,
-        "runtimeRatio": 1.031446603773585
+        "binaryRatio": 1.1925493241096954,
+        "strippedRatio": 1.1792527326378788,
+        "runtimeRatio": 0.9799996040000792
       }
     },
     "hotLoopInprocOverheadRatios": {
       "portable": {
-        "binaryRatio": 1.0019306374613872,
-        "strippedRatio": 1.0010910192948783,
-        "runtimeRatio": 1.1398768902988567
+        "binaryRatio": 0.9932191355285347,
+        "strippedRatio": 0.9919353153793118,
+        "runtimeRatio": 1.0009230849794963
       },
       "metal": {
-        "binaryRatio": 1.0019306374613872,
-        "strippedRatio": 1.0010910192948783,
-        "runtimeRatio": 1.0132736552966368
+        "binaryRatio": 0.9932191355285347,
+        "strippedRatio": 0.9919353153793118,
+        "runtimeRatio": 0.9973210842879553
       }
     },
     "hotLoopNoHxrtOverheadRatios": {
       "metal": {
-        "binaryRatio": 0.997226902555462,
-        "strippedRatio": 0.9988685725830893,
-        "runtimeRatio": 0.9708364119724268
+        "binaryRatio": 0.9932191355285347,
+        "strippedRatio": 0.9919353153793118,
+        "runtimeRatio": 1.0045478378338204
       }
     },
     "bytesOverheadRatios": {
       "portable": {
-        "binaryRatio": 1.1075465075465076,
-        "strippedRatio": 1.0990909090909091,
-        "runtimeRatio": 0.9284110416876098
+        "binaryRatio": 1.1252532133445674,
+        "strippedRatio": 1.109860461194722,
+        "runtimeRatio": 1.0047292791920286
       },
       "metal": {
-        "binaryRatio": 1.1075465075465076,
-        "strippedRatio": 1.0990909090909091,
-        "runtimeRatio": 0.8646254610691392
+        "binaryRatio": 1.1252532133445674,
+        "strippedRatio": 1.109860461194722,
+        "runtimeRatio": 1.0144286725621243
       }
     },
     "jsonOverheadRatios": {
       "portable": {
-        "binaryRatio": 1.3366202687670985,
-        "strippedRatio": 1.307100306463276,
-        "runtimeRatio": 1.3504476904642448
+        "binaryRatio": 1.3854031958379784,
+        "strippedRatio": 1.3558707066478273,
+        "runtimeRatio": 1.4810596771805122
       },
       "metal": {
-        "binaryRatio": 1.3353275411117458,
-        "strippedRatio": 1.307100306463276,
-        "runtimeRatio": 1.5136871390667082
+        "binaryRatio": 1.3828167967298401,
+        "strippedRatio": 1.3550682924276518,
+        "runtimeRatio": 1.4946388271879165
+      }
+    },
+    "jsonSchemaValidateOverheadRatios": {
+      "portable": {
+        "binaryRatio": 1.3582515443228498,
+        "strippedRatio": 1.3389225103177689,
+        "runtimeRatio": 3.308502050510909
+      },
+      "metal": {
+        "binaryRatio": 1.3416167570787996,
+        "strippedRatio": 1.3240797290544668,
+        "runtimeRatio": 3.1028578765012416
       }
     },
     "int64OverheadRatios": {
       "portable": {
-        "binaryRatio": 1.1895319506726458,
-        "strippedRatio": 1.1843635189147725,
-        "runtimeRatio": 61.32902429396778
+        "binaryRatio": 1.2106810562736416,
+        "strippedRatio": 1.2022604837857822,
+        "runtimeRatio": 220.73198558956625
       },
       "metal": {
-        "binaryRatio": 1.1895319506726458,
-        "strippedRatio": 1.1843635189147725,
-        "runtimeRatio": 61.48863659525604
+        "binaryRatio": 1.2025241569710117,
+        "strippedRatio": 1.195035386077955,
+        "runtimeRatio": 221.08843014934928
       }
     },
     "chatRelativeToMin": {
       "portable": {
-        "binaryRatio": 1.0102240504812492,
-        "strippedRatio": 1.009622712539827,
-        "runtimeRatio": 1.0011961722488039
+        "binaryRatio": 1.0127636616262399,
+        "strippedRatio": 1.013405844640603,
+        "runtimeRatio": 1
       },
       "metal": {
         "binaryRatio": 1,
         "strippedRatio": 1,
-        "runtimeRatio": 1
+        "runtimeRatio": 1.3333333333333333
       }
     },
     "portableVsMetalConvergence": {
       "array": {
         "binaryRatio": 1,
         "strippedRatio": 1,
-        "runtimeRatio": 1.2195122218917345
+        "runtimeRatio": 1
       },
       "hotLoopInproc": {
         "binaryRatio": 1,
         "strippedRatio": 1,
-        "runtimeRatio": 1.1249447613094774
+        "runtimeRatio": 1.0036116760673046
       },
       "bytes": {
         "binaryRatio": 1,
         "strippedRatio": 1,
-        "runtimeRatio": 1.0737724986025714
+        "runtimeRatio": 0.9904385654384176
       },
       "json": {
-        "binaryRatio": 1.0009680978003916,
-        "strippedRatio": 1,
-        "runtimeRatio": 0.892157735644691
+        "binaryRatio": 1.0018703845037569,
+        "strippedRatio": 1.0005921577714272,
+        "runtimeRatio": 0.9909147616398052
+      },
+      "jsonSchemaValidate": {
+        "binaryRatio": 1.0123990604293511,
+        "strippedRatio": 1.011209884826121,
+        "runtimeRatio": 1.0662757310178674
       },
       "int64": {
-        "binaryRatio": 1,
-        "strippedRatio": 1,
-        "runtimeRatio": 0.9974041983994718
+        "binaryRatio": 1.006783147976982,
+        "strippedRatio": 1.0060459278377853,
+        "runtimeRatio": 0.9983877737991886
       }
     }
   }

@@ -31,6 +31,13 @@ Before committing bead status changes, run `bd export -o .beads/issues.jsonl` an
   Dependency direction gotcha: `bd create --deps blocks:OTHER` means the new issue blocks `OTHER`,
   so the new issue must close before `OTHER`. To model "this issue waits for OTHER", use the
   appropriate depends-on edge instead of `blocks:OTHER`.
+- Embedded-Dolt merge gotcha: `.beads/*.jsonl` files are exports for review, not the live database,
+  and the pinned Beads 1.1 client has no legacy `bd merge` Git-driver command. Do not add
+  `merge=beads` attributes or configure a `bd merge` driver. Before a branch integration, complete
+  the normal read-only preflight and verify that the live embedded database contains both issue sets.
+  After the integration, run `bd export -o .beads/issues.jsonl` and review the union before staging it.
+  If the live database does not contain both sides, stop and use the `$beads` recovery workflow; do
+  not silently take either JSONL side.
 
 Milestone plan lives in Beads under epic `haxe.rust-oo3` (see `bd graph haxe.rust-oo3 --compact`).
 
@@ -263,9 +270,14 @@ Agent policy:
   where `set -e` is suppressed. Reuse `scripts/ci/timed-command.sh` and keep
   `npm run test:timed-command-failure-propagation` wired into hooks.
 - Generated-artifact cleanup gotcha: `npm run test:clean-artifacts` validates the cleanup script
-  against a temporary fixture; it does not clean the working tree. Use
-  `bash scripts/ci/clean-artifacts.sh --outputs` for generated test/example outputs, or `--all` when
-  the owned build caches must also be removed, then run the npm contract test separately.
+  against a temporary fixture. It does not clean the working tree.
+  Use `bash scripts/ci/clean-artifacts.sh --outputs` to remove generated test and example outputs.
+  Use `--all` if the owned build caches must also be removed.
+  Run the npm contract test separately.
+  Clean artifacts periodically after completed build-heavy work and before handoff.
+  Before you remove a disposable clone or worktree, verify its exact path.
+  Make sure that the clone or worktree contains no unique work.
+  Keep the active integration checkout until its commits are durable elsewhere.
 - Pre-commit trigger gotcha: under `set -o pipefail`, `printf ... | grep -q` can report failure after a
   real match when `grep -q` exits early and the producer receives `SIGPIPE`. Match the captured staged
   file list with a here-string (`grep -Eq PATTERN <<<"$STAGED_FILES"`) so evidence gates cannot be
@@ -598,6 +610,7 @@ Agent policy:
     source, nested open types, borrowed values, or parameters whose required Rust bounds are missing.
 - Rust naming collisions across inheritance must preserve base-field names: assign names in base→derived order and only disambiguate derived names against already-used base names.
 - Inheritance method dispatch model: Rust does not “inherit” methods, so subclasses must synthesize concrete Rust methods for non-overridden base methods (compile the base body with `this` dispatch bound to the subclass). This avoids invalid calls like `Base::method(&RefCell<Sub>)` and eliminates `todo!()` stubs in base trait impls.
+- Inherited private-access visibility: Rust replays inherited method bodies in child modules. Share the nearest-base-first body selection between visibility analysis and emission; scan selected bodies with the child as caller, exclude overridden bodies, and apply emission eligibility after source ownership is initialized. Non-emitted extern children must not widen base helpers, and warm requests must reset the detached owner/member keys.
 - Base traits include inherited methods: if `BTrait` includes inherited `A.foo`, then `impl BTrait for RefCell<C>` must implement `foo` even if `B` didn’t declare it; emit base-trait impl methods from the base trait surface (declared + inherited), not just `baseType.fields.get()`.
 - Inherited generic-interface gotcha: Haxe records an `implements IFace<T>` edge on the class that declares it; a subclass does not repeat that edge in `ClassType.interfaces`. Because each emitted subclass has its own physical `HxCell<Subclass>` Rust type, collect interfaces across the superclass chain, compose both superclass and interface-parent type arguments in the descendant context, and emit the corresponding trait impl on the child. A trait impl for `HxCell<Base<T>>` cannot satisfy `HxCell<Child>`.
 - Field compound-update gotcha: Haxe resolves the receiver and captures the current field value before evaluating the RHS. The RHS may mutate the same field, so concrete and base-typed polymorphic lowering must bind an owned current value first, end any scoped read borrow, then evaluate the RHS and write. A base-typed value is a Rust trait object and must use the generated typed getter/setter contract. For a concrete String field, clone the captured current value only when the RHS may have effects; a local/literal RHS may retain the borrow-based formatting fast path because evaluating that value cannot mutate the receiver. Preserve assigned/old/new expression results and do not add a runtime field registry or dynamic handle for this compiler-known contract.
@@ -891,6 +904,9 @@ Agent policy:
   can report stale counts in a dirty worktree where new snapshot directories are still untracked.
   For intended-stack validation before staging, use a temporary full index (`GIT_INDEX_FILE=... git add -A`) and run `npm run docs:check:evidence` under that index.
   Once cases are staged, the repo pre-commit hook requires both generated summary artifacts to be staged, free of unstaged edits, and byte-for-byte current.
+- Snapshot-selection gotcha: `test/run-snapshots.sh --case NAME` must fail when no runnable case matches.
+  A successful empty selection is not validation evidence. Keep the stub-tool regression in
+  `test/scripts/ci-harness-workflow.test.js` covering missing arguments, empty suites, and default/variant cases.
 - Disk-space gotcha: full snapshot regeneration and full harness runs can consume many GB in `test/snapshot/**/out*`, `examples/**/out*`, Cargo caches/registries, and `.cache/examples-target`.
   The independent consumer checkout's generated Cargo `target` directories can also retain tens of GB across
   QA runs; they are rebuildable Cargo artifacts, but this repository's cleanup script cannot own a
@@ -1011,3 +1027,13 @@ Agent policy:
   repositories. Reuse its ownership and lifecycle invariants, but inventory and adapt each repo's
   version surfaces, package format, stable-graduation evidence, and application pressure test rather
   than copying haxe.rust-specific paths blindly.
+
+- Snapshot-update gotcha: preserve existing `intended*/stdout.txt` when `--update` skips runtime execution or `cargo run` fails. Let the generated-file sync remove obsolete files while protecting excluded stdout; replace the expectation only after a successful explicit runtime update.
+
+- Consumer QA checkout selection: the compiler-owned smoke wrapper must set the app's documented
+  `HAXE_RUST_ROOT` to its own checkout. A linked worktree run must not silently test the
+  sibling main checkout. Keep `test/scripts/codex-hxrust-selection.test.js` wired before
+  consumer QA and inspect the application's emitted compiler identity before counting evidence.
+- Live shell script edits: do not modify a shell script while a process is executing it.
+  Bash can read later commands from the changed file and fail after successful child work.
+  Wait for the owner to exit, then start a fresh invocation; retain the interrupted run as failed.

@@ -1,6 +1,7 @@
 -cp .
 -lib reflaxe.rust
 -D reflaxe_rust_strict_examples
+-D rust_test_build
 -D reflaxe_rust_profile=portable
 -D chat_profile_portable
 -D chat_tui_headless

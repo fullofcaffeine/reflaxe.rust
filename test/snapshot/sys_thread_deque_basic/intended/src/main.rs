@@ -69,12 +69,27 @@ fn main() {
         crate::sys_thread_deque::Deque::<hxrt::string::HxString>::new();
     crate::sys_thread_deque::Deque::add(&*q, hxrt::string::HxString::from("a"));
     crate::sys_thread_deque::Deque::push(&*q, hxrt::string::HxString::from("b"));
-    let first: hxrt::string::HxString =
-        hxrt::string::HxString::from(crate::sys_thread_deque::Deque::pop(&*q, false));
-    let second: hxrt::string::HxString =
-        hxrt::string::HxString::from(crate::sys_thread_deque::Deque::pop(&*q, false));
-    let third: hxrt::string::HxString =
-        hxrt::string::HxString::from(crate::sys_thread_deque::Deque::pop(&*q, false));
+    let first: hxrt::string::HxString = hxrt::string::HxString::from({
+        let __hx_opt = crate::sys_thread_deque::Deque::pop(&*q, false);
+        match __hx_opt {
+            Some(__v) => __v,
+            None => hxrt::string::HxString::null(),
+        }
+    });
+    let second: hxrt::string::HxString = hxrt::string::HxString::from({
+        let __hx_opt = crate::sys_thread_deque::Deque::pop(&*q, false);
+        match __hx_opt {
+            Some(__v) => __v,
+            None => hxrt::string::HxString::null(),
+        }
+    });
+    let third: hxrt::string::HxString = hxrt::string::HxString::from({
+        let __hx_opt = crate::sys_thread_deque::Deque::pop(&*q, false);
+        match __hx_opt {
+            Some(__v) => __v,
+            None => hxrt::string::HxString::null(),
+        }
+    });
     crate::sys_thread_thread::Thread::create({
         let q = q.clone();
         let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
@@ -83,10 +98,24 @@ fn main() {
         });
         crate::HxDynRef::new(__rc)
     });
-    let fourth: hxrt::string::HxString =
-        hxrt::string::HxString::from(crate::sys_thread_deque::Deque::pop(&*q, true));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        hxrt::array::Array::<hxrt::string::HxString>::from_vec(vec![first, second, third, fourth])
+    let fourth: hxrt::string::HxString = hxrt::string::HxString::from({
+        let __hx_opt = crate::sys_thread_deque::Deque::pop(&*q, true);
+        match __hx_opt {
+            Some(__v) => __v,
+            None => hxrt::string::HxString::null(),
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(
+            hxrt::array::Array::<hxrt::string::HxString>::from_vec(vec![
+                first, second, third, fourth,
+            ])
             .join(hxrt::string::HxString::from(",")),
-    )));
+        );
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

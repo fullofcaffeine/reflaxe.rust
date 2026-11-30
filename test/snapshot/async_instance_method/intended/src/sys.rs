@@ -15,11 +15,11 @@ impl Sys {
     }
 
     pub fn args() -> hxrt::array::Array<String> {
-        return hxrt::sys::args();
+        hxrt::sys::args()
     }
 
     pub fn get_env(s: String) -> Option<String> {
-        return hxrt::sys::get_env(s);
+        hxrt::sys::get_env(s)
     }
 
     pub fn put_env(s: String, v: Option<String>) {
@@ -43,7 +43,7 @@ impl Sys {
                 );
             }
         }
-        return out;
+        out
     }
 
     pub fn sleep(seconds: f64) {
@@ -52,11 +52,11 @@ impl Sys {
 
     pub fn set_time_locale(loc: String) -> bool {
         let _ = loc;
-        return false;
+        false
     }
 
     pub fn get_cwd() -> String {
-        return hxrt::sys::get_cwd();
+        hxrt::sys::get_cwd()
     }
 
     pub fn set_cwd(path: String) {
@@ -64,11 +64,11 @@ impl Sys {
     }
 
     pub fn system_name() -> String {
-        return hxrt::sys::system_name();
+        hxrt::sys::system_name()
     }
 
     pub fn command(cmd: String, args: hxrt::array::Array<String>) -> i32 {
-        return hxrt::sys::command(cmd, args.clone());
+        hxrt::sys::command(cmd, args.clone())
     }
 
     pub fn exit(code: i32) {
@@ -76,7 +76,7 @@ impl Sys {
     }
 
     pub fn time() -> f64 {
-        return hxrt::sys::time();
+        hxrt::sys::time()
     }
 
     pub fn cpu_time() -> f64 {
@@ -86,11 +86,11 @@ impl Sys {
     }
 
     pub fn executable_path() -> String {
-        return crate::sys::Sys::program_path();
+        crate::sys::Sys::program_path()
     }
 
     pub fn program_path() -> String {
-        return hxrt::sys::program_path();
+        hxrt::sys::program_path()
     }
 
     pub fn get_char(echo: bool) -> i32 {
@@ -98,33 +98,33 @@ impl Sys {
         if echo {
             crate::sys::Sys::stdout().write_byte(c);
         }
-        return c;
+        c
     }
 
     pub fn stdin() -> crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> {
-        return {
+        {
             let __tmp = crate::sys_io_stdin::Stdin::new();
             let __up: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
                 __tmp.as_arc_opt().unwrap().clone();
             __up
-        };
+        }
     }
 
     pub fn stdout() -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
-        return {
+        {
             let __tmp = crate::sys_io_stdout::Stdout::new();
             let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
                 __tmp.as_arc_opt().unwrap().clone();
             __up
-        };
+        }
     }
 
     pub fn stderr() -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
-        return {
+        {
             let __tmp = crate::sys_io_stderr::Stderr::new();
             let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
                 __tmp.as_arc_opt().unwrap().clone();
             __up
-        };
+        }
     }
 }

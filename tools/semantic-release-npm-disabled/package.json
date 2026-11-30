@@ -1,0 +1,8 @@
+{
+  "name": "@semantic-release/npm",
+  "version": "0.0.0-disabled",
+  "private": true,
+  "description": "In-repo placeholder for semantic-release's npm plugin. reflaxe.rust publishes a Haxelib package, never an npm package.",
+  "license": "GPL-3.0",
+  "main": "index.js"
+}

@@ -236,10 +236,15 @@ fi
 
 haxe_compile_extra_args=()
 case "$mode" in
-  run|test)
-    # In run/test watcher modes we execute Cargo ourselves after codegen.
+  run)
+    # In run mode we execute Cargo ourselves after codegen.
     # Force Haxe compile to skip the backend's automatic cargo invocation.
     haxe_compile_extra_args+=("-D" "rust_no_build")
+    ;;
+  test)
+    # Test mode also enables source-root discovery for otherwise unreferenced
+    # @:rustTest methods. Ordinary run/build generation must keep them dead.
+    haxe_compile_extra_args+=("-D" "rust_no_build" "-D" "rust_test_build")
     ;;
   build)
     # Keep build mode deterministic: avoid accidental `cargo run/test` if the hxml

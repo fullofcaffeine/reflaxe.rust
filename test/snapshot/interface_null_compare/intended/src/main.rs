@@ -62,17 +62,17 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn is_missing(value: crate::HxRc<dyn crate::i_thing::IThing + Send + Sync>) -> bool {
-    return {
+    {
         let _ = value;
         false
-    };
+    }
 }
 
 fn is_present(value: crate::HxRc<dyn crate::i_thing::IThing + Send + Sync>) -> bool {
-    return {
+    {
         let _ = value;
         true
-    };
+    }
 }
 
 fn main() {

@@ -13,6 +13,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
+echo "[semantic-confidence] operation coverage contract"
+node test/scripts/semantic-confidence-operation-coverage.test.js
+
 echo "[semantic-confidence] generate run A"
 node scripts/ci/generate-semantic-confidence-summary.js --write --out-dir "$tmp_a" >/dev/null
 

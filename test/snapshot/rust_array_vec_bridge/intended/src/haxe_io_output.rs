@@ -37,7 +37,7 @@ impl Output {
             p = p + 1;
             k = k - 1;
         }
-        return len;
+        len
     }
 
     pub fn flush(_self_: &crate::HxRefCell<Output>) {}
@@ -51,7 +51,7 @@ impl Output {
             __hx_this.borrow_mut().big_endian = __tmp;
             __tmp
         };
-        return b;
+        b
     }
 
     pub fn write(self_: &crate::HxRefCell<Output>, s: crate::HxRef<hxrt::bytes::Bytes>) {
@@ -216,7 +216,7 @@ impl Output {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, (x as u32 >> 24 as u32) as i32);
+            crate::haxe_io_output::Output::write_byte(&*__hx_this, (x as u32 >> 24) as i32);
             crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 16 & 255);
             crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 8 & 255);
             crate::haxe_io_output::Output::write_byte(&*__hx_this, x & 255);
@@ -224,7 +224,7 @@ impl Output {
             crate::haxe_io_output::Output::write_byte(&*__hx_this, x & 255);
             crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 8 & 255);
             crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 16 & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, (x as u32 >> 24 as u32) as i32);
+            crate::haxe_io_output::Output::write_byte(&*__hx_this, (x as u32 >> 24) as i32);
         }
     }
 

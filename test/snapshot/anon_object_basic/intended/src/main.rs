@@ -62,7 +62,14 @@ fn main() {
     let mut o2_x: i32 = 1;
     let mut o2_s: hxrt::string::HxString = hxrt::string::HxString::from("hi");
     println!("{}", hxrt::dynamic::from(o2_x));
-    println!("{}", hxrt::dynamic::from(o2_s.clone()));
+    println!("{}", {
+        let __hx_box_string = o2_s.clone();
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     o2_x = 2;
     println!("{}", hxrt::dynamic::from(o2_x));
     {
@@ -81,5 +88,12 @@ fn main() {
     o2_x = o2_x - 1;
     println!("{}", hxrt::dynamic::from(o2_x));
     o2_s = hxrt::string::HxString::from(format!("{}{}", &o2_s, "!"));
-    println!("{}", hxrt::dynamic::from(o2_s));
+    println!("{}", {
+        let __hx_box_string = o2_s;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

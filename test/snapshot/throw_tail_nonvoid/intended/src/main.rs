@@ -68,18 +68,25 @@ fn decode(v: i32) -> i32 {
 }
 
 fn label(v: i32) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(if v == 1 {
+    hxrt::string::HxString::from(if v == 1 {
         hxrt::string::HxString::from("one")
     } else {
         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
             "bad label",
         )));
-    });
+    })
 }
 
 fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(decode(0)));
-    crate::sys::Sys::println(hxrt::dynamic::from(label(1)));
+    crate::sys::Sys::println({
+        let __hx_box_string = label(1);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     match hxrt::exception::catch_unwind(|| {
         crate::sys::Sys::println(hxrt::dynamic::from(decode(1)));
     }) {
@@ -94,7 +101,14 @@ fn main() {
         },
     };
     match hxrt::exception::catch_unwind(|| {
-        crate::sys::Sys::println(hxrt::dynamic::from(label(2)));
+        crate::sys::Sys::println({
+            let __hx_box_string = label(2);
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
     }) {
         Ok(__hx_ok) => __hx_ok,
         Err(__hx_ex) => match __hx_ex.downcast::<hxrt::string::HxString>() {

@@ -140,7 +140,7 @@ impl EntryPoint {
         {
             return -1 as f64;
         }
-        return time;
+        time
     }
 
     pub fn run() {

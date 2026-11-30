@@ -323,6 +323,9 @@ if [[ "$action" == "dev" ]]; then
 fi
 
 declare -a haxe_args=("$selected_hxml_arg" "-D" "rust_no_build")
+if [[ "$action" == "test" ]]; then
+  haxe_args+=("-D" "rust_test_build")
+fi
 if [[ "$release" -eq 1 ]]; then
   haxe_args+=("-D" "rust_release")
 fi

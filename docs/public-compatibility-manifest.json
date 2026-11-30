@@ -171,6 +171,76 @@
       "level": "source-contract"
     },
     {
+      "id": "file:test/semantic_diff/int64_parity",
+      "kind": "file",
+      "path": "test/semantic_diff/int64_parity",
+      "level": "semantic-runtime",
+      "operationEvidence": {
+        "adapter": "semantic-diff",
+        "case": "int64_parity",
+        "operationIds": [
+          "haxe.Int64#field:high",
+          "haxe.Int64#field:low",
+          "haxe.Int64#function:add",
+          "haxe.Int64#function:and",
+          "haxe.Int64#function:compare",
+          "haxe.Int64#function:copy",
+          "haxe.Int64#function:div",
+          "haxe.Int64#function:divMod",
+          "haxe.Int64#function:fromFloat",
+          "haxe.Int64#function:isInt64",
+          "haxe.Int64#function:isNeg",
+          "haxe.Int64#function:isZero",
+          "haxe.Int64#function:make",
+          "haxe.Int64#function:mod",
+          "haxe.Int64#function:mul",
+          "haxe.Int64#function:neg",
+          "haxe.Int64#function:ofInt",
+          "haxe.Int64#function:parseString",
+          "haxe.Int64#function:shl",
+          "haxe.Int64#function:shr",
+          "haxe.Int64#function:sub",
+          "haxe.Int64#function:toInt",
+          "haxe.Int64#function:toStr",
+          "haxe.Int64#function:ucompare",
+          "haxe.Int64#function:ushr",
+          "haxe.Int64#function:xor"
+        ]
+      }
+    },
+    {
+      "id": "file:test/semantic_diff/json_stringify_replacer",
+      "kind": "file",
+      "path": "test/semantic_diff/json_stringify_replacer",
+      "level": "semantic-runtime",
+      "operationEvidence": {
+        "adapter": "semantic-diff",
+        "case": "json_stringify_replacer",
+        "operationIds": [
+          "haxe.Json#function:stringify"
+        ]
+      }
+    },
+    {
+      "id": "file:test/semantic_diff/sys_getenv_null",
+      "kind": "file",
+      "path": "test/semantic_diff/sys_getenv_null",
+      "level": "semantic-runtime",
+      "operationEvidence": {
+        "adapter": "semantic-diff",
+        "case": "sys_getenv_null",
+        "operationIds": [
+          "Sys#function:getEnv"
+        ]
+      }
+    },
+    {
+      "id": "test:generated-artifact-contract",
+      "kind": "npm-script",
+      "script": "test:generated-artifact-contract",
+      "level": "generated-output"
+    },
+    {
       "id": "test:hxref-lifecycle",
       "kind": "npm-script",
       "script": "test:hxref-lifecycle",
@@ -192,13 +262,63 @@
       "id": "test:portable-sys-failures",
       "kind": "npm-script",
       "script": "test:portable-sys-failures",
-      "level": "target-runtime"
+      "level": "target-runtime",
+      "operationEvidence": {
+        "adapter": "portable-sys-failure",
+        "operationIds": [
+          "Sys#function:command",
+          "Sys#function:getEnv",
+          "Sys#function:print",
+          "Sys#function:setCwd",
+          "sys.io.Stderr#function:writeBytes",
+          "sys.io.Stdin#function:readByte",
+          "sys.io.Stdout#function:writeBytes"
+        ]
+      }
     },
     {
       "id": "test:public-compatibility",
       "kind": "npm-script",
       "script": "test:public-compatibility",
-      "level": "structural"
+      "level": "structural",
+      "operationEvidence": {
+        "adapter": "public-compatibility-shape",
+        "operationIds": [
+          "haxe.CallStack#field:length",
+          "haxe.CallStack#function:callStack",
+          "haxe.CallStack#function:copy",
+          "haxe.CallStack#function:exceptionStack",
+          "haxe.CallStack#function:get",
+          "haxe.CallStack#function:subtract",
+          "haxe.CallStack#function:toString",
+          "haxe.CallStack.StackItem#enum-constructor:CFunction",
+          "haxe.CallStack.StackItem#enum-constructor:FilePos",
+          "haxe.CallStack.StackItem#enum-constructor:LocalFunction",
+          "haxe.CallStack.StackItem#enum-constructor:Method",
+          "haxe.CallStack.StackItem#enum-constructor:Module",
+          "haxe.Exception#field:stack",
+          "sys.db.Connection#function:addValue",
+          "sys.db.Connection#function:close",
+          "sys.db.Connection#function:commit",
+          "sys.db.Connection#function:dbName",
+          "sys.db.Connection#function:escape",
+          "sys.db.Connection#function:lastInsertId",
+          "sys.db.Connection#function:quote",
+          "sys.db.Connection#function:request",
+          "sys.db.Connection#function:rollback",
+          "sys.db.Connection#function:startTransaction",
+          "sys.db.Mysql#function:connect",
+          "sys.db.ResultSet#field:length",
+          "sys.db.ResultSet#field:nfields",
+          "sys.db.ResultSet#function:getFieldsNames",
+          "sys.db.ResultSet#function:getFloatResult",
+          "sys.db.ResultSet#function:getIntResult",
+          "sys.db.ResultSet#function:getResult",
+          "sys.db.ResultSet#function:hasNext",
+          "sys.db.ResultSet#function:next",
+          "sys.db.ResultSet#function:results"
+        ]
+      }
     },
     {
       "id": "test:reflection-contract",
@@ -207,10 +327,33 @@
       "level": "semantic-runtime"
     },
     {
+      "id": "test:rust-cargo-metadata-grammar",
+      "kind": "npm-script",
+      "script": "test:rust-cargo-metadata-grammar",
+      "level": "compile"
+    },
+    {
       "id": "test:thread-event-loop-lifecycle",
       "kind": "npm-script",
       "script": "test:thread-event-loop-lifecycle",
-      "level": "target-runtime"
+      "level": "target-runtime",
+      "operationEvidence": {
+        "adapter": "thread-event-loop-lifecycle",
+        "operationIds": [
+          "sys.thread.EventLoop#function:cancel",
+          "sys.thread.EventLoop#function:loop",
+          "sys.thread.EventLoop#function:progress",
+          "sys.thread.EventLoop#function:promise",
+          "sys.thread.EventLoop#function:repeat",
+          "sys.thread.EventLoop#function:run",
+          "sys.thread.EventLoop#function:runPromised",
+          "sys.thread.Thread#function:create",
+          "sys.thread.Thread#function:createWithEventLoop",
+          "sys.thread.Thread#function:current",
+          "sys.thread.Thread#function:readMessageString",
+          "sys.thread.Thread#function:sendMessage"
+        ]
+      }
     }
   ],
   "contracts": [
@@ -232,7 +375,91 @@
       "evidenceIds": [
         "file:docs/feature-support-matrix.md",
         "test:public-compatibility"
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
+      }
+    },
+    {
+      "id": "portable-exceptions",
+      "class": "qualified-stable-candidate",
+      "status": "active",
+      "qualification": "Exception declarations plus the targeted typed and Dynamic throw/catch paths named by the semantic-confidence report; this does not imply complete native payload, stack, or every subtype edge.",
+      "protectedContract": [
+        "haxe.Exception public names and signatures",
+        "documented targeted throw and catch behavior"
+      ],
+      "exclusions": [
+        "native stack capture and non-empty stack contents",
+        "blanket payload and generic subtype catch parity"
+      ],
+      "admission": "candidate",
+      "evidenceIds": [
+        "file:docs/feature-support-matrix.md",
+        "test:public-compatibility"
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
+      },
+      "operationContractExceptions": [
+        {
+          "operationId": "haxe.Exception#field:stack",
+          "targetContract": "portable-call-stack-shape",
+          "reason": "Stack declaration shape is reviewed separately from exception payload and catch semantics."
+        }
       ]
+    },
+    {
+      "id": "portable-io-core",
+      "class": "qualified-stable-candidate",
+      "status": "active",
+      "qualification": "The haxe.io API shape plus operation-specific Bytes/runtime evidence named by the semantic-confidence report; remaining stream failures and lifecycle behavior stay explicitly unproved.",
+      "protectedContract": [
+        "haxe.io public names and signatures",
+        "operation-specific behavior with matching executable evidence"
+      ],
+      "exclusions": [
+        "blanket Input and Output failure semantics",
+        "blanket close, flush, buffering, and host-resource lifecycle parity"
+      ],
+      "admission": "candidate",
+      "evidenceIds": [
+        "file:docs/feature-support-matrix.md",
+        "test:public-compatibility"
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
+      }
+    },
+    {
+      "id": "portable-reference-collections",
+      "class": "qualified-stable-candidate",
+      "status": "active",
+      "qualification": "Collection and iterator declarations plus the aliasing, identity, and iterator boundaries named by targeted semantic fixtures; unproved members remain candidates rather than blanket reference-semantics claims.",
+      "protectedContract": [
+        "haxe.ds and haxe.iterators public names and signatures",
+        "operation-specific identity and aliasing behavior with matching executable evidence"
+      ],
+      "exclusions": [
+        "blanket mutation and aliasing parity for every collection member",
+        "blanket ordering, hashing, and concurrent mutation behavior"
+      ],
+      "admission": "candidate",
+      "evidenceIds": [
+        "file:docs/feature-support-matrix.md",
+        "test:public-compatibility"
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
+      }
     },
     {
       "id": "portable-reflection-core",
@@ -256,7 +483,12 @@
         "file:docs/feature-support-matrix.md",
         "test:public-compatibility",
         "test:reflection-contract"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "haxe_semantic_oracle"
+        ]
+      }
     },
     {
       "id": "portable-call-stack-shape",
@@ -278,7 +510,12 @@
       "evidenceIds": [
         "file:std/rust/_std/haxe/CallStack.hx",
         "test:public-compatibility"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "compile_shape"
+        ]
+      }
     },
     {
       "id": "portable-mainloop",
@@ -296,7 +533,12 @@
       "evidenceIds": [
         "file:docs/concurrency-posture.md",
         "test:public-compatibility"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "lifecycle_subprocess"
+        ]
+      }
     },
     {
       "id": "portable-sys-core",
@@ -323,6 +565,23 @@
         "test:portable-sys-failures",
         "test:public-compatibility",
         "test:thread-event-loop-lifecycle"
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
+      },
+      "operationContractExceptions": [
+        {
+          "operationId": "Sys#function:cpuTime",
+          "targetContract": "public-experimental",
+          "reason": "Process CPU time has no admitted implementation or compatibility promise."
+        },
+        {
+          "operationId": "Sys#function:putEnv",
+          "targetContract": "public-experimental",
+          "reason": "Concurrent process-environment mutation remains experimental because platform safety guarantees differ."
+        }
       ]
     },
     {
@@ -341,7 +600,12 @@
         "file:docs/feature-support-matrix.md",
         "file:docs/systems-environment-posture.md",
         "test:public-compatibility"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
+      }
     },
     {
       "id": "portable-net-tcp",
@@ -360,7 +624,12 @@
       "evidenceIds": [
         "file:docs/systems-environment-posture.md",
         "test:public-compatibility"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
+      }
     },
     {
       "id": "portable-net-udp",
@@ -377,7 +646,12 @@
       "evidenceIds": [
         "file:docs/systems-environment-posture.md",
         "test:public-compatibility"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
+      }
     },
     {
       "id": "portable-tls",
@@ -394,7 +668,12 @@
       "evidenceIds": [
         "file:docs/systems-environment-posture.md",
         "test:public-compatibility"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
+      }
     },
     {
       "id": "portable-db-types",
@@ -411,7 +690,12 @@
       "evidenceIds": [
         "file:docs/systems-environment-posture.md",
         "test:public-compatibility"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "compile_shape"
+        ]
+      }
     },
     {
       "id": "portable-sqlite",
@@ -428,7 +712,12 @@
       "evidenceIds": [
         "file:docs/systems-environment-posture.md",
         "test:public-compatibility"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "target_runtime_behavior"
+        ]
+      }
     },
     {
       "id": "portable-mysql-compile",
@@ -445,7 +734,12 @@
       "evidenceIds": [
         "file:docs/systems-environment-posture.md",
         "test:public-compatibility"
-      ]
+      ],
+      "operationEvidenceRequirement": {
+        "requiredProofClasses": [
+          "compile_shape"
+        ]
+      }
     },
     {
       "id": "rust-values-core",
@@ -1462,6 +1756,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1472,6 +1769,9 @@
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -1488,6 +1788,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": [
             "haxe.CallStack.StackItem"
           ]
@@ -1502,6 +1805,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1512,6 +1818,9 @@
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -1526,6 +1835,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1536,6 +1848,9 @@
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -1567,6 +1882,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -1579,16 +1897,22 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
           "id": "enum-constructor:FilePos",
           "kind": "enum-constructor",
           "name": "FilePos",
-          "signature": "FilePos (s : Null < StackItem >, file : String, line : Int, ? column : Int)",
+          "signature": "FilePos (s : Null < StackItem >, file : String, line : Int, ?column : Int)",
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -1603,16 +1927,22 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
           "id": "enum-constructor:LocalFunction",
           "kind": "enum-constructor",
           "name": "LocalFunction",
-          "signature": "LocalFunction (? v : Int)",
+          "signature": "LocalFunction (?v : Int)",
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -1675,7 +2005,7 @@
       "source": "std/rust/_std/haxe/Constraints.hx",
       "kind": "interface",
       "signature": "interface IMap < K, V >",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -1687,7 +2017,7 @@
           "kind": "function",
           "name": "get",
           "signature": "function get (k : K) : Null < V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1698,7 +2028,7 @@
           "kind": "function",
           "name": "set",
           "signature": "function set (k : K, v : V) : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1709,7 +2039,7 @@
           "kind": "function",
           "name": "exists",
           "signature": "function exists (k : K) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1720,7 +2050,7 @@
           "kind": "function",
           "name": "remove",
           "signature": "function remove (k : K) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1731,7 +2061,7 @@
           "kind": "function",
           "name": "keys",
           "signature": "function keys () : Iterator < K >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1742,7 +2072,7 @@
           "kind": "function",
           "name": "iterator",
           "signature": "function iterator () : Iterator < V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1753,7 +2083,7 @@
           "kind": "function",
           "name": "keyValueIterator",
           "signature": "function keyValueIterator () : KeyValueIterator < K, V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1764,7 +2094,7 @@
           "kind": "function",
           "name": "copy",
           "signature": "function copy () : IMap < K, V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1775,7 +2105,7 @@
           "kind": "function",
           "name": "toString",
           "signature": "function toString () : String",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1786,7 +2116,7 @@
           "kind": "function",
           "name": "clear",
           "signature": "function clear () : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1816,7 +2146,7 @@
       "source": "std/rust/_std/haxe/ds/EnumValueMap.hx",
       "kind": "class",
       "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) class EnumValueMap < K : EnumValue, V > implements IMap < K, V >",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -1836,7 +2166,7 @@
           "kind": "field",
           "name": "keysMap",
           "signature": "public var keysMap : rust.HashMap < String, K >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1849,7 +2179,7 @@
           "kind": "field",
           "name": "valuesMap",
           "signature": "public var valuesMap : rust.HashMap < String, V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1862,7 +2192,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public function new () : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1873,7 +2203,7 @@
           "kind": "function",
           "name": "set",
           "signature": "public function set (key : K, value : V) : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1884,7 +2214,7 @@
           "kind": "function",
           "name": "get",
           "signature": "@:rustReturn (\"Option<V>\") public function get (key : K) : Null < V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1895,7 +2225,7 @@
           "kind": "function",
           "name": "exists",
           "signature": "public function exists (key : K) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1906,7 +2236,7 @@
           "kind": "function",
           "name": "remove",
           "signature": "public function remove (key : K) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1917,7 +2247,7 @@
           "kind": "function",
           "name": "keys",
           "signature": "public function keys () : Iterator < K >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1928,7 +2258,7 @@
           "kind": "function",
           "name": "iterator",
           "signature": "public function iterator () : Iterator < V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1939,7 +2269,7 @@
           "kind": "function",
           "name": "keyValueIterator",
           "signature": "public function keyValueIterator () : KeyValueIterator < K, V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1950,7 +2280,7 @@
           "kind": "function",
           "name": "copy",
           "signature": "public function copy () : EnumValueMap < K, V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1961,7 +2291,7 @@
           "kind": "function",
           "name": "toString",
           "signature": "public function toString () : String",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1972,7 +2302,7 @@
           "kind": "function",
           "name": "clear",
           "signature": "public function clear () : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -1985,7 +2315,7 @@
       "source": "std/rust/_std/haxe/ds/IntMap.hx",
       "kind": "class",
       "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static + std::fmt::Debug\") class IntMap < T > implements IMap < Int, T >",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -2005,7 +2335,7 @@
           "kind": "field",
           "name": "h",
           "signature": "public var h : rust.HashMap < Int, T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2018,7 +2348,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public function new () : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2029,7 +2359,7 @@
           "kind": "function",
           "name": "set",
           "signature": "public function set (key : Int, value : T) : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2040,7 +2370,7 @@
           "kind": "function",
           "name": "get",
           "signature": "@:rustReturn (\"Option<T>\") public function get (key : Int) : Null < T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2051,7 +2381,7 @@
           "kind": "function",
           "name": "exists",
           "signature": "public function exists (key : Int) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2062,7 +2392,7 @@
           "kind": "function",
           "name": "remove",
           "signature": "public function remove (key : Int) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2073,7 +2403,7 @@
           "kind": "function",
           "name": "keys",
           "signature": "public function keys () : Iterator < Int >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2084,7 +2414,7 @@
           "kind": "function",
           "name": "iterator",
           "signature": "public function iterator () : Iterator < T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2095,7 +2425,7 @@
           "kind": "function",
           "name": "keyValueIterator",
           "signature": "public function keyValueIterator () : KeyValueIterator < Int, T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2106,7 +2436,7 @@
           "kind": "function",
           "name": "copy",
           "signature": "public function copy () : IntMap < T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2117,7 +2447,7 @@
           "kind": "function",
           "name": "toString",
           "signature": "public function toString () : String",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2128,7 +2458,7 @@
           "kind": "function",
           "name": "clear",
           "signature": "public function clear () : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2141,7 +2471,7 @@
       "source": "std/rust/_std/haxe/ds/List.hx",
       "kind": "class",
       "signature": "class List < T >",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -2153,7 +2483,7 @@
           "kind": "field",
           "name": "length",
           "signature": "public var length (default, null) : Int",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2164,7 +2494,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public function new ()",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2175,7 +2505,7 @@
           "kind": "function",
           "name": "add",
           "signature": "public function add (x : T) : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2186,7 +2516,7 @@
           "kind": "function",
           "name": "iterator",
           "signature": "public function iterator () : Iterator < T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2199,7 +2529,7 @@
       "source": "std/rust/_std/haxe/ds/ObjectMap.hx",
       "kind": "class",
       "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) class ObjectMap < K : {}, V > implements IMap < K, V >",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -2219,7 +2549,7 @@
           "kind": "field",
           "name": "keysMap",
           "signature": "public var keysMap : rust.HashMap < String, K >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2232,7 +2562,7 @@
           "kind": "field",
           "name": "valuesMap",
           "signature": "public var valuesMap : rust.HashMap < String, V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2245,7 +2575,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public function new () : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2256,7 +2586,7 @@
           "kind": "function",
           "name": "set",
           "signature": "public function set (key : K, value : V) : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2267,7 +2597,7 @@
           "kind": "function",
           "name": "get",
           "signature": "@:rustReturn (\"Option<V>\") public function get (key : K) : Null < V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2278,7 +2608,7 @@
           "kind": "function",
           "name": "exists",
           "signature": "public function exists (key : K) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2289,7 +2619,7 @@
           "kind": "function",
           "name": "remove",
           "signature": "public function remove (key : K) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2300,7 +2630,7 @@
           "kind": "function",
           "name": "keys",
           "signature": "public function keys () : Iterator < K >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2311,7 +2641,7 @@
           "kind": "function",
           "name": "iterator",
           "signature": "public function iterator () : Iterator < V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2322,7 +2652,7 @@
           "kind": "function",
           "name": "keyValueIterator",
           "signature": "public function keyValueIterator () : KeyValueIterator < K, V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2333,7 +2663,7 @@
           "kind": "function",
           "name": "copy",
           "signature": "public function copy () : ObjectMap < K, V >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2344,7 +2674,7 @@
           "kind": "function",
           "name": "toString",
           "signature": "public function toString () : String",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2355,7 +2685,7 @@
           "kind": "function",
           "name": "clear",
           "signature": "public function clear () : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2368,7 +2698,7 @@
       "source": "std/rust/_std/haxe/ds/StringMap.hx",
       "kind": "class",
       "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static + std::fmt::Debug\") class StringMap < T > implements IMap < String, T >",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -2388,7 +2718,7 @@
           "kind": "field",
           "name": "h",
           "signature": "public var h : rust.HashMap < String, T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2401,7 +2731,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public function new () : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2412,7 +2742,7 @@
           "kind": "function",
           "name": "set",
           "signature": "public function set (key : String, value : T) : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2423,7 +2753,7 @@
           "kind": "function",
           "name": "get",
           "signature": "@:rustReturn (\"Option<T>\") public function get (key : String) : Null < T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2434,7 +2764,7 @@
           "kind": "function",
           "name": "exists",
           "signature": "public function exists (key : String) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2445,7 +2775,7 @@
           "kind": "function",
           "name": "remove",
           "signature": "public function remove (key : String) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2456,7 +2786,7 @@
           "kind": "function",
           "name": "keys",
           "signature": "public function keys () : Iterator < String >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2467,7 +2797,7 @@
           "kind": "function",
           "name": "iterator",
           "signature": "public function iterator () : Iterator < T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2478,7 +2808,7 @@
           "kind": "function",
           "name": "keyValueIterator",
           "signature": "public function keyValueIterator () : KeyValueIterator < String, T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2489,7 +2819,7 @@
           "kind": "function",
           "name": "copy",
           "signature": "public function copy () : StringMap < T >",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2500,7 +2830,7 @@
           "kind": "function",
           "name": "toString",
           "signature": "public function toString () : String",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2511,7 +2841,7 @@
           "kind": "function",
           "name": "clear",
           "signature": "public function clear () : Void",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2593,7 +2923,7 @@
       "source": "std/rust/_std/haxe/Exception.hx",
       "kind": "class",
       "signature": "@:coreApi class Exception",
-      "contract": "portable-core",
+      "contract": "portable-exceptions",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -2610,7 +2940,7 @@
           "kind": "field",
           "name": "message",
           "signature": "public var message (get, never) : String",
-          "contract": "portable-core",
+          "contract": "portable-exceptions",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2626,6 +2956,9 @@
             "file:std/rust/_std/haxe/CallStack.hx",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": [
             "haxe.CallStack"
           ]
@@ -2635,7 +2968,7 @@
           "kind": "field",
           "name": "previous",
           "signature": "public var previous (get, never) : Null < Exception >",
-          "contract": "portable-core",
+          "contract": "portable-exceptions",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2646,7 +2979,7 @@
           "kind": "field",
           "name": "native",
           "signature": "public var native (get, never) : Any",
-          "contract": "portable-core",
+          "contract": "portable-exceptions",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -2827,7 +3160,7 @@
           "id": "function:request",
           "kind": "function",
           "name": "request",
-          "signature": "public function request (? _post : Bool) : Void",
+          "signature": "public function request (?_post : Bool) : Void",
           "contract": "portable-http",
           "evidenceIds": [
             "test:public-compatibility"
@@ -2974,7 +3307,11 @@
           "signature": "public inline function copy () : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -2985,7 +3322,11 @@
           "signature": "public static inline function make (high : Int32, low : Int32) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": [
             "haxe.Int32"
@@ -2998,7 +3339,11 @@
           "signature": "@:from public static inline function ofInt (x : Int) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3009,7 +3354,11 @@
           "signature": "public static inline function toInt (x : Int64) : Int",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3031,7 +3380,11 @@
           "signature": "inline public static function isInt64 (val : Dynamic) : Bool",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3068,7 +3421,11 @@
           "signature": "public static inline function isNeg (x : Int64) : Bool",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3079,7 +3436,11 @@
           "signature": "public static inline function isZero (x : Int64) : Bool",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3090,7 +3451,11 @@
           "signature": "public static inline function compare (a : Int64, b : Int64) : Int",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3101,7 +3466,11 @@
           "signature": "public static inline function ucompare (a : Int64, b : Int64) : Int",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3112,7 +3481,11 @@
           "signature": "public static inline function toStr (x : Int64) : String",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3134,7 +3507,11 @@
           "signature": "public static inline function parseString (sParam : String) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3145,7 +3522,11 @@
           "signature": "public static inline function fromFloat (f : Float) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3156,7 +3537,11 @@
           "signature": "public static function divMod (dividend : Int64, divisor : Int64) : {quotient : Int64, modulus : Int64}",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3167,7 +3552,11 @@
           "signature": "@:op (- A) public static inline function neg (x : Int64) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3178,7 +3567,11 @@
           "signature": "@:op (A + B) public static inline function add (a : Int64, b : Int64) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3189,7 +3582,11 @@
           "signature": "@:op (A - B) public static inline function sub (a : Int64, b : Int64) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3200,7 +3597,11 @@
           "signature": "@:op (A * B) public static inline function mul (a : Int64, b : Int64) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3211,7 +3612,11 @@
           "signature": "@:op (A / B) public static inline function div (a : Int64, b : Int64) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3222,7 +3627,11 @@
           "signature": "@:op (A % B) public static inline function mod (a : Int64, b : Int64) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3255,7 +3664,11 @@
           "signature": "@:op (A & B) public static inline function and (a : Int64, b : Int64) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3277,7 +3690,11 @@
           "signature": "@:op (A ^ B) public static inline function xor (a : Int64, b : Int64) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3288,7 +3705,11 @@
           "signature": "@:op (A << B) public static inline function shl (a : Int64, b : Int) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3299,7 +3720,11 @@
           "signature": "@:op (A >> B) public static inline function shr (a : Int64, b : Int) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3310,7 +3735,11 @@
           "signature": "@:op (A >>> B) public static inline function ushr (a : Int64, b : Int) : Int64",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3321,7 +3750,11 @@
           "signature": "public var high (get, never) : Int32",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": [
             "haxe.Int32"
@@ -3334,7 +3767,11 @@
           "signature": "public var low (get, never) : Int32",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": [
             "haxe.Int32"
@@ -3392,7 +3829,7 @@
       "source": "std/rust/_std/haxe/io/Bytes.hx",
       "kind": "class",
       "signature": "extern class Bytes",
-      "contract": "portable-core",
+      "contract": "portable-io-core",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -3411,7 +3848,7 @@
           "kind": "field",
           "name": "length",
           "signature": "public var length (default, null) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3422,7 +3859,7 @@
           "kind": "function",
           "name": "alloc",
           "signature": "public static function alloc (length : Int) : Bytes",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3432,8 +3869,8 @@
           "id": "function:ofString",
           "kind": "function",
           "name": "ofString",
-          "signature": "public static function ofString (s : String, ? encoding : Encoding) : Bytes",
-          "contract": "portable-core",
+          "signature": "public static function ofString (s : String, ?encoding : Encoding) : Bytes",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3446,7 +3883,7 @@
           "kind": "function",
           "name": "get",
           "signature": "public function get (pos : Int) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3457,7 +3894,7 @@
           "kind": "function",
           "name": "set",
           "signature": "public function set (pos : Int, v : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3468,7 +3905,7 @@
           "kind": "function",
           "name": "blit",
           "signature": "public function blit (pos : Int, src : Bytes, srcpos : Int, len : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3479,7 +3916,7 @@
           "kind": "function",
           "name": "sub",
           "signature": "public function sub (pos : Int, len : Int) : Bytes",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3489,8 +3926,8 @@
           "id": "function:getString",
           "kind": "function",
           "name": "getString",
-          "signature": "public function getString (pos : Int, len : Int, ? encoding : Encoding) : String",
-          "contract": "portable-core",
+          "signature": "public function getString (pos : Int, len : Int, ?encoding : Encoding) : String",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3503,7 +3940,7 @@
           "kind": "function",
           "name": "toString",
           "signature": "public function toString () : String",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3514,7 +3951,7 @@
           "kind": "function",
           "name": "fill",
           "signature": "public function fill (pos : Int, len : Int, value : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3525,7 +3962,7 @@
           "kind": "function",
           "name": "compare",
           "signature": "public function compare (other : Bytes) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3536,7 +3973,7 @@
           "kind": "function",
           "name": "getDouble",
           "signature": "public function getDouble (pos : Int) : Float",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3547,7 +3984,7 @@
           "kind": "function",
           "name": "getFloat",
           "signature": "public function getFloat (pos : Int) : Float",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3558,7 +3995,7 @@
           "kind": "function",
           "name": "setDouble",
           "signature": "public function setDouble (pos : Int, v : Float) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3569,7 +4006,7 @@
           "kind": "function",
           "name": "setFloat",
           "signature": "public function setFloat (pos : Int, v : Float) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3580,7 +4017,7 @@
           "kind": "function",
           "name": "getUInt16",
           "signature": "public function getUInt16 (pos : Int) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3591,7 +4028,7 @@
           "kind": "function",
           "name": "setUInt16",
           "signature": "public function setUInt16 (pos : Int, v : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3602,7 +4039,7 @@
           "kind": "function",
           "name": "getInt32",
           "signature": "public function getInt32 (pos : Int) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3613,7 +4050,7 @@
           "kind": "function",
           "name": "getInt64",
           "signature": "public function getInt64 (pos : Int) : haxe.Int64",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3626,7 +4063,7 @@
           "kind": "function",
           "name": "setInt32",
           "signature": "public function setInt32 (pos : Int, v : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3637,7 +4074,7 @@
           "kind": "function",
           "name": "setInt64",
           "signature": "public function setInt64 (pos : Int, v : haxe.Int64) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3650,7 +4087,7 @@
           "kind": "function",
           "name": "toHex",
           "signature": "public function toHex () : String",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3661,7 +4098,7 @@
           "kind": "function",
           "name": "ofHex",
           "signature": "public static function ofHex (s : String) : Bytes",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3674,7 +4111,7 @@
       "source": "std/rust/_std/haxe/io/BytesBuffer.hx",
       "kind": "class",
       "signature": "class BytesBuffer",
-      "contract": "portable-core",
+      "contract": "portable-io-core",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -3695,7 +4132,7 @@
           "kind": "field",
           "name": "length",
           "signature": "public var length (get, never) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3706,7 +4143,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public function new ()",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3717,7 +4154,7 @@
           "kind": "function",
           "name": "addByte",
           "signature": "public function addByte (byte : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3728,7 +4165,7 @@
           "kind": "function",
           "name": "add",
           "signature": "public function add (src : Bytes) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3740,8 +4177,8 @@
           "id": "function:addString",
           "kind": "function",
           "name": "addString",
-          "signature": "public function addString (v : String, ? encoding : Encoding) : Void",
-          "contract": "portable-core",
+          "signature": "public function addString (v : String, ?encoding : Encoding) : Void",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3754,7 +4191,7 @@
           "kind": "function",
           "name": "addInt32",
           "signature": "public function addInt32 (v : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3765,7 +4202,7 @@
           "kind": "function",
           "name": "addInt64",
           "signature": "public function addInt64 (v : haxe.Int64) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3778,7 +4215,7 @@
           "kind": "function",
           "name": "addFloat",
           "signature": "public function addFloat (v : Float) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3789,7 +4226,7 @@
           "kind": "function",
           "name": "addDouble",
           "signature": "public function addDouble (v : Float) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3800,7 +4237,7 @@
           "kind": "function",
           "name": "addBytes",
           "signature": "public function addBytes (src : Bytes, pos : Int, len : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3813,7 +4250,7 @@
           "kind": "function",
           "name": "getBytes",
           "signature": "public function getBytes () : Bytes",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3828,7 +4265,7 @@
       "source": "std/rust/_std/haxe/io/BytesOutput.hx",
       "kind": "class",
       "signature": "class BytesOutput extends Output",
-      "contract": "portable-core",
+      "contract": "portable-io-core",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -3850,7 +4287,7 @@
           "kind": "field",
           "name": "length",
           "signature": "public var length (get, never) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3861,7 +4298,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public function new ()",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3872,7 +4309,7 @@
           "kind": "function",
           "name": "getBytes",
           "signature": "public function getBytes () : Bytes",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3887,7 +4324,7 @@
       "source": "std/rust/_std/haxe/io/Encoding.hx",
       "kind": "enum",
       "signature": "enum Encoding",
-      "contract": "portable-core",
+      "contract": "portable-io-core",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -3899,7 +4336,7 @@
           "kind": "enum-constructor",
           "name": "UTF8",
           "signature": "UTF8",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3910,7 +4347,7 @@
           "kind": "enum-constructor",
           "name": "RawNative",
           "signature": "RawNative",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3923,7 +4360,7 @@
       "source": "std/rust/_std/haxe/io/Eof.hx",
       "kind": "class",
       "signature": "class Eof",
-      "contract": "portable-core",
+      "contract": "portable-io-core",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -3935,7 +4372,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public function new ()",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3948,7 +4385,7 @@
       "source": "std/rust/_std/haxe/io/FPHelper.hx",
       "kind": "class",
       "signature": "class FPHelper",
-      "contract": "portable-core",
+      "contract": "portable-io-core",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -3965,7 +4402,7 @@
           "kind": "function",
           "name": "floatToI32",
           "signature": "public static function floatToI32 (v : Float) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3976,7 +4413,7 @@
           "kind": "function",
           "name": "i32ToFloat",
           "signature": "public static function i32ToFloat (v : Int) : Float",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -3987,7 +4424,7 @@
           "kind": "function",
           "name": "doubleToI64",
           "signature": "public static function doubleToI64 (v : Float) : Int64",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4000,7 +4437,7 @@
           "kind": "function",
           "name": "i64ToDouble",
           "signature": "public static function i64ToDouble (low : Int, high : Int) : Float",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4013,7 +4450,7 @@
       "source": "std/rust/_std/haxe/io/Input.hx",
       "kind": "class",
       "signature": "class Input",
-      "contract": "portable-core",
+      "contract": "portable-io-core",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -4033,7 +4470,7 @@
           "kind": "field",
           "name": "bigEndian",
           "signature": "public var bigEndian (default, set) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4044,7 +4481,7 @@
           "kind": "function",
           "name": "readByte",
           "signature": "public function readByte () : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4055,7 +4492,7 @@
           "kind": "function",
           "name": "readBytes",
           "signature": "public function readBytes (s : Bytes, pos : Int, len : Int) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4068,7 +4505,7 @@
           "kind": "function",
           "name": "close",
           "signature": "public function close () : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4078,8 +4515,8 @@
           "id": "function:readAll",
           "kind": "function",
           "name": "readAll",
-          "signature": "public function readAll (? bufsize : Int) : Bytes",
-          "contract": "portable-core",
+          "signature": "public function readAll (?bufsize : Int) : Bytes",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4092,7 +4529,7 @@
           "kind": "function",
           "name": "readFullBytes",
           "signature": "public function readFullBytes (s : Bytes, pos : Int, len : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4105,7 +4542,7 @@
           "kind": "function",
           "name": "read",
           "signature": "public function read (nbytes : Int) : Bytes",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4118,7 +4555,7 @@
           "kind": "function",
           "name": "readUntil",
           "signature": "public function readUntil (end : Int) : String",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4129,7 +4566,7 @@
           "kind": "function",
           "name": "readLine",
           "signature": "public function readLine () : String",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4140,7 +4577,7 @@
           "kind": "function",
           "name": "readFloat",
           "signature": "public function readFloat () : Float",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4151,7 +4588,7 @@
           "kind": "function",
           "name": "readDouble",
           "signature": "public function readDouble () : Float",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4162,7 +4599,7 @@
           "kind": "function",
           "name": "readInt8",
           "signature": "public function readInt8 () : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4173,7 +4610,7 @@
           "kind": "function",
           "name": "readInt16",
           "signature": "public function readInt16 () : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4184,7 +4621,7 @@
           "kind": "function",
           "name": "readUInt16",
           "signature": "public function readUInt16 () : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4195,7 +4632,7 @@
           "kind": "function",
           "name": "readInt24",
           "signature": "public function readInt24 () : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4206,7 +4643,7 @@
           "kind": "function",
           "name": "readUInt24",
           "signature": "public function readUInt24 () : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4217,7 +4654,7 @@
           "kind": "function",
           "name": "readInt32",
           "signature": "public function readInt32 () : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4227,8 +4664,8 @@
           "id": "function:readString",
           "kind": "function",
           "name": "readString",
-          "signature": "public function readString (len : Int, ? encoding : Encoding) : String",
-          "contract": "portable-core",
+          "signature": "public function readString (len : Int, ?encoding : Encoding) : String",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4243,7 +4680,7 @@
       "source": "std/rust/_std/haxe/io/Output.hx",
       "kind": "class",
       "signature": "class Output",
-      "contract": "portable-core",
+      "contract": "portable-io-core",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -4265,7 +4702,7 @@
           "kind": "field",
           "name": "bigEndian",
           "signature": "public var bigEndian (default, set) : Bool",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4276,7 +4713,7 @@
           "kind": "function",
           "name": "writeByte",
           "signature": "public function writeByte (_c : Int) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4287,7 +4724,7 @@
           "kind": "function",
           "name": "writeBytes",
           "signature": "public function writeBytes (s : Bytes, pos : Int, len : Int) : Int",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4300,7 +4737,7 @@
           "kind": "function",
           "name": "flush",
           "signature": "public function flush ()",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4311,7 +4748,7 @@
           "kind": "function",
           "name": "close",
           "signature": "public function close ()",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4322,7 +4759,7 @@
           "kind": "function",
           "name": "write",
           "signature": "public function write (s : Bytes) : Void",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4335,7 +4772,7 @@
           "kind": "function",
           "name": "writeFullBytes",
           "signature": "public function writeFullBytes (s : Bytes, pos : Int, len : Int)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4348,7 +4785,7 @@
           "kind": "function",
           "name": "writeFloat",
           "signature": "public function writeFloat (x : Float)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4359,7 +4796,7 @@
           "kind": "function",
           "name": "writeDouble",
           "signature": "public function writeDouble (x : Float)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4370,7 +4807,7 @@
           "kind": "function",
           "name": "writeInt8",
           "signature": "public function writeInt8 (x : Int)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4381,7 +4818,7 @@
           "kind": "function",
           "name": "writeInt16",
           "signature": "public function writeInt16 (x : Int)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4392,7 +4829,7 @@
           "kind": "function",
           "name": "writeUInt16",
           "signature": "public function writeUInt16 (x : Int)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4403,7 +4840,7 @@
           "kind": "function",
           "name": "writeInt24",
           "signature": "public function writeInt24 (x : Int)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4414,7 +4851,7 @@
           "kind": "function",
           "name": "writeUInt24",
           "signature": "public function writeUInt24 (x : Int)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4425,7 +4862,7 @@
           "kind": "function",
           "name": "writeInt32",
           "signature": "public function writeInt32 (x : Int)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4436,7 +4873,7 @@
           "kind": "function",
           "name": "prepare",
           "signature": "public function prepare (_nbytes : Int)",
-          "contract": "portable-core",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4446,8 +4883,8 @@
           "id": "function:writeInput",
           "kind": "function",
           "name": "writeInput",
-          "signature": "public function writeInput (i : Input, ? bufsize : Int)",
-          "contract": "portable-core",
+          "signature": "public function writeInput (i : Input, ?bufsize : Int)",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4459,8 +4896,8 @@
           "id": "function:writeString",
           "kind": "function",
           "name": "writeString",
-          "signature": "public function writeString (s : String, ? encoding : Encoding)",
-          "contract": "portable-core",
+          "signature": "public function writeString (s : String, ?encoding : Encoding)",
+          "contract": "portable-io-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4475,7 +4912,7 @@
       "source": "std/rust/_std/haxe/iterators/DynamicAccessIterator.hx",
       "kind": "class",
       "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static + std::fmt::Debug\") class DynamicAccessIterator < T >",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -4487,7 +4924,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public inline function new (access : DynamicAccess < T >)",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4498,7 +4935,7 @@
           "kind": "function",
           "name": "hasNext",
           "signature": "public inline function hasNext () : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4509,7 +4946,7 @@
           "kind": "function",
           "name": "next",
           "signature": "public inline function next () : T",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4522,7 +4959,7 @@
       "source": "std/rust/_std/haxe/iterators/DynamicAccessKeyValueIterator.hx",
       "kind": "class",
       "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static + std::fmt::Debug\") class DynamicAccessKeyValueIterator < T >",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -4534,7 +4971,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public inline function new (access : DynamicAccess < T >)",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4545,7 +4982,7 @@
           "kind": "function",
           "name": "hasNext",
           "signature": "public inline function hasNext () : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4556,7 +4993,7 @@
           "kind": "function",
           "name": "next",
           "signature": "public inline function next () : {key : String, value : T}",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4569,7 +5006,7 @@
       "source": "std/rust/_std/haxe/iterators/MapKeyValueIterator.hx",
       "kind": "class",
       "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) class MapKeyValueIterator < K, V >",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -4585,7 +5022,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public inline function new (map : IMap < K, V >)",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4598,7 +5035,7 @@
           "kind": "function",
           "name": "hasNext",
           "signature": "public inline function hasNext () : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4609,7 +5046,7 @@
           "kind": "function",
           "name": "next",
           "signature": "public inline function next () : {key : K, value : V}",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4622,7 +5059,7 @@
       "source": "std/rust/_std/haxe/iterators/StringIterator.hx",
       "kind": "class",
       "signature": "class StringIterator",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -4634,7 +5071,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public inline function new (s : String)",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4645,7 +5082,7 @@
           "kind": "function",
           "name": "hasNext",
           "signature": "public inline function hasNext ()",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4656,7 +5093,7 @@
           "kind": "function",
           "name": "next",
           "signature": "public inline function next ()",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4669,7 +5106,7 @@
       "source": "std/rust/_std/haxe/iterators/StringIteratorUnicode.hx",
       "kind": "class",
       "signature": "class StringIteratorUnicode",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -4681,7 +5118,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public inline function new (s : String)",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4692,7 +5129,7 @@
           "kind": "function",
           "name": "hasNext",
           "signature": "public inline function hasNext () : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4703,7 +5140,7 @@
           "kind": "function",
           "name": "next",
           "signature": "public inline function next () : Int",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4714,7 +5151,7 @@
           "kind": "function",
           "name": "unicodeIterator",
           "signature": "public static inline function unicodeIterator (s : String) : StringIteratorUnicode",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4727,7 +5164,7 @@
       "source": "std/rust/_std/haxe/iterators/StringKeyValueIterator.hx",
       "kind": "class",
       "signature": "class StringKeyValueIterator",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -4739,7 +5176,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public inline function new (s : String)",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4750,7 +5187,7 @@
           "kind": "function",
           "name": "hasNext",
           "signature": "public inline function hasNext ()",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4761,7 +5198,7 @@
           "kind": "function",
           "name": "next",
           "signature": "public inline function next ()",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4774,7 +5211,7 @@
       "source": "std/rust/_std/haxe/iterators/StringKeyValueIteratorUnicode.hx",
       "kind": "class",
       "signature": "class StringKeyValueIteratorUnicode",
-      "contract": "portable-core",
+      "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
@@ -4786,7 +5223,7 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public inline function new (s : String)",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4797,7 +5234,7 @@
           "kind": "function",
           "name": "hasNext",
           "signature": "public inline function hasNext () : Bool",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4808,7 +5245,7 @@
           "kind": "function",
           "name": "next",
           "signature": "public inline function next () : {key : Int, value : Int}",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4819,7 +5256,7 @@
           "kind": "function",
           "name": "unicodeKeyValueIterator",
           "signature": "public static inline function unicodeKeyValueIterator (s : String) : StringKeyValueIteratorUnicode",
-          "contract": "portable-core",
+          "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -4877,10 +5314,14 @@
           "id": "function:stringify",
           "kind": "function",
           "name": "stringify",
-          "signature": "public static function stringify (value : JsonValue, ? replacer : JsonReplacer, ? space : String) : String",
+          "signature": "public static function stringify (value : JsonValue, ?replacer : JsonReplacer, ?space : String) : String",
           "contract": "portable-core",
           "evidenceIds": [
+            "file:test/semantic_diff/json_stringify_replacer",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/json_stringify_replacer"
           ],
           "typeReferences": [
             "haxe.BoundaryTypes.JsonReplacer",
@@ -6900,7 +7341,7 @@
           "id": "function:hexUpper",
           "kind": "function",
           "name": "hexUpper",
-          "signature": "@:native (\"hex_upper\") public static function hexUpper (n : Int, ? digits : Int) : String",
+          "signature": "@:native (\"hex_upper\") public static function hexUpper (n : Int, ?digits : Int) : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -7570,7 +8011,7 @@
           "id": "function:count",
           "kind": "function",
           "name": "count",
-          "signature": "public static inline function count < A > (it : Iterable < A >, ? pred : Null < (item : A) -> Bool >) : Int",
+          "signature": "public static inline function count < A > (it : Iterable < A >, ?pred : Null < (item : A) -> Bool >) : Int",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -7730,6 +8171,42 @@
           "typeReferences": [
             "reflaxe.rust.analyze.BorrowRegionAnalyzer.BorrowRegionDiagnostic"
           ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.HaxeSourceSpelling",
+      "source": "src/reflaxe/rust/analyze/HaxeSourceSpelling.hx",
+      "kind": "class",
+      "signature": "class HaxeSourceSpelling",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:containsMetadata",
+          "kind": "function",
+          "name": "containsMetadata",
+          "signature": "public static function containsMetadata (source : String, metadataName : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:maskCommentsAndLiterals",
+          "kind": "function",
+          "name": "maskCommentsAndLiterals",
+          "signature": "public static function maskCommentsAndLiterals (source : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -8698,7 +9175,7 @@
           "id": "function:analyze",
           "kind": "function",
           "name": "analyze",
-          "signature": "public static function analyze (userModuleTypes : Array < ModuleType >, modulePaths : Array < String >, nullableStrings : Bool, allowUnresolvedMonomorphDynamic : Bool, allowUnmappedCoreTypeDynamic : Bool, ? classHasSubclasses : ClassType -> Bool) : NoHxrtEligibilityResult",
+          "signature": "public static function analyze (userModuleTypes : Array < ModuleType >, modulePaths : Array < String >, nullableStrings : Bool, allowUnresolvedMonomorphDynamic : Bool, allowUnmappedCoreTypeDynamic : Bool, ?classHasSubclasses : ClassType -> Bool) : NoHxrtEligibilityResult",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -9852,7 +10329,7 @@
           "id": "function:consume",
           "kind": "function",
           "name": "consume",
-          "signature": "public function consume (origin : RustDecisionOrigin, typeCheck : RustDynamicCrossingTypeCheck, ? replay : RustSavedCrossingReplayContext) : Null < RustSavedRepresentationCrossing >",
+          "signature": "public function consume (origin : RustDecisionOrigin, typeCheck : RustDynamicCrossingTypeCheck, ?replay : RustSavedCrossingReplayContext) : Null < RustSavedRepresentationCrossing >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10060,7 +10537,7 @@
           "id": "function:of",
           "kind": "function",
           "name": "of",
-          "signature": "public static function of (origin : RustDecisionOrigin, decision : RustRepresentationDecision, typeCheck : RustDynamicCrossingTypeCheck, ? ordinal : Int = 0, ? boundaryOrigin : RustDecisionOrigin, ? replayFamily : TypedExprReplayFamily) : RustSavedRepresentationCrossing",
+          "signature": "public static function of (origin : RustDecisionOrigin, decision : RustRepresentationDecision, typeCheck : RustDynamicCrossingTypeCheck, ?ordinal : Int = 0, ?boundaryOrigin : RustDecisionOrigin, ?replayFamily : TypedExprReplayFamily) : RustSavedRepresentationCrossing",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10133,7 +10610,7 @@
           "id": "function:collect",
           "kind": "function",
           "name": "collect",
-          "signature": "public static function collect (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Array < RustRepresentationDecision >",
+          "signature": "public static function collect (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Array < RustRepresentationDecision >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10146,7 +10623,7 @@
           "id": "function:collectSnapshot",
           "kind": "function",
           "name": "collectSnapshot",
-          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12460,7 +12937,7 @@
           "id": "function:decide",
           "kind": "function",
           "name": "decide",
-          "signature": "public static function decide (subjectId : String, type : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ? boundary : RustBoundaryKind = BoundaryLocal, ? classHasSubclasses : ClassType -> Bool) : RustRepresentationDecision",
+          "signature": "public static function decide (subjectId : String, type : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ?boundary : RustBoundaryKind = BoundaryLocal, ?classHasSubclasses : ClassType -> Bool) : RustRepresentationDecision",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12475,7 +12952,7 @@
           "id": "function:tryDecide",
           "kind": "function",
           "name": "tryDecide",
-          "signature": "public static function tryDecide (subjectId : String, type : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ? boundary : RustBoundaryKind = BoundaryLocal, ? classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
+          "signature": "public static function tryDecide (subjectId : String, type : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ?boundary : RustBoundaryKind = BoundaryLocal, ?classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12490,7 +12967,7 @@
           "id": "function:tryDecideCrossing",
           "kind": "function",
           "name": "tryDecideCrossing",
-          "signature": "public static function tryDecideCrossing (subjectId : String, actualType : Type, expectedType : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
+          "signature": "public static function tryDecideCrossing (subjectId : String, actualType : Type, expectedType : Type, pos : Position, origin : RustDecisionOrigin, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12504,7 +12981,7 @@
           "id": "function:tryDynamicCrossingTypeCheck",
           "kind": "function",
           "name": "tryDynamicCrossingTypeCheck",
-          "signature": "public static function tryDynamicCrossingTypeCheck (actualType : Type, expectedType : Type, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < RustDynamicCrossingTypeCheck >",
+          "signature": "public static function tryDynamicCrossingTypeCheck (actualType : Type, expectedType : Type, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < RustDynamicCrossingTypeCheck >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12517,7 +12994,7 @@
           "id": "function:dynamicCrossingRejectionReason",
           "kind": "function",
           "name": "dynamicCrossingRejectionReason",
-          "signature": "public static function dynamicCrossingRejectionReason (actualType : Type, expectedType : Type, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < String >",
+          "signature": "public static function dynamicCrossingRejectionReason (actualType : Type, expectedType : Type, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12561,7 +13038,7 @@
           "id": "function:stringFormattingNeedsDynamic",
           "kind": "function",
           "name": "stringFormattingNeedsDynamic",
-          "signature": "public static function stringFormattingNeedsDynamic (type : Type, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Bool",
+          "signature": "public static function stringFormattingNeedsDynamic (type : Type, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12572,7 +13049,7 @@
           "id": "function:tryDecideExprCrossing",
           "kind": "function",
           "name": "tryDecideExprCrossing",
-          "signature": "public static function tryDecideExprCrossing (subjectId : String, expression : TypedExpr, expectedType : Type, origin : RustDecisionOrigin, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
+          "signature": "public static function tryDecideExprCrossing (subjectId : String, expression : TypedExpr, expectedType : Type, origin : RustDecisionOrigin, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < RustRepresentationDecision >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12586,7 +13063,7 @@
           "id": "function:decideSourceKind",
           "kind": "function",
           "name": "decideSourceKind",
-          "signature": "public static function decideSourceKind (subjectId : String, sourceKind : RustSourceValueKind, explicitlyNullable : Bool, origin : RustDecisionOrigin, ? boundary : RustBoundaryKind = BoundaryLocal) : RustRepresentationDecision",
+          "signature": "public static function decideSourceKind (subjectId : String, sourceKind : RustSourceValueKind, explicitlyNullable : Bool, origin : RustDecisionOrigin, ?boundary : RustBoundaryKind = BoundaryLocal) : RustRepresentationDecision",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12602,7 +13079,7 @@
           "id": "function:classify",
           "kind": "function",
           "name": "classify",
-          "signature": "public static function classify (type : Type, nullableStringCompat : Bool, ? classHasSubclasses : ClassType -> Bool) : Null < RustSourceValueKind >",
+          "signature": "public static function classify (type : Type, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < RustSourceValueKind >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12663,7 +13140,7 @@
           "id": "function:collect",
           "kind": "function",
           "name": "collect",
-          "signature": "public static function collect (modulePaths : Array < String >, noHxrt : Bool, nullableStrings : Bool, allowUnresolvedMonomorphDynamic : Bool, allowUnmappedCoreTypeDynamic : Bool, ? representationDecisions : Array < RustRepresentationDecision >, ? includeExtendedDecisionReasons : Bool = false, ? coverage : Array < RustRuntimeRequirementCoverage >) : Array < RuntimeRequirementEntry >",
+          "signature": "public static function collect (modulePaths : Array < String >, noHxrt : Bool, nullableStrings : Bool, allowUnresolvedMonomorphDynamic : Bool, allowUnmappedCoreTypeDynamic : Bool, ?representationDecisions : Array < RustRepresentationDecision >, ?includeExtendedDecisionReasons : Bool = false, ?coverage : Array < RustRuntimeRequirementCoverage >) : Array < RuntimeRequirementEntry >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -20126,7 +20603,7 @@
           "id": "function:exact",
           "kind": "function",
           "name": "exact",
-          "signature": "public static function exact (visibility : RustVisibility, path : RustPath, ? alias : String) : RustUseDeclaration",
+          "signature": "public static function exact (visibility : RustVisibility, path : RustPath, ?alias : String) : RustUseDeclaration",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -20314,7 +20791,7 @@
           "id": "function:path",
           "kind": "function",
           "name": "path",
-          "signature": "public static function path (path : RustPath, ? alias : String) : RustUseMember",
+          "signature": "public static function path (path : RustPath, ?alias : String) : RustUseMember",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -20327,7 +20804,7 @@
           "id": "function:selfImport",
           "kind": "function",
           "name": "selfImport",
-          "signature": "public static function selfImport (? alias : String) : RustUseMember",
+          "signature": "public static function selfImport (?alias : String) : RustUseMember",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -20647,7 +21124,7 @@
           "id": "function:validateGenericBounds",
           "kind": "function",
           "name": "validateGenericBounds",
-          "signature": "public static function validateGenericBounds (bounds : Array < RustGenericBound >, label : String, ? allowRelaxedSized : Bool = false) : Array < RustGenericBound >",
+          "signature": "public static function validateGenericBounds (bounds : Array < RustGenericBound >, label : String, ?allowRelaxedSized : Bool = false) : Array < RustGenericBound >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -21217,6 +21694,175 @@
             "reflaxe.rust.ast.RustAST.RustImpl",
             "reflaxe.rust.ast.RustAST.RustPath"
           ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.CargoNameGrammar",
+      "source": "src/reflaxe/rust/CargoNameGrammar.hx",
+      "kind": "class",
+      "signature": "final class CargoNameGrammar",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.CargoNameGrammar.CargoNameIdentityConflict",
+        "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.CargoNameGrammar.CargoNameIdentityConflict",
+        "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+      ],
+      "operations": [
+        {
+          "id": "function:isValid",
+          "kind": "function",
+          "name": "isValid",
+          "signature": "public static function isValid (value : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:crateIdentity",
+          "kind": "function",
+          "name": "crateIdentity",
+          "signature": "public static function crateIdentity (value : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isValidDependencyKey",
+          "kind": "function",
+          "name": "isValidDependencyKey",
+          "signature": "public static function isValidDependencyKey (value : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:implicitCrateRoots",
+          "kind": "function",
+          "name": "implicitCrateRoots",
+          "signature": "public static function implicitCrateRoots () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:firstCrateIdentityConflict",
+          "kind": "function",
+          "name": "firstCrateIdentityConflict",
+          "signature": "public static function firstCrateIdentityConflict (owners : Array < CargoNameOwner >) : Null < CargoNameIdentityConflict >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.CargoNameGrammar.CargoNameIdentityConflict",
+            "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.CargoNameGrammar.CargoNameIdentityConflict",
+      "source": "src/reflaxe/rust/CargoNameGrammar.hx",
+      "kind": "typedef",
+      "signature": "typedef CargoNameIdentityConflict =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+      ],
+      "operations": [
+        {
+          "id": "field:identity",
+          "kind": "field",
+          "name": "identity",
+          "signature": "var identity : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:first",
+          "kind": "field",
+          "name": "first",
+          "signature": "var first : CargoNameOwner",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+          ]
+        },
+        {
+          "id": "field:second",
+          "kind": "field",
+          "name": "second",
+          "signature": "var second : CargoNameOwner",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.CargoNameGrammar.CargoNameOwner"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.CargoNameGrammar.CargoNameOwner",
+      "source": "src/reflaxe/rust/CargoNameGrammar.hx",
+      "kind": "typedef",
+      "signature": "typedef CargoNameOwner =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:name",
+          "kind": "field",
+          "name": "name",
+          "signature": "var name : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:owner",
+          "kind": "field",
+          "name": "owner",
+          "signature": "var owner : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -22114,6 +22760,210 @@
       ]
     },
     {
+      "name": "reflaxe.rust.emit.SupportCrateProjectEmitter",
+      "source": "src/reflaxe/rust/emit/SupportCrateProjectEmitter.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateProjectEmitter",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry",
+        "reflaxe.rust.SupportCratePlan.SupportCrateSourceFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateDeclarationOwner",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateUnsafePolicy",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+      ],
+      "operations": [
+        {
+          "id": "function:build",
+          "kind": "function",
+          "name": "build",
+          "signature": "public static function build (plan : SupportCratePlan, dependencyPlan : SupportCrateDependencyPlan) : SupportCratePublication",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+            "reflaxe.rust.SupportCratePlan",
+            "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication",
+      "source": "src/reflaxe/rust/emit/SupportCrateProjectEmitter.hx",
+      "kind": "class",
+      "signature": "final class SupportCratePublication",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+      ],
+      "operations": [
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (files : Array < SupportCratePublishedFile >, dependencyLines : Array < String >, workspaceMembers : Array < String >)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+          ]
+        },
+        {
+          "id": "function:empty",
+          "kind": "function",
+          "name": "empty",
+          "signature": "public static function empty () : SupportCratePublication",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isEmpty",
+          "kind": "function",
+          "name": "isEmpty",
+          "signature": "public function isEmpty () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:files",
+          "kind": "function",
+          "name": "files",
+          "signature": "public function files () : Array < SupportCratePublishedFile >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+          ]
+        },
+        {
+          "id": "function:dependencyLines",
+          "kind": "function",
+          "name": "dependencyLines",
+          "signature": "public function dependencyLines () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:workspaceMembers",
+          "kind": "function",
+          "name": "workspaceMembers",
+          "signature": "public function workspaceMembers () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublicationFailure",
+      "source": "src/reflaxe/rust/emit/SupportCrateProjectEmitter.hx",
+      "kind": "class",
+      "signature": "final class SupportCratePublicationFailure extends Exception",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.Exception"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.CallStack",
+        "haxe.CallStack.StackItem",
+        "haxe.Exception"
+      ],
+      "operations": []
+    },
+    {
+      "name": "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile",
+      "source": "src/reflaxe/rust/emit/SupportCrateProjectEmitter.hx",
+      "kind": "class",
+      "signature": "final class SupportCratePublishedFile",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:relativePath",
+          "kind": "field",
+          "name": "relativePath",
+          "signature": "public final relativePath : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:content",
+          "kind": "field",
+          "name": "content",
+          "signature": "public final content : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (relativePath : String, content : String)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.lower.StringLowering",
       "source": "src/reflaxe/rust/lower/StringLowering.hx",
       "kind": "class",
@@ -22334,6 +23184,28 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:dependencyNames",
+          "kind": "function",
+          "name": "dependencyNames",
+          "signature": "public static function dependencyNames () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:hasRawDependencyLines",
+          "kind": "function",
+          "name": "hasRawDependencyLines",
+          "signature": "public static function hasRawDependencyLines () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -22364,7 +23236,7 @@
           "id": "field:version",
           "kind": "field",
           "name": "version",
-          "signature": "@:optional var version : String",
+          "signature": "var ?version : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22375,7 +23247,7 @@
           "id": "field:features",
           "kind": "field",
           "name": "features",
-          "signature": "@:optional var features : Array < String >",
+          "signature": "var ?features : Array < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22386,7 +23258,7 @@
           "id": "field:optional",
           "kind": "field",
           "name": "optional",
-          "signature": "@:optional var optional : Bool",
+          "signature": "var ?optional : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22397,7 +23269,7 @@
           "id": "field:defaultFeatures",
           "kind": "field",
           "name": "defaultFeatures",
-          "signature": "@:optional var defaultFeatures : Bool",
+          "signature": "var ?defaultFeatures : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22408,7 +23280,7 @@
           "id": "field:path",
           "kind": "field",
           "name": "path",
-          "signature": "@:optional var path : String",
+          "signature": "var ?path : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22419,7 +23291,7 @@
           "id": "field:git",
           "kind": "field",
           "name": "git",
-          "signature": "@:optional var git : String",
+          "signature": "var ?git : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22430,7 +23302,7 @@
           "id": "field:branch",
           "kind": "field",
           "name": "branch",
-          "signature": "@:optional var branch : String",
+          "signature": "var ?branch : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22441,7 +23313,7 @@
           "id": "field:tag",
           "kind": "field",
           "name": "tag",
-          "signature": "@:optional var tag : String",
+          "signature": "var ?tag : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22452,7 +23324,7 @@
           "id": "field:rev",
           "kind": "field",
           "name": "rev",
-          "signature": "@:optional var rev : String",
+          "signature": "var ?rev : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22463,7 +23335,7 @@
           "id": "field:packageName",
           "kind": "field",
           "name": "packageName",
-          "signature": "@:optional var packageName : String",
+          "signature": "var ?packageName : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -22611,6 +23483,31 @@
           "kind": "function",
           "name": "__rust__",
           "signature": "public static macro function __rust__ (code : String, args : Array < Expr >) : Expr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.macros.RustTestRootDiscovery",
+      "source": "src/reflaxe/rust/macros/RustTestRootDiscovery.hx",
+      "kind": "class",
+      "signature": "class RustTestRootDiscovery",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:init",
+          "kind": "function",
+          "name": "init",
+          "signature": "public static function init () : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -24746,10 +25643,54 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:SupportCrateExecutionClosure",
+          "kind": "enum-value",
+          "name": "SupportCrateExecutionClosure",
+          "signature": "var SupportCrateExecutionClosure = \"HXRS-SUPPORT-CRATE-EXECUTION-CLOSURE\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:SupportCrateEmissionDisabled",
           "kind": "enum-value",
           "name": "SupportCrateEmissionDisabled",
           "signature": "var SupportCrateEmissionDisabled = \"HXRS-SUPPORT-CRATE-EMISSION-DISABLED\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CargoPackageName",
+          "kind": "enum-value",
+          "name": "CargoPackageName",
+          "signature": "var CargoPackageName = \"HXRS-CARGO-PACKAGE-NAME\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CargoDependencyKey",
+          "kind": "enum-value",
+          "name": "CargoDependencyKey",
+          "signature": "var CargoDependencyKey = \"HXRS-CARGO-DEPENDENCY-KEY\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CargoCrateIdentityConflict",
+          "kind": "enum-value",
+          "name": "CargoCrateIdentityConflict",
+          "signature": "var CargoCrateIdentityConflict = \"HXRS-CARGO-CRATE-IDENTITY-CONFLICT\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25960,6 +26901,17 @@
           "kind": "function",
           "name": "reset",
           "signature": "public static function reset () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:pathFactsGeneration",
+          "kind": "function",
+          "name": "pathFactsGeneration",
+          "signature": "public static function pathFactsGeneration () : Int",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -27544,6 +28496,436 @@
       "operations": []
     },
     {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateDependencyPolicy",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCratePlan"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry",
+        "reflaxe.rust.SupportCratePlan.SupportCrateSourceFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateDeclarationOwner",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateUnsafePolicy"
+      ],
+      "operations": [
+        {
+          "id": "function:plan",
+          "kind": "function",
+          "name": "plan",
+          "signature": "public static function plan (packageRoot : Null < String >, supportPlan : SupportCratePlan) : SupportCrateDependencyPlan",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+            "reflaxe.rust.SupportCratePlan"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateDependencyPlan",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+      ],
+      "operations": [
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (packages : Array < SupportCrateGovernedPackage >)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage"
+          ]
+        },
+        {
+          "id": "function:empty",
+          "kind": "function",
+          "name": "empty",
+          "signature": "public static function empty () : SupportCrateDependencyPlan",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:packages",
+          "kind": "function",
+          "name": "packages",
+          "signature": "public function packages () : Array < SupportCrateGovernedPackage >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage"
+          ]
+        },
+        {
+          "id": "function:packageFor",
+          "kind": "function",
+          "name": "packageFor",
+          "signature": "public function packageFor (request : SupportCrateRegistryDependency) : SupportCrateGovernedPackage",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+            "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlanningFailure",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateDependencyPlanningFailure extends Exception",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.Exception"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.CallStack",
+        "haxe.CallStack.StackItem",
+        "haxe.Exception"
+      ],
+      "operations": []
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateGovernedFile",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.io.Bytes"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding"
+      ],
+      "operations": [
+        {
+          "id": "field:relativePath",
+          "kind": "field",
+          "name": "relativePath",
+          "signature": "public final relativePath : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:sha256",
+          "kind": "field",
+          "name": "sha256",
+          "signature": "public final sha256 : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (relativePath : String, bytes : Bytes, sha256 : String)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        },
+        {
+          "id": "function:bytes",
+          "kind": "function",
+          "name": "bytes",
+          "signature": "public function bytes () : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+      "source": "src/reflaxe/rust/SupportCrateDependencyPolicy.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateGovernedPackage",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+      ],
+      "operations": [
+        {
+          "id": "field:name",
+          "kind": "field",
+          "name": "name",
+          "signature": "public final name : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:version",
+          "kind": "field",
+          "name": "version",
+          "signature": "public final version : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:requestVersion",
+          "kind": "field",
+          "name": "requestVersion",
+          "signature": "public final requestVersion : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:defaultFeatures",
+          "kind": "field",
+          "name": "defaultFeatures",
+          "signature": "public final defaultFeatures : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:license",
+          "kind": "field",
+          "name": "license",
+          "signature": "public final license : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:relativeRoot",
+          "kind": "field",
+          "name": "relativeRoot",
+          "signature": "public final relativeRoot : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (name : String, version : String, requestVersion : String, defaultFeatures : Bool, features : Array < String >, license : String, relativeRoot : String, files : Array < SupportCrateGovernedFile >)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile"
+          ]
+        },
+        {
+          "id": "function:features",
+          "kind": "function",
+          "name": "features",
+          "signature": "public function features () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:files",
+          "kind": "function",
+          "name": "files",
+          "signature": "public function files () : Array < SupportCrateGovernedFile >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile"
+          ]
+        },
+        {
+          "id": "function:matches",
+          "kind": "function",
+          "name": "matches",
+          "signature": "public function matches (request : SupportCrateRegistryDependency) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
+          ]
+        },
+        {
+          "id": "function:outputRoot",
+          "kind": "function",
+          "name": "outputRoot",
+          "signature": "public function outputRoot () : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateExecutionPlanner",
+      "source": "src/reflaxe/rust/SupportCrateExecutionPlanner.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateExecutionPlanner",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
+        "reflaxe.rust.SupportCratePlan",
+        "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry",
+        "reflaxe.rust.SupportCratePlan.SupportCrateSourceFile",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateDeclarationOwner",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest",
+        "reflaxe.rust.SupportCrateRequestPlan.SupportCrateUnsafePolicy",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication",
+        "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublishedFile"
+      ],
+      "operations": [
+        {
+          "id": "function:validate",
+          "kind": "function",
+          "name": "validate",
+          "signature": "public static function validate (plan : SupportCratePlan, publication : SupportCratePublication, dependencyPlan : SupportCrateDependencyPlan, cargoCommand : Null < String >, target : Null < String >) : SupportCratePublication",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+            "reflaxe.rust.SupportCratePlan",
+            "reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateExecutionPlanner.SupportCrateExecutionFailure",
+      "source": "src/reflaxe/rust/SupportCrateExecutionPlanner.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateExecutionFailure extends Exception",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.Exception"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.CallStack",
+        "haxe.CallStack.StackItem",
+        "haxe.Exception"
+      ],
+      "operations": []
+    },
+    {
       "name": "reflaxe.rust.SupportCrateManifestRenderer",
       "source": "src/reflaxe/rust/SupportCrateManifestRenderer.hx",
       "kind": "class",
@@ -27554,6 +28936,8 @@
       ],
       "directTypeReferences": [
         "haxe.io.Bytes",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest"
       ],
       "transitiveTypeReferences": [
@@ -27561,6 +28945,9 @@
         "haxe.Int64",
         "haxe.io.Bytes",
         "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
+        "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateDeclarationOwner",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest",
@@ -27579,6 +28966,35 @@
           "typeReferences": [
             "haxe.io.Bytes",
             "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest"
+          ]
+        },
+        {
+          "id": "function:renderPublished",
+          "kind": "function",
+          "name": "renderPublished",
+          "signature": "public static function renderPublished (request : SupportCrateRequest, dependencyPlan : SupportCrateDependencyPlan) : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes",
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
+            "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRequest"
+          ]
+        },
+        {
+          "id": "function:renderGovernedPackage",
+          "kind": "function",
+          "name": "renderGovernedPackage",
+          "signature": "public static function renderGovernedPackage (value : SupportCrateGovernedPackage) : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes",
+            "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage"
           ]
         }
       ]
@@ -27633,6 +29049,28 @@
           "typeReferences": [
             "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry"
           ]
+        },
+        {
+          "id": "function:empty",
+          "kind": "function",
+          "name": "empty",
+          "signature": "public static function empty () : SupportCratePlan",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isEmpty",
+          "kind": "function",
+          "name": "isEmpty",
+          "signature": "public function isEmpty () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -27779,6 +29217,224 @@
           ],
           "typeReferences": [
             "haxe.io.Bytes"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateProcessRunner",
+      "source": "src/reflaxe/rust/SupportCrateProcessRunner.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateProcessRunner",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.io.Bytes",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessResult"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessResult"
+      ],
+      "operations": [
+        {
+          "id": "function:run",
+          "kind": "function",
+          "name": "run",
+          "signature": "public static function run (executablePath : String, arguments : Array < String >, input : Bytes, workingDirectory : Null < String >, environment : Null < Map < String, String >>, wallMilliseconds : Int, stdoutLimit : Int, stderrLimit : Int) : SupportCrateProcessResult",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes",
+            "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessResult"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
+      "source": "src/reflaxe/rust/SupportCrateProcessRunner.hx",
+      "kind": "enum",
+      "signature": "enum SupportCrateProcessFailure",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-constructor:StartFailed",
+          "kind": "enum-constructor",
+          "name": "StartFailed",
+          "signature": "StartFailed",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:TimedOut",
+          "kind": "enum-constructor",
+          "name": "TimedOut",
+          "signature": "TimedOut",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:PipeFailed",
+          "kind": "enum-constructor",
+          "name": "PipeFailed",
+          "signature": "PipeFailed",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:ExitFailed",
+          "kind": "enum-constructor",
+          "name": "ExitFailed",
+          "signature": "ExitFailed",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:OutputLimitExceeded",
+          "kind": "enum-constructor",
+          "name": "OutputLimitExceeded",
+          "signature": "OutputLimitExceeded",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput",
+      "source": "src/reflaxe/rust/SupportCrateProcessRunner.hx",
+      "kind": "class",
+      "signature": "final class SupportCrateProcessOutput",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.io.Bytes"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding"
+      ],
+      "operations": [
+        {
+          "id": "field:stdout",
+          "kind": "field",
+          "name": "stdout",
+          "signature": "public final stdout : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        },
+        {
+          "id": "field:stderr",
+          "kind": "field",
+          "name": "stderr",
+          "signature": "public final stderr : Bytes",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (stdout : Bytes, stderr : Bytes)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessResult",
+      "source": "src/reflaxe/rust/SupportCrateProcessRunner.hx",
+      "kind": "enum",
+      "signature": "enum SupportCrateProcessResult",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
+        "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput"
+      ],
+      "operations": [
+        {
+          "id": "enum-constructor:Completed",
+          "kind": "enum-constructor",
+          "name": "Completed",
+          "signature": "Completed (output : SupportCrateProcessOutput)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput"
+          ]
+        },
+        {
+          "id": "enum-constructor:Failed",
+          "kind": "enum-constructor",
+          "name": "Failed",
+          "signature": "Failed (reason : SupportCrateProcessFailure)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure"
           ]
         }
       ]
@@ -34875,6 +36531,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:of",
+          "kind": "function",
+          "name": "of",
+          "signature": "public static function of < T > (values : Array < T >) : Vec < T >",
+          "contract": "rust-values-qualified",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:push",
           "kind": "function",
           "name": "push",
@@ -35121,7 +36788,7 @@
           "id": "function:addSub",
           "kind": "function",
           "name": "addSub",
-          "signature": "public function addSub (s : String, pos : Int, ? len : Int) : Void",
+          "signature": "public function addSub (s : String, pos : Int, ?len : Int) : Void",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -35295,7 +36962,7 @@
           "id": "function:hex",
           "kind": "function",
           "name": "hex",
-          "signature": "public static function hex (n : Int, ? digits : Int) : String",
+          "signature": "public static function hex (n : Int, ?digits : Int) : String",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -35399,6 +37066,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": [
             "SysTypes.SysPrintValue"
           ]
@@ -35434,8 +37107,17 @@
           "signature": "public static function getEnv (s : String) : Null < String >",
           "contract": "portable-sys-core",
           "evidenceIds": [
+            "file:test/semantic_diff/sys_getenv_null",
             "test:portable-sys-failures",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/sys_getenv_null",
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "haxe_semantic_oracle",
+            "target_runtime_failure"
           ],
           "typeReferences": []
         },
@@ -35505,6 +37187,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": []
         },
         {
@@ -35522,11 +37210,17 @@
           "id": "function:command",
           "kind": "function",
           "name": "command",
-          "signature": "public static function command (cmd : String, ? args : Array < String >) : Int",
+          "signature": "public static function command (cmd : String, ?args : Array < String >) : Int",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:portable-sys-failures",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
           ],
           "typeReferences": []
         },
@@ -35672,6 +37366,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": [
             "sys.db.ResultSet"
           ]
@@ -35685,6 +37382,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -35694,6 +37394,9 @@
           "signature": "function escape (s : String) : String",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -35707,6 +37410,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -35716,6 +37422,9 @@
           "signature": "function addValue (s : StringBuf, v : SqlValue) : Void",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -35732,6 +37441,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -35741,6 +37453,9 @@
           "signature": "function dbName () : String",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -35754,6 +37469,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -35765,6 +37483,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -35774,6 +37495,9 @@
           "signature": "function rollback () : Void",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -35808,9 +37532,12 @@
           "id": "function:connect",
           "kind": "function",
           "name": "connect",
-          "signature": "public static function connect (params : {host : String, ? port : Int, user : String, pass : String, ? socket : String, ? database : String}) : sys.db.Connection",
+          "signature": "public static function connect (params : {host : String, ?port : Int, user : String, pass : String, ?socket : String, ?database : String}) : sys.db.Connection",
           "contract": "portable-mysql-compile",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -35847,6 +37574,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -35856,6 +37586,9 @@
           "signature": "var nfields (get, null) : Int",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -35869,6 +37602,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -35878,6 +37614,9 @@
           "signature": "function next () : ResultRow",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -35891,6 +37630,9 @@
           "signature": "function results () : List < ResultRow >",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
@@ -35907,6 +37649,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -35916,6 +37661,9 @@
           "signature": "function getIntResult (n : Int) : Int",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -35929,6 +37677,9 @@
           "evidenceIds": [
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:public-compatibility"
+          ],
           "typeReferences": []
         },
         {
@@ -35938,6 +37689,9 @@
           "signature": "function getFieldsNames () : Null < Array < String >>",
           "contract": "portable-db-types",
           "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": []
@@ -36370,7 +38124,7 @@
           "id": "function:request",
           "kind": "function",
           "name": "request",
-          "signature": "public override function request (? post : Bool)",
+          "signature": "public override function request (?post : Bool)",
           "contract": "portable-http",
           "evidenceIds": [
             "test:public-compatibility"
@@ -36418,7 +38172,7 @@
           "id": "function:customRequest",
           "kind": "function",
           "name": "customRequest",
-          "signature": "public function customRequest (post : Bool, api : haxe.io.Output, ? _sock : sys.net.Socket, ? method : String)",
+          "signature": "public function customRequest (post : Bool, api : haxe.io.Output, ?_sock : sys.net.Socket, ?method : String)",
           "contract": "portable-http",
           "evidenceIds": [
             "test:public-compatibility"
@@ -36921,7 +38675,7 @@
           "id": "constructor:new",
           "kind": "constructor",
           "name": "new",
-          "signature": "public function new (cmd : String, ? args : Array < String >, ? detached : Bool)",
+          "signature": "public function new (cmd : String, ?args : Array < String >, ?detached : Bool)",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -37029,6 +38783,12 @@
             "test:portable-sys-failures",
             "test:public-compatibility"
           ],
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
+          ],
           "typeReferences": [
             "haxe.io.Bytes"
           ]
@@ -37089,6 +38849,12 @@
           "evidenceIds": [
             "test:portable-sys-failures",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
           ],
           "typeReferences": []
         },
@@ -37161,6 +38927,12 @@
           "evidenceIds": [
             "test:portable-sys-failures",
             "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "test:portable-sys-failures"
+          ],
+          "additionalProofClasses": [
+            "target_runtime_failure"
           ],
           "typeReferences": [
             "haxe.io.Bytes"
@@ -37742,7 +39514,7 @@
           "id": "function:select",
           "kind": "function",
           "name": "select",
-          "signature": "public static function select (read : Array < Socket >, write : Array < Socket >, others : Array < Socket >, ? timeout : Float) : {read : Array < Socket >, write : Array < Socket >, others : Array < Socket >}",
+          "signature": "public static function select (read : Array < Socket >, write : Array < Socket >, others : Array < Socket >, ?timeout : Float) : {read : Array < Socket >, write : Array < Socket >, others : Array < Socket >}",
           "contract": "portable-net-tcp",
           "evidenceIds": [
             "test:public-compatibility"
@@ -38269,7 +40041,7 @@
           "id": "function:loadFile",
           "kind": "function",
           "name": "loadFile",
-          "signature": "public static function loadFile (file : String, ? isPublic : Bool, ? _pass : String) : Key",
+          "signature": "public static function loadFile (file : String, ?isPublic : Bool, ?_pass : String) : Key",
           "contract": "portable-tls",
           "evidenceIds": [
             "test:public-compatibility"
@@ -38280,7 +40052,7 @@
           "id": "function:readPEM",
           "kind": "function",
           "name": "readPEM",
-          "signature": "public static function readPEM (data : String, isPublic : Bool, ? _pass : String) : Key",
+          "signature": "public static function readPEM (data : String, isPublic : Bool, ?_pass : String) : Key",
           "contract": "portable-tls",
           "evidenceIds": [
             "test:public-compatibility"
@@ -38758,8 +40530,14 @@
           "signature": "public function repeat (event : () -> Void, intervalMs : Int) : EventHandler",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": [
             "sys.thread.EventLoop.EventHandler"
@@ -38772,8 +40550,14 @@
           "signature": "public function cancel (eventHandler : EventHandler) : Void",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": [
             "sys.thread.EventLoop.EventHandler"
@@ -38786,8 +40570,14 @@
           "signature": "public function promise () : Void",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": []
         },
@@ -38798,8 +40588,14 @@
           "signature": "public function run (event : () -> Void) : Void",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": []
         },
@@ -38810,8 +40606,14 @@
           "signature": "public function runPromised (event : () -> Void) : Void",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": []
         },
@@ -38822,8 +40624,14 @@
           "signature": "public function progress () : NextEventTime",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": [
             "sys.thread.EventLoop.NextEventTime"
@@ -38833,7 +40641,7 @@
           "id": "function:wait",
           "kind": "function",
           "name": "wait",
-          "signature": "public function wait (? timeout : Float) : Bool",
+          "signature": "public function wait (?timeout : Float) : Bool",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -38847,8 +40655,14 @@
           "signature": "public function loop () : Void",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": []
         }
@@ -39083,7 +40897,7 @@
           "id": "function:wait",
           "kind": "function",
           "name": "wait",
-          "signature": "public function wait (? timeout : Float) : Bool",
+          "signature": "public function wait (?timeout : Float) : Bool",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -39183,7 +40997,7 @@
           "id": "constructor:new",
           "kind": "constructor",
           "name": "new",
-          "signature": "public function new (msg : String = \"Event loop is not available. Refer to sys.thread.Thread.runWithEventLoop.\", ? previous : Exception)",
+          "signature": "public function new (msg : String = \"Event loop is not available. Refer to sys.thread.Thread.runWithEventLoop.\", ?previous : Exception)",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -39232,7 +41046,7 @@
           "id": "function:tryAcquire",
           "kind": "function",
           "name": "tryAcquire",
-          "signature": "public function tryAcquire (? timeout : Float) : Bool",
+          "signature": "public function tryAcquire (?timeout : Float) : Bool",
           "contract": "portable-sys-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -39294,8 +41108,14 @@
           "signature": "public function sendMessage (msg : ThreadMessage) : Void",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": [
             "sys.thread.Types.ThreadMessage"
@@ -39308,8 +41128,14 @@
           "signature": "public static function current () : Thread",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": []
         },
@@ -39320,8 +41146,14 @@
           "signature": "public static function create (job : () -> Void) : Thread",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": []
         },
@@ -39343,8 +41175,14 @@
           "signature": "public static function createWithEventLoop (job : () -> Void) : Thread",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": []
         },
@@ -39379,8 +41217,14 @@
           "signature": "public static function readMessageString (block : Bool) : Null < String >",
           "contract": "portable-sys-core",
           "evidenceIds": [
-            "test:thread-event-loop-lifecycle",
-            "test:public-compatibility"
+            "test:public-compatibility",
+            "test:thread-event-loop-lifecycle"
+          ],
+          "proofEvidenceIds": [
+            "test:thread-event-loop-lifecycle"
+          ],
+          "additionalProofClasses": [
+            "lifecycle_subprocess"
           ],
           "typeReferences": []
         }
@@ -39538,7 +41382,7 @@
         {
           "name": "structured object dependency form",
           "contract": "metadata-stable",
-          "grammar": "{ name:String, ?version:String, ?features:Array<String>, ?optional:Bool, ?defaultFeatures:Bool, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:String }",
+          "grammar": "v1 closed object: exactly one object literal with no duplicate fields; { name:CargoDependencyName, ?version:String, ?features:Array<String>, ?optional:Bool=false, ?defaultFeatures:Bool=true, ?path:String, ?git:String, ?branch:String, ?tag:String, ?rev:String, ?package:CargoPackageName }; all values are compile-time literals of the declared type; present strings and feature items are nonempty and exclude control characters; empty features emits no key; Cargo names use 1-64 lowercase ASCII letters/digits/-/_, start with a letter, end with a letter or digit, and must have unique normalized Rust crate identities; requires version, path, or git; path excludes git; branch/tag/rev require git and are mutually exclusive; split declarations union/deduplicate/sort features and require every repeated scalar to match exactly",
           "default": "absent"
         },
         {
@@ -39548,10 +41392,12 @@
           "default": "absent"
         }
       ],
-      "grammar": "exactly one compile-time constant object or raw string parameter",
+      "grammar": "v1: exactly one compile-time constant structured object or experimental raw string parameter",
       "default": "absent",
       "evidenceIds": [
-        "test:public-compatibility"
+        "test:generated-artifact-contract",
+        "test:public-compatibility",
+        "test:rust-cargo-metadata-grammar"
       ]
     },
     {
@@ -39660,8 +41506,8 @@
     },
     {
       "name": "rustSupportCrate",
-      "contract": "metadata-reserved",
-      "grammar": "exact five-field object on an extern class; valid declarations stop before source admission and every other typed placement is rejected",
+      "contract": "metadata-experimental",
+      "grammar": "exact five-field object on an extern class; supported hosts admit and publish the closed source bundle, unsupported hosts fail closed, and every other typed placement is rejected",
       "default": "absent",
       "evidenceIds": [
         "test:public-compatibility"
@@ -39897,7 +41743,7 @@
     {
       "name": "rust_crate",
       "contract": "build-controls",
-      "valueGrammar": "valid Cargo crate name",
+      "valueGrammar": "1-64 lowercase ASCII letters/digits/-/_; starts with a letter; ends with a letter or digit",
       "default": "derived from compilation context",
       "evidenceIds": [
         "test:public-compatibility"
@@ -40160,6 +42006,15 @@
       "contract": "build-qualified",
       "valueGrammar": "Cargo target triple",
       "default": "host target",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "rust_test_build",
+      "contract": "build-controls",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"
       ]

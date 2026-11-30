@@ -22,7 +22,7 @@ impl StringIteratorUnicode {
         let __hx_this: crate::HxRef<
             crate::haxe_iterators_string_iterator_unicode::StringIteratorUnicode,
         > = self_.self_ref();
-        return ({
+        ({
             let __b = __hx_this.borrow();
             __b.offset
         }) < hxrt::string::len(
@@ -31,14 +31,14 @@ impl StringIteratorUnicode {
                 __b.s.clone()
             })
             .as_str(),
-        );
+        )
     }
 
     pub fn next(self_: &crate::HxRefCell<StringIteratorUnicode>) -> i32 {
         let __hx_this: crate::HxRef<
             crate::haxe_iterators_string_iterator_unicode::StringIteratorUnicode,
         > = self_.self_ref();
-        return crate::string_tools::StringTools::fast_code_at(
+        crate::string_tools::StringTools::fast_code_at(
             hxrt::string::HxString::from({
                 let __b = __hx_this.borrow();
                 __b.s.clone()
@@ -48,14 +48,14 @@ impl StringIteratorUnicode {
                 self_.borrow_mut().offset = __tmp + 1;
                 __tmp
             },
-        );
+        )
     }
 
     pub fn unicode_iterator(
         s: hxrt::string::HxString,
     ) -> crate::HxRef<crate::haxe_iterators_string_iterator_unicode::StringIteratorUnicode> {
-        return crate::haxe_iterators_string_iterator_unicode::StringIteratorUnicode::new(
+        crate::haxe_iterators_string_iterator_unicode::StringIteratorUnicode::new(
             hxrt::string::HxString::from(s),
-        );
+        )
     }
 }

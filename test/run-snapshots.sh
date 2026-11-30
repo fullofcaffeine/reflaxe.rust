@@ -26,7 +26,7 @@ Runs snapshot tests:
   - optionally runs `cargo clippy` correctness/suspicious lints for a small curated subset of cases
 
 Options:
-  --case NAME   Run a single snapshot case directory (by folder name).
+  --case NAME   Run a single snapshot case directory (by folder name); fail if none is runnable.
   --update      Replace intended*/ with the newly generated out*/ (excluding Cargo.lock/target/_GeneratedFiles.json).
   --clippy      After `cargo build`, also run a curated `cargo clippy` check for selected cases.
                This intentionally does NOT enforce full clippy style cleanliness for generated code.
@@ -54,7 +54,11 @@ no_diff=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --case)
-      only_case="${2:-}"
+      if [[ -z "${2:-}" || "${2:-}" == -* ]]; then
+        echo "error: --case requires a snapshot folder name" >&2
+        exit 2
+      fi
+      only_case="$2"
       shift 2
       ;;
     --update)
@@ -114,6 +118,7 @@ else
 fi
 
 fail=0
+selected_cases=0
 
 is_truthy() {
   local value="${1:-}"
@@ -178,6 +183,7 @@ for case_dir in "$SNAP_DIR"/*; do
     continue
   fi
 
+  selected_cases=$((selected_cases + 1))
   echo "[snap] $case_name"
 
   compile_files=()
@@ -261,7 +267,8 @@ for case_dir in "$SNAP_DIR"/*; do
     fi
 
     if [[ "$update_intended" == "1" ]]; then
-      rm -rf "$intended_dir"
+      # Let rsync delete obsolete generated files while protecting excluded
+      # stdout expectations until a successful runtime update replaces them.
       mkdir -p "$intended_dir"
       # Source-map bytes and lookup semantics have their own repeatability/adversarial contract.
       # Keeping that generated diagnostic artifact out of 138 Rust golden trees avoids duplicating
@@ -321,5 +328,15 @@ for case_dir in "$SNAP_DIR"/*; do
     fi
   done
 done
+
+# An empty selection is a usage/configuration error, never passing evidence.
+if [[ "$selected_cases" == "0" ]]; then
+  if [[ -n "$only_case" ]]; then
+    echo "error: no runnable snapshot case: $only_case" >&2
+  else
+    echo "error: no runnable snapshot cases found" >&2
+  fi
+  exit 2
+fi
 
 exit "$fail"

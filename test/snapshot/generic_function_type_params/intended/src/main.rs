@@ -62,7 +62,7 @@ fn option_map<T, U>(
     value: Option<T>,
     f: crate::HxDynRef<dyn Fn(T) -> U + Send + Sync>,
 ) -> Option<U> {
-    return match value {
+    match value {
         Option::Some(__p) => {
             let _g: T = __p;
             {
@@ -71,32 +71,46 @@ fn option_map<T, U>(
             }
         }
         Option::None => Option::None,
-    };
+    }
 }
 
 fn render<T>(value: Option<T>) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match value {
+    hxrt::string::HxString::from(match value {
         Option::Some(__p) => {
             let _ = __p;
             hxrt::string::HxString::from("some")
         }
         Option::None => hxrt::string::HxString::from("none"),
-    });
+    })
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(render(option_map(Option::Some(1), {
-        let __rc: crate::HxRc<dyn Fn(i32) -> i32 + Send + Sync> =
-            crate::HxRc::new(move |v: i32| {
-                return v + 1;
-            });
-        crate::HxDynRef::new(__rc)
-    }))));
-    crate::sys::Sys::println(hxrt::dynamic::from(render(option_map(Option::None, {
-        let __rc: crate::HxRc<dyn Fn(i32) -> i32 + Send + Sync> =
-            crate::HxRc::new(move |v: i32| {
-                return v + 1;
-            });
-        crate::HxDynRef::new(__rc)
-    }))));
+    crate::sys::Sys::println({
+        let __hx_box_string = render(option_map(Option::Some(1), {
+            let __rc: crate::HxRc<dyn Fn(i32) -> i32 + Send + Sync> =
+                crate::HxRc::new(move |v: i32| {
+                    return v + 1;
+                });
+            crate::HxDynRef::new(__rc)
+        }));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = render(option_map(Option::None, {
+            let __rc: crate::HxRc<dyn Fn(i32) -> i32 + Send + Sync> =
+                crate::HxRc::new(move |v: i32| {
+                    return v + 1;
+                });
+            crate::HxDynRef::new(__rc)
+        }));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

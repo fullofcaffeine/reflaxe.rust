@@ -65,13 +65,13 @@ fn parse(
     if hxrt::string::len(value.as_str()) == 0 {
         return crate::generic_parse::GenericParse::Missing(hxrt::string::HxString::from("empty"));
     }
-    return crate::generic_parse::GenericParse::Parsed(hxrt::string::HxString::from(value.clone()));
+    crate::generic_parse::GenericParse::Parsed(hxrt::string::HxString::from(value.clone()))
 }
 
 fn describe(
     result: crate::generic_parse::GenericParse<hxrt::string::HxString>,
 ) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match result {
+    hxrt::string::HxString::from(match result {
         crate::generic_parse::GenericParse::Parsed(__p) => {
             let _g: hxrt::string::HxString = hxrt::string::HxString::from(__p);
             hxrt::string::HxString::from({
@@ -86,14 +86,24 @@ fn describe(
                 hxrt::string::HxString::from(format!("{}{}", "missing:", &reason))
             })
         }
-    });
+    })
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(parse(
-        hxrt::string::HxString::from("abc"),
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(parse(
-        hxrt::string::HxString::from(""),
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(parse(hxrt::string::HxString::from("abc")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(parse(hxrt::string::HxString::from("")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

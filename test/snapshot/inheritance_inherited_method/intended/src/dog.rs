@@ -12,12 +12,12 @@ impl Dog {
     }
 
     pub fn sound(_self_: &crate::HxRefCell<Dog>) -> hxrt::string::HxString {
-        return hxrt::string::HxString::from("dog");
+        hxrt::string::HxString::from("dog")
     }
 
     pub fn speak(self_: &crate::HxRefCell<Dog>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::dog::Dog> = self_.self_ref();
-        return hxrt::string::HxString::from(crate::dog::Dog::sound(&*__hx_this));
+        hxrt::string::HxString::from(crate::dog::Dog::sound(&*__hx_this))
     }
 }
 

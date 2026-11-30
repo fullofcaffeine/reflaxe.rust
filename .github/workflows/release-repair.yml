@@ -1,12 +1,9 @@
 name: Repair Existing Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing immutable version tag to repair (for example v0.82.0)
-        required: true
-        type: string
+  repository_dispatch:
+    types:
+      - release-repair
 
 permissions:
   contents: read
@@ -36,7 +33,7 @@ jobs:
     steps:
       - name: Validate supplied immutable tag
         env:
-          REPAIR_TAG: ${{ inputs.tag }}
+          REPAIR_TAG: ${{ github.event.client_payload.tag }}
         run: |
           if [[ ! "$REPAIR_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "repair requires an exact existing vMAJOR.MINOR.PATCH tag" >&2
@@ -47,7 +44,7 @@ jobs:
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
-          ref: refs/tags/${{ inputs.tag }}
+          ref: refs/tags/${{ github.event.client_payload.tag }}
 
       - name: Setup exact Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -56,7 +53,7 @@ jobs:
 
       - name: Materialize exact reviewed release repository
         env:
-          REPAIR_TAG: ${{ inputs.tag }}
+          REPAIR_TAG: ${{ github.event.client_payload.tag }}
         run: |
           node_bin="$(/usr/bin/readlink -f "$(command -v node)")"
           npm_bin="$(dirname "$node_bin")/npm"
@@ -156,7 +153,7 @@ jobs:
             scripts/ci/rust-toolchain-policy.js --github-output --activate release
 
       - name: Setup reproducible release Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.release }}
 
@@ -164,7 +161,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
-          REPAIR_TAG: ${{ inputs.tag }}
+          REPAIR_TAG: ${{ github.event.client_payload.tag }}
         run: |
           cd "$RELEASE_SOURCE_ROOT"
           rustup_bin="$(command -v rustup)"

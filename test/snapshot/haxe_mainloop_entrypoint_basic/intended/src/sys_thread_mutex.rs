@@ -32,12 +32,12 @@ impl Mutex {
 
     pub fn try_acquire(self_: &crate::HxRefCell<Mutex>) -> bool {
         let __hx_this: crate::HxRef<crate::sys_thread_mutex::Mutex> = self_.self_ref();
-        return {
+        {
             let __b = __hx_this.borrow();
             __b._h.clone()
         }
         .borrow()
-        .try_acquire();
+        .try_acquire()
     }
 
     pub fn release(self_: &crate::HxRefCell<Mutex>) {

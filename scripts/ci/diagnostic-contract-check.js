@@ -61,8 +61,11 @@ function loadAndValidate(manifestPath, skipDoc = false) {
     if (semver.valid(entry.introduced || '') !== entry.introduced) errors.push(`${entry.id} has invalid introduced version`)
     if (!statuses.has(entry.status)) errors.push(`${entry.id} has invalid status`)
     if (entry.status === 'active' && entry.replacement != null) errors.push(`${entry.id} active diagnostics must not name a replacement`)
-    if ((entry.status === 'deprecated' || entry.status === 'retired') && (typeof entry.replacement !== 'string' || entry.replacement.length === 0)) {
-      errors.push(`${entry.id} ${entry.status} diagnostics must name a replacement`)
+    if (entry.status === 'deprecated' && (typeof entry.replacement !== 'string' || entry.replacement.length === 0)) {
+      errors.push(`${entry.id} deprecated diagnostics must name a replacement`)
+    }
+    if (entry.status === 'retired' && entry.replacement != null && (typeof entry.replacement !== 'string' || entry.replacement.length === 0)) {
+      errors.push(`${entry.id} retired diagnostics must use a registered replacement or null`)
     }
   }
   for (const entry of manifest.diagnostics || []) {
@@ -79,8 +82,12 @@ function loadAndValidate(manifestPath, skipDoc = false) {
     .filter((file) => file !== registryPath)
     .map((file) => fs.readFileSync(file, 'utf8'))
     .join('\n')
+  const contractById = new Map((manifest.diagnostics || []).map((entry) => [entry.id, entry]))
   for (const entry of registry) {
-    if (!compilerText.includes(`RustDiagnosticId.${entry.member}`)) errors.push(`compiler diagnostic is not emitted: ${entry.id}`)
+    const contract = contractById.get(entry.id)
+    if (contract?.status !== 'retired' && !compilerText.includes(`RustDiagnosticId.${entry.member}`)) {
+      errors.push(`compiler diagnostic is not emitted: ${entry.id}`)
+    }
   }
 
   if (!skipDoc) {

@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "actions": {
+    "actions/cache": {
+      "version": "v4.2.4",
+      "commit": "0400d5f644dc74513175e3cd8d07132dd4860809"
+    },
+    "actions/checkout": {
+      "version": "v5.0.1",
+      "commit": "93cb6efe18208431cddfb8368fd83d5badbf9bfd"
+    },
+    "actions/dependency-review-action": {
+      "version": "v4.8.2",
+      "commit": "3c4e3dcb1aa7874d2c16be7d79418e9b7efd6261"
+    },
+    "actions/setup-node": {
+      "version": "v5.0.0",
+      "commit": "a0853c24544627f65ddf259abe73b1d18a591444"
+    },
+    "actions/upload-artifact": {
+      "version": "v4.6.2",
+      "commit": "ea165f8d65b6e75b540449e92b4886f43607fa02"
+    },
+    "dtolnay/rust-toolchain": {
+      "version": "reviewed-2026-06-30",
+      "commit": "4be7066ada62dd38de10e7b70166bc74ed198c30"
+    },
+    "taiki-e/install-action": {
+      "version": "v2.85.11",
+      "commit": "7f4eb899022d8fe70b20c4f3de697aa85c309026"
+    }
+  },
+  "downloads": {
+    "gitleaks": {
+      "version": "8.21.2",
+      "artifacts": {
+        "linux_x64": {
+          "file": "gitleaks_8.21.2_linux_x64.tar.gz",
+          "sha256": "5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba"
+        }
+      }
+    }
+  },
+  "workflowPermissions": {
+    ".github/workflows/ci.yml": {
+      "topLevel": {
+        "contents": "read"
+      },
+      "jobs": {
+        "security": {
+          "contents": "read"
+        },
+        "dependency-review": {
+          "contents": "read",
+          "pull-requests": "read"
+        },
+        "release": {
+          "contents": "write"
+        }
+      }
+    },
+    ".github/workflows/release-repair.yml": {
+      "topLevel": {
+        "contents": "read"
+      },
+      "jobs": {
+        "repair": {
+          "contents": "write"
+        }
+      }
+    },
+    ".github/workflows/rustsec.yml": {
+      "topLevel": {
+        "contents": "read"
+      },
+      "jobs": {}
+    },
+    ".github/workflows/weekly-ci-evidence.yml": {
+      "topLevel": {
+        "contents": "read"
+      },
+      "jobs": {}
+    }
+  },
+  "gitleaksWiring": {
+    "workflow": ".github/workflows/ci.yml",
+    "job": "security",
+    "step": {
+      "name": "Validate policy and run verified Gitleaks",
+      "run": "node_bin=\"$(/usr/bin/readlink -f \"$(command -v node)\")\"\ncase \"$node_bin\" in\n  \"$RUNNER_TOOL_CACHE/node/${{ env.NODE_VERSION }}/\"*) ;;\n  *) echo \"setup-node executable escaped the pinned tool-cache version\" >&2; exit 1 ;;\nesac\nexec /usr/bin/env -i HOME=\"$RUNNER_TEMP\" LANG=C PATH=/usr/bin:/bin \\\n  RUNNER_TEMP=\"$RUNNER_TEMP\" \"$node_bin\" \\\n  scripts/ci/ci-supply-chain-policy.js --run-gitleaks\n",
+      "shell": "/usr/bin/env -u BASH_ENV -u ENV /usr/bin/bash --noprofile --norc -euo pipefail {0}",
+      "working-directory": "${{ github.workspace }}"
+    },
+    "executionSha256": "91c68464071f5e8a3fd563c5f7a346fba59b5baec6e0bb5f108dda365cadd893",
+    "protectedFiles": {
+      ".gitleaks.toml": "5bc125ed2958a72cea03ee290503008f18ef3d82c9bdbd29954a45a6219a50fe",
+      "scripts/ci/ci-supply-chain-policy.js": "21ac19323fdd584f93bb0357bf84278ce3794cc76f3bd1ec69909d3cd7c51921",
+      "scripts/security/install-and-run-gitleaks.sh": "30ae2f7765a3405497e443bba36e93e962762d1aad922771fabc95d1a58bd19c",
+      "scripts/security/install-gitleaks.sh": "c335ffa0ea2febc3c69c5c0b3b09fa98adbf7997ae9a5f89e9729fc0dfe50ea4",
+      "scripts/security/run-gitleaks.sh": "5de1c6f938b9354bda3abaaa8c78b2752015fcb40201f33a934f555e7bc90608"
+    }
+  },
+  "writeJobs": {
+    ".github/workflows/ci.yml#release": {
+      "trigger": "push",
+      "triggerConfig": {
+        "branches": [
+          "main"
+        ]
+      },
+      "exclusiveTrigger": false,
+      "condition": "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+      "needs": [
+        "security",
+        "rust-tooling",
+        "rust-current-stable",
+        "windows-smoke",
+        "rustsec-audit",
+        "test",
+        "tier2-stdlib-sweep"
+      ]
+    },
+    ".github/workflows/release-repair.yml#repair": {
+      "trigger": "repository_dispatch",
+      "triggerConfig": {
+        "types": [
+          "release-repair"
+        ]
+      },
+      "exclusiveTrigger": true,
+      "condition": null,
+      "needs": []
+    }
+  }
+}

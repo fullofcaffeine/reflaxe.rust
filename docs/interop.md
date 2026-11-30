@@ -13,9 +13,9 @@ the [Extern and lifetime-island cookbook](extern-lifetime-island-cookbook.md) as
 template.
 
 `@:rustExtraSrc` remains in the generated application crate. It cannot contain unsafe code when the
-application forbids unsafe. The planned
-[typed support-crate facility](support-crate-facility.md) reserves `@:rustSupportCrate` for a
-separate, content-bound crate. The compiler rejects that metadata until the complete facility lands.
+application forbids unsafe. The
+[typed support-crate facility](support-crate-facility.md) uses `@:rustSupportCrate` for a separate,
+content-bound crate on supported hosts.
 
 Compiler-generated native wrappers are not a shipped user feature yet. The M94
 [native wrapper facility spike](native-wrapper-facility-spike.md) reserves `@:rustNativeWrapper` for
@@ -71,11 +71,20 @@ Two forms are supported:
 - Structured object (recommended; deterministic + mergeable):
   - `@:rustCargo({ name: "serde", version: "1", features: ["derive"] })`
 
+The structured form uses the closed v1 grammar below. The compiler rejects extra metadata
+arguments, unknown or repeated fields, wrong literal types, empty string values, control
+characters, and unsupported source combinations. Diagnostics use stable `HXRS-METADATA-*` or
+`HXRS-CARGO-*` identifiers and point to the authored metadata value.
+
+The raw string form remains experimental. It is passed through as a Cargo dependency line and does
+not receive the structured form's validation or compatibility promise.
+
 ### `@:rustCargo` object fields
 
 Supported fields:
 
-- `name` (required): crate name
+- `name` (required): dependency key; 1 to 64 lowercase ASCII letters, digits, `-`, and `_`; it
+  starts with a letter and ends with a letter or digit
 - `version`: Cargo version requirement (e.g. `"1"`, `"0.26"`, `"^1.2"`)
 - `features`: array of feature strings
 - `defaultFeatures`: boolean (`false` to emit `default-features = false`)
@@ -83,12 +92,38 @@ Supported fields:
 - `path`: local path dependency
 - `git`: git URL dependency
 - `branch` / `tag` / `rev`: optional git selectors
-- `package`: override the package name (Cargo’s `package = "..."` field)
+- `package`: override the package name (Cargo’s `package = "..."` field). It uses the same closed
+  name grammar. Because `package` is a Haxe keyword, write it as a quoted object field:
+  `"package": "actual-package"`.
+
+The structured object must select at least one dependency location:
+
+- `version` selects a registry version.
+- `path` selects a local package.
+- `git` selects a Git repository.
+- `path` and `git` cannot appear together.
+- `version` may appear with either `path` or `git`. Cargo uses the local source during development,
+  checks that source against `version`, and uses the registry version when the package is published.
+- `branch`, `tag`, and `rev` require `git`, and only one can be present.
+
+`optional` defaults to `false`, and `defaultFeatures` defaults to `true`; those default values are
+omitted from generated TOML. An empty `features` array is allowed and emits no `features` key.
 
 If multiple modules declare `@:rustCargo` for the same crate:
 
 - `features` are unioned + de-duped (stable order)
-- most other fields must match (conflicts produce a compile-time error)
+- all other repeated fields must match (conflicts produce a compile-time error)
+
+Compatible pieces may be split across declarations. Validation runs after the complete dependency
+has been merged, so one declaration can supply `git` and another can supply its `branch`. The
+compiler sorts module declarations and metadata source positions first, which keeps conflict text
+and source locations repeatable across builds.
+
+Cargo changes `-` to `_` when a dependency key becomes a Rust crate identifier.
+The compiler therefore rejects two generated owners such as `foo-bar` and
+`foo_bar`. The root check includes the application package, active compiler
+dependencies, structured metadata, and local support crates. It reports
+`HXRS-CARGO-CRATE-IDENTITY-CONFLICT` before it changes generated output.
 
 ## Extra Rust trait impls (`@:rustImpl`)
 

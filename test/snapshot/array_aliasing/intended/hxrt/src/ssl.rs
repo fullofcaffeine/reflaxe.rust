@@ -37,7 +37,10 @@ use ring::signature::{
     RSA_PKCS1_SHA512,
 };
 use ripemd::Ripemd160;
-use rustls::pki_types::{PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer};
+use rustls_pki_types::{
+    pem::PemObject, CertificateDer, PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer,
+    SubjectPublicKeyInfoDer,
+};
 use sha1::Sha1;
 use sha2::{Sha224, Sha256, Sha384, Sha512};
 use std::fs;
@@ -182,13 +185,17 @@ pub fn cert_load_defaults() -> HxRef<Certificate> {
     HxRef::new(out)
 }
 
+/// Why: certificate text arrives at runtime, so compiler lowering cannot decode it.
+/// What: preserve chain order and the decoded prefix before the first bad section.
+/// How: use the maintained typed PEM iterator without a second parser or registry.
 fn cert_from_pem_str(pem: &str) -> Vec<Vec<u8>> {
-    let mut cursor = std::io::Cursor::new(pem.as_bytes());
+    // Keep the successfully decoded prefix, stopping at the first malformed
+    // section. Continuing the iterator after an error would change which
+    // certificates the portable API exposes from a partially corrupt chain.
     let mut out: Vec<Vec<u8>> = vec![];
-    while let Ok(Some(item)) = rustls_pemfile::read_one(&mut cursor) {
-        if let rustls_pemfile::Item::X509Certificate(der) = item {
-            out.push(der.as_ref().to_vec());
-        }
+    for result in CertificateDer::pem_slice_iter(pem.as_bytes()) {
+        let Ok(der) = result else { break };
+        out.push(der.as_ref().to_vec());
     }
     out
 }
@@ -350,18 +357,20 @@ pub fn key_load_file(file: &str, is_public: bool) -> HxRef<Key> {
     }
 }
 
+/// Why: portable callers load externally supplied keys at runtime.
+/// What: preserve public/private encoding and catchable Haxe I/O failures.
+/// How: select typed PEM containers, validate the public RSA boundary, and keep
+/// private DER for the cryptographic operation that owns algorithm validation.
 pub fn key_read_pem(pem: &str, is_public: bool) -> HxRef<Key> {
     if is_public {
-        // Prefer `rustls_pemfile` parsing ("PUBLIC KEY") but fall back to a
-        // strict PEM decode to support legacy "RSA PUBLIC KEY" blocks.
-        let mut cursor = std::io::Cursor::new(pem.as_bytes());
-        while let Ok(Some(item)) = rustls_pemfile::read_one(&mut cursor) {
-            if let rustls_pemfile::Item::SubjectPublicKeyInfo(spki) = item {
-                let pkcs1_der = rsa_public_key_pkcs1_from_spki_der(spki.as_ref());
-                return HxRef::new(Key {
-                    kind: KeyKind::RsaPublic(pkcs1_der),
-                });
-            }
+        // The maintained typed parser selects the first SPKI section. Preserve
+        // the strict fallback for legacy RSA PUBLIC KEY blocks and for input
+        // whose first decoding error prevents reaching an SPKI section.
+        if let Some(Ok(spki)) = SubjectPublicKeyInfoDer::pem_slice_iter(pem.as_bytes()).next() {
+            let pkcs1_der = rsa_public_key_pkcs1_from_spki_der(spki.as_ref());
+            return HxRef::new(Key {
+                kind: KeyKind::RsaPublic(pkcs1_der),
+            });
         }
 
         let (label, der) = pem_rfc7468::decode_vec(pem.as_bytes())
@@ -377,8 +386,11 @@ pub fn key_read_pem(pem: &str, is_public: bool) -> HxRef<Key> {
             kind: KeyKind::RsaPublic(pkcs1_der),
         })
     } else {
-        let mut cursor = std::io::BufReader::new(pem.as_bytes());
-        let key_der = rustls_pemfile::private_key(&mut cursor)
+        // Keep missing keys distinct from malformed PEM, and never skip a
+        // decoding error in an earlier section to accept a later private key.
+        let key_der = PrivateKeyDer::pem_slice_iter(pem.as_bytes())
+            .next()
+            .transpose()
             .unwrap_or_else(|e| throw_custom(format!("Key.readPEM(private): {e}")))
             .unwrap_or_else(|| throw_custom("Key.readPEM(private): no key found".to_string()));
 

@@ -27,51 +27,47 @@ impl<T: Clone + Send + Sync + 'static + std::fmt::Debug> StringMap<T> {
 
     pub fn get(self_: &crate::HxRefCell<StringMap<T>>, key: hxrt::string::HxString) -> Option<T> {
         let __hx_this: crate::HxRef<crate::haxe_ds_string_map::StringMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::stringMapGetCloned(
+        crate::map_storage_tools_nullable::MapStorageTools::stringMapGetCloned(
             __hx_this.clone(),
             hxrt::string::HxString::from(key),
-        );
+        )
     }
 
     pub fn exists(self_: &crate::HxRefCell<StringMap<T>>, key: hxrt::string::HxString) -> bool {
         let __hx_this: crate::HxRef<crate::haxe_ds_string_map::StringMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::stringMapExists(
+        crate::map_storage_tools_nullable::MapStorageTools::stringMapExists(
             __hx_this.clone(),
             hxrt::string::HxString::from(key),
-        );
+        )
     }
 
     pub fn remove(self_: &crate::HxRefCell<StringMap<T>>, key: hxrt::string::HxString) -> bool {
         let __hx_this: crate::HxRef<crate::haxe_ds_string_map::StringMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::stringMapRemoveExists(
+        crate::map_storage_tools_nullable::MapStorageTools::stringMapRemoveExists(
             __hx_this.clone(),
             hxrt::string::HxString::from(key),
-        );
+        )
     }
 
     pub fn keys(
         self_: &crate::HxRefCell<StringMap<T>>,
     ) -> hxrt::iter::Iter<hxrt::string::HxString> {
         let __hx_this: crate::HxRef<crate::haxe_ds_string_map::StringMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::stringMapKeysOwned(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools_nullable::MapStorageTools::stringMapKeysOwned(__hx_this.clone())
     }
 
     pub fn iterator(self_: &crate::HxRefCell<StringMap<T>>) -> hxrt::iter::Iter<T> {
         let __hx_this: crate::HxRef<crate::haxe_ds_string_map::StringMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::stringMapValuesOwned(
-            __hx_this.clone(),
-        );
+        crate::map_storage_tools_nullable::MapStorageTools::stringMapValuesOwned(__hx_this.clone())
     }
 
     pub fn key_value_iterator(
         self_: &crate::HxRefCell<StringMap<T>>,
     ) -> hxrt::iter::Iter<crate::HxRef<hxrt::anon::Anon>> {
         let __hx_this: crate::HxRef<crate::haxe_ds_string_map::StringMap<T>> = self_.self_ref();
-        return crate::map_storage_tools_nullable::MapStorageTools::stringMapKeyValuesOwned(
+        crate::map_storage_tools_nullable::MapStorageTools::stringMapKeyValuesOwned(
             __hx_this.clone(),
-        );
+        )
     }
 
     pub fn copy(
@@ -84,16 +80,16 @@ impl<T: Clone + Send + Sync + 'static + std::fmt::Debug> StringMap<T> {
             out.clone(),
             __hx_this.clone(),
         );
-        return out;
+        out
     }
 
     pub fn to_string(self_: &crate::HxRefCell<StringMap<T>>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::haxe_ds_string_map::StringMap<T>> = self_.self_ref();
-        return hxrt::string::HxString::from(
+        hxrt::string::HxString::from(
             crate::map_storage_tools_nullable::MapStorageTools::stringMapDebugString(
                 __hx_this.clone(),
             ),
-        );
+        )
     }
 
     pub fn clear(self_: &crate::HxRefCell<StringMap<T>>) {

@@ -1,9 +1,10 @@
 name: CI
 
 on:
-  push: {}
-  pull_request:
-    branches: [ main ]
+  push:
+    branches:
+      - main
+  pull_request: {}
   workflow_dispatch: {}
 
 concurrency:
@@ -20,6 +21,46 @@ env:
   HAXE_VERSION: "4.3.7"
 
 jobs:
+  affected-test-observation:
+    name: Affected-test observation (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout complete comparison history
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup exact Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Explain affected semantic owners without selecting tests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          mkdir -p .cache/affected-test-observation
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            git diff --name-only "$BASE_SHA" "$HEAD_SHA" > .cache/affected-test-observation/changed-files.txt
+          else
+            git show --pretty=format: --name-only "$HEAD_SHA" > .cache/affected-test-observation/changed-files.txt
+          fi
+          node scripts/ci/affected-test-observer.js \
+            --changed-files .cache/affected-test-observation/changed-files.txt \
+            --output .cache/affected-test-observation/report.json
+          npm run guard:testing-surface-scorecards
+          npm run test:affected-test-observer
+
+      - name: Archive report-only affected-test evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: affected-test-observation
+          path: .cache/affected-test-observation
+          if-no-files-found: error
+          retention-days: 14
+
   security:
     name: Release dependency + secret audit
     runs-on: ubuntu-latest
@@ -28,36 +69,40 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
 
       - name: Setup exact Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
 
       - name: Audit locked release dependencies
         run: |
-          set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
+        shell: /usr/bin/env -u BASH_ENV -u ENV /usr/bin/bash --noprofile --norc -euo pipefail {0}
+
+      - name: Validate policy and run verified Gitleaks
+        run: |
+          node_bin="$(/usr/bin/readlink -f "$(command -v node)")"
+          case "$node_bin" in
+            "$RUNNER_TOOL_CACHE/node/${{ env.NODE_VERSION }}/"*) ;;
+            *) echo "setup-node executable escaped the pinned tool-cache version" >&2; exit 1 ;;
+          esac
+          exec /usr/bin/env -i HOME="$RUNNER_TEMP" LANG=C PATH=/usr/bin:/bin \
+            RUNNER_TEMP="$RUNNER_TEMP" "$node_bin" \
+            scripts/ci/ci-supply-chain-policy.js --run-gitleaks
+        shell: /usr/bin/env -u BASH_ENV -u ENV /usr/bin/bash --noprofile --norc -euo pipefail {0}
+        working-directory: ${{ github.workspace }}
+
+      - name: Audit policy and test CI supply-chain contracts
+        run: |
           node scripts/ci/npm-audit-policy.js
-
-      - name: Install gitleaks
-        run: |
-          set -euo pipefail
-          version="8.21.2"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 -o gitleaks.tar.gz \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz"
-          tar -xzf gitleaks.tar.gz gitleaks
-          chmod +x gitleaks
-          echo "$PWD" >> "$GITHUB_PATH"
-
-      - name: Run gitleaks (all history)
-        run: |
-          set -euo pipefail
-          bash scripts/security/run-gitleaks.sh
+          npm run test:ci-supply-chain-policy
+          npm run test:install-gitleaks
+        shell: /usr/bin/env -u BASH_ENV -u ENV /usr/bin/bash --noprofile --norc -euo pipefail {0}
 
   dependency-review:
     name: Dependency review
@@ -69,10 +114,10 @@ jobs:
       pull-requests: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
       - name: Review dependencies
-        uses: actions/dependency-review-action@v4
+        uses: actions/dependency-review-action@3c4e3dcb1aa7874d2c16be7d79418e9b7efd6261 # v4.8.2
 
   rust-tooling:
     name: Rust minimum (fmt + clippy)
@@ -80,14 +125,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
       - name: Resolve Rust toolchain policy
         id: rust-policy
         run: node scripts/ci/rust-toolchain-policy.js --github-output --activate minimum
 
       - name: Setup minimum Rust + rustfmt + clippy
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.minimum }}
           components: rustfmt, clippy
@@ -106,7 +151,7 @@ jobs:
         run: node scripts/ci/fresh-cargo-resolution.js --mode verify-reviewed --lane minimum --out-dir .cache/fresh-cargo-resolution/reviewed/minimum
 
       - name: Archive minimum reviewed-graph evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: reviewed-cargo-resolution-minimum
           path: .cache/fresh-cargo-resolution/reviewed/minimum
@@ -120,14 +165,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
       - name: Resolve Rust toolchain policy
         id: rust-policy
         run: node scripts/ci/rust-toolchain-policy.js --github-output --activate current
 
       - name: Setup current stable Rust + rustfmt + clippy
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.current }}
           components: rustfmt, clippy
@@ -154,7 +199,7 @@ jobs:
         run: node scripts/ci/fresh-cargo-resolution.js --mode verify-reviewed --lane current --out-dir .cache/fresh-cargo-resolution/reviewed/current
 
       - name: Archive current-stable reviewed-graph evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: reviewed-cargo-resolution-current
           path: .cache/fresh-cargo-resolution/reviewed/current
@@ -168,10 +213,10 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
@@ -197,7 +242,7 @@ jobs:
         run: node scripts/ci/rust-toolchain-policy.js --github-output --activate minimum
 
       - name: Setup minimum Rust + rustfmt + clippy
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.minimum }}
           components: rustfmt, clippy
@@ -226,19 +271,19 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
       - name: Resolve Rust toolchain policy
         id: rust-policy
         run: node scripts/ci/rust-toolchain-policy.js --github-output --activate minimum
 
       - name: Setup minimum Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.minimum }}
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@7f4eb899022d8fe70b20c4f3de697aa85c309026 # v2.85.11
         with:
           tool: cargo-audit
 
@@ -250,15 +295,15 @@ jobs:
   harness-snapshots:
     name: Harness / snapshots
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
@@ -270,7 +315,7 @@ jobs:
         run: npm run hooks:check
 
       - name: Cache Haxe toolchain (lix)
-        uses: actions/cache@v4
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
             ~/haxe
@@ -294,7 +339,7 @@ jobs:
         run: node scripts/ci/rust-toolchain-policy.js --github-output --activate minimum
 
       - name: Setup minimum Rust + rustfmt + clippy
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.minimum }}
           components: rustfmt, clippy
@@ -320,12 +365,12 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
@@ -334,7 +379,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Cache Haxe toolchain (lix)
-        uses: actions/cache@v4
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
             ~/haxe
@@ -357,7 +402,7 @@ jobs:
         run: node scripts/ci/rust-toolchain-policy.js --github-output --activate minimum
 
       - name: Setup minimum Rust + rustfmt + clippy
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.minimum }}
           components: rustfmt, clippy
@@ -381,7 +426,7 @@ jobs:
 
       - name: Upload portable stdlib candidate artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: portable-stdlib-candidates
           path: .cache/ci-evidence/portable-stdlib-candidates.json
@@ -389,7 +434,7 @@ jobs:
 
       - name: Upload semantic confidence summary artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: semantic-confidence-summary
           path: |
@@ -419,12 +464,12 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
@@ -433,7 +478,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Cache Haxe toolchain (lix)
-        uses: actions/cache@v4
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
             ~/haxe
@@ -456,7 +501,7 @@ jobs:
         run: node scripts/ci/rust-toolchain-policy.js --github-output --activate minimum
 
       - name: Setup minimum Rust + rustfmt + clippy
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.minimum }}
           components: rustfmt, clippy
@@ -465,6 +510,20 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci/package-smoke.sh
+
+      - name: Qualify pinned official Haxe portable sources
+        env:
+          OFFICIAL_HAXE_PACKAGE_ZIP: dist/reflaxe.rust-audit.zip
+        run: npm run test:official-haxe-portable
+
+      - name: Upload official Haxe portable qualification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: official-haxe-portable-qualification
+          path: .cache/official-haxe-portable-qualification
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Free runner disk space (before harness)
         run: |
@@ -487,12 +546,12 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
@@ -501,7 +560,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Cache Haxe toolchain (lix)
-        uses: actions/cache@v4
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
             ~/haxe
@@ -524,7 +583,7 @@ jobs:
         run: node scripts/ci/rust-toolchain-policy.js --github-output --activate minimum
 
       - name: Setup minimum Rust + rustfmt + clippy
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.minimum }}
           components: rustfmt, clippy
@@ -538,7 +597,7 @@ jobs:
 
       - name: Upload HXRT overhead benchmark artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hxrt-overhead-benchmarks
           path: .cache/perf-hxrt/results
@@ -587,10 +646,10 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
@@ -599,7 +658,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Cache Haxe toolchain (lix)
-        uses: actions/cache@v4
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
             ~/haxe
@@ -622,7 +681,7 @@ jobs:
         run: node scripts/ci/rust-toolchain-policy.js --github-output --activate minimum
 
       - name: Setup minimum Rust + rustfmt + clippy
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.minimum }}
           components: rustfmt, clippy
@@ -750,7 +809,7 @@ jobs:
             scripts/ci/rust-toolchain-policy.js --github-output --activate release
 
       - name: Setup reproducible release Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # reviewed-2026-06-30
         with:
           toolchain: ${{ steps.rust-policy.outputs.release }}
 

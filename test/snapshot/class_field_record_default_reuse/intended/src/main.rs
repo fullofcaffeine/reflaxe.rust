@@ -86,17 +86,21 @@ fn main() {
         };
         __o
     });
-    println!(
-        "{}",
-        hxrt::dynamic::from({
+    println!("{}", {
+        let __hx_box_string = {
             let __hx_recv = {
                 let __b = parent.borrow();
                 __b.child.clone()
             };
             let __b = __hx_recv.borrow();
             __b.name.clone()
-        })
-    );
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let defaulted: crate::HxRef<crate::parent_with_default_child::ParentWithDefaultChild> =
         crate::parent_with_default_child::ParentWithDefaultChild::new();
     println!(

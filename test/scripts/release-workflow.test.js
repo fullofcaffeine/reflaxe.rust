@@ -6,6 +6,7 @@ const os = require('os')
 const path = require('path')
 const { execFileSync, spawnSync } = require('child_process')
 const { pathToFileURL } = require('url')
+const YAML = require('yaml')
 
 const root = path.resolve(__dirname, '..', '..')
 const ciPath = path.join(root, '.github', 'workflows', 'ci.yml')
@@ -144,6 +145,10 @@ function assertExactRepairTagResolution() {
 
 async function main() {
   const ci = fs.readFileSync(ciPath, 'utf8')
+  const events = YAML.parse(ci).on
+  assert.deepStrictEqual(events.push, { branches: ['main'] }, 'feature pushes must not duplicate pull-request validation')
+  assert.deepStrictEqual(events.pull_request, {}, 'every pull request, including a stacked one, must be validated')
+  assert.deepStrictEqual(events.workflow_dispatch, {}, 'branches without a pull request must retain manual validation')
   const packageSmoke = fs.readFileSync(packageSmokePath, 'utf8')
   assert(
     !packageSmoke.includes('HAXE_LIBRARY_PATH='),
@@ -180,6 +185,25 @@ async function main() {
     requireMatch(release, new RegExp(`- ${required.replace('-', '\\-')}`), `release must wait for ${required}`)
   }
   requireMatch(release, /contents: write/, 'only the release job needs contents write authority')
+  const ciWorkflow = YAML.parse(ci)
+  const writeJobs = Object.entries(ciWorkflow.jobs)
+    .filter(([, job]) => job.permissions && Object.values(job.permissions).includes('write'))
+    .map(([jobId]) => jobId)
+  assert.deepEqual(writeJobs, ['release'], 'only the release job may receive write permission in normal CI')
+  const protectedScan = ci.indexOf('scripts/ci/ci-supply-chain-policy.js --run-gitleaks')
+  const policyTests = ci.indexOf('npm run test:ci-supply-chain-policy')
+  assert(protectedScan !== -1 && policyTests !== -1, 'security CI must contain its combined guard-and-scan closure and mutation tests')
+  assert(protectedScan < policyTests, 'no mutable policy test may run between the guard and protected scan')
+  requireMatch(ci, /shell: \/usr\/bin\/env -u BASH_ENV -u ENV \/usr\/bin\/bash --noprofile --norc -euo pipefail \{0\}/, 'security run steps must scrub inherited shell startup variables')
+  requireMatch(ci, /node_bin="\$\(\/usr\/bin\/readlink -f "\$\(command -v node\)"\)"/, 'the protected closure must resolve the setup-node executable once')
+  requireMatch(ci, /RUNNER_TOOL_CACHE\/node\/\$\{\{ env\.NODE_VERSION \}\}\//, 'the protected closure must bind Node to the pinned tool-cache version')
+  requireMatch(ci, /exec \/usr\/bin\/env -i HOME="\$RUNNER_TEMP" LANG=C PATH=\/usr\/bin:\/bin/, 'the protected closure must discard inherited npm, PATH, and shell state')
+  assert(!ci.includes('npm run guard:ci-supply-chain'), 'the protected guard must not run through npm configuration or package scripts')
+  const repairWorkflow = YAML.parse(fs.readFileSync(repairPath, 'utf8'))
+  const repairWriteJobs = Object.entries(repairWorkflow.jobs)
+    .filter(([, job]) => job.permissions && Object.values(job.permissions).includes('write'))
+    .map(([jobId]) => jobId)
+  assert.deepEqual(repairWriteJobs, ['repair'], 'only the default-branch-bound repair job may receive write permission in repair CI')
   requireMatch(release, /group: release-\$\{\{ github\.repository \}\}/, 'all normal publication must serialize in one repository group')
   requireMatch(release, /ref: \$\{\{ github\.sha \}\}/, 'release checkout must use the exact CI-tested SHA')
   requireMatch(release, /actions\/checkout@[0-9a-f]{40}/, 'privileged checkout must pin a full action commit')
@@ -281,15 +305,19 @@ async function main() {
 
   assert(fs.existsSync(repairPath), 'an existing-tag repair-only workflow must exist')
   const repair = fs.readFileSync(repairPath, 'utf8')
-  requireMatch(repair, /workflow_dispatch:/, 'repair must be explicitly manual')
-  requireMatch(repair, /tag:\n\s+description:/, 'repair must require a tag input')
+  // Compare parsed triggers: scripts/ci/generate-approved-triggers.js owns the YAML spelling.
+  assert.deepStrictEqual(
+    YAML.parse(repair).on,
+    { repository_dispatch: { types: ['release-repair'] } },
+    'repair must use the default-branch-bound repository dispatch event'
+  )
   assert(!repair.includes("if: startsWith(inputs.tag, 'v')"), 'invalid repair input must fail explicitly instead of skipping the write-capable job')
   requireMatch(
     repair,
     /\[\[ ! "\$REPAIR_TAG" =~ \^v\(0\|\[1-9\]\[0-9\]\*\)\\\.\(0\|\[1-9\]\[0-9\]\*\)\\\.\(0\|\[1-9\]\[0-9\]\*\)\$ \]\]/,
     'repair must validate exact stable-version syntax before checkout'
   )
-  requireMatch(repair, /ref: refs\/tags\/\$\{\{ inputs\.tag \}\}/, 'repair must check out the explicit immutable tag namespace')
+  requireMatch(repair, /ref: refs\/tags\/\$\{\{ github\.event\.client_payload\.tag \}\}/, 'repair must check out the explicit immutable tag namespace')
   requireMatch(repair, /shell: \/usr\/bin\/bash --noprofile --norc -euo pipefail \{0\}/, 'repair steps must use profile-free absolute Bash')
   requireMatch(repair, /BASH_ENV: ""[\s\S]*ENV: ""[\s\S]*NODE_OPTIONS: ""/, 'repair startup must clear shell and Node preload variables')
   requireMatch(
@@ -302,7 +330,7 @@ async function main() {
     /\/usr\/bin\/env -i HOME="\$RUNNER_TEMP\/haxe-rust-lix-home" LANG=C[\s\\]*"\$RELEASE_NODE_BIN" "\$haxe_bin" -version/,
     'repair must verify the Haxe shim with the exact Node executable and the same isolated Lix home'
   )
-  requireMatch(repair, /REPAIR_TAG: \$\{\{ inputs\.tag \}\}/, 'manual input must cross into shell through an environment value')
+  requireMatch(repair, /REPAIR_TAG: \$\{\{ github\.event\.client_payload\.tag \}\}/, 'dispatch input must cross into shell through an environment value')
   requireMatch(
     repair,
     /git --no-replace-objects cat-file blob[\s\S]*source_commit:scripts\/release\/exact-git-source\.js/,

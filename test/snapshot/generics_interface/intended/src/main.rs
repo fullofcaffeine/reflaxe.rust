@@ -69,5 +69,12 @@ fn main() {
             __tmp.as_arc_opt().unwrap().clone();
         __up
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(b.get()));
+    crate::sys::Sys::println({
+        let __hx_box_string = b.get();
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

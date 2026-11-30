@@ -59,7 +59,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn option_label(value: Option<i32>) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match value {
+    hxrt::string::HxString::from(match value {
         Option::Some(__p) => {
             let _g: i32 = __p;
             hxrt::string::HxString::from({
@@ -72,11 +72,11 @@ fn option_label(value: Option<i32>) -> hxrt::string::HxString {
             })
         }
         Option::None => hxrt::string::HxString::from("none"),
-    });
+    })
 }
 
 fn result_label(value: Result<i32, hxrt::string::HxString>) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(match value {
+    hxrt::string::HxString::from(match value {
         Result::Ok(__p) => {
             let _g: i32 = __p;
             hxrt::string::HxString::from({
@@ -95,7 +95,7 @@ fn result_label(value: Result<i32, hxrt::string::HxString>) -> hxrt::string::HxS
                 hxrt::string::HxString::from(format!("{}{}", "err:", &e))
             })
         }
-    });
+    })
 }
 
 fn main() {
@@ -103,7 +103,28 @@ fn main() {
     let done: Result<i32, hxrt::string::HxString> = Result::Ok(5);
     let fail: Result<i32, hxrt::string::HxString> =
         Result::Err(hxrt::string::HxString::from("boom"));
-    crate::sys::Sys::println(hxrt::dynamic::from(option_label(maybe.clone())));
-    crate::sys::Sys::println(hxrt::dynamic::from(result_label(done.clone())));
-    crate::sys::Sys::println(hxrt::dynamic::from(result_label(fail.clone())));
+    crate::sys::Sys::println({
+        let __hx_box_string = option_label(maybe.clone());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = result_label(done.clone());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = result_label(fail.clone());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

@@ -47,19 +47,30 @@ Notes:
   codegen propagates those bounds onto the method generic declaration. For example,
   `static function make<T>(value:T):Payload<T>` emits `fn make<T: Clone + Send + Sync>(...)`
   because `Payload<T>` itself requires those bounds.
-- If codegen for a specific function requires bounds, specify them explicitly:
+- The compiler infers a small set of operation-specific bounds from typed method bodies:
+  - Copy-like array operations add `Clone` when they reuse an open method parameter.
+  - Direct `==` and `!=` operations add `PartialEq` when they compare an open method parameter.
+- Use `@:rustGeneric` to declare other Rust-only bounds explicitly:
   - `@:rustGeneric("T: Clone") static function f<T>(x:T):T return x;`
 - Haxe may fully resolve a generic call even when the corresponding Rust argument shape intentionally
   erases the source parameter. For example, `KeyValueIterator<Int,T>` yields shared anonymous records
   and lowers to `Iter<HxRef<Anon>>`, so Rust cannot infer `T` from the argument alone. In that bounded
   case the compiler recovers Haxe's already-specialized call type and emits an explicit Rust type
   argument. This is compile-time lowering; it does not add a phantom payload or runtime type carrier.
+- Generic abstract methods are static helper fields in Haxe's typed output. At each call, the compiler
+  applies the concrete abstract-owner types before it lowers callback arguments.
+- The same call can contain abstract-owner parameters and method-owned parameters. The compiler
+  resolves both groups from Haxe's specialized call type.
 
 Evidence:
 
 - `test/snapshot/generic_function_type_params` keeps unconstrained `Option<T>` helpers bare.
 - `test/snapshot/generic_helper_payload_bounds` proves helper methods returning/reading a generated
   class payload propagate the payload bounds into the Rust helper signature.
+- `test/snapshot/inherited_generic_method_bounds` proves inherited and overridden methods preserve
+  generic parameters and the bounds required by their typed bodies.
+- `test/snapshot/generic_abstract_callback_specialization` proves concrete owner and method types
+  reach callback inputs and results without free Rust type names.
 - `test/semantic_diff/array_key_value_iterator_boundary` proves an erased structural parameter still
   preserves the concrete generic call specialization and runtime semantics.
 
@@ -105,9 +116,19 @@ That means:
 - inherited bodies can call private base static helpers through crate-private Rust access, and
 - `this` is upcast when an inherited body passes it to an interface-typed parameter.
 
+Generic method parameters and bounds are part of this inherited contract. The generated class trait,
+its base implementation, and each subclass implementation use the same required bounds. The compiler
+combines bounds inferred from emitted overrides, even when an override renames its type parameter.
+Each concrete method keeps only the bounds required by its own body.
+
+Rust trait objects cannot call a generic method directly. Generated generic class-trait methods use
+`where Self: Sized`, so call them through a concrete class value. Other non-generic methods remain
+available through a value typed as the base class.
+
 Evidence:
 
 - `test/snapshot/inheritance_inherited_method`
+- `test/snapshot/inherited_generic_method_bounds`
 - `test/snapshot/super_method_call`
 - `test/semantic_diff/inherited_interface_self_coercion`
 - `test/semantic_diff/virtual_dispatch`
@@ -178,6 +199,8 @@ This keeps generic classes usable without introducing unsafe initialization.
 
 ## Current limitations (v1)
 
+- Call generic instance methods through concrete class values. Calls through polymorphic base-class
+  values remain unsupported and are tracked by `haxe_rust-1adt`.
 - Some patterns that depend on Rust lifetimes (borrowing across scopes) must be expressed using `rust.Ref<T>` / `rust.MutRef<T>` and scope-based helpers (see `docs/metal-profile.md`).
 - Generic trait-object and lifetime-heavy designs remain conservative when they require Rust lifetime
   relationships Haxe cannot express directly.

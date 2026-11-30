@@ -1,6 +1,7 @@
 -cp .
 -lib reflaxe.rust
 -D reflaxe_rust_strict_examples
+-D rust_test_build
 -D reflaxe_rust_profile=portable
 -D storyboard_profile_portable
 -D rust_output=out_portable

@@ -1,0 +1,4 @@
+-cp .
+-lib reflaxe.rust
+-D rust_no_build
+-main accesswarm.Main

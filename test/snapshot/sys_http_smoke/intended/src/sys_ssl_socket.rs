@@ -313,14 +313,14 @@ impl Socket {
         self_: &crate::HxRefCell<Socket>,
     ) -> crate::HxRef<crate::sys_ssl_certificate::Certificate> {
         let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
-        return crate::sys_ssl_certificate::Certificate::from_handle(
+        crate::sys_ssl_certificate::Certificate::from_handle(
             crate::socket_native::tls_peer_certificate(
                 &({
                     let __b = __hx_this.borrow();
                     __b.handle.clone()
                 }),
             ),
-        );
+        )
     }
 
     pub fn accept(self_: &crate::HxRefCell<Socket>) -> crate::HxRef<crate::sys_ssl_socket::Socket> {
@@ -357,7 +357,7 @@ impl Socket {
             });
             __tmp
         };
-        return s;
+        s
     }
 
     pub fn connect(
@@ -461,7 +461,7 @@ impl Socket {
             host.borrow_mut().ip = __tmp;
             __tmp
         };
-        return {
+        {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -480,7 +480,7 @@ impl Socket {
                 );
             };
             __o
-        };
+        }
     }
 
     pub fn host(self_: &crate::HxRefCell<Socket>) -> crate::HxRef<hxrt::anon::Anon> {
@@ -497,7 +497,7 @@ impl Socket {
             host.borrow_mut().ip = __tmp;
             __tmp
         };
-        return {
+        {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
                 let mut __b = __o.borrow_mut();
@@ -516,7 +516,7 @@ impl Socket {
                 );
             };
             __o
-        };
+        }
     }
 
     pub fn set_timeout(self_: &crate::HxRefCell<Socket>, timeout: f64) {

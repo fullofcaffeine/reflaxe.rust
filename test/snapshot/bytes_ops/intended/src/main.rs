@@ -62,16 +62,44 @@ fn main() {
     let b: crate::HxRef<hxrt::bytes::Bytes> = crate::HxRef::new(hxrt::bytes::Bytes::of_string(
         hxrt::string::HxString::from("hello").as_str(),
     ));
-    println!("{}", hxrt::dynamic::from(b.borrow().to_string()));
+    println!("{}", {
+        let __hx_box_string = hxrt::string::HxString::from(b.borrow().to_string());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let s: crate::HxRef<hxrt::bytes::Bytes> = crate::HxRef::new(b.borrow().sub(1, 3));
-    println!("{}", hxrt::dynamic::from(s.borrow().to_string()));
+    println!("{}", {
+        let __hx_box_string = hxrt::string::HxString::from(s.borrow().to_string());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let out: crate::HxRef<hxrt::bytes::Bytes> =
         crate::HxRef::new(hxrt::bytes::Bytes::alloc(5 as usize));
     hxrt::bytes::blit(&out, 0, &b, 0, 5);
-    println!("{}", hxrt::dynamic::from(out.borrow().to_string()));
+    println!("{}", {
+        let __hx_box_string = hxrt::string::HxString::from(out.borrow().to_string());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     out.borrow_mut().set(0, 72);
     println!("{}", hxrt::dynamic::from(out.borrow().get(0)));
-    println!("{}", hxrt::dynamic::from(out.borrow().get_string(0, 2)));
+    println!("{}", {
+        let __hx_box_string = hxrt::string::HxString::from(out.borrow().get_string(0, 2));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     match hxrt::exception::catch_unwind(|| {
         out.borrow().get(999);
     }) {

@@ -68,14 +68,21 @@ fn missing() -> crate::HxRc<dyn crate::service::Service + Send + Sync> {
 fn describe(
     service: crate::HxRc<dyn crate::service::Service + Send + Sync>,
 ) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(format!("{}{}", "service:", service.name()));
+    hxrt::string::HxString::from(format!("{}{}", "service:", service.name()))
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(describe({
-        let __tmp = crate::impl_::Impl::new();
-        let __up: crate::HxRc<dyn crate::service::Service + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
-        __up
-    })));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe({
+            let __tmp = crate::impl_::Impl::new();
+            let __up: crate::HxRc<dyn crate::service::Service + Send + Sync> =
+                __tmp.as_arc_opt().unwrap().clone();
+            __up
+        });
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

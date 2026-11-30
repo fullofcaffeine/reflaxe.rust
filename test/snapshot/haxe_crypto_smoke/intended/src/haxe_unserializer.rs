@@ -216,7 +216,7 @@ impl Unserializer {
                 k
             };
         }
-        return k;
+        k
     }
 
     fn read_float(self_: &crate::HxRefCell<Unserializer>) -> f64 {
@@ -252,7 +252,7 @@ impl Unserializer {
                 break;
             }
         }
-        return hxrt::string::parse_float(
+        hxrt::string::parse_float(
             ({
                 let s: hxrt::string::HxString = hxrt::string::HxString::from({
                     let __b = __hx_this.borrow();
@@ -265,7 +265,7 @@ impl Unserializer {
                 hxrt::string::HxString::from(hxrt::string::substr(s.as_str(), p1, Some(length)))
             })
             .as_str(),
-        );
+        )
     }
 
     fn unserialize_object(
@@ -394,12 +394,12 @@ impl Unserializer {
                 &*__hx_this,
             ));
         }
-        return {
+        {
             let _ = edecl;
             let _ = tag;
             let _ = args;
             crate::__hx_unsupported_reflection::<T>(hxrt::string::HxString::from("Type.createEnum is unavailable in the current experimental dynamic-reflection path"))
-        };
+        }
     }
 
     pub fn unserialize(self_: &crate::HxRefCell<Unserializer>) -> hxrt::dynamic::Dynamic {
@@ -462,9 +462,17 @@ impl Unserializer {
                         name.clone(),
                     ));
                     if cl == 0 as u32 {
-                        hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                            format!("{}{}", "Class not found ", &name),
-                        )));
+                        hxrt::exception::throw({
+                            let __hx_box_string = hxrt::string::HxString::from(format!(
+                                "{}{}",
+                                "Class not found ", &name
+                            ));
+                            if __hx_box_string.is_null() {
+                                hxrt::dynamic::Dynamic::null()
+                            } else {
+                                hxrt::dynamic::from(__hx_box_string)
+                            }
+                        });
                     }
                     return hxrt::dynamic::from(cl);
                 }
@@ -510,9 +518,17 @@ impl Unserializer {
                         name_2.clone(),
                     ));
                     if e == 0 as u32 {
-                        hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                            format!("{}{}", "Enum not found ", &name_2),
-                        )));
+                        hxrt::exception::throw({
+                            let __hx_box_string = hxrt::string::HxString::from(format!(
+                                "{}{}",
+                                "Enum not found ", &name_2
+                            ));
+                            if __hx_box_string.is_null() {
+                                hxrt::dynamic::Dynamic::null()
+                            } else {
+                                hxrt::dynamic::from(__hx_box_string)
+                            }
+                        });
                     }
                     return hxrt::dynamic::from(e);
                 }
@@ -558,9 +574,17 @@ impl Unserializer {
                         name_3.clone(),
                     ));
                     if cl_2 == 0 as u32 {
-                        hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                            format!("{}{}", "Class not found ", &name_3),
-                        )));
+                        hxrt::exception::throw({
+                            let __hx_box_string = hxrt::string::HxString::from(format!(
+                                "{}{}",
+                                "Class not found ", &name_3
+                            ));
+                            if __hx_box_string.is_null() {
+                                hxrt::dynamic::Dynamic::null()
+                            } else {
+                                hxrt::dynamic::from(__hx_box_string)
+                            }
+                        });
                     }
                     let o: hxrt::dynamic::Dynamic = {
                         let _ = cl_2;
@@ -689,13 +713,18 @@ impl Unserializer {
                             "Invalid string reference",
                         )));
                     }
-                    return hxrt::dynamic::from(
-                        ({
+                    return {
+                        let __hx_box_string = ({
                             let __b = __hx_this.borrow();
                             __b.scache.clone()
                         })
-                        .get_unchecked(n as usize),
-                    );
+                        .get_unchecked(n as usize);
+                        if __hx_box_string.is_null() {
+                            hxrt::dynamic::Dynamic::null()
+                        } else {
+                            hxrt::dynamic::from(__hx_box_string)
+                        }
+                    };
                 }
                 97 => {
                     let _ = hxrt::string::HxString::from({
@@ -865,9 +894,17 @@ impl Unserializer {
                         name_4.clone(),
                     ));
                     if cl_3 == 0 as u32 {
-                        hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                            format!("{}{}", "Class not found ", &name_4),
-                        )));
+                        hxrt::exception::throw({
+                            let __hx_box_string = hxrt::string::HxString::from(format!(
+                                "{}{}",
+                                "Class not found ", &name_4
+                            ));
+                            if __hx_box_string.is_null() {
+                                hxrt::dynamic::Dynamic::null()
+                            } else {
+                                hxrt::dynamic::from(__hx_box_string)
+                            }
+                        });
                     }
                     let o_2: crate::HxRef<hxrt::anon::Anon> = {
                         let _ = cl_3;
@@ -939,9 +976,17 @@ impl Unserializer {
                         name_5.clone(),
                     ));
                     if edecl == 0 as u32 {
-                        hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                            format!("{}{}", "Enum not found ", &name_5),
-                        )));
+                        hxrt::exception::throw({
+                            let __hx_box_string = hxrt::string::HxString::from(format!(
+                                "{}{}",
+                                "Enum not found ", &name_5
+                            ));
+                            if __hx_box_string.is_null() {
+                                hxrt::dynamic::Dynamic::null()
+                            } else {
+                                hxrt::dynamic::from(__hx_box_string)
+                            }
+                        });
                     }
                     {
                         let __tmp = self_.borrow().pos;
@@ -954,15 +999,20 @@ impl Unserializer {
                         crate::__hx_enum_constructs(edecl).get_unchecked(index as usize),
                     );
                     if tag == hxrt::string::HxString::null() {
-                        hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                            format!(
+                        hxrt::exception::throw({
+                            let __hx_box_string = hxrt::string::HxString::from(format!(
                                 "{}{}{}{}",
                                 "Unknown enum index ",
                                 &name_5,
                                 "@",
                                 hxrt::dynamic::from(index).to_haxe_string()
-                            ),
-                        )));
+                            ));
+                            if __hx_box_string.is_null() {
+                                hxrt::dynamic::Dynamic::null()
+                            } else {
+                                hxrt::dynamic::from(__hx_box_string)
+                            }
+                        });
                     }
                     let e_2: hxrt::dynamic::Dynamic =
                         crate::haxe_unserializer::Unserializer::unserialize_enum(
@@ -1495,9 +1545,17 @@ impl Unserializer {
                         name_6.clone(),
                     ));
                     if edecl_2 == 0 as u32 {
-                        hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                            format!("{}{}", "Enum not found ", &name_6),
-                        )));
+                        hxrt::exception::throw({
+                            let __hx_box_string = hxrt::string::HxString::from(format!(
+                                "{}{}",
+                                "Enum not found ", &name_6
+                            ));
+                            if __hx_box_string.is_null() {
+                                hxrt::dynamic::Dynamic::null()
+                            } else {
+                                hxrt::dynamic::from(__hx_box_string)
+                            }
+                        });
                     }
                     let e_3: hxrt::dynamic::Dynamic =
                         crate::haxe_unserializer::Unserializer::unserialize_enum(
@@ -1607,7 +1665,14 @@ impl Unserializer {
                         __b.scache.clone()
                     })
                     .push(hxrt::string::HxString::from(s_4.clone()));
-                    return hxrt::dynamic::from(s_4);
+                    return {
+                        let __hx_box_string = s_4;
+                        if __hx_box_string.is_null() {
+                            hxrt::dynamic::Dynamic::null()
+                        } else {
+                            hxrt::dynamic::from(__hx_box_string)
+                        }
+                    };
                 }
                 122 => {
                     return hxrt::dynamic::from(0);
@@ -1620,27 +1685,34 @@ impl Unserializer {
             self_.borrow_mut().pos = __tmp - 1;
             __tmp
         };
-        hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-            "{}{}{}{}",
-            "Invalid char ",
-            {
-                let s_6: hxrt::string::HxString = hxrt::string::HxString::from({
-                    let __b = __hx_this.borrow();
-                    __b.buf.clone()
-                });
-                let pos_3: i32 = {
+        hxrt::exception::throw({
+            let __hx_box_string = hxrt::string::HxString::from(format!(
+                "{}{}{}{}",
+                "Invalid char ",
+                {
+                    let s_6: hxrt::string::HxString = hxrt::string::HxString::from({
+                        let __b = __hx_this.borrow();
+                        __b.buf.clone()
+                    });
+                    let pos_3: i32 = {
+                        let __b = __hx_this.borrow();
+                        __b.pos
+                    };
+                    hxrt::string::HxString::from(hxrt::string::char_at(s_6.as_str(), pos_3))
+                },
+                " at position ",
+                hxrt::dynamic::from({
                     let __b = __hx_this.borrow();
                     __b.pos
-                };
-                hxrt::string::HxString::from(hxrt::string::char_at(s_6.as_str(), pos_3))
-            },
-            " at position ",
-            hxrt::dynamic::from({
-                let __b = __hx_this.borrow();
-                __b.pos
-            })
-            .to_haxe_string()
-        ))))
+                })
+                .to_haxe_string()
+            ));
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        })
     }
 
     fn init_codes() -> hxrt::array::Array<i32> {
@@ -1670,12 +1742,12 @@ impl Unserializer {
                 };
             }
         }
-        return codes;
+        codes
     }
 
     pub fn run(v: hxrt::string::HxString) -> hxrt::dynamic::Dynamic {
-        return crate::haxe_unserializer::Unserializer::unserialize(
+        crate::haxe_unserializer::Unserializer::unserialize(
             &*crate::haxe_unserializer::Unserializer::new(hxrt::string::HxString::from(v)),
-        );
+        )
     }
 }

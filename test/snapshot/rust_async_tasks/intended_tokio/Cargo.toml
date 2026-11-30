@@ -7,4 +7,4 @@ resolver = "3"
 
 [dependencies]
 hxrt = { path = "./hxrt", default-features = false, features = ["async", "async_tokio", "core", "io", "thread"] }
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { package = "tokio", version = "1", features = ["rt", "time"] }

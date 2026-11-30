@@ -69,12 +69,15 @@ fn main() {
         __hx_arr.set(__hx_idx, __tmp);
         __tmp
     };
-    println!(
-        "{}",
-        hxrt::dynamic::from(hxrt::string::HxString::from(
-            a.join(hxrt::string::HxString::from(","))
-        ))
-    );
+    println!("{}", {
+        let __hx_box_string =
+            hxrt::string::HxString::from(a.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     {
         let __hx_arr = a.clone();
         let __hx_idx = 0 as usize;
@@ -84,12 +87,15 @@ fn main() {
         __hx_arr.set(__hx_idx, __tmp);
         __tmp
     };
-    println!(
-        "{}",
-        hxrt::dynamic::from(hxrt::string::HxString::from(
-            a.join(hxrt::string::HxString::from(","))
-        ))
-    );
+    println!("{}", {
+        let __hx_box_string =
+            hxrt::string::HxString::from(a.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let b: hxrt::array::Array<f64> = hxrt::array::Array::<f64>::from_vec(vec![1.0, 2.0]);
     {
         let __hx_arr = b.clone();
@@ -100,12 +106,15 @@ fn main() {
         __hx_arr.set(__hx_idx, __tmp);
         __tmp
     };
-    println!(
-        "{}",
-        hxrt::dynamic::from(hxrt::string::HxString::from(
-            b.join(hxrt::string::HxString::from(","))
-        ))
-    );
+    println!("{}", {
+        let __hx_box_string =
+            hxrt::string::HxString::from(b.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let strings: hxrt::array::Array<hxrt::string::HxString> =
         hxrt::array::Array::<hxrt::string::HxString>::from_vec(vec![hxrt::string::HxString::from(
             "a",
@@ -118,12 +127,15 @@ fn main() {
         let __tmp = hxrt::string::HxString::from(format!("{}{}", __current, __rhs));
         __hx_arr.set(__hx_idx, __tmp);
     }
-    println!(
-        "{}",
-        hxrt::dynamic::from(hxrt::string::HxString::from(
-            strings.join(hxrt::string::HxString::from(","))
-        ))
-    );
+    println!("{}", {
+        let __hx_box_string =
+            hxrt::string::HxString::from(strings.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let appended: hxrt::string::HxString = hxrt::string::HxString::from({
         let __hx_arr = strings;
         let __hx_idx = 0 as usize;
@@ -133,5 +145,12 @@ fn main() {
         __hx_arr.set(__hx_idx, __tmp.clone());
         __tmp
     });
-    println!("{}", hxrt::dynamic::from(appended));
+    println!("{}", {
+        let __hx_box_string = appended;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }
