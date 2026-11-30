@@ -23,9 +23,9 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let xs: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3]);
+    let xs: Vec<i32> = vec![1, 2, 3];
     let mut sum: i32 = 0;
-    for x in xs.iter_borrowed() {
+    for x in xs.iter().copied() {
         sum = sum + x;
     }
     println!("{}", hxrt::dynamic::from(sum));

@@ -8459,6 +8459,117 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer",
+      "source": "src/reflaxe/rust/analyze/LocalArrayOwnershipAnalyzer.hx",
+      "kind": "class",
+      "signature": "class LocalArrayOwnershipAnalyzer",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership"
+      ],
+      "operations": [
+        {
+          "id": "function:analyze",
+          "kind": "function",
+          "name": "analyze",
+          "signature": "public static function analyze (body : TypedExpr) : LocalArrayOwnership",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership"
+          ]
+        },
+        {
+          "id": "function:isPlainArrayType",
+          "kind": "function",
+          "name": "isPlainArrayType",
+          "signature": "public static function isPlainArrayType (t : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership",
+      "source": "src/reflaxe/rust/analyze/LocalArrayOwnershipAnalyzer.hx",
+      "kind": "typedef",
+      "signature": "typedef LocalArrayOwnership =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:owned",
+          "kind": "field",
+          "name": "owned",
+          "signature": "var owned : Map < Int, Bool >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:mutated",
+          "kind": "field",
+          "name": "mutated",
+          "signature": "var mutated : Map < Int, Bool >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:movedOut",
+          "kind": "field",
+          "name": "movedOut",
+          "signature": "var movedOut : Map < Int, Bool >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:movedInto",
+          "kind": "field",
+          "name": "movedInto",
+          "signature": "var movedInto : Map < Int, Int >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:declarations",
+          "kind": "field",
+          "name": "declarations",
+          "signature": "var declarations : Array < {expr : TypedExpr, local : TVar} >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.MetalIslandAnalyzer",
       "source": "src/reflaxe/rust/analyze/MetalIslandAnalyzer.hx",
       "kind": "class",
@@ -10000,6 +10111,7 @@
       ],
       "directTypeReferences": [
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
       ],
@@ -10008,6 +10120,7 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
@@ -10034,15 +10147,29 @@
           "id": "function:of",
           "kind": "function",
           "name": "of",
-          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >, ?ownedLocalArrays : Array < RustSavedOwnedLocalArray >) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
             "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
+          ]
+        },
+        {
+          "id": "function:ownedLocalArrays",
+          "kind": "function",
+          "name": "ownedLocalArrays",
+          "signature": "public inline function ownedLocalArrays () : Array < RustSavedOwnedLocalArray >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray"
           ]
         },
         {
@@ -10104,6 +10231,7 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
@@ -10441,6 +10569,137 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
+      "source": "src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx",
+      "kind": "class",
+      "signature": "class RustSavedOwnedLocalArray",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustMutationFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullEncoding",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustOwnershipPolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationReason",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRequiredBound",
+        "reflaxe.rust.analyze.RepresentationPlan.RustReusePolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact"
+      ],
+      "operations": [
+        {
+          "id": "field:key",
+          "kind": "field",
+          "name": "key",
+          "signature": "public final key : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:origin",
+          "kind": "field",
+          "name": "origin",
+          "signature": "public final origin : RustDecisionOrigin",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin"
+          ]
+        },
+        {
+          "id": "field:localName",
+          "kind": "field",
+          "name": "localName",
+          "signature": "public final localName : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:decision",
+          "kind": "field",
+          "name": "decision",
+          "signature": "public final decision : RustRepresentationDecision",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
+          ]
+        },
+        {
+          "id": "field:mutated",
+          "kind": "field",
+          "name": "mutated",
+          "signature": "public final mutated : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:movedOut",
+          "kind": "field",
+          "name": "movedOut",
+          "signature": "public final movedOut : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:of",
+          "kind": "function",
+          "name": "of",
+          "signature": "public static function of (origin : RustDecisionOrigin, localName : String, decision : RustRepresentationDecision, mutated : Bool, movedOut : Bool) : RustSavedOwnedLocalArray",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+            "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
+          ]
+        },
+        {
+          "id": "function:keyFor",
+          "kind": "function",
+          "name": "keyFor",
+          "signature": "public static function keyFor (origin : RustDecisionOrigin, localName : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin"
+          ]
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
       "source": "src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx",
       "kind": "class",
@@ -10643,6 +10902,7 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
         "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
@@ -11834,6 +12094,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:RepresentationOwnedLocalArray",
+          "kind": "enum-value",
+          "name": "RepresentationOwnedLocalArray",
+          "signature": "var RepresentationOwnedLocalArray = \"owned_local_array\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:RepresentationRuntimeAnonymousObject",
           "kind": "enum-value",
           "name": "RepresentationRuntimeAnonymousObject",
@@ -12171,6 +12442,17 @@
           "kind": "enum-value",
           "name": "ReasonHaxeArrayContract",
           "signature": "var ReasonHaxeArrayContract = \"haxe_array_contract\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:ReasonUnaliasedLocalArray",
+          "kind": "enum-value",
+          "name": "ReasonUnaliasedLocalArray",
+          "signature": "var ReasonUnaliasedLocalArray = \"unaliased_local_array\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -13191,6 +13473,7 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",

@@ -32,26 +32,24 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let tasks: hxrt::array::Array<crate::HxRef<crate::task::Task>> =
-        hxrt::array::Array::<crate::HxRef<crate::task::Task>>::from_vec(vec![
-            crate::task::Task::new(hxrt::string::HxString::from("bootstrap reflaxe.rust"), true),
-            crate::task::Task::new(hxrt::string::HxString::from("add enums + switch"), false),
-            crate::task::Task::new(hxrt::string::HxString::from("ship ratatui demo"), false),
-        ]);
-    let actions: hxrt::array::Array<crate::action::Action> =
-        hxrt::array::Array::<crate::action::Action>::from_vec(vec![
-            crate::action::Action::Down,
-            crate::action::Action::Toggle,
-            crate::action::Action::Down,
-            crate::action::Action::Toggle,
-            crate::action::Action::Up,
-            crate::action::Action::Quit,
-        ]);
+    let tasks: Vec<crate::HxRef<crate::task::Task>> = vec![
+        crate::task::Task::new(hxrt::string::HxString::from("bootstrap reflaxe.rust"), true),
+        crate::task::Task::new(hxrt::string::HxString::from("add enums + switch"), false),
+        crate::task::Task::new(hxrt::string::HxString::from("ship ratatui demo"), false),
+    ];
+    let actions: Vec<crate::action::Action> = vec![
+        crate::action::Action::Down,
+        crate::action::Action::Toggle,
+        crate::action::Action::Down,
+        crate::action::Action::Toggle,
+        crate::action::Action::Up,
+        crate::action::Action::Quit,
+    ];
     let mut selected: i32 = 0;
     let mut frame: i32 = 0;
     let mut i: i32 = 0;
     while i < (actions.len() as i32) {
-        let action: crate::action::Action = actions.get_unchecked(i as usize);
+        let action: crate::action::Action = actions[i as usize].clone();
         match action.clone() {
             crate::action::Action::Up => {
                 if selected > 0 {
@@ -64,7 +62,7 @@ fn main() {
                 }
             }
             crate::action::Action::Toggle => {
-                crate::task::Task::toggle(&*tasks.get_unchecked(selected as usize));
+                crate::task::Task::toggle(&*tasks[selected as usize].clone());
             }
             crate::action::Action::Quit => {
                 break;
@@ -76,7 +74,7 @@ fn main() {
             lines = hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 &lines,
-                crate::task::Task::line(&*tasks.get_unchecked(j as usize), j == selected),
+                crate::task::Task::line(&*tasks[j as usize].clone(), j == selected),
                 "\n"
             ));
             j = j + 1;

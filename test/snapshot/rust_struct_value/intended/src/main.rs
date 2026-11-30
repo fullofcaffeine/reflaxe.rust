@@ -132,9 +132,8 @@ fn main() {
     });
     crate::sys::Sys::println(hxrt::dynamic::from(pts.get_unchecked(2 as usize).y));
     crate::sys::Sys::println(hxrt::dynamic::from(pts.len() as i32));
-    let halves: hxrt::array::Array<crate::vec2::Vec2> = {
-        let _g_2: hxrt::array::Array<crate::vec2::Vec2> =
-            hxrt::array::Array::<crate::vec2::Vec2>::new();
+    let halves: Vec<crate::vec2::Vec2> = {
+        let mut _g_2: Vec<crate::vec2::Vec2> = Vec::<crate::vec2::Vec2>::new();
         {
             let _g2: hxrt::array::Array<crate::vec2::Vec2> = pts.clone();
             for v in _g2.iter_borrowed() {
@@ -144,7 +143,7 @@ fn main() {
         _g_2
     };
     crate::sys::Sys::println({
-        let __hx_box_string = crate::vec2::Vec2::to_string(halves.get_unchecked(4 as usize));
+        let __hx_box_string = crate::vec2::Vec2::to_string(halves[4 as usize]);
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {

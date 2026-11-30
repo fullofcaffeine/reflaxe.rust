@@ -342,6 +342,7 @@ mistakes a runtime-backed value for a no-runtime program.
 | `representationKinds` | `dynamic_payload` | the hxrt Dynamic carrier |
 | `representationKinds` | `runtime_string` | the nullable Haxe-compatible runtime string carrier |
 | `representationKinds` | `runtime_array` | the Haxe-compatible shared runtime array carrier |
+| `representationKinds` | `owned_local_array` | a local Haxe Array that never gets a second name, stored as a plain Rust Vec |
 | `representationKinds` | `runtime_anonymous_object` | the shared runtime anonymous-object carrier |
 | `representationKinds` | `shared_function` | the shared Haxe function-value carrier |
 | `representationKinds` | `runtime_iterator` | the Haxe iterator adapter carrier |
@@ -366,6 +367,7 @@ mistakes a runtime-backed value for a no-runtime program.
 | `representationReasons` | `haxe_dynamic_payload` | Dynamic semantics require the runtime payload carrier |
 | `representationReasons` | `haxe_string_contract` | the selected Haxe string contract determines owned or runtime storage |
 | `representationReasons` | `haxe_array_contract` | Haxe Array aliases require shared runtime storage |
+| `representationReasons` | `unaliased_local_array` | a locally created Haxe Array that is never aliased, passed, captured, or returned needs no shared storage |
 | `representationReasons` | `haxe_anonymous_object` | anonymous-object fields require runtime object storage |
 | `representationReasons` | `haxe_function_value` | Haxe function values are reusable shared callable handles |
 | `representationReasons` | `haxe_iterator_contract` | the Haxe iterator protocol uses the runtime iterator adapter |

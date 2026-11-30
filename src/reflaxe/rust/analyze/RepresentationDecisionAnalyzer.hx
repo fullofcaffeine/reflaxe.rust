@@ -9,13 +9,23 @@ import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.RustDiagnostic;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
 import reflaxe.rust.RustSourcePosition;
+import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
+import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
+import reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact;
+import reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact;
+import reflaxe.rust.analyze.RepresentationPlan.RustMutationFact;
+import reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact;
+import reflaxe.rust.analyze.RepresentationPlan.RustRepresentationFacts;
+import reflaxe.rust.analyze.RepresentationPlan.RustRepresentationPlanner;
+import reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact;
 import reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision;
 import reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing;
+import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray;
 
 using reflaxe.helpers.ClassFieldHelper;
 
@@ -70,8 +80,14 @@ class RepresentationDecisionAnalyzer {
 		var nextCrossingOrdinal:Map<String, Int> = [];
 		var seenCoverage:Map<String, Bool> = [];
 		var currentReplayFamily:Null<TypedExprReplayFamily> = null;
+		// Owned local arrays (haxe_rust-wmo1): every array declaration's key counts, so a key shared by two
+		// declarations (inlined code) makes all of them ineligible; a comprehension group shares one fate.
+		var arrayDeclarationKeyCounts:Map<String, Int> = [];
+		var ownedLocalArrayCandidates:Array<{key:String, origin:RustDecisionOrigin, name:String, mutated:Bool, movedOut:Bool, group:String}> = [];
+		var ownedArrayBodiesCollected:Map<String, Bool> = [];
 		if (moduleTypes == null)
 			return RustRepresentationAnalysisSnapshot.of(out, crossings, coverage);
+
 
 		function replayFamilyId(family:Null<TypedExprReplayFamily>):String {
 			return family == null ? "" : family.id;
@@ -117,6 +133,56 @@ class RepresentationDecisionAnalyzer {
 					case _:
 				}
 			}
+		}
+
+		function collectOwnedLocalArrays(modulePath:String, body:TypedExpr):Void {
+			var result = LocalArrayOwnershipAnalyzer.analyze(body);
+			var keyById:Map<Int, String> = [];
+			var originById:Map<Int, RustDecisionOrigin> = [];
+			for (declaration in result.declarations) {
+				var origin = originAt(modulePath, declaration.expr.pos);
+				if (origin == null)
+					continue;
+				var key = RustSavedOwnedLocalArray.keyFor(origin, declaration.local.name);
+				arrayDeclarationKeyCounts.set(key, (arrayDeclarationKeyCounts.exists(key) ? arrayDeclarationKeyCounts.get(key) : 0) + 1);
+				keyById.set(declaration.local.id, key);
+				originById.set(declaration.local.id, origin);
+			}
+			for (declaration in result.declarations) {
+				var id = declaration.local.id;
+				if (!result.owned.exists(id) || !keyById.exists(id))
+					continue;
+				// A comprehension temporary is grouped under the local it moves into.
+				var groupId = result.movedInto.exists(id) ? result.movedInto.get(id) : id;
+				var group = keyById.exists(groupId) ? keyById.get(groupId) : keyById.get(id);
+				ownedLocalArrayCandidates.push({
+					key: keyById.get(id),
+					origin: originById.get(id),
+					name: declaration.local.name,
+					mutated: result.mutated.exists(id),
+					movedOut: result.movedOut.exists(id),
+					group: group
+				});
+			}
+		}
+
+		function savedOwnedLocalArrays():Array<RustSavedOwnedLocalArray> {
+			var excludedGroups:Map<String, Bool> = [];
+			for (candidate in ownedLocalArrayCandidates)
+				if (arrayDeclarationKeyCounts.get(candidate.key) != 1)
+					excludedGroups.set(candidate.group, true);
+			var saved:Array<RustSavedOwnedLocalArray> = [];
+			for (candidate in ownedLocalArrayCandidates) {
+				if (excludedGroups.exists(candidate.group))
+					continue;
+				var facts = RustRepresentationFacts.of("owned-local-array:" + candidate.key, RustSourceValueKind.SourceArray,
+					RustIdentityFact.IdentityNone, RustMutationFact.MutationOwned, RustEscapeFact.EscapeLocal, RustSurfaceFact.SurfacePortableHaxe,
+					RustNullabilityFact.NonNullable, RustBoundaryKind.BoundaryLocal, candidate.origin);
+				var decision = RustRepresentationPlanner.decide(facts);
+				addDecision(decision);
+				saved.push(RustSavedOwnedLocalArray.of(candidate.origin, candidate.name, decision, candidate.mutated, candidate.movedOut));
+			}
+			return saved;
 		}
 
 		function addType(modulePath:String, label:String, type:Type, pos:haxe.macro.Expr.Position):Void {
@@ -818,6 +884,13 @@ class RepresentationDecisionAnalyzer {
 						} else {
 							scanExpr(modulePath, expression, method);
 						}
+						// Owned local arrays (haxe_rust-wmo1) are saved only for bodies lowering will emit, once
+						// each: an extern class is never emitted, and an abstract's implementation class is
+						// visited both directly and through its abstract.
+						if (method && owner != null && !owner.isExtern && !ownedArrayBodiesCollected.exists(fieldKey(field))) {
+							ownedArrayBodiesCollected.set(fieldKey(field), true);
+							collectOwnedLocalArrays(modulePath, expression);
+						}
 					}
 				}
 			}
@@ -863,7 +936,7 @@ class RepresentationDecisionAnalyzer {
 		}
 
 		out.sort((left, right) -> compareStrings(left.canonicalKey(), right.canonicalKey()));
-		return RustRepresentationAnalysisSnapshot.of(out, crossings, coverage);
+		return RustRepresentationAnalysisSnapshot.of(out, crossings, coverage, savedOwnedLocalArrays());
 	}
 
 	static function callableOwnerPath(callTarget:TypedExpr):String {

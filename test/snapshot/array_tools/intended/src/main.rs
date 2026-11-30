@@ -24,8 +24,8 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     let a: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3, 4]);
-    let mapped: hxrt::array::Array<i32> = {
-        let _g: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
+    let mapped: Vec<i32> = {
+        let mut _g: Vec<i32> = Vec::<i32>::new();
         {
             let _g2: hxrt::array::Array<i32> = a.clone();
             for v in _g2.iter_borrowed() {
@@ -34,8 +34,8 @@ fn main() {
         }
         _g
     };
-    let filtered: hxrt::array::Array<i32> = {
-        let _g_2: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
+    let filtered: Vec<i32> = {
+        let mut _g_2: Vec<i32> = Vec::<i32>::new();
         {
             let _g2_2: hxrt::array::Array<i32> = a.clone();
             for v_2 in _g2_2.iter_borrowed() {

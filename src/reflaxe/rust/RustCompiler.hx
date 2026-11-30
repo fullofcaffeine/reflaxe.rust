@@ -108,6 +108,8 @@ import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequiremen
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTracker;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingReplayContext;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing;
+import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray;
+import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
 import reflaxe.rust.analyze.NativeSurfaceUsageAnalyzer;
 import reflaxe.rust.analyze.NativeSurfaceUsageAnalyzer.TypedNativeImportHit;
 import reflaxe.rust.analyze.SurfaceContractRegistry;
@@ -401,6 +403,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var typedRepresentationCrossings:Array<RustSavedRepresentationCrossing> = [];
 	var typedRepresentationCoverage:Array<RustRuntimeRequirementCoverage> = [];
 	var savedCrossingTracker:RustSavedCrossingTracker = RustSavedCrossingTracker.empty();
+
+	/** Saved owned local arrays (haxe_rust-wmo1) by declaration key, and the keys lowering has used. **/
+	var savedOwnedLocalArrays:Map<String, RustSavedOwnedLocalArray> = [];
+
+	var usedOwnedLocalArrays:Map<String, Bool> = [];
+
+	/** Owned local arrays declared in the function being lowered, by local id. **/
+	var currentOwnedArrayLocals:Null<Map<Int, RustSavedOwnedLocalArray>> = null;
 	var currentSavedCrossingReplay:Null<RustSavedCrossingReplayContext> = null;
 	var generatedDynamicCrossingFacts:Array<String> = [];
 	var typedNoHxrtOperations:Array<RuntimeRequirementEntry> = [];
@@ -2316,6 +2326,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedRepresentationCrossings = [];
 		typedRepresentationCoverage = [];
 		savedCrossingTracker = RustSavedCrossingTracker.empty();
+		savedOwnedLocalArrays = [];
+		usedOwnedLocalArrays = [];
+		currentOwnedArrayLocals = null;
 		currentSavedCrossingReplay = null;
 		currentFunctionLiteralExpectedType = null;
 		generatedDynamicCrossingFacts = [];
@@ -2433,6 +2446,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedRepresentationCrossings = representationSnapshot.crossings();
 		typedRepresentationCoverage = representationSnapshot.coverage();
 		savedCrossingTracker = RustSavedCrossingTracker.of(typedRepresentationCrossings);
+		savedOwnedLocalArrays = [for (owned in representationSnapshot.ownedLocalArrays()) owned.key => owned];
+		usedOwnedLocalArrays = [];
 		if (noHxrtEnabled()) {
 			typedNoHxrtEligibility = NoHxrtEligibilityAnalyzer.analyzeCaptured(completeUserModules, completeTypedModulePaths,
 				useNullableStringRepresentation(),
@@ -2744,6 +2759,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** Ensures every saved user-authored Dynamic action was consumed exactly once by lowering. */
 	function validateRepresentationCrossingConsumption():Void {
 		#if eval
+		// An owned local array the analysis saved but lowering never declared means the lowered body
+		// differs from the analyzed one; its uses could then be lowered with the wrong storage.
+		for (key => owned in savedOwnedLocalArrays) {
+			if (usedOwnedLocalArrays.exists(key))
+				continue;
+			var pos = RustSourcePosition.haxePosition(owned.origin.sourceFile, owned.origin.startByte, owned.origin.endByte);
+			Context.error('Internal Rust representation error: saved owned local array `${owned.localName}` was never declared during lowering',
+				pos == null ? Context.currentPos() : pos);
+		}
 		for (problem in savedCrossingTracker.countProblems()) {
 			var crossing = problem.crossing;
 			var pos = RustSourcePosition.haxePosition(crossing.origin.sourceFile, crossing.origin.startByte, crossing.origin.endByte);
@@ -10353,7 +10377,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return null;
 							}
 
-							var iterExpr = ECall(rustField(compileExpr(arraySource), "iter_borrowed"), []);
+							// An owned local array (haxe_rust-wmo1) is a plain `Vec`: iterate its elements directly.
+							var iterExpr = if (isOwnedArrayLocal(arraySource)) {
+								var elementType = arrayElementType(arraySource.t);
+								ECall(rustField(ECall(rustField(ownedArrayRef(arraySource), "iter"), []), isCopyType(elementType) ? "copied" : "cloned"), []);
+							} else {
+								ECall(rustField(compileExpr(arraySource), "iter_borrowed"), []);
+							}
 							recordLoopOptimizationApplied("array_iter_borrowed.desugared_for");
 							var bodyBlock = compileRepeatedBlock(userBodyExprs, false);
 							var loweredFor = RFor(rustLocalDeclIdent(loopVar), iterExpr, bodyBlock);
@@ -10476,6 +10506,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 					// Fallback: treat block as a statement-position expression (unit block; no semicolon).
 					RExpr(EBlock(compileBlock(exprs, false)), false);
+				}
+			case TVar(v, init) if (currentOwnedArrayLocals != null && currentOwnedArrayLocals.exists(v.id) && init != null): {
+					// haxe_rust-wmo1: a local array that never gets a second name is a plain `Vec<T>`.
+					var owned = currentOwnedArrayLocals.get(v.id);
+					var name = rustLocalDeclIdent(v);
+					var vecType = rustRelativeType(["Vec"], [toRustType(arrayElementType(v.t), e.pos)]);
+					RLet(name, owned.mutated, vecType, compileOwnedArrayInitializer(init, v.t, e.pos));
 				}
 			case TVar(v, init): {
 					var name = rustLocalDeclIdent(v);
@@ -10712,6 +10749,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							RSemi(compileExpr(e));
 					}
 				}
+			case TCall(callee, [value]) if (isOwnedArrayPushCall(callee)):
+				// A discarded `push` on an owned local array (haxe_rust-wmo1) needs no new-length value.
+				var owner = ownedArrayPushOwner(callee);
+				var elem = arrayElementType(owner.t);
+				RSemi(ECall(rustField(ownedArrayRef(owner), "push"), compileArrayLiteralElements([value], elem, toRustType(elem, value.pos))));
 			case TBinop(OpAssign, lhs, rhs):
 				// A discarded assignment needs only the write. Keep direct Rust statements
 				// so declaration folding remains available; nested RHS expressions still need values.
@@ -10786,6 +10828,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var prevMutated = currentMutatedLocals;
 		var prevReadCounts = currentLocalReadCounts;
 		var prevAssigned = currentAssignedLocals;
+		var prevOwnedArrays = currentOwnedArrayLocals;
 		var prevRemainingReads = currentLocalRemainingReads;
 		var prevThisReadCount = currentThisReadCount;
 		var prevThisRemainingReads = currentThisRemainingReads;
@@ -10804,6 +10847,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentMutatedLocals = collectMutatedLocals(bodyExpr);
 		currentLocalReadCounts = collectLocalReadCounts(bodyExpr);
 		currentAssignedLocals = collectAssignedLocals(bodyExpr);
+		currentOwnedArrayLocals = collectOwnedArrayLocals(bodyExpr);
 		currentLocalRemainingReads = copyIntMap(currentLocalReadCounts);
 		currentThisReadCount = collectThisReadCount(bodyExpr);
 		currentThisRemainingReads = currentThisReadCount;
@@ -10876,6 +10920,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentMutatedLocals = prevMutated;
 		currentLocalReadCounts = prevReadCounts;
 		currentAssignedLocals = prevAssigned;
+		currentOwnedArrayLocals = prevOwnedArrays;
 		currentLocalRemainingReads = prevRemainingReads;
 		currentThisReadCount = prevThisReadCount;
 		currentThisRemainingReads = prevThisRemainingReads;
@@ -11743,6 +11788,211 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Looks up the saved owned-array decisions (haxe_rust-wmo1) for the array locals this body declares.
+
+		Why / What / How
+		- The ownership proof was made on the complete typed body during analysis; lowering accepts it only
+		  through the saved decision, found by the declaration's exact source site and local name.
+		- Nested functions are lowered with their own context, so their declarations are skipped here.
+		- Each found key is recorded as used; the end-of-build check reports a saved decision that lowering
+		  never declared.
+	**/
+	function collectOwnedArrayLocals(root:TypedExpr):Map<Int, RustSavedOwnedLocalArray> {
+		var owned:Map<Int, RustSavedOwnedLocalArray> = [];
+		if (root == null)
+			return owned;
+		function scan(e:TypedExpr):Void {
+			switch (e.expr) {
+				case TFunction(_):
+					return;
+				case TVar(v, _) if (v != null && LocalArrayOwnershipAnalyzer.isPlainArrayType(v.t)):
+					var origin = representationOriginAt(e.pos);
+					if (origin != null) {
+						var key = RustSavedOwnedLocalArray.keyFor(origin, v.name);
+						var saved = savedOwnedLocalArrays.get(key);
+						if (saved != null) {
+							owned.set(v.id, saved);
+							usedOwnedLocalArrays.set(key, true);
+						}
+					}
+				case _:
+			}
+			TypedExprTools.iter(e, scan);
+		}
+		scan(root);
+		return owned;
+	}
+
+	function isOwnedArrayLocal(e:TypedExpr):Bool {
+		return ownedArrayLocalOf(e) != null;
+	}
+
+	/** The saved decision when `e` (through parentheses and metadata) is a read of an owned local array. **/
+	function ownedArrayLocalOf(e:TypedExpr):Null<RustSavedOwnedLocalArray> {
+		if (e == null || currentOwnedArrayLocals == null)
+			return null;
+		return switch (unwrapMetaParen(e).expr) {
+			case TLocal(v) if (v != null): currentOwnedArrayLocals.get(v.id);
+			case _: null;
+		}
+	}
+
+	/**
+		Compiles the elements of a Haxe array literal into `vec![]` operands of element type `elem`.
+
+		Why / What / How
+		- Haxe types each array-literal element against the literal's unified `Array<T>` contract. Rust's
+		  `vec![]` requires the same explicit element type, so a source value such as `7` in
+		  `Array<Null<Int>>` must become `Some(7)` before construction.
+		- Preserve Haxe reuse semantics on the source value, then pass the resulting Rust expression through
+		  the ordinary typed coercion boundary for `T`. Each element stays one operand in source order, so
+		  evaluation happens exactly once and left to right.
+		- Shared by runtime array literals and owned local arrays (haxe_rust-wmo1).
+	**/
+	function compileArrayLiteralElements(values:Array<TypedExpr>, elem:Type, elemRust:RustType):Array<RustExpr> {
+		var vecValues:Array<RustExpr> = [];
+		for (value in values) {
+			var compiled = maybeCloneForReuseValue(compileExprWithExpectedFunction(value, elem), value);
+			// A typed local String has already crossed the compiler's String -> HxString
+			// boundary at its declaration. Avoid adding an identity wrapper here; literal,
+			// call, field, nullable, and other element forms still use the full coercion path.
+			var sourceRustType = toRustType(value.t, value.pos);
+			var materializedHxStringLocal = isLocalExpr(value)
+				&& rustTypeIsNullableStringCarrier(elemRust)
+				&& rustTypeIsNullableStringCarrier(sourceRustType);
+			vecValues.push(materializedHxStringLocal ? compiled : coerceExprToExpected(compiled, value, elem));
+		}
+		return vecValues;
+	}
+
+	/**
+		Lowers the uses of an owned local array (haxe_rust-wmo1) that the analysis admits, or returns `null`.
+
+		Why / What / How
+		- An owned local is a plain `Vec<T>`, so each admitted use has a direct Rust form: an index read
+		  (`v[i as usize]`, cloned for non-`Copy` elements; out of range panics, as the runtime array's
+		  unchecked read does), a `length` read (`v.len() as i32`), and `push(x)` (`{ v.push(x); v.len() as i32 }`,
+		  since Haxe returns the new length). The comprehension temporary's move out of its block is the
+		  bare local. Index assignment is handled by `compileArrayIndexAssign`.
+		- Any other appearance of an owned local is a use the analysis should have rejected. It stops the
+		  build with an internal compiler error instead of lowering the local with the wrong storage.
+	**/
+	function compileOwnedArrayUse(e:TypedExpr):Null<RustExpr> {
+		if (currentOwnedArrayLocals == null)
+			return null;
+		switch (e.expr) {
+			case TLocal(v) if (v != null && currentOwnedArrayLocals.exists(v.id)):
+				if (currentOwnedArrayLocals.get(v.id).movedOut)
+					return rustSingleExpr(rustLocalRefIdent(v));
+				#if eval
+				Context.error("Internal Rust representation error: owned local array `" + v.name + "` reached a use the analysis did not admit",
+					e.pos);
+				#end
+				throw "owned local array reached an unadmitted use";
+			case TArray(array, index) if (isOwnedArrayLocal(array)):
+				var read = EIndex(ownedArrayRef(array), ECast(compileExpr(index), rustNamedType("usize")));
+				return isCopyType(arrayElementType(array.t)) ? read : ECall(rustField(read, "clone"), []);
+			case TField(owner, FInstance(_, _, field)) if (isOwnedArrayLocal(owner) && field.get().name == "length"):
+				return ECast(ECall(rustField(ownedArrayRef(owner), "len"), []), rustNamedType("i32"));
+			case TCall(callee, [value]):
+				switch (unwrapMetaParen(callee).expr) {
+					case TField(owner, FInstance(_, _, field)) if (isOwnedArrayLocal(owner) && field.get().name == "push"):
+						var vec = ownedArrayRef(owner);
+						var elem = arrayElementType(owner.t);
+						var pushed = compileArrayLiteralElements([value], elem, toRustType(elem, value.pos))[0];
+						return EBlock({
+							stmts: [RSemi(ECall(rustField(vec, "push"), [pushed]))],
+							tail: ECast(ECall(rustField(vec, "len"), []), rustNamedType("i32"))
+						});
+					case _:
+						return null;
+				}
+			case _:
+				return null;
+		}
+	}
+
+	function isOwnedArrayPushCall(callee:TypedExpr):Bool {
+		return ownedArrayPushOwner(callee) != null;
+	}
+
+	/** The owned local array whose `push` method `callee` names, or `null`. **/
+	function ownedArrayPushOwner(callee:TypedExpr):Null<TypedExpr> {
+		return switch (unwrapMetaParen(callee).expr) {
+			case TField(owner, FInstance(_, _, field)) if (isOwnedArrayLocal(owner) && field.get().name == "push"): owner;
+			case _: null;
+		}
+	}
+
+	function ownedArrayRef(array:TypedExpr):RustExpr {
+		return switch (unwrapMetaParen(array).expr) {
+			case TLocal(v): rustSingleExpr(rustLocalRefIdent(v));
+			case _: throw "owned local array reference must be a local";
+		}
+	}
+
+	/**
+		Haxe index assignment on an owned local array, with the runtime array's `set_haxe` semantics.
+
+		Why / What / How
+		- The value is evaluated first, then the index. Inside the array the element is replaced; at or past
+		  the end the array grows, filling any gap with the element type's fill value, and the value is pushed.
+		- The expression's value is the assigned value, as in Haxe.
+	**/
+	function compileOwnedArrayIndexAssign(array:TypedExpr, index:TypedExpr, rhs:TypedExpr):RustExpr {
+		var elementType = arrayElementType(array.t);
+		var vec = ownedArrayRef(array);
+		var stmts:Array<RustStmt> = [];
+		var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(rhs, elementType), rhs);
+		stmts.push(RLet("__tmp", false, null, rhsExpr));
+		stmts.push(RLet("__hx_index", false, null, ECast(compileExpr(index), rustNamedType("usize"))));
+		var value:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+		value = coerceExprToExpected(value, rhs, elementType);
+		var at = rustSingleExpr("__hx_index");
+		var len = ECall(rustField(vec, "len"), []);
+		var fill = EClosure([], {stmts: [], tail: nullFillExprForType(elementType, rhs.pos)}, true);
+		var grow = EBlock({
+			stmts: [
+				RSemi(EIf(EBinary(">", at, len), EBlock({stmts: [RSemi(ECall(rustField(vec, "resize_with"), [at, fill]))], tail: null}), null)),
+				RSemi(ECall(rustField(vec, "push"), [value]))
+			],
+			tail: null
+		});
+		stmts.push(RSemi(EIf(EBinary("<", at, len), EBlock({stmts: [RSemi(EAssign(EIndex(vec, at), value))], tail: null}), grow)));
+		return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
+	}
+
+	/**
+		Compiles the initializer of an owned local array (haxe_rust-wmo1) as a plain Rust `Vec<T>`.
+
+		Why / What / How
+		- The analysis admitted only three initializer shapes: an array literal, `new Array()`, and a block
+		  whose last value moves out an owned comprehension temporary. Each becomes the same `Vec` value the
+		  runtime array would have wrapped, with the same element coercions and evaluation order.
+		- Anything else means analysis and lowering disagree, which is an internal compiler error.
+	**/
+	function compileOwnedArrayInitializer(init:TypedExpr, arrayType:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		var elem = arrayElementType(arrayType);
+		var elemRust = toRustType(elem, pos);
+		var core = unwrapMetaParen(init);
+		return switch (core.expr) {
+			case TArrayDecl(values) if (values.length == 0):
+				ECall(rustRelativeMemberExpr(["Vec"], [GenericType(elemRust)], "new"), []);
+			case TArrayDecl(values):
+				EMacroCall("vec", compileArrayLiteralElements(values, elem, elemRust));
+			case TNew(_, _, args) if (args.length == 0):
+				ECall(rustRelativeMemberExpr(["Vec"], [GenericType(elemRust)], "new"), []);
+			case TBlock(_):
+				compileExpr(init);
+			case _:
+				#if eval
+				Context.error("Internal Rust representation error: unsupported owned local array initializer", init.pos);
+				#end
+				throw "unsupported owned local array initializer";
+		}
+	}
+
+	/**
 		Collects the locals that a plain assignment (`x = value`) targets anywhere in `root`.
 
 		Why / What / How
@@ -12142,6 +12392,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ERaw(RustRawCode.targetCodeInjectionAt(rendered.toString(), e.pos));
 		}
 
+		var ownedArrayExpr = compileOwnedArrayUse(e);
+		if (ownedArrayExpr != null)
+			return ownedArrayExpr;
+
 		return switch (e.expr) {
 			case TConst(c): switch (c) {
 					case TInt(v): ELitInt(v);
@@ -12209,19 +12463,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						// expression through the ordinary typed coercion boundary for `T`.
 						// How: each element remains one `vec![]` operand in source order, so evaluation still
 						// occurs exactly once and left-to-right without adding a runtime helper or temporary.
-						var vecValues:Array<RustExpr> = [];
-						for (value in values) {
-							var compiled = maybeCloneForReuseValue(compileExprWithExpectedFunction(value, elem), value);
-							// A typed local String has already crossed the compiler's String -> HxString
-							// boundary at its declaration. Avoid adding an identity wrapper here; literal,
-							// call, field, nullable, and other element forms still use the full coercion path.
-							var sourceRustType = toRustType(value.t, value.pos);
-							var materializedHxStringLocal = isLocalExpr(value)
-								&& rustTypeIsNullableStringCarrier(elemRust)
-								&& rustTypeIsNullableStringCarrier(sourceRustType);
-							vecValues.push(materializedHxStringLocal ? compiled : coerceExprToExpected(compiled, value, elem));
-						}
-						var vecExpr = EMacroCall("vec", vecValues);
+						var vecExpr = EMacroCall("vec", compileArrayLiteralElements(values, elem, elemRust));
 						ECall(rustArrayMemberExpr(elemRust, "from_vec"), [vecExpr]);
 					}
 				}
@@ -18812,6 +19054,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileArrayIndexAssign(arr:TypedExpr, index:TypedExpr, rhs:TypedExpr):RustExpr {
+		if (isOwnedArrayLocal(arr))
+			return compileOwnedArrayIndexAssign(arr, index, rhs);
 		// Haxe assignment returns the RHS value.
 		// `{ let __tmp = rhs; arr.set(idx, __tmp.clone()); __tmp }`
 		var stmts:Array<RustStmt> = [];

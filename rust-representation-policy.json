@@ -106,6 +106,7 @@
         { "name": "RepresentationDynamicPayload", "id": "dynamic_payload", "meaning": "the hxrt Dynamic carrier" },
         { "name": "RepresentationRuntimeString", "id": "runtime_string", "meaning": "the nullable Haxe-compatible runtime string carrier" },
         { "name": "RepresentationRuntimeArray", "id": "runtime_array", "meaning": "the Haxe-compatible shared runtime array carrier" },
+        { "name": "RepresentationOwnedLocalArray", "id": "owned_local_array", "meaning": "a local Haxe Array that never gets a second name, stored as a plain Rust Vec" },
         { "name": "RepresentationRuntimeAnonymousObject", "id": "runtime_anonymous_object", "meaning": "the shared runtime anonymous-object carrier" },
         { "name": "RepresentationSharedFunction", "id": "shared_function", "meaning": "the shared Haxe function-value carrier" },
         { "name": "RepresentationRuntimeIterator", "id": "runtime_iterator", "meaning": "the Haxe iterator adapter carrier" }
@@ -158,6 +159,7 @@
         { "name": "ReasonHaxeDynamicPayload", "id": "haxe_dynamic_payload", "meaning": "Dynamic semantics require the runtime payload carrier" },
         { "name": "ReasonHaxeStringContract", "id": "haxe_string_contract", "meaning": "the selected Haxe string contract determines owned or runtime storage" },
         { "name": "ReasonHaxeArrayContract", "id": "haxe_array_contract", "meaning": "Haxe Array aliases require shared runtime storage" },
+        { "name": "ReasonUnaliasedLocalArray", "id": "unaliased_local_array", "meaning": "a locally created Haxe Array that is never aliased, passed, captured, or returned needs no shared storage" },
         { "name": "ReasonHaxeAnonymousObject", "id": "haxe_anonymous_object", "meaning": "anonymous-object fields require runtime object storage" },
         { "name": "ReasonHaxeFunctionValue", "id": "haxe_function_value", "meaning": "Haxe function values are reusable shared callable handles" },
         { "name": "ReasonHaxeIteratorContract", "id": "haxe_iterator_contract", "meaning": "the Haxe iterator protocol uses the runtime iterator adapter" },

@@ -27,9 +27,9 @@ fn main() {
     let count: i32 = 1;
     let frozen: i32 = count + 1;
     let mut total: i32 = 0;
-    let numbers: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3]);
+    let mut numbers: Vec<i32> = vec![1, 2, 3];
     numbers.push(4);
-    for n in numbers.iter_borrowed() {
+    for n in numbers.iter().copied() {
         {
             total = total + n;
             total

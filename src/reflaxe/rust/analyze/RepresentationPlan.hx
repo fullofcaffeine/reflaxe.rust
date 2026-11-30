@@ -250,6 +250,7 @@ enum abstract RustRepresentationKind(String) to String {
 	var RepresentationDynamicPayload = "dynamic_payload";
 	var RepresentationRuntimeString = "runtime_string";
 	var RepresentationRuntimeArray = "runtime_array";
+	var RepresentationOwnedLocalArray = "owned_local_array";
 	var RepresentationRuntimeAnonymousObject = "runtime_anonymous_object";
 	var RepresentationSharedFunction = "shared_function";
 	var RepresentationRuntimeIterator = "runtime_iterator";
@@ -269,6 +270,7 @@ enum abstract RustRepresentationKind(String) to String {
 			case "dynamic_payload": RepresentationDynamicPayload;
 			case "runtime_string": RepresentationRuntimeString;
 			case "runtime_array": RepresentationRuntimeArray;
+			case "owned_local_array": RepresentationOwnedLocalArray;
 			case "runtime_anonymous_object": RepresentationRuntimeAnonymousObject;
 			case "shared_function": RepresentationSharedFunction;
 			case "runtime_iterator": RepresentationRuntimeIterator;
@@ -377,6 +379,7 @@ enum abstract RustRepresentationReason(String) to String {
 	var ReasonHaxeDynamicPayload = "haxe_dynamic_payload";
 	var ReasonHaxeStringContract = "haxe_string_contract";
 	var ReasonHaxeArrayContract = "haxe_array_contract";
+	var ReasonUnaliasedLocalArray = "unaliased_local_array";
 	var ReasonHaxeAnonymousObject = "haxe_anonymous_object";
 	var ReasonHaxeFunctionValue = "haxe_function_value";
 	var ReasonHaxeIteratorContract = "haxe_iterator_contract";
@@ -401,6 +404,7 @@ enum abstract RustRepresentationReason(String) to String {
 			case "haxe_dynamic_payload": ReasonHaxeDynamicPayload;
 			case "haxe_string_contract": ReasonHaxeStringContract;
 			case "haxe_array_contract": ReasonHaxeArrayContract;
+			case "unaliased_local_array": ReasonUnaliasedLocalArray;
 			case "haxe_anonymous_object": ReasonHaxeAnonymousObject;
 			case "haxe_function_value": ReasonHaxeFunctionValue;
 			case "haxe_iterator_contract": ReasonHaxeIteratorContract;
@@ -624,6 +628,14 @@ class RustRepresentationFacts {
 		}
 
 		switch (sourceKind) {
+			case SourceArray if (identity == IdentityNone):
+				// A locally created array that never gets a second name (haxe_rust-wmo1): it has no
+				// observable identity, is mutated only through its one binding, and never escapes.
+				require(mutation == MutationOwned, "an unaliased local array is mutated only through its one owner");
+				require(escape == EscapeLocal, "an unaliased local array cannot escape its declaring function");
+				require(nullability == NonNullable, "an unaliased local array is never null");
+				require(boundary == BoundaryLocal, "an unaliased local array cannot cross a boundary");
+				require(surface == SurfacePortableHaxe, "Haxe arrays use the portable Haxe surface contract");
 			case SourceClassReference | SourcePolymorphicReference | SourceArray | SourceAnonymousObject | SourceBytesReference:
 				require(identity == IdentityStable, "reference values require stable identity");
 				require(mutation == MutationShared, "reference values require alias-visible shared mutation");
@@ -842,6 +854,12 @@ class RustRepresentationPlanner {
 				ownership = OwnershipMove;
 				reuse = ReuseCloneWhenNeeded;
 				reason = ReasonHaxeStringContract;
+			case SourceArray if (facts.identity == IdentityNone):
+				// Validated in RustRepresentationFacts.of: owned, local, non-null, no boundary.
+				representation = RepresentationOwnedLocalArray;
+				ownership = OwnershipMove;
+				reuse = ReuseMoveOnce;
+				reason = ReasonUnaliasedLocalArray;
 			case SourceArray:
 				representation = RepresentationRuntimeArray;
 				ownership = OwnershipShared;
@@ -901,7 +919,7 @@ class RustRepresentationPlanner {
 				| RepresentationRuntimeArray | RepresentationRuntimeAnonymousObject | RepresentationSharedFunction:
 				NullIntrinsic;
 			case RepresentationCopyValue | RepresentationOwnedValue | RepresentationBorrowedToken | RepresentationNativeHandle
-				| RepresentationRuntimeIterator:
+				| RepresentationRuntimeIterator | RepresentationOwnedLocalArray:
 				NullOuterOption;
 		};
 	}

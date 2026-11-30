@@ -101,9 +101,10 @@ Declaration errors use `HXRS-RUST-STRUCT-SHAPE`.
 ## Performance notes
 
 - A struct value costs the same as the handwritten Rust struct: no allocation, no lock, no clone.
-- In portable, `Array<T>` is still the shared Haxe array (`hxrt::array::Array<T>`). Reading or writing
-  an element takes the array's lock, which dominates tight loops over many structs (see the
-  particles numbers on haxe_rust-s67v). Writing past the end of an array of structs throws, because
+- A local `Array<T>` that never gets a second name is a plain `Vec<T>` (see `docs/array.md`), so a
+  loop over such an array of structs runs like handwritten Rust (the particles benchmark matches
+  idiomatic Rust). Other arrays are the shared Haxe array (`hxrt::array::Array<T>`), where each
+  element access takes the array's lock. Writing past the end of an array of structs throws, because
   Haxe would fill the gap with `null`.
 - In metal, `rust.Vec<Vec2>` stores structs in a native `Vec`: `push`, `isEmpty`, `clone`, and
   `for (p in vec)` (as `vec.iter().copied()`) work. The generic `rust.VecTools` helpers and

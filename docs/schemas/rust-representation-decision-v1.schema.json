@@ -160,6 +160,7 @@
             "dynamic_payload",
             "runtime_string",
             "runtime_array",
+            "owned_local_array",
             "runtime_anonymous_object",
             "shared_function",
             "runtime_iterator"
@@ -200,6 +201,7 @@
             "haxe_dynamic_payload",
             "haxe_string_contract",
             "haxe_array_contract",
+            "unaliased_local_array",
             "haxe_anonymous_object",
             "haxe_function_value",
             "haxe_iterator_contract",

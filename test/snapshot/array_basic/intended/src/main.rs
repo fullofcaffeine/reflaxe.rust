@@ -23,14 +23,22 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let xs: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3]);
+    let mut xs: Vec<i32> = vec![1, 2, 3];
     let i: i32 = 1;
     println!("{}", hxrt::dynamic::from(xs.len() as i32));
-    println!("{}", hxrt::dynamic::from(xs.get_unchecked(i as usize)));
+    println!("{}", hxrt::dynamic::from(xs[i as usize]));
     {
         let __tmp = 10;
-        xs.set_haxe(i as usize, __tmp, move || 0);
+        let __hx_index = i as usize;
+        if __hx_index < xs.len() {
+            xs[__hx_index] = __tmp;
+        } else {
+            if __hx_index > xs.len() {
+                xs.resize_with(__hx_index, move || 0);
+            };
+            xs.push(__tmp);
+        };
         __tmp
     };
-    println!("{}", hxrt::dynamic::from(xs.get_unchecked(i as usize)));
+    println!("{}", hxrt::dynamic::from(xs[i as usize]));
 }

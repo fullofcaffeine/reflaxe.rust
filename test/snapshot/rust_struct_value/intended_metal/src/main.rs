@@ -113,9 +113,8 @@ fn main() {
     ))));
     crate::sys::Sys::println(hxrt::dynamic::from(pts.get_unchecked(2 as usize).y));
     crate::sys::Sys::println(hxrt::dynamic::from(pts.len() as i32));
-    let halves: hxrt::array::Array<crate::vec2::Vec2> = {
-        let _g_2: hxrt::array::Array<crate::vec2::Vec2> =
-            hxrt::array::Array::<crate::vec2::Vec2>::new();
+    let halves: Vec<crate::vec2::Vec2> = {
+        let mut _g_2: Vec<crate::vec2::Vec2> = Vec::<crate::vec2::Vec2>::new();
         {
             let _g2: hxrt::array::Array<crate::vec2::Vec2> = pts.clone();
             for v in _g2.iter_borrowed() {
@@ -125,7 +124,7 @@ fn main() {
         _g_2
     };
     crate::sys::Sys::println(hxrt::dynamic::from(crate::vec2::Vec2::to_string(
-        halves.get_unchecked(4 as usize),
+        halves[4 as usize],
     )));
     let particle: crate::HxRef<crate::particle::Particle> = crate::particle::Particle::new(
         crate::__hx_static_get_origin(),
