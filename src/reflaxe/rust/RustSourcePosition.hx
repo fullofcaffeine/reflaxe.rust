@@ -24,8 +24,9 @@ typedef RustUtf8ByteRange = {
 	  diagnostics.
 
 	What
-	- Resolves a source file without exposing its absolute path, caches its immutable text for the
-	  current compilation, and converts in both directions at validated character boundaries.
+	- Resolves a source file without exposing its absolute path, caches its immutable text and the
+	  filesystem/classpath facts used to find it for the current compilation, and converts in both
+	  directions at validated character boundaries.
 	- `utf8ByteRange` is used for report/source-map storage; `haxePosition` converts a stored byte range
 	  back before asking Haxe to display a diagnostic.
 
@@ -40,11 +41,104 @@ class RustSourcePosition {
 	static var realSourceByStablePath:Map<String, String> = [];
 	static var displayLocationByStableRange:Map<String, RustRememberedDisplayLocation> = [];
 
-	/** Clears cached source text at the start of a compilation-server request. */
+	/*
+		Path-fact caches.
+
+		Why
+		- Every exact source location asks the same few questions: is this path a regular file, what is its
+		  real (symlink-free) path, what does Haxe's classpath resolve this name to, and which canonical
+		  roots can make it relative. A hello-world compile asked them hundreds of thousands of times; each
+		  answer cost `realpath`/`stat` system calls plus interpreted path normalization (about a third of
+		  cold compile time before these caches existed).
+
+		What
+		- The caches below hold only pure answers to those questions, keyed by their exact input. The live
+		  `realSourceByStablePath` lookup and its registration side effect are still consulted on every
+		  call, so lookup order and results are identical to the uncached code.
+		- The answers depend on the working directory and the classpath. `syncPathEnvironment()` compares
+		  both with the values the caches were filled under and clears every path-fact cache when either
+		  changed (for example a macro adding a classpath between after-typing rounds). The source tree
+		  itself is assumed not to change during one compilation.
+
+		How
+		- `MISSING` records a negative answer; real paths are never empty.
+		- `reset()` clears everything at the start of each compilation (it runs in the `RustCompiler`
+		  constructor, once per compile-server request).
+	*/
+
+	/** `path` -> `FileSystem.fullPath(path)` when it is an existing regular file, else `MISSING`. */
+	static var regularFileRealPathByPath:Map<String, String> = [];
+
+	/** Haxe position file -> resolved real source file (cwd join, then classpath), else `MISSING`. */
+	static var unrememberedSourceByRawFile:Map<String, String> = [];
+
+	/** Raw directory -> canonical `/`-separated real directory, else `MISSING`. */
+	static var canonicalDirectoryByRaw:Map<String, String> = [];
+
+	/** Canonical working directory and classpath roots, in lookup order; `null` until computed. */
+	static var sourceRoots:Null<Array<RustSourceRoot>> = null;
+
+	/** Working directory the path-fact caches were filled under; `null` until the first sync. */
+	static var cachedCwd:Null<String> = null;
+
+	/** Copy of `Context.getClassPath()` the path-fact caches were filled under. */
+	static var cachedClassPath:Array<String> = [];
+
+	/** Increments whenever the path-fact caches are cleared, so dependent caches elsewhere can follow. */
+	static var pathEnvironmentGeneration = 0;
+
+	/** Cache marker for "no such regular file/directory"; real paths are never empty. */
+	static inline final MISSING = "";
+
+	/** Clears cached source text and path facts at the start of a compilation-server request. */
 	public static function reset():Void {
 		sources = [];
 		realSourceByStablePath = [];
 		displayLocationByStableRange = [];
+		clearPathFacts();
+		cachedCwd = null;
+		cachedClassPath = [];
+	}
+
+	/**
+		Returns a number that changes whenever cached path facts are invalidated.
+
+		Callers that cache their own path answers (for example `RustCompiler.canonicalizePosFile`) compare
+		it with the value they saw when filling their cache and clear the cache when it differs.
+	**/
+	public static function pathFactsGeneration():Int {
+		syncPathEnvironment();
+		return pathEnvironmentGeneration;
+	}
+
+	static function clearPathFacts():Void {
+		regularFileRealPathByPath = [];
+		unrememberedSourceByRawFile = [];
+		canonicalDirectoryByRaw = [];
+		sourceRoots = null;
+		pathEnvironmentGeneration++;
+	}
+
+	/** Clears the path-fact caches if the working directory or classpath changed since they were filled. */
+	static function syncPathEnvironment():Void {
+		var cwd = Sys.getCwd();
+		#if macro
+		var classPath = Context.getClassPath();
+		#else
+		var classPath:Array<String> = [];
+		#end
+		var same = cwd == cachedCwd && classPath.length == cachedClassPath.length;
+		if (same)
+			for (index in 0...classPath.length)
+				if (classPath[index] != cachedClassPath[index]) {
+					same = false;
+					break;
+				}
+		if (same)
+			return;
+		clearPathFacts();
+		cachedCwd = cwd;
+		cachedClassPath = classPath.copy();
 	}
 
 	/**
@@ -62,30 +156,8 @@ class RustSourcePosition {
 		var resolved = resolveSource(rawFile);
 		if (resolved == null)
 			return null;
-		var roots:Array<{path:String, external:Bool}> = [];
-		var cwd = canonicalDirectory(Sys.getCwd());
-		if (cwd != null)
-			roots.push({path: cwd, external: false});
-		#if macro
-		for (classPath in Context.getClassPath()) {
-			if (classPath == null || classPath.length == 0)
-				continue;
-			var root = Path.isAbsolute(classPath) ? classPath : Path.join([Sys.getCwd(), classPath]);
-			var canonical = canonicalDirectory(root);
-			if (canonical != null) {
-				var alreadyKnown = false;
-				for (known in roots)
-					if (known.path == canonical) {
-						alreadyKnown = true;
-						break;
-					}
-				if (!alreadyKnown)
-					roots.push({path: canonical, external: cwd == null || canonical != cwd});
-			}
-		}
-		#end
-		for (root in roots) {
-			var prefix = ensureTrailingSlash(root.path);
+		for (root in currentSourceRoots()) {
+			var prefix = root.prefix;
 			if (StringTools.startsWith(resolved, prefix)) {
 				var relative = resolved.substr(prefix.length).split("\\").join("/");
 				// A real classpath-relative spelling lets Haxe reconnect the private report range to
@@ -228,21 +300,82 @@ class RustSourcePosition {
 	static function resolveSource(rawFile:String):Null<String> {
 		if (rawFile == null || rawFile.length == 0)
 			return null;
+		syncPathEnvironment();
+		// The remembered map grows during compilation, so it is consulted live on every call.
 		var remembered = realSourceByStablePath.get(rawFile.split("\\").join("/"));
-		if (remembered != null && FileSystem.exists(remembered) && !FileSystem.isDirectory(remembered))
+		if (remembered != null && regularFileRealPath(remembered) != null)
 			return remembered;
+		var cached = unrememberedSourceByRawFile.get(rawFile);
+		if (cached != null)
+			return cached == MISSING ? null : cached;
+		var found = resolveUnremembered(rawFile);
+		unrememberedSourceByRawFile.set(rawFile, found == null ? MISSING : found);
+		return found;
+	}
+
+	/** Resolves a Haxe position file through the working directory, then the classpath. */
+	static function resolveUnremembered(rawFile:String):Null<String> {
 		var candidate = Path.isAbsolute(rawFile) ? rawFile : Path.join([Sys.getCwd(), rawFile]);
-		candidate = Path.normalize(candidate);
-		if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
-			return FileSystem.fullPath(candidate);
+		var real = regularFileRealPath(Path.normalize(candidate));
+		if (real != null)
+			return real;
 		#if macro
 		try {
 			var resolved = Context.resolvePath(rawFile);
-			if (resolved != null && resolved.length > 0 && FileSystem.exists(resolved) && !FileSystem.isDirectory(resolved))
-				return FileSystem.fullPath(resolved);
+			if (resolved != null && resolved.length > 0)
+				return regularFileRealPath(resolved);
 		} catch (_:haxe.Exception) {}
 		#end
 		return null;
+	}
+
+	/** Returns `FileSystem.fullPath(path)` when `path` is an existing regular file, otherwise `null`. */
+	static function regularFileRealPath(path:String):Null<String> {
+		var cached = regularFileRealPathByPath.get(path);
+		if (cached != null)
+			return cached == MISSING ? null : cached;
+		var real = FileSystem.exists(path) && !FileSystem.isDirectory(path) ? FileSystem.fullPath(path) : null;
+		regularFileRealPathByPath.set(path, real == null ? MISSING : real);
+		return real;
+	}
+
+	/**
+		Returns the canonical roots that can make a source path relative, computed once per path environment.
+
+		The first root is the working directory (`external: false`); each distinct classpath root after it
+		is `external: true` unless it is the working directory itself. Order and de-duplication match the
+		original per-call computation exactly.
+	**/
+	static function currentSourceRoots():Array<RustSourceRoot> {
+		syncPathEnvironment();
+		var cached = sourceRoots;
+		if (cached != null)
+			return cached;
+		// `syncPathEnvironment()` just recorded exactly these values.
+		var cwdRaw = Sys.getCwd();
+		var classPaths = cachedClassPath;
+		var roots:Array<RustSourceRoot> = [];
+		var cwd = canonicalDirectory(cwdRaw);
+		if (cwd != null)
+			roots.push({path: cwd, prefix: ensureTrailingSlash(cwd), external: false});
+		for (classPath in classPaths) {
+			if (classPath == null || classPath.length == 0)
+				continue;
+			var root = Path.isAbsolute(classPath) ? classPath : Path.join([cwdRaw, classPath]);
+			var canonical = canonicalDirectory(root);
+			if (canonical != null) {
+				var alreadyKnown = false;
+				for (known in roots)
+					if (known.path == canonical) {
+						alreadyKnown = true;
+						break;
+					}
+				if (!alreadyKnown)
+					roots.push({path: canonical, prefix: ensureTrailingSlash(canonical), external: cwd == null || canonical != cwd});
+			}
+		}
+		sourceRoots = roots;
+		return roots;
 	}
 
 	static function registerStableSource(stable:String, resolved:String):Void {
@@ -259,10 +392,15 @@ class RustSourcePosition {
 	static function canonicalDirectory(raw:String):Null<String> {
 		if (raw == null || raw.length == 0)
 			return null;
+		var cached = canonicalDirectoryByRaw.get(raw);
+		if (cached != null)
+			return cached == MISSING ? null : cached;
 		var normalized = Path.normalize(raw);
-		if (!FileSystem.exists(normalized) || !FileSystem.isDirectory(normalized))
-			return null;
-		return FileSystem.fullPath(normalized).split("\\").join("/");
+		var canonical = FileSystem.exists(normalized) && FileSystem.isDirectory(normalized) ? FileSystem.fullPath(normalized)
+			.split("\\")
+			.join("/") : null;
+		canonicalDirectoryByRaw.set(raw, canonical == null ? MISSING : canonical);
+		return canonical;
 	}
 
 	static inline function ensureTrailingSlash(path:String):String {
@@ -277,6 +415,13 @@ class RustSourcePosition {
 				return false;
 		return true;
 	}
+}
+
+/** A canonical directory that can make a source path relative, with its precomputed `/`-terminated prefix. */
+private typedef RustSourceRoot = {
+	var path:String;
+	var prefix:String;
+	var external:Bool;
 }
 
 private typedef RustRememberedDisplayLocation = {

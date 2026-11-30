@@ -309,6 +309,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var plannedUserClasses:Array<ClassType> = [];
 	var plannedUserEnums:Array<EnumType> = [];
 	var classHasSubclass:Null<Map<String, Bool>> = null;
+	// Per-compilation memo for `canonicalizePosFile`, valid for one `RustSourcePosition` path environment.
+	var canonicalPosFileByRaw:Map<String, String> = [];
+	var canonicalPosFileGeneration = -1;
 	var frameworkStdDir:Null<String> = null;
 	var frameworkClassPathDir:Null<String> = null;
 	var upstreamStdDirs:Array<String> = [];
@@ -4732,8 +4735,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function isUserProjectFile(file:String):Bool {
 		if (file == null || file.length == 0)
 			return false;
-		var cwd = normalizePath(Sys.getCwd());
-		var full = resolvePosFileToAbsolute(file, cwd);
+		var full = canonicalizePosFile(file);
 		if (isFrameworkOwnedFile(full))
 			return false;
 		for (root in userProjectSourceRoots)
@@ -4987,12 +4989,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- If resolution fails, fall back to `cwd + file` so local relative files still work.
 		- Canonicalize existing paths (`FileSystem.fullPath`) so symlink aliases (for example
 		  `/var/...` vs `/private/var/...`) don't break framework-stdlib prefix checks.
+		- Memoize the answer: this runs for every exact source location, and the answer depends only on
+		  the working directory, classpath, and source tree. The cache is per compiler instance (one per
+		  compilation) and is cleared whenever `RustSourcePosition` reports a changed path environment.
 	**/
 	function canonicalizePosFile(file:String):String {
 		if (file == null || file.length == 0)
 			return "";
+		var generation = RustSourcePosition.pathFactsGeneration();
+		if (generation != canonicalPosFileGeneration) {
+			canonicalPosFileByRaw = [];
+			canonicalPosFileGeneration = generation;
+		}
+		var cached = canonicalPosFileByRaw.get(file);
+		if (cached != null)
+			return cached;
 		var cwd = normalizePath(Sys.getCwd());
-		return resolvePosFileToAbsolute(file, cwd);
+		var canonical = resolvePosFileToAbsolute(file, cwd);
+		canonicalPosFileByRaw.set(file, canonical);
+		return canonical;
 	}
 
 	function resolvePosFileToAbsolute(file:String, cwd:String):String {
