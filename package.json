@@ -36,7 +36,7 @@
     "test:npm-audit-policy": "node test/scripts/npm-audit-policy.test.js",
     "test:runtime-e2e-contract": "node test/scripts/runtime-e2e-contract.test.js",
     "test:ci-harness-workflow": "node test/scripts/ci-harness-workflow.test.js",
-    "test:ci-supply-chain-policy": "node test/scripts/ci-supply-chain-policy.test.js",
+    "test:ci-supply-chain-policy": "npm run guard:ci-triggers && npm run test:ci-trigger-generation && node test/scripts/ci-supply-chain-policy.test.js",
     "test:install-gitleaks": "node test/scripts/install-gitleaks.test.js",
     "test:rust-raw-authority": "node test/scripts/rust-raw-authority.test.js && bash test/run-snapshots.sh --case hello_trace --no-diff",
     "test:rust-structural-path-ir": "node test/scripts/rust-structural-path-ir.test.js && bash test/run-snapshots.sh --case hello_trace --no-diff",
@@ -131,7 +131,7 @@
     "guard:deprecated-defines": "bash scripts/lint/deprecated_define_guard.sh",
     "guard:defines-doc": "bash scripts/lint/defines_doc_guard.sh",
     "guard:security-wiring": "bash scripts/lint/security_wiring_guard.sh",
-    "guard:ci-supply-chain": "node scripts/ci/ci-supply-chain-policy.js",
+    "guard:ci-supply-chain": "npm run guard:ci-triggers && node scripts/ci/ci-supply-chain-policy.js",
     "guard:release-policy": "node scripts/release/release-policy.js",
     "guard:architecture-capability": "node scripts/ci/architecture-capability-manifest.js --check",
     "guard:testing-surface-scorecards": "node scripts/ci/testing-surface-scorecards.js --check",
@@ -162,7 +162,10 @@
     "test:semantic-confidence-operation-coverage": "node test/scripts/semantic-confidence-operation-coverage.test.js",
     "docs:compatibility:refresh": "node scripts/ci/public-compatibility-manifest-check.js --refresh-manifest && node scripts/ci/public-compatibility-manifest-check.js --write-review",
     "docs:prep:closeout": "node scripts/docs/generate-release-gate-evidence.js",
-    "guard:tracked-artifacts": "bash scripts/lint/tracked_artifact_guard.sh"
+    "guard:tracked-artifacts": "bash scripts/lint/tracked_artifact_guard.sh",
+    "ci:sync-triggers": "node scripts/ci/generate-approved-triggers.js",
+    "guard:ci-triggers": "node scripts/ci/generate-approved-triggers.js --check",
+    "test:ci-trigger-generation": "node test/scripts/ci-trigger-generation.test.js"
   },
   "repository": {
     "type": "git",

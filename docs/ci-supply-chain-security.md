@@ -72,6 +72,16 @@ The policy gives `contents: read` at the workflow level. It records every job th
 
 The normal release job receives `contents: write`. It runs only for a push to `main` after its required jobs pass.
 
+The `writeJobs` entries in `.github/ci-supply-chain-policy.json` own approved trigger
+configuration. After reviewing a scheduling change, edit `triggerConfig` there and run
+`npm run ci:sync-triggers`. The generator updates the workflow `on` mapping while
+preserving other triggers and all job content. Conflicting approvals fail before any
+file is written. Unsupported indented or inline root mappings also fail without writes.
+`npm run guard:ci-triggers` compares regenerated workflow bytes in
+local checks and CI; mutation tests also prove repeatability and drift rejection.
+The supply-chain guard still independently checks write permissions, release conditions,
+required jobs, and exclusive triggers. Generation does not approve a release.
+
 The repair job is a separate approved exception. A maintainer starts it with the `release-repair` repository dispatch event and one existing immutable release tag. GitHub loads a `repository_dispatch` workflow from the default branch, so a different branch cannot replace the reviewed write-capable workflow.
 
 For example, a maintainer can request repair with GitHub CLI:

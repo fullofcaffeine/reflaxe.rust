@@ -305,7 +305,12 @@ async function main() {
 
   assert(fs.existsSync(repairPath), 'an existing-tag repair-only workflow must exist')
   const repair = fs.readFileSync(repairPath, 'utf8')
-  requireMatch(repair, /repository_dispatch:\n\s+types: \[release-repair\]/, 'repair must use the default-branch-bound repository dispatch event')
+  // Compare parsed triggers: scripts/ci/generate-approved-triggers.js owns the YAML spelling.
+  assert.deepStrictEqual(
+    YAML.parse(repair).on,
+    { repository_dispatch: { types: ['release-repair'] } },
+    'repair must use the default-branch-bound repository dispatch event'
+  )
   assert(!repair.includes("if: startsWith(inputs.tag, 'v')"), 'invalid repair input must fail explicitly instead of skipping the write-capable job')
   requireMatch(
     repair,

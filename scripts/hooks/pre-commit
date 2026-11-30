@@ -27,7 +27,7 @@ echo "[pre-commit] Running Dynamic usage guard..."
 "$ROOT_DIR/scripts/lint/dynamic_usage_guard.sh"
 
 STAGED_FILES="$(git diff --cached --name-only --diff-filter=ACMR || true)"
-if grep -Eq '^(\.github/(ci-supply-chain-policy\.json|workflows/)|package\.json$|scripts/(ci/ci-supply-chain-policy\.js|lint/security_wiring_guard\.sh|security/install-(and-run-)?gitleaks\.sh|hooks/pre-commit)$|test/scripts/(ci-supply-chain-policy|install-gitleaks|pre-commit-evidence-wiring)\.test\.js$)' <<<"$STAGED_FILES"; then
+if grep -Eq '^(\.github/(ci-supply-chain-policy\.json|workflows/)|package\.json$|scripts/(ci/(ci-supply-chain-policy|generate-approved-triggers)\.js|lint/security_wiring_guard\.sh|security/install-(and-run-)?gitleaks\.sh|hooks/pre-commit)$|test/scripts/(ci-supply-chain-policy|ci-trigger-generation|install-gitleaks|pre-commit-evidence-wiring)\.test\.js$)' <<<"$STAGED_FILES"; then
   echo "[pre-commit] Running CI supply-chain contract..."
   npm --prefix "$ROOT_DIR" run guard:ci-supply-chain
   npm --prefix "$ROOT_DIR" run test:ci-supply-chain-policy

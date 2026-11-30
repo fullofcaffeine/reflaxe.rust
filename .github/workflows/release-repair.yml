@@ -2,7 +2,8 @@ name: Repair Existing Release
 
 on:
   repository_dispatch:
-    types: [release-repair]
+    types:
+      - release-repair
 
 permissions:
   contents: read

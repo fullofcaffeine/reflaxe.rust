@@ -103,7 +103,11 @@
   "writeJobs": {
     ".github/workflows/ci.yml#release": {
       "trigger": "push",
-      "triggerConfig": {},
+      "triggerConfig": {
+        "branches": [
+          "main"
+        ]
+      },
       "exclusiveTrigger": false,
       "condition": "github.event_name == 'push' && github.ref == 'refs/heads/main'",
       "needs": [
