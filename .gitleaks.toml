@@ -25,5 +25,7 @@ regexes = [
   # Generated Linux and Windows bindings expose enum maxima/directions, not credentials.
   '''NL80211_KEY_MAX: nl80211_key_attributes''',
   '''dot11_key_direction_(?:both|inbound|outbound): DOT11_KEY_DIRECTION''',
-  '''XCN_NCRYPT_UI_(?:APPCONTAINER_ACCESS_MEDIUM|PROTECT_KEY)_FLAG: X509PrivateKeyProtection''',
+  # XCN_NCRYPT_UI_{APPCONTAINER_ACCESS_MEDIUM,PROTECT_KEY}_FLAG constants. Match only the name suffix:
+  # the CI-pinned Gitleaks 8.21.2 starts its generic-api-key match partway into the identifier.
+  '''(?:CONTAINER_ACCESS_MEDIUM|PROTECT_KEY)_FLAG: X509PrivateKeyProtection''',
 ]
