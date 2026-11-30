@@ -31,8 +31,14 @@ typedef RustUtf8ByteRange = {
 	  back before asking Haxe to display a diagnostic.
 
 	How
-	- Prefixes are encoded with `Bytes.ofString`, so the calculation follows Haxe's own string-index
-	  semantics while measuring the exact UTF-8 bytes that artifacts serialize.
+	- Each source gets two tables, built once on first use: the character offset where each line starts,
+	  and (only for text that is not pure ASCII) the UTF-8 byte offset of every character offset. In
+	  ASCII text both offsets are equal, so most sources need no byte table. Conversions are then table
+	  reads and binary searches. Rebuilding prefixes per query (the first implementation) made position
+	  mapping grow with the square of file size and dominated generation time for large programs.
+	- The byte table follows Haxe's own string-index semantics (eval strings index code points) and is
+	  checked against `Bytes.ofString` for the whole text. If they ever disagree, the index measures each
+	  prefix with `Bytes.ofString` instead; that path is defensive and not reachable with UTF-8 sources.
 	- `reset` is called at compilation start to prevent compile-server state from retaining stale file
 	  contents. Standalone analyzers may call it before beginning a new complete collection.
 **/
@@ -433,14 +439,26 @@ private typedef RustRememberedDisplayLocation = {
 
 private class RustSourcePositionIndex {
 	final content:String;
-	final byteOffsets:Map<Int, Int> = [];
+
+	/** Set on first byte query: whether `asciiOnly`, `bytePrefix`, or direct measurement answers it. **/
+	var byteModeKnown = false;
+
+	/** Pure ASCII text: every character is one byte, so byte and character offsets are equal. **/
+	var asciiOnly = false;
+
+	/** UTF-8 byte offset of each character offset `0...content.length` (inclusive), for non-ASCII text. **/
+	var bytePrefix:Null<Array<Int>> = null;
+
+	/** Memoized direct measurements, used only when the byte table disagreed with `Bytes.ofString`. **/
+	final measuredByteOffsets:Map<Int, Int> = [];
+
+	/** Character offset where each line starts: 0, then after every `\r\n`, lone `\r`, or `\n`. **/
+	var lineStarts:Null<Array<Int>> = null;
 
 	public function new(content:String) {
 		if (content == null)
 			throw "Source-position index requires text";
 		this.content = content;
-		byteOffsets.set(0, 0);
-		byteOffsets.set(content.length, Bytes.ofString(content).length);
 	}
 
 	public function byteRange(start:Int, end:Int):RustUtf8ByteRange {
@@ -484,18 +502,88 @@ private class RustSourcePositionIndex {
 		};
 	}
 
+	/**
+		Line and column of `characterOffset`, counting the text before it the way splitting that prefix
+		on `\r\n`, `\r`, or `\n` would: an offset between `\r` and `\n` starts a new line, because the
+		prefix then ends with a lone `\r`.
+	**/
 	function displayPoint(characterOffset:Int):{line:Int, column:Int} {
-		var prefix = content.substr(0, characterOffset);
-		var lines = ~/(?:\r\n|\r|\n)/g.split(prefix);
-		return {line: lines.length, column: lines[lines.length - 1].length + 1};
+		var starts = lineStartTable();
+		if (characterOffset > 0 && characterOffset < content.length
+			&& StringTools.fastCodeAt(content, characterOffset - 1) == "\r".code
+			&& StringTools.fastCodeAt(content, characterOffset) == "\n".code)
+			return {line: lineIndexAt(starts, characterOffset - 1) + 2, column: 1};
+		var line = lineIndexAt(starts, characterOffset);
+		return {line: line + 1, column: characterOffset - starts[line] + 1};
+	}
+
+	/** Index of the last line start at or before `characterOffset`. **/
+	static function lineIndexAt(starts:Array<Int>, characterOffset:Int):Int {
+		var low = 0;
+		var high = starts.length - 1;
+		while (low < high) {
+			var middle = (low + high + 1) >> 1;
+			if (starts[middle] <= characterOffset)
+				low = middle;
+			else
+				high = middle - 1;
+		}
+		return low;
+	}
+
+	function lineStartTable():Array<Int> {
+		if (lineStarts != null)
+			return lineStarts;
+		var starts = [0];
+		var index = 0;
+		var length = content.length;
+		while (index < length) {
+			var code = StringTools.fastCodeAt(content, index);
+			if (code == "\r".code) {
+				if (index + 1 < length && StringTools.fastCodeAt(content, index + 1) == "\n".code)
+					index++;
+				starts.push(index + 1);
+			} else if (code == "\n".code) {
+				starts.push(index + 1);
+			}
+			index++;
+		}
+		lineStarts = starts;
+		return starts;
 	}
 
 	function byteOffset(characterOffset:Int):Int {
-		var existing = byteOffsets.get(characterOffset);
+		if (!byteModeKnown)
+			chooseByteMode();
+		if (asciiOnly)
+			return characterOffset;
+		var table = bytePrefix;
+		if (table != null)
+			return table[characterOffset];
+		var existing = measuredByteOffsets.get(characterOffset);
 		if (existing != null)
 			return existing;
 		var measured = Bytes.ofString(content.substr(0, characterOffset)).length;
-		byteOffsets.set(characterOffset, measured);
+		measuredByteOffsets.set(characterOffset, measured);
 		return measured;
+	}
+
+	function chooseByteMode():Void {
+		byteModeKnown = true;
+		var encodedLength = Bytes.ofString(content).length;
+		// Every character is at least one byte, so equal lengths mean every character is one byte.
+		if (encodedLength == content.length) {
+			asciiOnly = true;
+			return;
+		}
+		var table = [0];
+		var total = 0;
+		for (index in 0...content.length) {
+			var code = StringTools.fastCodeAt(content, index);
+			total += code < 0x80 ? 1 : (code < 0x800 ? 2 : (code < 0x10000 ? 3 : 4));
+			table.push(total);
+		}
+		if (total == encodedLength)
+			bytePrefix = table;
 	}
 }
