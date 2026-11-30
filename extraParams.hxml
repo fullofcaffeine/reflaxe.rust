@@ -11,6 +11,11 @@
 # Source-checkout std override paths must be supplied before typing via
 # haxe_libraries/reflaxe.rust.hxml or Reflaxe's own test/build flow; macros in
 # this file run too late to rescue upstream-colliding modules such as haxe.Exception.
+# The compile server must generate every type on every request. This target writes crate-wide files
+# (the crate root's `mod` list, Cargo.toml) and checks that every saved Dynamic decision was used across
+# the whole program, so Reflaxe's partial server rebuild fails or leaves stale files
+# (test/scripts/compile-server-rebuild.test.js).
+-D reflaxe.disallow_build_cache_check
 --macro nullSafety("reflaxe.rust")
 --macro reflaxe.rust.CompilerBootstrap.Start()
 --macro reflaxe.rust.CompilerInit.Start()

@@ -456,6 +456,8 @@ run_conformance_group() {
 
   run_stage "semantic command timeout ownership" npm run test:semantic-command-timeout
 
+  run_stage "compile server rebuild contract" npm run test:compile-server
+
   run_stage "semantic diff (portable)" python3 test/run-semantic-diff.py
   intermediate_cleanup "semantic-diff"
 

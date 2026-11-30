@@ -4795,8 +4795,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  `Context.getAllModuleTypes()`), which is also the source of the crate-root `mod` items, so emitted
 		  files and declarations cannot disagree. Helper files and Cargo dependencies follow
 		  `DceLiveness.isLiveOwner`.
+		- Turns off Reflaxe's partial compile-server rebuild for this request. That filter (applied right
+		  after this method) keeps only the classes Haxe re-typed; a warm request where Haxe reused every
+		  cached module kept none, and the program-wide check that every saved Dynamic decision was used
+		  then failed. The library hxml files also set `-D reflaxe.disallow_build_cache_check`, which removes
+		  the filter entirely; this line covers projects whose hand-copied hxml lacks that define.
 	**/
 	override public function filterTypes(moduleTypes:Array<ModuleType>):Array<ModuleType> {
+		#if !reflaxe.disallow_build_cache_check
+		@:privateAccess reflaxe.ReflectCompiler.rebuiltClasses = null;
+		#end
 		var kept = DceLiveness.keptModuleTypes();
 		return moduleTypes.filter(moduleType -> kept.exists(moduleType.getUniqueId()));
 	}
