@@ -26908,6 +26908,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:pathFactsGeneration",
+          "kind": "function",
+          "name": "pathFactsGeneration",
+          "signature": "public static function pathFactsGeneration () : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:stableSourcePath",
           "kind": "function",
           "name": "stableSourcePath",
