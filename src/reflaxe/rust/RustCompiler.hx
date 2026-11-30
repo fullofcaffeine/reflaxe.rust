@@ -2720,7 +2720,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		cargoLines.push("");
 		cargoLines.push("[dependencies]");
-		cargoLines.push(deps);
+		if (deps.length > 0)
+			cargoLines.push(deps);
+		// Haxe `Int` arithmetic wraps on overflow on every target. Release builds already wrap; without
+		// this, debug builds (`cargo run`, `cargo test`) panic on ordinary Haxe code such as `h * 31 + c`.
+		// It applies to the whole build so debug matches what release ships for every crate (scoping it to
+		// the app package would miss generic and inlined code compiled into it).
+		cargoLines.push("");
+		cargoLines.push("[profile.dev]");
+		cargoLines.push("# Haxe Int arithmetic wraps on overflow; release builds already do, so debug builds match them.");
+		cargoLines.push("overflow-checks = false");
 		var cargo = cargoLines.join("\n");
 		if (!StringTools.endsWith(cargo, "\n"))
 			cargo += "\n";
@@ -4137,6 +4146,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["deny"]), [rustRelativePath(["warnings"])])));
 			}
 			items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["allow"]), [rustRelativePath(["dead_code"])])));
+			// Haxe `Int` arithmetic wraps, and Haxe does not fold Int constants that overflow, so ordinary code
+			// (`var x = 2147483647; x + 1`, `static inline var` seeds) reaches rustc as constant arithmetic that
+			// overflows. rustc's deny-by-default `arithmetic_overflow` lint would reject it in every build; the
+			// wrapped result is the Haxe answer (see `[profile.dev]` in the generated Cargo.toml).
+			items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["allow"]), [rustRelativePath(["arithmetic_overflow"])])));
 			// `type_alias_bounds` is triggered by `type HxDynRef<T: ?Sized> = ...`, but that bound is
 			// required to allow `dyn Trait` (unsized) usage in generated code. Silence the warning
 			// so `-D rust_deny_warnings` snapshots remain green.

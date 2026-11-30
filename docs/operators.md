@@ -4,6 +4,7 @@ This target lowers Haxe numeric operators to Rust operators with a few target-sp
 
 ## Supported (Int / `i32`)
 
+- `+`, `-`, `*`, unary `-`, `++`, `--`, and their compound assignments → the same Rust operators
 - `%` (`OpMod`) → `%`
 - `&` (`OpAnd`) → `&`
 - `|` (`OpOr`) → `|`
@@ -17,6 +18,31 @@ Haxe uses only the low five bits of an `Int` shift count. For example, a count o
 32 acts as 0, and -1 acts as 31. The compiler folds literal counts; other counts
 use a direct Rust bit mask. This preserves the same result in debug and release
 builds without a runtime helper. Each operand is evaluated once.
+
+Haxe `Int` addition, subtraction, multiplication, and negation wrap on overflow on
+every target (`2147483647 + 1` is `-2147483648`). Rust panics on `i32` overflow in
+debug builds and wraps in release builds, so the generated `Cargo.toml` sets
+`overflow-checks = false` in `[profile.dev]`: `cargo run`, `cargo test`, and release
+builds all give the Haxe result while the Rust stays plain `x + y`. This applies to the
+portable and metal profiles alike.
+
+Haxe does not fold `Int` constants that overflow, so code such as
+`var x = 2147483647; x + 1`, or arithmetic on a `static inline var` seed, reaches rustc
+as constant arithmetic that overflows. rustc's deny-by-default `arithmetic_overflow`
+lint would reject it in every build, so the generated crate root allows that lint.
+
+The profile setting cannot help when:
+
+- the generated crate is a member of your own Cargo workspace (Cargo reads profiles
+  only from the workspace root manifest; add the setting there);
+- you replace the manifest with `-D rust_cargo_toml=<path>` (keep the setting in it);
+- you turn overflow checks back on (`overflow-checks = true`, the
+  `CARGO_PROFILE_<NAME>_OVERFLOW_CHECKS` environment variable, or `-C overflow-checks`);
+- `-D rust_cargo_deps` or `rust_cargo_deps_file` text adds its own `[profile.dev]`
+  table (Cargo rejects the duplicate table).
+
+`%` is not covered: `-2147483648 % -1` and `x % 0` panic in every build (Haxe gives
+`0` and `NaN`); see haxe_rust-zmxk.
 
 `UInt` keeps the same 32-bit pattern, but both `UInt >>` and `UInt >>>` shift in
 zero bits. Haxe's standard `UInt` abstraction supplies that distinction before
@@ -87,6 +113,8 @@ The compiler reports this boundary as `[HXRS-DYNAMIC-FIELD-OPERATOR]` at the use
 See:
 
 - `test/snapshot/mod_bitwise`
+- `test/semantic_diff/int_overflow_wrapping` (also run in debug and release by
+  `scripts/ci/check-rust-toolchain-floor.sh`)
 - `test/semantic_diff/int_shift_counts`
 - `test/semantic_diff/int_shift_compound_effects`
 - `test/semantic_diff/int_shift_captured`

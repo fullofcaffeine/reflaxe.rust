@@ -9,3 +9,7 @@ resolver = "3"
 hxrt = { path = "./hxrt", default-features = false, features = ["core"] }
 serde = { package = "serde", version = "1", features = ["derive"] }
 serde_json = { package = "serde_json", version = "1" }
+
+[profile.dev]
+# Haxe Int arithmetic wraps on overflow; release builds already do, so debug builds match them.
+overflow-checks = false

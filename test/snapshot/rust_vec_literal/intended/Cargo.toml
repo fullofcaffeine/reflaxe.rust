@@ -6,3 +6,7 @@ rust-version = "1.96.0"
 resolver = "3"
 
 [dependencies]
+
+[profile.dev]
+# Haxe Int arithmetic wraps on overflow; release builds already do, so debug builds match them.
+overflow-checks = false

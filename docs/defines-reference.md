@@ -162,7 +162,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
 - `rust_cargo_offline`
 - `rust_cargo_quiet`
 - `rust_cargo_toml=<path>`
-  - Override full generated `Cargo.toml` template.
+  - Override full generated `Cargo.toml` template. Keep `[profile.dev] overflow-checks = false`
+    in it: Haxe `Int` arithmetic wraps, and Rust debug builds otherwise panic on overflow.
 - `rust_cargo_deps_file=<path>`
   - Append dependency lines under `[dependencies]` from file.
 - `rust_cargo_deps=<toml-lines>`

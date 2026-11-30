@@ -8,3 +8,7 @@ resolver = "3"
 [dependencies]
 hxrt = { path = "./hxrt", default-features = false, features = ["async", "async_tokio", "core"] }
 tokio = { package = "tokio", version = "1", features = ["rt", "time"] }
+
+[profile.dev]
+# Haxe Int arithmetic wraps on overflow; release builds already do, so debug builds match them.
+overflow-checks = false

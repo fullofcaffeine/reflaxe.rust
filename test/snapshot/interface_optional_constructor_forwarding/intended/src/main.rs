@@ -2,6 +2,7 @@
 
 #![deny(warnings)]
 #![allow(dead_code)]
+#![allow(arithmetic_overflow)]
 #![allow(type_alias_bounds)]
 
 type HxRc<T> = hxrt::cell::HxRc<T>;

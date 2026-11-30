@@ -46,6 +46,35 @@ for manifest in "$out_dir/Cargo.toml" "$out_dir/hxrt/Cargo.toml"; do
   fi
 done
 
+# Haxe Int arithmetic wraps on overflow (haxe_rust-s4z6). The generated manifest turns off debug-build
+# overflow checks, and a generated program prints the interpreter's answers in debug and release builds.
+if ! grep -Fxq "[profile.dev]" "$out_dir/Cargo.toml" || ! grep -Fxq "overflow-checks = false" "$out_dir/Cargo.toml"; then
+  echo "[rust-toolchain-floor] ERROR: generated manifest does not disable debug overflow checks (Haxe Int wraps): $out_dir/Cargo.toml" >&2
+  exit 1
+fi
+overflow_fixture="$root_dir/test/semantic_diff/int_overflow_wrapping"
+overflow_expected="$(cd "$overflow_fixture" && "$haxe_bin" -cp . -main Main --interp)"
+for overflow_profile in portable metal; do
+  overflow_out="$tmp_root/int-overflow-$overflow_profile"
+  (cd "$overflow_fixture" && "$haxe_bin" -cp . -lib reflaxe.rust -D "reflaxe_rust_profile=$overflow_profile" -D rust_no_build \
+    -D "rust_output=$overflow_out" -main Main)
+  for overflow_mode in debug release; do
+    overflow_args=(run -q)
+    if [[ "$overflow_mode" == "release" ]]; then
+      overflow_args+=(--release)
+    fi
+    # Capture the status explicitly: a Rust overflow panic must report the comparison failure, not end the
+    # script through `set -e` without a message.
+    overflow_status=0
+    overflow_actual="$(cd "$overflow_out" && CARGO_TARGET_DIR="$tmp_root/int-overflow-target-$overflow_profile" cargo "${overflow_args[@]}" 2>&1)" || overflow_status=$?
+    if [[ "$overflow_status" -ne 0 || "$overflow_actual" != "$overflow_expected" ]]; then
+      echo "[rust-toolchain-floor] ERROR: Int overflow output differs from haxe --interp in a $overflow_profile $overflow_mode build (exit $overflow_status)." >&2
+      diff <(printf '%s\n' "$overflow_expected") <(printf '%s\n' "$overflow_actual") >&2 || true
+      exit 1
+    fi
+  done
+done
+
 # A generated application owns its Cargo.lock. Recompilation may replace compiler-owned source and
 # manifests, but it must not silently rewrite or delete the reviewed dependency selection.
 printf '# application-owned lock sentinel\n' > "$out_dir/Cargo.lock"

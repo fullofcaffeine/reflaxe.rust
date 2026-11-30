@@ -19,7 +19,7 @@
       "id": "minimal",
       "contract": "minimal generated crate",
       "fixture": "test/snapshot/hello_trace/intended",
-      "resolutionInputSha256": "439626b615c4589c0e7575a478320e38f69f9524b941b6f2dafff716791da5a3",
+      "resolutionInputSha256": "30975d3cce9aaa4caf492f6f945c715caa195cd37eec586c6e93d7a32c20c85f",
       "lockSha256": "97f9097a838004ac8700cbd16578af3cf962932a5315bede256246267a1f8aaa",
       "metadataSha256": "beb703527f94b4107b734040b899a1015b8853163accf2060ece10eff6bd0162"
     },
@@ -27,7 +27,7 @@
       "id": "portable",
       "contract": "portable generated crate",
       "fixture": "test/snapshot/v1_smoke/intended",
-      "resolutionInputSha256": "439626b615c4589c0e7575a478320e38f69f9524b941b6f2dafff716791da5a3",
+      "resolutionInputSha256": "30975d3cce9aaa4caf492f6f945c715caa195cd37eec586c6e93d7a32c20c85f",
       "lockSha256": "97f9097a838004ac8700cbd16578af3cf962932a5315bede256246267a1f8aaa",
       "metadataSha256": "862cdf18f0a01867fd8b9ab32d4ee4068c68d006732536c97df9d24e7da5258d"
     },
@@ -35,7 +35,7 @@
       "id": "systems",
       "contract": "systems and TLS generated crate",
       "fixture": "test/snapshot/sys_ssl_sni/intended",
-      "resolutionInputSha256": "5e361190248735b205beab4e0af5fdb51f373dc9b7a3b46969402b5eadad42b2",
+      "resolutionInputSha256": "595caa459593974ddb1aa2956beefe1c06cd7dbd12ca5d3aa9a0885cd6d213cc",
       "lockSha256": "6c97a564e8f604ddde42930202b4d572d0b88cd176c30a6f5005c8152d8dd267",
       "metadataSha256": "b780daa13d0f91348d84d01063b48cec6d4ec9796a37e38d1314f486ccd15d69"
     },
@@ -43,7 +43,7 @@
       "id": "async-feature",
       "contract": "experimental async Tokio generated crate",
       "fixture": "test/snapshot/rust_async_tasks/intended_tokio",
-      "resolutionInputSha256": "a19ce942b82e6e53339d53a1f22d0e1774380706fcbc26b781cc15100b743f8b",
+      "resolutionInputSha256": "0dbf06a4aabb0a362ccd8d5252802c1622f244975cb71dce7132e191c9197881",
       "lockSha256": "d615bec1be3e31453f3d6a488a465b7327a1172adc02f5e7168cd2443fba17ce",
       "metadataSha256": "a733fe2a018af27237317474b4e2f3c3f28c9473095d99996357d18685867dc6"
     },
@@ -51,7 +51,7 @@
       "id": "metal",
       "contract": "metal generated crate",
       "fixture": "test/snapshot/metal_v1_smoke/intended_metal",
-      "resolutionInputSha256": "439626b615c4589c0e7575a478320e38f69f9524b941b6f2dafff716791da5a3",
+      "resolutionInputSha256": "30975d3cce9aaa4caf492f6f945c715caa195cd37eec586c6e93d7a32c20c85f",
       "lockSha256": "97f9097a838004ac8700cbd16578af3cf962932a5315bede256246267a1f8aaa",
       "metadataSha256": "cdcd32a49017cd0af83276d6d2894a5daa4fe823a63c462b99e85bf1067a1749"
     }
