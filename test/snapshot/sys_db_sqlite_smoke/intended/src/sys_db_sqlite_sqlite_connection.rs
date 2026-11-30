@@ -20,17 +20,6 @@ impl SqliteConnection {
         return self_;
     }
 
-    pub fn close(self_: &crate::HxRefCell<SqliteConnection>) {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_connection::SqliteConnection> =
-            self_.self_ref();
-        crate::db_sqlite_driver::close_handle(
-            &({
-                let __b = __hx_this.borrow();
-                __b.handle.clone()
-            }),
-        );
-    }
-
     pub fn request(
         self_: &crate::HxRefCell<SqliteConnection>,
         sql: hxrt::string::HxString,
@@ -79,61 +68,8 @@ impl SqliteConnection {
         ))
     }
 
-    pub fn add_value(
-        _self_: &crate::HxRefCell<SqliteConnection>,
-        sb: crate::HxRef<crate::string_buf::StringBuf>,
-        v: hxrt::dynamic::Dynamic,
-    ) {
-        crate::string_buf::StringBuf::add(&*sb, {
-            let __hx_box_string = crate::db_sqlite_driver::render_sql_value(v.clone());
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
-    }
-
-    pub fn last_insert_id(self_: &crate::HxRefCell<SqliteConnection>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_connection::SqliteConnection> =
-            self_.self_ref();
-        crate::db_sqlite_driver::last_insert_id(
-            &({
-                let __b = __hx_this.borrow();
-                __b.handle.clone()
-            }),
-        )
-    }
-
     pub fn db_name(_self_: &crate::HxRefCell<SqliteConnection>) -> hxrt::string::HxString {
         hxrt::string::HxString::from("SQLite")
-    }
-
-    pub fn start_transaction(self_: &crate::HxRefCell<SqliteConnection>) {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_connection::SqliteConnection> =
-            self_.self_ref();
-        crate::sys_db_sqlite_sqlite_connection::SqliteConnection::request(
-            &*__hx_this,
-            hxrt::string::HxString::from("BEGIN TRANSACTION"),
-        );
-    }
-
-    pub fn commit(self_: &crate::HxRefCell<SqliteConnection>) {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_connection::SqliteConnection> =
-            self_.self_ref();
-        crate::sys_db_sqlite_sqlite_connection::SqliteConnection::request(
-            &*__hx_this,
-            hxrt::string::HxString::from("COMMIT"),
-        );
-    }
-
-    pub fn rollback(self_: &crate::HxRefCell<SqliteConnection>) {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_connection::SqliteConnection> =
-            self_.self_ref();
-        crate::sys_db_sqlite_sqlite_connection::SqliteConnection::request(
-            &*__hx_this,
-            hxrt::string::HxString::from("ROLLBACK"),
-        );
     }
 }
 
@@ -144,36 +80,11 @@ impl crate::sys_db_connection::Connection for crate::HxRefCell<SqliteConnection>
     ) -> crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
         SqliteConnection::request(self, s)
     }
-    fn close(&self) -> () {
-        SqliteConnection::close(self)
-    }
-    fn escape(&self, s: hxrt::string::HxString) -> hxrt::string::HxString {
-        SqliteConnection::escape(self, s)
-    }
     fn quote(&self, s: hxrt::string::HxString) -> hxrt::string::HxString {
         SqliteConnection::quote(self, s)
     }
-    fn add_value(
-        &self,
-        s: crate::HxRef<crate::string_buf::StringBuf>,
-        v: hxrt::dynamic::Dynamic,
-    ) -> () {
-        SqliteConnection::add_value(self, s, v)
-    }
-    fn last_insert_id(&self) -> i32 {
-        SqliteConnection::last_insert_id(self)
-    }
     fn db_name(&self) -> hxrt::string::HxString {
         SqliteConnection::db_name(self)
-    }
-    fn start_transaction(&self) -> () {
-        SqliteConnection::start_transaction(self)
-    }
-    fn commit(&self) -> () {
-        SqliteConnection::commit(self)
-    }
-    fn rollback(&self) -> () {
-        SqliteConnection::rollback(self)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_db_sqlite_sqlite_connection::__HX_TYPE_ID

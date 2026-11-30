@@ -215,25 +215,6 @@ impl Http {
         }
     }
 
-    pub fn file_transfert(
-        self_: &crate::HxRefCell<Http>,
-        argname: hxrt::string::HxString,
-        filename: hxrt::string::HxString,
-        file: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
-        size: i32,
-        mime_type: hxrt::string::HxString,
-    ) {
-        let __hx_this: crate::HxRef<crate::sys_http::Http> = self_.self_ref();
-        crate::sys_http::Http::file_transfer(
-            &*__hx_this,
-            hxrt::string::HxString::from(argname),
-            hxrt::string::HxString::from(filename),
-            file.clone(),
-            size,
-            hxrt::string::HxString::from(mime_type),
-        );
-    }
-
     pub fn file_transfer(
         self_: &crate::HxRefCell<Http>,
         argname: hxrt::string::HxString,
@@ -1213,18 +1194,11 @@ impl Http {
             }
         }
         if status < 200 || status >= 400 {
-            hxrt::exception::throw({
-                let __hx_box_string = hxrt::string::HxString::from(format!(
-                    "{}{}",
-                    "Http Error #",
-                    hxrt::dynamic::from(status).to_haxe_string()
-                ));
-                if __hx_box_string.is_null() {
-                    hxrt::dynamic::Dynamic::null()
-                } else {
-                    hxrt::dynamic::from(__hx_box_string)
-                }
-            });
+            hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+                "{}{}",
+                "Http Error #",
+                hxrt::dynamic::from(status).to_haxe_string()
+            ))));
         }
         api.close();
     }
@@ -1279,90 +1253,6 @@ impl Http {
             api.write_bytes(bytes.clone(), 0, size);
             sock.__hx_get_input().read_line();
         }
-    }
-
-    pub fn set_header(
-        self_: &crate::HxRefCell<Http>,
-        name: hxrt::string::HxString,
-        value: hxrt::string::HxString,
-    ) {
-        let __hx_this: crate::HxRef<crate::sys_http::Http> = self_.self_ref();
-        {
-            let mut _g: i32 = 0;
-            let _g1: i32 = ({
-                let __b = __hx_this.borrow();
-                __b.headers.clone()
-            })
-            .len() as i32;
-            while _g < _g1 {
-                let i: i32 = {
-                    let __next = _g + 1;
-                    std::mem::replace(&mut _g, __next)
-                };
-                if ({
-                    let __b = __hx_this.borrow();
-                    __b.headers.clone()
-                })
-                .get_unchecked(i as usize)
-                .borrow()
-                .get::<hxrt::string::HxString>("name")
-                    == name
-                {
-                    {
-                        let __tmp = {
-                            let __o = crate::HxRef::new(hxrt::anon::Anon::new());
-                            {
-                                let mut __b = __o.borrow_mut();
-                                __b.set_dyn("name", hxrt::dynamic::from(name.clone()));
-                                __b.set_dyn("value", hxrt::dynamic::from(value.clone()));
-                            };
-                            __o
-                        };
-                        ({
-                            let __b = __hx_this.borrow();
-                            __b.headers.clone()
-                        })
-                        .set_haxe(i as usize, __tmp.clone(), move || crate::HxRef::null());
-                        __tmp
-                    };
-                    return;
-                }
-            }
-        }
-        ({
-            let __b = __hx_this.borrow();
-            __b.headers.clone()
-        })
-        .push({
-            let __o = crate::HxRef::new(hxrt::anon::Anon::new());
-            {
-                let mut __b = __o.borrow_mut();
-                __b.set_dyn("name", hxrt::dynamic::from(name));
-                __b.set_dyn("value", hxrt::dynamic::from(value));
-            };
-            __o
-        });
-    }
-
-    pub fn add_header(
-        self_: &crate::HxRefCell<Http>,
-        header: hxrt::string::HxString,
-        value: hxrt::string::HxString,
-    ) {
-        let __hx_this: crate::HxRef<crate::sys_http::Http> = self_.self_ref();
-        ({
-            let __b = __hx_this.borrow();
-            __b.headers.clone()
-        })
-        .push({
-            let __o = crate::HxRef::new(hxrt::anon::Anon::new());
-            {
-                let mut __b = __o.borrow_mut();
-                __b.set_dyn("name", hxrt::dynamic::from(header));
-                __b.set_dyn("value", hxrt::dynamic::from(value));
-            };
-            __o
-        });
     }
 
     pub fn set_parameter(
@@ -1447,34 +1337,6 @@ impl Http {
             };
             __o
         });
-    }
-
-    pub fn set_post_data(self_: &crate::HxRefCell<Http>, data: hxrt::string::HxString) {
-        let __hx_this: crate::HxRef<crate::sys_http::Http> = self_.self_ref();
-        {
-            let __tmp = data;
-            __hx_this.borrow_mut().post_data = __tmp.clone();
-            __tmp
-        };
-        {
-            let __tmp = crate::HxRef::<hxrt::bytes::Bytes>::null();
-            __hx_this.borrow_mut().post_bytes = __tmp.clone();
-            __tmp
-        };
-    }
-
-    pub fn set_post_bytes(self_: &crate::HxRefCell<Http>, data: crate::HxRef<hxrt::bytes::Bytes>) {
-        let __hx_this: crate::HxRef<crate::sys_http::Http> = self_.self_ref();
-        {
-            let __tmp = data;
-            __hx_this.borrow_mut().post_bytes = __tmp.clone();
-            __tmp
-        };
-        {
-            let __tmp = hxrt::string::HxString::null();
-            __hx_this.borrow_mut().post_data = __tmp.clone();
-            __tmp
-        };
     }
 
     fn __hx_dyn_default_on_data(_self_: &crate::HxRefCell<Http>, data: hxrt::string::HxString) {
@@ -1777,54 +1639,6 @@ impl Http {
         }
         n
     }
-
-    pub fn request_url(url: hxrt::string::HxString) -> hxrt::string::HxString {
-        let h: crate::HxRef<crate::sys_http::Http> =
-            crate::sys_http::Http::new(hxrt::string::HxString::from(url));
-        let out: crate::HxRef<crate::haxe_io_bytes_output::BytesOutput> =
-            crate::haxe_io_bytes_output::BytesOutput::new();
-        {
-            let __hx_obj = h.clone();
-            let __tmp = {
-                let __rc: crate::HxRc<dyn Fn(hxrt::string::HxString) + Send + Sync> =
-                    crate::HxRc::new(move |e: hxrt::string::HxString| {
-                        hxrt::exception::throw({
-                            let __hx_box_string = e;
-                            if __hx_box_string.is_null() {
-                                hxrt::dynamic::Dynamic::null()
-                            } else {
-                                hxrt::dynamic::from(__hx_box_string)
-                            }
-                        });
-                    });
-                crate::HxDynRef::new(__rc)
-            };
-            __hx_obj.borrow_mut().__hx_dyn_on_error = __tmp.clone();
-            __tmp
-        };
-        crate::sys_http::Http::custom_request(
-            &*h,
-            false,
-            {
-                let __tmp = out.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
-                    match __tmp.as_arc_opt() {
-                        Some(__rc) => __rc.clone(),
-                        None => {
-                            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
-                        }
-                    };
-                __up
-            },
-            crate::HxDynRef::<dyn crate::sys_net_socket::SocketTrait + Send + Sync>::null(),
-            hxrt::string::HxString::null(),
-        );
-        return hxrt::string::HxString::from(
-            crate::haxe_io_bytes_output::BytesOutput::get_bytes(&*out)
-                .borrow()
-                .to_string(),
-        );
-    }
 }
 
 impl crate::haxe_http_http_base::HttpBaseTrait for crate::HxRefCell<Http> {
@@ -1881,9 +1695,6 @@ impl crate::haxe_http_http_base::HttpBaseTrait for crate::HxRefCell<Http> {
     ) {
         self.borrow_mut().empty_on_data = v;
     }
-    fn add_header(&self, header: hxrt::string::HxString, value: hxrt::string::HxString) -> () {
-        Http::add_header(self, header, value)
-    }
     fn add_parameter(&self, name: hxrt::string::HxString, value: hxrt::string::HxString) -> () {
         Http::add_parameter(self, name, value)
     }
@@ -1905,20 +1716,8 @@ impl crate::haxe_http_http_base::HttpBaseTrait for crate::HxRefCell<Http> {
     fn on_status(&self, status: i32) -> () {
         Http::on_status(self, status)
     }
-    fn request(&self, _post: Option<bool>) -> () {
-        Http::request(self, _post)
-    }
-    fn set_header(&self, name: hxrt::string::HxString, value: hxrt::string::HxString) -> () {
-        Http::set_header(self, name, value)
-    }
     fn set_parameter(&self, name: hxrt::string::HxString, value: hxrt::string::HxString) -> () {
         Http::set_parameter(self, name, value)
-    }
-    fn set_post_bytes(&self, data: crate::HxRef<hxrt::bytes::Bytes>) -> () {
-        Http::set_post_bytes(self, data)
-    }
-    fn set_post_data(&self, data: hxrt::string::HxString) -> () {
-        Http::set_post_data(self, data)
     }
     fn success(&self, data: crate::HxRef<hxrt::bytes::Bytes>) -> () {
         Http::success(self, data)

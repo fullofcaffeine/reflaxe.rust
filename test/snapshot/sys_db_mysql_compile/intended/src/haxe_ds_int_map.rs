@@ -17,46 +17,39 @@ impl<T: Clone + Send + Sync + 'static + std::fmt::Debug> IntMap<T> {
 
     pub fn set(self_: &crate::HxRefCell<IntMap<T>>, key: i32, value: T) {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        crate::map_storage_tools_nullable::MapStorageTools::intMapSet(
-            __hx_this.clone(),
-            key,
-            value,
-        );
+        crate::int_map_storage::IntMapStorageTools::intMapSet(__hx_this.clone(), key, value);
     }
 
     pub fn get(self_: &crate::HxRefCell<IntMap<T>>, key: i32) -> Option<T> {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        crate::map_storage_tools_nullable::MapStorageTools::intMapGetCloned(__hx_this.clone(), key)
+        crate::int_map_storage::IntMapStorageTools::intMapGetCloned(__hx_this.clone(), key)
     }
 
     pub fn exists(self_: &crate::HxRefCell<IntMap<T>>, key: i32) -> bool {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        crate::map_storage_tools_nullable::MapStorageTools::intMapExists(__hx_this.clone(), key)
+        crate::int_map_storage::IntMapStorageTools::intMapExists(__hx_this.clone(), key)
     }
 
     pub fn remove(self_: &crate::HxRefCell<IntMap<T>>, key: i32) -> bool {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        crate::map_storage_tools_nullable::MapStorageTools::intMapRemoveExists(
-            __hx_this.clone(),
-            key,
-        )
+        crate::int_map_storage::IntMapStorageTools::intMapRemoveExists(__hx_this.clone(), key)
     }
 
     pub fn keys(self_: &crate::HxRefCell<IntMap<T>>) -> hxrt::iter::Iter<i32> {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        crate::map_storage_tools_nullable::MapStorageTools::intMapKeysOwned(__hx_this.clone())
+        crate::int_map_storage::IntMapStorageTools::intMapKeysOwned(__hx_this.clone())
     }
 
     pub fn iterator(self_: &crate::HxRefCell<IntMap<T>>) -> hxrt::iter::Iter<T> {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        crate::map_storage_tools_nullable::MapStorageTools::intMapValuesOwned(__hx_this.clone())
+        crate::int_map_storage::IntMapStorageTools::intMapValuesOwned(__hx_this.clone())
     }
 
     pub fn key_value_iterator(
         self_: &crate::HxRefCell<IntMap<T>>,
     ) -> hxrt::iter::Iter<crate::HxRef<hxrt::anon::Anon>> {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        crate::map_storage_tools_nullable::MapStorageTools::intMapKeyValuesOwned(__hx_this.clone())
+        crate::int_map_storage::IntMapStorageTools::intMapKeyValuesOwned(__hx_this.clone())
     }
 
     pub fn copy(
@@ -65,25 +58,20 @@ impl<T: Clone + Send + Sync + 'static + std::fmt::Debug> IntMap<T> {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
         let out: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> =
             crate::haxe_ds_int_map::IntMap::<T>::new();
-        crate::map_storage_tools_nullable::MapStorageTools::intMapCloneInto(
-            out.clone(),
-            __hx_this.clone(),
-        );
+        crate::int_map_storage::IntMapStorageTools::intMapCloneInto(out.clone(), __hx_this.clone());
         out
     }
 
     pub fn to_string(self_: &crate::HxRefCell<IntMap<T>>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
         hxrt::string::HxString::from(
-            crate::map_storage_tools_nullable::MapStorageTools::intMapDebugString(
-                __hx_this.clone(),
-            ),
+            crate::int_map_storage::IntMapStorageTools::intMapDebugString(__hx_this.clone()),
         )
     }
 
     pub fn clear(self_: &crate::HxRefCell<IntMap<T>>) {
         let __hx_this: crate::HxRef<crate::haxe_ds_int_map::IntMap<T>> = self_.self_ref();
-        crate::map_storage_tools_nullable::MapStorageTools::intMapClear(__hx_this.clone());
+        crate::int_map_storage::IntMapStorageTools::intMapClear(__hx_this.clone());
     }
 }
 

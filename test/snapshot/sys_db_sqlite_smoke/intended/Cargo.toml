@@ -6,5 +6,5 @@ rust-version = "1.96.0"
 resolver = "3"
 
 [dependencies]
-hxrt = { path = "./hxrt", default-features = false, features = ["core", "db", "io"] }
+hxrt = { path = "./hxrt", default-features = false, features = ["core", "db"] }
 rusqlite = { package = "rusqlite", version = "0.38", features = ["bundled"] }

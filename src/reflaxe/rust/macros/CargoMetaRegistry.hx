@@ -71,10 +71,14 @@ class CargoMetaRegistry {
 		for (t in ordered) {
 			var owner = moduleTypeKey(t);
 			switch (t) {
+				// A Cargo dependency belongs to its owner: an owner that dead-code elimination removed
+				// (see `DceLiveness.isLiveOwner`) must not add a crate the program never calls.
 				case TClassDecl(clsRef):
-					scanMeta(clsRef.get().meta, owner);
+					if (reflaxe.rust.analyze.DceLiveness.isLiveOwner(t))
+						scanMeta(clsRef.get().meta, owner);
 				case TEnumDecl(enRef):
-					scanMeta(enRef.get().meta, owner);
+					if (reflaxe.rust.analyze.DceLiveness.isLiveOwner(t))
+						scanMeta(enRef.get().meta, owner);
 				case TTypeDecl(tdRef):
 					scanMeta(tdRef.get().meta, owner);
 				case TAbstract(abRef):

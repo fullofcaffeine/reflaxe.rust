@@ -27,7 +27,7 @@ This summary rolls up the current evidence buckets without pretending that Tier2
 - Portable candidate missing from Tier2: `0`
 - Portable semantic-diff cases: `48`
 - Lane semantic-diff cases: `2`
-- Snapshot cases: `150`
+- Snapshot cases: `151`
 - Compile/inventory buckets: `2`
 - Targeted semantic/runtime buckets: `8`
 - Snapshot/smoke-only buckets: `7`

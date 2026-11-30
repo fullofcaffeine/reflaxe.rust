@@ -110,6 +110,19 @@ The project tracks this with snapshot tests, generated output review, `rustfmt`,
 performance/HXRT overhead benchmarks, profile contract reports, and a metal idiom count guard that
 tracks selected clone/borrow/runtime-reference counters for curated output-shape fixtures.
 
+## Why does my generated crate leave out standard-library code I did not use?
+
+Haxe's dead-code elimination (`-dce std`, the default) now applies to the framework's own
+standard library the same way it applies to Haxe's std: unused classes, enums, and methods are not
+emitted. A one-line program used to generate about 6,000 lines of Rust (every map type, `Int64`, the
+standard streams, and more); it now generates only the modules it reaches. Across the snapshot suite
+this removed about 1.1 million generated lines without changing any program's output, and it makes
+both the Haxe step and the Cargo build faster.
+
+Your own code keeps Haxe's normal rules: under `-dce std` it is not pruned, and under `-dce full` it
+is. If something is only reached by name at runtime, for example `Type.resolveClass("my.Type")`, mark
+it `@:keep` (or reference it from typed code) as you would on any Haxe target.
+
 ## Do Haxe-authored Rust tests need a link call from the application?
 
 No. `cargo hx test` discovers `public static` methods marked with `@:rustTest` below the main class

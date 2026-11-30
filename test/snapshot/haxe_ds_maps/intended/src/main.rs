@@ -9,36 +9,17 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod e;
-mod fp_helper;
-mod haxe_call_stack_call_stack_impl_;
+mod enum_value_map_storage_nullable;
 mod haxe_ds_enum_value_map;
 mod haxe_ds_int_map;
 mod haxe_ds_object_map;
 mod haxe_ds_string_map;
-mod haxe_exception;
 mod haxe_i_map;
-mod haxe_int32_int32_impl_;
-mod haxe_int64_helper;
-mod haxe_int64_int64;
-mod haxe_int64_int64_impl_;
-mod haxe_io_bytes_buffer;
-mod haxe_io_encoding;
-mod haxe_io_eof;
-mod haxe_io_fp_helper;
-mod haxe_io_input;
-mod haxe_io_output;
-mod haxe_iterators_string_iterator;
-mod haxe_iterators_string_key_value_iterator;
-mod haxe_stack_item;
-mod int32_tools;
+mod int_map_storage;
 mod key;
-mod map_storage_tools_nullable;
-mod string_buf;
-mod string_tools;
+mod object_map_storage_nullable;
+mod string_map_storage_nullable;
 mod sys;
-mod sys_io_stderr;
-mod sys_io_stdin;
-mod sys_io_stdout;
 
 /// Runtime subtype check for stable Haxe class type ids.
 ///
@@ -53,9 +34,6 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
         0x39e0cd5bu32 => expected == 0x44f4c432u32,
         0xd7e07825u32 => expected == 0x44f4c432u32,
         0x181f937bu32 => expected == 0x44f4c432u32,
-        0x163b1f5au32 => expected == 0xe82620b4u32,
-        0xfb16179cu32 => expected == 0xd50291cbu32,
-        0x9402c169u32 => expected == 0xe82620b4u32,
         _ => false,
     }
 }
@@ -98,43 +76,31 @@ fn main() {
         )
     );
     for k in crate::haxe_ds_string_map::StringMap::keys(&*sm) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!("{}{}", "k=", &k));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!("{}{}", "k=", &k)))
+        );
     }
     for v in crate::haxe_ds_string_map::StringMap::iterator(&*sm) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "v=",
                 hxrt::dynamic::from(v).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     for kv in crate::haxe_ds_string_map::StringMap::key_value_iterator(&*sm) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 kv.borrow().get::<hxrt::string::HxString>("key"),
                 "=>",
                 hxrt::dynamic::from(kv.borrow().get::<i32>("value")).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     println!(
         "{}",
@@ -188,47 +154,35 @@ fn main() {
         hxrt::dynamic::from(crate::haxe_ds_int_map::IntMap::get(&*im, 999).is_none())
     );
     for k_2 in crate::haxe_ds_int_map::IntMap::keys(&*im) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "k=",
                 hxrt::dynamic::from(k_2).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     for v_2 in crate::haxe_ds_int_map::IntMap::iterator(&*im) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "v=",
                 hxrt::dynamic::from(v_2).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     for kv_2 in crate::haxe_ds_int_map::IntMap::key_value_iterator(&*im) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 hxrt::dynamic::from(kv_2.borrow().get::<i32>("key")).to_haxe_string(),
                 "=>",
                 hxrt::dynamic::from(kv_2.borrow().get::<i32>("value")).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     println!(
         "{}",
@@ -258,36 +212,29 @@ fn main() {
         )
     );
     for k_3 in crate::haxe_ds_object_map::ObjectMap::keys(&*om) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "k=",
                 hxrt::dynamic::from_ref_with_type_id(k_3.clone(), 0x93403458u32).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     for v_3 in crate::haxe_ds_object_map::ObjectMap::iterator(&*om) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "v=",
                 hxrt::dynamic::from(v_3).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     for kv_3 in crate::haxe_ds_object_map::ObjectMap::key_value_iterator(&*om) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 hxrt::dynamic::from_ref_with_type_id(
                     kv_3.borrow().get::<crate::HxRef<crate::key::Key>>("key"),
@@ -296,13 +243,8 @@ fn main() {
                 .to_haxe_string(),
                 "=>",
                 hxrt::dynamic::from(kv_3.borrow().get::<i32>("value")).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     println!(
         "{}",
@@ -332,36 +274,29 @@ fn main() {
         )
     );
     for k_4 in crate::haxe_ds_enum_value_map::EnumValueMap::keys(&*em) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "k=",
                 hxrt::dynamic::from_with_type_id(k_4.clone(), 0x78d4635cu32).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     for v_4 in crate::haxe_ds_enum_value_map::EnumValueMap::iterator(&*em) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "v=",
                 hxrt::dynamic::from(v_4).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
     for kv_4 in crate::haxe_ds_enum_value_map::EnumValueMap::key_value_iterator(&*em) {
-        println!("{}", {
-            let __hx_box_string = hxrt::string::HxString::from(format!(
+        println!(
+            "{}",
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 hxrt::dynamic::from_with_type_id(
                     kv_4.borrow().get::<crate::e::E>("key"),
@@ -370,12 +305,7 @@ fn main() {
                 .to_haxe_string(),
                 "=>",
                 hxrt::dynamic::from(kv_4.borrow().get::<i32>("value")).to_haxe_string()
-            ));
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
+            )))
+        );
     }
 }

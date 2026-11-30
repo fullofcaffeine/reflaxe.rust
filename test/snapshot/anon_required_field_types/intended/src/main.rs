@@ -9,37 +9,9 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod binding;
-mod fp_helper;
-mod haxe_call_stack_call_stack_impl_;
-mod haxe_ds_enum_value_map;
-mod haxe_ds_int_map;
-mod haxe_ds_object_map;
-mod haxe_ds_string_map;
-mod haxe_exception;
-mod haxe_i_map;
-mod haxe_int32_int32_impl_;
-mod haxe_int64_helper;
-mod haxe_int64_int64;
-mod haxe_int64_int64_impl_;
-mod haxe_io_bytes_buffer;
-mod haxe_io_encoding;
-mod haxe_io_eof;
-mod haxe_io_fp_helper;
-mod haxe_io_input;
-mod haxe_io_output;
-mod haxe_iterators_string_iterator;
-mod haxe_iterators_string_key_value_iterator;
 mod haxe_json;
 mod haxe_json_value;
-mod haxe_stack_item;
-mod int32_tools;
-mod map_storage_tools_nullable;
-mod string_buf;
-mod string_tools;
 mod sys;
-mod sys_io_stderr;
-mod sys_io_stdin;
-mod sys_io_stdout;
 
 /// Runtime subtype check for stable Haxe class type ids.
 ///
@@ -49,16 +21,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
     if actual == expected {
         return true;
     }
-    match actual {
-        0x0cd85f36u32 => expected == 0x44f4c432u32,
-        0x39e0cd5bu32 => expected == 0x44f4c432u32,
-        0xd7e07825u32 => expected == 0x44f4c432u32,
-        0x181f937bu32 => expected == 0x44f4c432u32,
-        0x163b1f5au32 => expected == 0xe82620b4u32,
-        0xfb16179cu32 => expected == 0xd50291cbu32,
-        0x9402c169u32 => expected == 0xe82620b4u32,
-        _ => false,
-    }
+    false
 }
 
 fn build_number(seed: i32) -> i32 {
@@ -169,15 +132,9 @@ fn string_field(
                     value
                 })
             }
-            _ => hxrt::exception::throw({
-                let __hx_box_string =
-                    hxrt::string::HxString::from(format!("{}{}", "expected string field: ", &name));
-                if __hx_box_string.is_null() {
-                    hxrt::dynamic::Dynamic::null()
-                } else {
-                    hxrt::dynamic::from(__hx_box_string)
-                }
-            }),
+            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
+                format!("{}{}", "expected string field: ", &name),
+            ))),
         })
     }
 }
@@ -199,15 +156,9 @@ fn bool_field(
                     value
                 }
             }
-            _ => hxrt::exception::throw({
-                let __hx_box_string =
-                    hxrt::string::HxString::from(format!("{}{}", "expected bool field: ", &name));
-                if __hx_box_string.is_null() {
-                    hxrt::dynamic::Dynamic::null()
-                } else {
-                    hxrt::dynamic::from(__hx_box_string)
-                }
-            }),
+            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
+                format!("{}{}", "expected bool field: ", &name),
+            ))),
         }
     }
 }
@@ -229,15 +180,9 @@ fn int_field(
                     value as i32
                 }
             }
-            _ => hxrt::exception::throw({
-                let __hx_box_string =
-                    hxrt::string::HxString::from(format!("{}{}", "expected int field: ", &name));
-                if __hx_box_string.is_null() {
-                    hxrt::dynamic::Dynamic::null()
-                } else {
-                    hxrt::dynamic::from(__hx_box_string)
-                }
-            }),
+            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
+                format!("{}{}", "expected int field: ", &name),
+            ))),
         }
     }
 }
@@ -259,15 +204,9 @@ fn mode_field(
                     value
                 })
             }
-            _ => hxrt::exception::throw({
-                let __hx_box_string =
-                    hxrt::string::HxString::from(format!("{}{}", "expected mode field: ", &name));
-                if __hx_box_string.is_null() {
-                    hxrt::dynamic::Dynamic::null()
-                } else {
-                    hxrt::dynamic::from(__hx_box_string)
-                }
-            }),
+            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
+                format!("{}{}", "expected mode field: ", &name),
+            ))),
         })
     }
 }

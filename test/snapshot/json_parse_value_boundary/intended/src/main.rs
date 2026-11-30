@@ -8,37 +8,9 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
-mod fp_helper;
-mod haxe_call_stack_call_stack_impl_;
-mod haxe_ds_enum_value_map;
-mod haxe_ds_int_map;
-mod haxe_ds_object_map;
-mod haxe_ds_string_map;
-mod haxe_exception;
-mod haxe_i_map;
-mod haxe_int32_int32_impl_;
-mod haxe_int64_helper;
-mod haxe_int64_int64;
-mod haxe_int64_int64_impl_;
-mod haxe_io_bytes_buffer;
-mod haxe_io_encoding;
-mod haxe_io_eof;
-mod haxe_io_fp_helper;
-mod haxe_io_input;
-mod haxe_io_output;
-mod haxe_iterators_string_iterator;
-mod haxe_iterators_string_key_value_iterator;
 mod haxe_json;
 mod haxe_json_value;
-mod haxe_stack_item;
-mod int32_tools;
-mod map_storage_tools_nullable;
-mod string_buf;
-mod string_tools;
 mod sys;
-mod sys_io_stderr;
-mod sys_io_stdin;
-mod sys_io_stdout;
 
 /// Runtime subtype check for stable Haxe class type ids.
 ///
@@ -48,16 +20,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
     if actual == expected {
         return true;
     }
-    match actual {
-        0x0cd85f36u32 => expected == 0x44f4c432u32,
-        0x39e0cd5bu32 => expected == 0x44f4c432u32,
-        0xd7e07825u32 => expected == 0x44f4c432u32,
-        0x181f937bu32 => expected == 0x44f4c432u32,
-        0x163b1f5au32 => expected == 0xe82620b4u32,
-        0xfb16179cu32 => expected == 0xd50291cbu32,
-        0x9402c169u32 => expected == 0xe82620b4u32,
-        _ => false,
-    }
+    false
 }
 
 fn find_field(
@@ -69,15 +32,10 @@ fn find_field(
             return entry.borrow().get::<crate::haxe_json_value::Value>("value");
         }
     }
-    hxrt::exception::throw({
-        let __hx_box_string =
-            hxrt::string::HxString::from(format!("{}{}", "missing field: ", &name));
-        if __hx_box_string.is_null() {
-            hxrt::dynamic::Dynamic::null()
-        } else {
-            hxrt::dynamic::from(__hx_box_string)
-        }
-    })
+    hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+        "{}{}",
+        "missing field: ", &name
+    ))))
 }
 
 fn object_fields(
@@ -214,81 +172,46 @@ fn render_value(value: crate::haxe_json_value::Value) -> hxrt::string::HxString 
 fn main() {
     let parsed: crate::haxe_json_value::Value = crate::haxe_json::Json::parse_value(hxrt::string::HxString::from("{\"name\":\"Ada\",\"score\":4.5,\"flags\":[true,false],\"meta\":{\"ok\":true},\"empty\":null}"));
     let fields: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> = object_fields(parsed.clone());
-    crate::sys::Sys::println({
-        let __hx_box_string = hxrt::string::HxString::from(format!(
-            "{}{}",
-            "name=",
-            render_value(find_field(
-                fields.clone(),
-                hxrt::string::HxString::from("name")
-            ))
-        ));
-        if __hx_box_string.is_null() {
-            hxrt::dynamic::Dynamic::null()
-        } else {
-            hxrt::dynamic::from(__hx_box_string)
-        }
-    });
-    crate::sys::Sys::println({
-        let __hx_box_string = hxrt::string::HxString::from(format!(
-            "{}{}",
-            "score=",
-            render_value(find_field(
-                fields.clone(),
-                hxrt::string::HxString::from("score")
-            ))
-        ));
-        if __hx_box_string.is_null() {
-            hxrt::dynamic::Dynamic::null()
-        } else {
-            hxrt::dynamic::from(__hx_box_string)
-        }
-    });
-    crate::sys::Sys::println({
-        let __hx_box_string = hxrt::string::HxString::from(format!(
-            "{}{}",
-            "flags=",
-            render_value(find_field(
-                fields.clone(),
-                hxrt::string::HxString::from("flags")
-            ))
-        ));
-        if __hx_box_string.is_null() {
-            hxrt::dynamic::Dynamic::null()
-        } else {
-            hxrt::dynamic::from(__hx_box_string)
-        }
-    });
-    crate::sys::Sys::println({
-        let __hx_box_string = hxrt::string::HxString::from(format!(
-            "{}{}",
-            "meta=",
-            render_value(find_field(
-                fields.clone(),
-                hxrt::string::HxString::from("meta")
-            ))
-        ));
-        if __hx_box_string.is_null() {
-            hxrt::dynamic::Dynamic::null()
-        } else {
-            hxrt::dynamic::from(__hx_box_string)
-        }
-    });
-    crate::sys::Sys::println({
-        let __hx_box_string = hxrt::string::HxString::from(format!(
-            "{}{}",
-            "empty=",
-            render_value(find_field(
-                fields.clone(),
-                hxrt::string::HxString::from("empty")
-            ))
-        ));
-        if __hx_box_string.is_null() {
-            hxrt::dynamic::Dynamic::null()
-        } else {
-            hxrt::dynamic::from(__hx_box_string)
-        }
-    });
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+        "{}{}",
+        "name=",
+        render_value(find_field(
+            fields.clone(),
+            hxrt::string::HxString::from("name")
+        ))
+    ))));
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+        "{}{}",
+        "score=",
+        render_value(find_field(
+            fields.clone(),
+            hxrt::string::HxString::from("score")
+        ))
+    ))));
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+        "{}{}",
+        "flags=",
+        render_value(find_field(
+            fields.clone(),
+            hxrt::string::HxString::from("flags")
+        ))
+    ))));
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+        "{}{}",
+        "meta=",
+        render_value(find_field(
+            fields.clone(),
+            hxrt::string::HxString::from("meta")
+        ))
+    ))));
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+        "{}{}",
+        "empty=",
+        render_value(find_field(
+            fields.clone(),
+            hxrt::string::HxString::from("empty")
+        ))
+    ))));
     let dyn_: hxrt::dynamic::Dynamic =
         crate::haxe_json::Json::parse(hxrt::string::HxString::from("{\"n\":3,\"label\":\"ok\"}"));
     {
@@ -321,12 +244,8 @@ fn main() {
         )
         .join(hxrt::string::HxString::from("\\n")),
     );
-    crate::sys::Sys::println({
-        let __hx_box_string = hxrt::string::HxString::from(format!("{}{}", "pretty=", &pretty));
-        if __hx_box_string.is_null() {
-            hxrt::dynamic::Dynamic::null()
-        } else {
-            hxrt::dynamic::from(__hx_box_string)
-        }
-    });
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+        "{}{}",
+        "pretty=", &pretty
+    ))));
 }

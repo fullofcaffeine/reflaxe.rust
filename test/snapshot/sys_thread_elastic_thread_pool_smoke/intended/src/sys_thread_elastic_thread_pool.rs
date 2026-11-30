@@ -44,15 +44,6 @@ impl ElasticThreadPool {
         return self_;
     }
 
-    pub fn get_is_shutdown(self_: &crate::HxRefCell<ElasticThreadPool>) -> bool {
-        let __hx_this: crate::HxRef<crate::sys_thread_elastic_thread_pool::ElasticThreadPool> =
-            self_.self_ref();
-        {
-            let __b = __hx_this.borrow();
-            __b._is_shutdown
-        }
-    }
-
     pub fn run(
         self_: &crate::HxRefCell<ElasticThreadPool>,
         task: crate::HxDynRef<dyn Fn() + Send + Sync>,
@@ -229,18 +220,6 @@ impl ElasticThreadPool {
 }
 
 impl crate::sys_thread_i_thread_pool::IThreadPool for crate::HxRefCell<ElasticThreadPool> {
-    fn get_threads_count(&self) -> i32 {
-        ElasticThreadPool::get_threads_count(self)
-    }
-    fn get_is_shutdown(&self) -> bool {
-        ElasticThreadPool::get_is_shutdown(self)
-    }
-    fn run(&self, task: crate::HxDynRef<dyn Fn() + Send + Sync>) -> () {
-        ElasticThreadPool::run(self, task)
-    }
-    fn shutdown(&self) -> () {
-        ElasticThreadPool::shutdown(self)
-    }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_thread_elastic_thread_pool::__HX_TYPE_ID
     }

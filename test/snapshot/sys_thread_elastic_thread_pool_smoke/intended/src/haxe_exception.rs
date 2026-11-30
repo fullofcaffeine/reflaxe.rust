@@ -24,87 +24,12 @@ impl Exception {
         return self_;
     }
 
-    pub fn get_message(self_: &crate::HxRefCell<Exception>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
-        hxrt::string::HxString::from({
-            let __b = __hx_this.borrow();
-            __b._message.clone()
-        })
-    }
-
-    pub fn get_stack(
-        self_: &crate::HxRefCell<Exception>,
-    ) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
-        {
-            let __b = __hx_this.borrow();
-            __b._stack.clone()
-        }
-    }
-
-    pub fn get_previous(
-        self_: &crate::HxRefCell<Exception>,
-    ) -> crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
-        {
-            let __b = __hx_this.borrow();
-            __b._previous.clone()
-        }
-    }
-
-    pub fn get_native(self_: &crate::HxRefCell<Exception>) -> hxrt::dynamic::Dynamic {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
-        {
-            let __b = __hx_this.borrow();
-            __b._native.clone()
-        }
-    }
-
-    fn unwrap(self_: &crate::HxRefCell<Exception>) -> hxrt::dynamic::Dynamic {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
-        {
-            let __b = __hx_this.borrow();
-            __b._native.clone()
-        }
-    }
-
     pub fn to_string(self_: &crate::HxRefCell<Exception>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
         hxrt::string::HxString::from({
             let __b = __hx_this.borrow();
             __b._message.clone()
         })
-    }
-
-    pub fn details(self_: &crate::HxRefCell<Exception>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
-        hxrt::string::HxString::from(format!(
-            "{}{}{}",
-            "Exception: ",
-            crate::haxe_exception::Exception::to_string(&*__hx_this),
-            crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
-                crate::haxe_exception::Exception::get_stack(&*__hx_this)
-            )
-        ))
-    }
-
-    fn caught(
-        value: hxrt::dynamic::Dynamic,
-    ) -> crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> {
-        {
-            let __tmp = crate::haxe_exception::Exception::new(
-                hxrt::string::HxString::from("Exception"),
-                crate::HxDynRef::<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>::null(),
-                value.clone(),
-            );
-            let __up: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
-            __up
-        }
-    }
-
-    fn thrown(value: hxrt::dynamic::Dynamic) -> hxrt::dynamic::Dynamic {
-        value
     }
 }
 
@@ -122,15 +47,7 @@ pub trait ExceptionTrait: Send + Sync {
     fn __hx_set_u1_native(&self, v: hxrt::dynamic::Dynamic);
     fn __hx_get_u1_stack(&self) -> hxrt::array::Array<crate::haxe_stack_item::StackItem>;
     fn __hx_set_u1_stack(&self, v: hxrt::array::Array<crate::haxe_stack_item::StackItem>);
-    fn get_message(&self) -> hxrt::string::HxString;
-    fn get_stack(&self) -> hxrt::array::Array<crate::haxe_stack_item::StackItem>;
-    fn get_previous(
-        &self,
-    ) -> crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>;
-    fn get_native(&self) -> hxrt::dynamic::Dynamic;
-    fn unwrap(&self) -> hxrt::dynamic::Dynamic;
     fn to_string(&self) -> hxrt::string::HxString;
-    fn details(&self) -> hxrt::string::HxString;
     fn __hx_type_id(&self) -> u32;
 }
 
@@ -164,28 +81,8 @@ impl crate::haxe_exception::ExceptionTrait for crate::HxRefCell<Exception> {
     fn __hx_set_u1_stack(&self, v: hxrt::array::Array<crate::haxe_stack_item::StackItem>) {
         self.borrow_mut()._stack = v;
     }
-    fn get_message(&self) -> hxrt::string::HxString {
-        Exception::get_message(self)
-    }
-    fn get_stack(&self) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        Exception::get_stack(self)
-    }
-    fn get_previous(
-        &self,
-    ) -> crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> {
-        Exception::get_previous(self)
-    }
-    fn get_native(&self) -> hxrt::dynamic::Dynamic {
-        Exception::get_native(self)
-    }
-    fn unwrap(&self) -> hxrt::dynamic::Dynamic {
-        Exception::unwrap(self)
-    }
     fn to_string(&self) -> hxrt::string::HxString {
         Exception::to_string(self)
-    }
-    fn details(&self) -> hxrt::string::HxString {
-        Exception::details(self)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_exception::__HX_TYPE_ID

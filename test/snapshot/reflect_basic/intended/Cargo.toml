@@ -6,4 +6,4 @@ rust-version = "1.96.0"
 resolver = "3"
 
 [dependencies]
-hxrt = { path = "./hxrt", default-features = false, features = ["core", "io", "json"] }
+hxrt = { path = "./hxrt", default-features = false, features = ["core", "json"] }

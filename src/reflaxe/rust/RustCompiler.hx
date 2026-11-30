@@ -72,6 +72,7 @@ import reflaxe.rust.ast.RustAST.RustWhereClause;
 import reflaxe.rust.ast.RustAST.RustWherePredicate;
 import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
+import reflaxe.rust.analyze.DceLiveness;
 import reflaxe.rust.analyze.MetalIslandAnalyzer;
 import reflaxe.rust.analyze.MetalIslandAnalyzer.MetalIslandDeclaration;
 import reflaxe.rust.analyze.MetalIslandAnalyzer.MetalIslandSnapshot;
@@ -1266,9 +1267,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	public function new() {
 		super();
 		RustSourcePosition.reset();
+		DceLiveness.reset();
 		Context.onAfterTyping(moduleTypes -> {
 			if (moduleTypes == null)
 				return;
+			DceLiveness.recordTyped(moduleTypes);
+			markFrameworkStdForDce(moduleTypes);
 			// Haxe may invoke onAfterTyping more than once as macros add modules. Reflaxe's collision-safe
 			// identity includes declaration kind, module, and declared type name; a display path can make
 			// `NotWidget` and its secondary `Widget` type collide through suffix matching.
@@ -4623,6 +4627,91 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Reuses Haxe classpath and typed module facts only. The resulting fields are the same fields
 		  consumed by later emission and diagnostics.
 	**/
+	/**
+		Gives the framework's own standard-library classes Haxe's std dead-code elimination.
+
+		Why
+		- Haxe's default `-dce std` prunes unused classes and fields only for code loaded from Haxe's own
+		  std directories or for classes carrying class-level `@:dce`. The framework classes under this
+		  library's `std/` load from an ordinary classpath, so Haxe kept all of them with every field: a
+		  one-line program emitted Int64, every Map type, the standard streams and more (about 6,000 lines
+		  of Rust), and compiling them dominated generation time.
+		What
+		- Adds `@:dce` to every class and enum declared under the library's `std/` root that does not already
+		  carry `@:dce` or `@:keep`. Used classes and fields stay; unused ones are removed exactly as Haxe removes
+		  them from its own std library. User code keeps Haxe's normal `-dce std` behavior.
+		How
+		- Runs from `onAfterTyping`, which Haxe invokes before dead-code elimination. A framework field that
+		  only compiler-generated Rust references (invisible to Haxe's typed program) must carry `@:keep`.
+	**/
+	function markFrameworkStdForDce(moduleTypes:Array<ModuleType>):Void {
+		var stdRoot = frameworkStdRootForDce();
+		if (stdRoot == null)
+			return;
+		var prefix = ensureTrailingSlash(stdRoot);
+		for (moduleType in moduleTypes) {
+			switch (moduleType) {
+				case TClassDecl(ref):
+					var cls = ref.get();
+					if (cls.meta.has(":dce") || cls.meta.has(":keep"))
+						continue;
+					var file = sourceFileForPosition(cls.pos);
+					if (file == null || file.length == 0)
+						continue;
+					if (StringTools.startsWith(canonicalizePosFile(file), prefix))
+						cls.meta.add(":dce", [], cls.pos);
+				case TEnumDecl(ref):
+					var en = ref.get();
+					if (en.meta.has(":dce") || en.meta.has(":keep"))
+						continue;
+					var file = sourceFileForPosition(en.pos);
+					if (file == null || file.length == 0)
+						continue;
+					if (StringTools.startsWith(canonicalizePosFile(file), prefix))
+						en.meta.add(":dce", [], en.pos);
+				case _:
+			}
+		}
+	}
+
+	/**
+		Compiles only the declarations that survived Haxe's dead-code elimination.
+
+		Why
+		- Reflaxe hands the compiler the module list captured in `onAfterTyping`, before Haxe's dead-code
+		  elimination, but compiles it afterwards. A class that DCE removed therefore reached `compileClass`
+		  as an empty shell and produced a stub `.rs` file, while the crate root (built from
+		  `Context.getAllModuleTypes()`, which no longer lists removed classes) never declared it with `mod`.
+		  With `-dce full`, or with framework std marked `@:dce`, those undeclared stubs broke the crate.
+		What
+		- Keeps exactly the module types Haxe kept (`DceLiveness.keptModuleTypes`, the post-elimination
+		  `Context.getAllModuleTypes()`), which is also the source of the crate-root `mod` items, so emitted
+		  files and declarations cannot disagree. Helper files and Cargo dependencies follow
+		  `DceLiveness.isLiveOwner`.
+	**/
+	override public function filterTypes(moduleTypes:Array<ModuleType>):Array<ModuleType> {
+		var kept = DceLiveness.keptModuleTypes();
+		return moduleTypes.filter(moduleType -> kept.exists(moduleType.getUniqueId()));
+	}
+
+	/** Canonical `<library>/std` directory, resolved once per compilation for `markFrameworkStdForDce`. **/
+	function frameworkStdRootForDce():Null<String> {
+		if (frameworkStdRootForDceResolved)
+			return frameworkStdRootForDceValue;
+		frameworkStdRootForDceResolved = true;
+		try {
+			var compilerPath = Context.resolvePath("reflaxe/rust/RustCompiler.hx");
+			var libraryRoot = Path.directory(Path.directory(Path.directory(Path.directory(compilerPath))));
+			frameworkStdRootForDceValue = canonicalizePath(Path.normalize(Path.join([libraryRoot, "std"])));
+		} catch (_:haxe.Exception) {
+			frameworkStdRootForDceValue = null;
+		}
+		return frameworkStdRootForDceValue;
+	}
+
+	var frameworkStdRootForDceResolved = false;
+	var frameworkStdRootForDceValue:Null<String> = null;
+
 	function initializeSourceOwnership():Void {
 		try {
 			var compilerPath = Context.resolvePath("reflaxe/rust/RustCompiler.hx");
@@ -7238,13 +7327,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		What
 		- Returns `true` only for vars that genuinely need stored Rust fields.
-		- Supports both explicit storage (`@:isVar`, `default`, `ctor`) and implicit internal
-		  storage patterns (`this.x = ...` in class methods, or `get_x()` returning `x`).
+		- Supports both explicit storage (`@:isVar`, `default`, `ctor`) and implicit storage: any raw
+		  read or write of the stored value (`this.x = ...`, `other.x = ...`, `get_x()` returning `x`).
 
 		How
 		- First checks explicit accessor/storage metadata.
-		- Then scans the declaring class's method bodies for internal writes to the property or
-		  getter self-reads that imply an internal backing slot.
+		- Then scans every method, static, and constructor body of the declaring class and its
+		  subclasses for a raw access to the property. Dead-code elimination can remove the accessor
+		  that used to provide this evidence, so the scan cannot rely on accessors alone.
 		- Results are cached per declaring class + property to keep lowering deterministic and cheap.
 	**/
 	function varFieldHasPhysicalStorage(classType:ClassType, cf:ClassField):Bool {
@@ -7274,75 +7364,72 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return finish(false);
 		}
 
-		function isDirectSelfPropertyAccess(node:TypedExpr):Bool {
-			var current = unwrapMetaParen(node);
-			return switch (current.expr) {
-				case TField(obj, fa):
-					{
-						if (!isThisExpr(obj) && !isSuperExpr(obj))
-							false;
-						else {
-							switch (fa) {
-								case FInstance(_, _, targetRef): {
-										var target = targetRef.get();
-										target == cf || target.getHaxeName() == haxeName
-										;
-									}
-								case _:
-									false;
-							}
-						}
-					}
-				case _:
-					false;
-			}
-		}
-
-		function methodImpliesBackingStorage(methodField:ClassField, body:TypedExpr):Bool {
-			var methodName = methodField.getHaxeName();
-			var getterName = "get_" + haxeName;
+		// Haxe types an access that goes through an accessor as a call to `get_x`/`set_x`, so a raw
+		// `TField(_, FInstance(..))` of this property means emitted code reads or writes the stored value
+		// directly. That happens inside its own accessors, anywhere in the declaring class or a subclass
+		// (through `this` or any other receiver), and wherever dead-code elimination removed an accessor
+		// (Haxe then rewrites the access kind to `never`). Any such access requires storage. `Ref.toString`
+		// names a field or class path without copying the declaration, as `Ref.get` would.
+		var declaringPath = classType.pack.concat([classType.name]).join(".");
+		function touchesStoredValue(body:TypedExpr):Bool {
 			var found = false;
 			function scan(node:TypedExpr):Void {
 				if (found)
 					return;
-				var current = unwrapMetaParen(node);
-				switch (current.expr) {
-					case TBinop(OpAssign | OpAssignOp(_), lhs, _):
-						if (isDirectSelfPropertyAccess(lhs)) {
-							found = true;
-							return;
-						}
-					case TUnop(OpIncrement | OpDecrement, _, target):
-						if (isDirectSelfPropertyAccess(target)) {
+				switch (node.expr) {
+					case TField(_, FInstance(ownerRef, _, targetRef)):
+						if (targetRef.toString() == haxeName && ownerRef.toString() == declaringPath) {
 							found = true;
 							return;
 						}
 					case _:
 				}
-				if (methodName == getterName && isDirectSelfPropertyAccess(current)) {
-					found = true;
-					return;
-				}
-				TypedExprTools.iter(current, scan);
+				TypedExprTools.iter(node, scan);
 			}
 			scan(body);
 			return found;
 		}
 
-		for (methodField in classType.fields.get()) {
-			switch (methodField.kind) {
-				case FMethod(_):
-					{
-						var ex = methodField.expr();
-						if (ex == null)
-							continue;
-						var body = unwrapFieldFunctionBody(ex);
-						if (methodImpliesBackingStorage(methodField, body))
-							return finish(true);
-					}
-				case _:
+		function classTouchesStoredValue(cls:ClassType):Bool {
+			var bodies:Array<ClassField> = [];
+			for (field in cls.fields.get())
+				bodies.push(field);
+			for (field in cls.statics.get())
+				bodies.push(field);
+			if (cls.constructor != null)
+				bodies.push(cls.constructor.get());
+			for (field in bodies) {
+				switch (field.kind) {
+					case FMethod(_):
+						var ex = field.expr();
+						if (ex != null && touchesStoredValue(ex))
+							return true;
+					case _:
+				}
 			}
+			return false;
 		}
+
+		function extendsDeclaringClass(cls:ClassType):Bool {
+			var cur = cls.superClass != null ? cls.superClass.t.get() : null;
+			while (cur != null) {
+				if (classKey(cur) == classKey(classType))
+					return true;
+				cur = cur.superClass != null ? cur.superClass.t.get() : null;
+			}
+			return false;
+		}
+
+		if (classTouchesStoredValue(classType))
+			return finish(true);
+		// Not gated on `classHasSubclasses`: its index leaves out the main class, which may extend this one.
+		var candidates = getUserClassesForModules();
+		var mainClass = resolveMainClass();
+		if (mainClass != null)
+			candidates.push(mainClass);
+		for (cls in candidates)
+			if (extendsDeclaringClass(cls) && classTouchesStoredValue(cls))
+				return finish(true);
 
 		return finish(false);
 	}
@@ -14526,7 +14613,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			values reach this helper after the saved reuse/materialization decision.
 		**/
 		function boxDynamicBoundaryValue(value:RustExpr, valueType:Type):RustExpr {
-			if (preserveDynamicStorageCarrier || isStringLiteralExpr(valueExpr)
+			if (preserveDynamicStorageCarrier || isNeverNullStringExpr(valueExpr)
 				|| !rustTypeIsNullableStringCarrier(toRustType(valueType, valueExpr.pos)))
 				return boxDynamicBoundaryPayload(value, valueType);
 
@@ -14825,6 +14912,33 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var u = unwrapMetaParen(e);
 		return switch (u.expr) {
 			case TConst(TString(_)): true;
+			case _: false;
+		}
+	}
+
+	/**
+		Returns whether a String-typed Haxe expression can never evaluate to `null`.
+
+		Why
+		- Boxing a nullable `HxString` into `Dynamic` needs a runtime null branch, because Haxe null must
+		  become Dynamic null. Emitting that seven-line branch for values that cannot be null (for example
+		  every `"text " + value` concatenation) is dead code in the generated Rust.
+		What
+		- True for string literals, String concatenation (`a + b` and `a += b`, which Haxe defines to
+		  produce non-null text even when an operand is null), and `Std.string(...)`, which returns the text
+		  `"null"` for null input.
+		How
+		- Decided from the typed Haxe expression, not from the lowered Rust, because `HxString::from(...)`
+		  also accepts `Option` values that can be null.
+	**/
+	function isNeverNullStringExpr(e:TypedExpr):Bool {
+		var u = unwrapMetaParen(e);
+		return switch (u.expr) {
+			case TConst(TString(_)): true;
+			case TBinop(OpAdd, _, _) | TBinop(OpAssignOp(OpAdd), _, _): isStringType(u.t);
+			case TCall({expr: TField(_, FStatic(clsRef, fieldRef))}, _):
+				var cls = clsRef.get();
+				cls.pack.length == 0 && cls.name == "Std" && fieldRef.get().name == "string";
 			case _: false;
 		}
 	}

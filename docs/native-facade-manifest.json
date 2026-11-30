@@ -131,18 +131,88 @@
       "codeLineBudget": 12
     },
     {
-      "path": "std/rust/native/map_storage_tools.rs",
-      "ownerFacades": ["rust._internal.MapStorageTools", "haxe.ds.StringMap", "haxe.ds.IntMap", "haxe.ds.ObjectMap", "haxe.ds.EnumValueMap"],
+      "path": "std/rust/native/string_map_storage.rs",
+      "ownerFacades": ["rust._internal.StringMapStorageTools", "haxe.ds.StringMap"],
       "classification": "permanent-native-facade",
       "runtimeContract": "hxrt-bridge",
-      "whyNotLoweringToday": "The helper centralizes generated-crate map storage access for Haxe map overrides, including HxRef borrowing and owned iterator bridge results.",
+      "whyNotLoweringToday": "The helper owns generated-crate StringMap storage access, including HxRef borrowing and owned iterator bridge results, when Haxe String lowers to Rust String.",
       "allowedUsePrefixes": [],
       "allowedDependencyPrefixes": [
         "crate::HxRef",
-        "crate::haxe_ds_enum_value_map",
-        "crate::haxe_ds_int_map",
-        "crate::haxe_ds_object_map",
         "crate::haxe_ds_string_map",
+        "hxrt::anon",
+        "hxrt::iter",
+        "std::fmt"
+      ],
+      "allowedRuntimeDependencies": ["hxrt"],
+      "forbiddenGrowth": [
+        "generic map runtime",
+        "type-erased collection handles",
+        "reflection-like map dispatch",
+        "portable map semantics outside owned storage operations"
+      ],
+      "evidenceOwner": "StringMap snapshots and native facade manifest guard",
+      "codeLineBudget": 80
+    },
+    {
+      "path": "std/rust/native/string_map_storage_nullable.rs",
+      "ownerFacades": ["rust._internal.StringMapStorageTools", "haxe.ds.StringMap"],
+      "classification": "permanent-native-facade",
+      "runtimeContract": "hxrt-bridge",
+      "whyNotLoweringToday": "The nullable-string variant owns generated-crate StringMap storage access when Haxe String lowers to hxrt::string::HxString.",
+      "allowedUsePrefixes": [],
+      "allowedDependencyPrefixes": [
+        "crate::HxRef",
+        "crate::haxe_ds_string_map",
+        "hxrt::anon",
+        "hxrt::iter",
+        "hxrt::string",
+        "std::fmt"
+      ],
+      "allowedRuntimeDependencies": ["hxrt"],
+      "forbiddenGrowth": [
+        "generic map runtime",
+        "type-erased collection handles",
+        "reflection-like map dispatch",
+        "string compatibility behavior outside the nullable-string contract"
+      ],
+      "evidenceOwner": "StringMap snapshots and native facade manifest guard",
+      "codeLineBudget": 80
+    },
+    {
+      "path": "std/rust/native/int_map_storage.rs",
+      "ownerFacades": ["rust._internal.IntMapStorageTools", "haxe.ds.IntMap"],
+      "classification": "permanent-native-facade",
+      "runtimeContract": "hxrt-bridge",
+      "whyNotLoweringToday": "The helper owns generated-crate IntMap storage access, including HxRef borrowing and owned iterator bridge results; its code is identical in every string profile.",
+      "allowedUsePrefixes": [],
+      "allowedDependencyPrefixes": [
+        "crate::HxRef",
+        "crate::haxe_ds_int_map",
+        "hxrt::anon",
+        "hxrt::iter",
+        "std::fmt"
+      ],
+      "allowedRuntimeDependencies": ["hxrt"],
+      "forbiddenGrowth": [
+        "generic map runtime",
+        "type-erased collection handles",
+        "reflection-like map dispatch",
+        "portable map semantics outside owned storage operations"
+      ],
+      "evidenceOwner": "IntMap snapshots and native facade manifest guard",
+      "codeLineBudget": 80
+    },
+    {
+      "path": "std/rust/native/object_map_storage.rs",
+      "ownerFacades": ["rust._internal.ObjectMapStorageTools", "haxe.ds.ObjectMap"],
+      "classification": "permanent-native-facade",
+      "runtimeContract": "hxrt-bridge",
+      "whyNotLoweringToday": "The helper owns generated-crate ObjectMap storage access, including HxRef borrowing and owned iterator bridge results, when Haxe String lowers to Rust String.",
+      "allowedUsePrefixes": [],
+      "allowedDependencyPrefixes": [
+        "crate::HxRef",
+        "crate::haxe_ds_object_map",
         "hxrt::anon",
         "hxrt::hxref",
         "hxrt::iter",
@@ -155,22 +225,19 @@
         "reflection-like map dispatch",
         "portable map semantics outside owned storage operations"
       ],
-      "evidenceOwner": "map storage snapshots and native facade manifest guard",
-      "codeLineBudget": 410
+      "evidenceOwner": "ObjectMap snapshots and native facade manifest guard",
+      "codeLineBudget": 140
     },
     {
-      "path": "std/rust/native/map_storage_tools_nullable.rs",
-      "ownerFacades": ["rust._internal.MapStorageTools", "haxe.ds.StringMap", "haxe.ds.IntMap", "haxe.ds.ObjectMap", "haxe.ds.EnumValueMap"],
+      "path": "std/rust/native/object_map_storage_nullable.rs",
+      "ownerFacades": ["rust._internal.ObjectMapStorageTools", "haxe.ds.ObjectMap"],
       "classification": "permanent-native-facade",
       "runtimeContract": "hxrt-bridge",
-      "whyNotLoweringToday": "The nullable-string variant centralizes generated-crate map storage access when Haxe String lowers to hxrt::string::HxString.",
+      "whyNotLoweringToday": "The nullable-string variant owns generated-crate ObjectMap storage access when Haxe String lowers to hxrt::string::HxString.",
       "allowedUsePrefixes": [],
       "allowedDependencyPrefixes": [
         "crate::HxRef",
-        "crate::haxe_ds_enum_value_map",
-        "crate::haxe_ds_int_map",
         "crate::haxe_ds_object_map",
-        "crate::haxe_ds_string_map",
         "hxrt::anon",
         "hxrt::hxref",
         "hxrt::iter",
@@ -184,8 +251,57 @@
         "reflection-like map dispatch",
         "string compatibility behavior outside the nullable-string contract"
       ],
-      "evidenceOwner": "map storage nullable-string snapshots and native facade manifest guard",
-      "codeLineBudget": 410
+      "evidenceOwner": "ObjectMap snapshots and native facade manifest guard",
+      "codeLineBudget": 140
+    },
+    {
+      "path": "std/rust/native/enum_value_map_storage.rs",
+      "ownerFacades": ["rust._internal.EnumValueMapStorageTools", "haxe.ds.EnumValueMap"],
+      "classification": "permanent-native-facade",
+      "runtimeContract": "hxrt-bridge",
+      "whyNotLoweringToday": "The helper owns generated-crate EnumValueMap storage access, including HxRef borrowing and owned iterator bridge results, when Haxe String lowers to Rust String.",
+      "allowedUsePrefixes": [],
+      "allowedDependencyPrefixes": [
+        "crate::HxRef",
+        "crate::haxe_ds_enum_value_map",
+        "hxrt::anon",
+        "hxrt::iter",
+        "std::fmt"
+      ],
+      "allowedRuntimeDependencies": ["hxrt"],
+      "forbiddenGrowth": [
+        "generic map runtime",
+        "type-erased collection handles",
+        "reflection-like map dispatch",
+        "portable map semantics outside owned storage operations"
+      ],
+      "evidenceOwner": "EnumValueMap snapshots and native facade manifest guard",
+      "codeLineBudget": 130
+    },
+    {
+      "path": "std/rust/native/enum_value_map_storage_nullable.rs",
+      "ownerFacades": ["rust._internal.EnumValueMapStorageTools", "haxe.ds.EnumValueMap"],
+      "classification": "permanent-native-facade",
+      "runtimeContract": "hxrt-bridge",
+      "whyNotLoweringToday": "The nullable-string variant owns generated-crate EnumValueMap storage access when Haxe String lowers to hxrt::string::HxString.",
+      "allowedUsePrefixes": [],
+      "allowedDependencyPrefixes": [
+        "crate::HxRef",
+        "crate::haxe_ds_enum_value_map",
+        "hxrt::anon",
+        "hxrt::iter",
+        "hxrt::string",
+        "std::fmt"
+      ],
+      "allowedRuntimeDependencies": ["hxrt"],
+      "forbiddenGrowth": [
+        "generic map runtime",
+        "type-erased collection handles",
+        "reflection-like map dispatch",
+        "string compatibility behavior outside the nullable-string contract"
+      ],
+      "evidenceOwner": "EnumValueMap snapshots and native facade manifest guard",
+      "codeLineBudget": 130
     },
     {
       "path": "std/rust/native/mut_slice_tools.rs",

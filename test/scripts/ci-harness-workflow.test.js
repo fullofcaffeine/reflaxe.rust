@@ -155,4 +155,48 @@ assert.match(
   'conformance and policy harness must retain its reviewed cold execution contract'
 )
 
+// A stage that is a shell function must fail when any of its steps fails, not only its last step.
+// Bash ignores `set -e` inside a function called as an `if` condition, so a stage runner that
+// tests the function directly would skip a failed example build and report success.
+function shellFunction(name) {
+  const match = harness.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'm'))
+  assert(match, `harness.sh must define ${name}`)
+  return match[0]
+}
+const stageProbe = spawnSync('bash', ['-c', [
+  'set -euo pipefail',
+  'stage_timings_file="$(mktemp)"',
+  shellFunction('record_stage_timing'),
+  shellFunction('run_stage'),
+  'failing_first_step() { false; echo "later step ran"; }',
+  // Call run_stage as a plain statement, as the harness does; the subshell only captures its status.
+  'set +e',
+  '(',
+  '  run_stage "probe" failing_first_step',
+  ')',
+  'status=$?',
+  'set -e',
+  'rm -f "$stage_timings_file"',
+  'echo "stage status=$status"'
+].join('\n')], { encoding: 'utf8' })
+assert.equal(stageProbe.status, 0, stageProbe.stderr)
+assert.doesNotMatch(stageProbe.stdout, /later step ran/, 'a stage must stop at its first failing step')
+assert.match(stageProbe.stdout, /stage status=1$/m, 'a stage whose first step fails must report failure')
+// A subshell cannot restore errexit when run_stage, or a group function that calls it, is an `if`, `||`,
+// or `&&` operand. run_stage must detect that context and stop the harness instead of hiding failures.
+const ignoredContextProbe = spawnSync('bash', ['-c', [
+  'set -euo pipefail',
+  'stage_timings_file="$(mktemp)"',
+  'trap \'rm -f "$stage_timings_file"\' EXIT',
+  shellFunction('record_stage_timing'),
+  shellFunction('run_stage'),
+  'failing_first_step() { false; echo "later step ran"; }',
+  'probe_group() { run_stage "probe" failing_first_step; }',
+  'probe_group || true',
+  'echo "harness continued"'
+].join('\n')], { encoding: 'utf8' })
+assert.equal(ignoredContextProbe.status, 2, 'run_stage must stop the harness when Bash ignores set -e')
+assert.doesNotMatch(ignoredContextProbe.stdout, /later step ran|harness continued/)
+assert.match(ignoredContextProbe.stderr, /runs where Bash ignores set -e/)
+
 console.log('[ci-harness-workflow-test] OK')

@@ -146,6 +146,10 @@ function discoverHaxeTypes() {
   return discoverHaxeSurface().map(({ name, source }) => ({ name, source }))
 }
 
+// Defines owned by the Haxe compiler itself (set with its own flags, for example `-dce`). The
+// compiler reads them to follow Haxe's behavior, but they are not part of reflaxe.rust's define surface.
+const haxeCompilerOwnedDefines = new Set(['target.name', 'dce'])
+
 function discoverDefines() {
   const names = new Set()
   const definedCall = /Context\.defined(?:Value)?\(\s*["']([A-Za-z0-9_.-]+)["']/g
@@ -155,7 +159,7 @@ function discoverDefines() {
     const source = fs.readFileSync(file, 'utf8')
     let match = null
     while ((match = definedCall.exec(source)) != null) {
-      if (match[1] !== 'target.name') names.add(match[1])
+      if (!haxeCompilerOwnedDefines.has(match[1])) names.add(match[1])
     }
     while ((match = indirectDefineCall.exec(source)) != null) names.add(match[1])
   }

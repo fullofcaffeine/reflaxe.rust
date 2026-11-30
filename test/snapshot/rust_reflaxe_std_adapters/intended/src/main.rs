@@ -8,36 +8,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
-mod fp_helper;
-mod haxe_call_stack_call_stack_impl_;
-mod haxe_ds_enum_value_map;
-mod haxe_ds_int_map;
-mod haxe_ds_object_map;
-mod haxe_ds_string_map;
-mod haxe_exception;
-mod haxe_i_map;
-mod haxe_int32_int32_impl_;
-mod haxe_int64_helper;
-mod haxe_int64_int64;
-mod haxe_int64_int64_impl_;
-mod haxe_io_bytes_buffer;
-mod haxe_io_encoding;
-mod haxe_io_eof;
-mod haxe_io_fp_helper;
-mod haxe_io_input;
-mod haxe_io_output;
-mod haxe_iterators_string_iterator;
-mod haxe_iterators_string_key_value_iterator;
-mod haxe_stack_item;
-mod int32_tools;
-mod map_storage_tools_nullable;
-mod rust_adapters_reflaxe_std_adapters;
-mod string_buf;
-mod string_tools;
 mod sys;
-mod sys_io_stderr;
-mod sys_io_stdin;
-mod sys_io_stdout;
 
 /// Runtime subtype check for stable Haxe class type ids.
 ///
@@ -47,16 +18,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
     if actual == expected {
         return true;
     }
-    match actual {
-        0x0cd85f36u32 => expected == 0x44f4c432u32,
-        0x39e0cd5bu32 => expected == 0x44f4c432u32,
-        0xd7e07825u32 => expected == 0x44f4c432u32,
-        0x181f937bu32 => expected == 0x44f4c432u32,
-        0x163b1f5au32 => expected == 0xe82620b4u32,
-        0xfb16179cu32 => expected == 0xd50291cbu32,
-        0x9402c169u32 => expected == 0xe82620b4u32,
-        _ => false,
-    }
+    false
 }
 
 fn option_label(value: Option<i32>) -> hxrt::string::HxString {
@@ -103,32 +65,18 @@ fn main() {
     let portable_option: Option<i32> = Option::Some(7);
     let rust_option: Option<i32> = portable_option;
     let round_option: Option<i32> = rust_option;
-    crate::sys::Sys::println({
-        let __hx_box_string = hxrt::string::HxString::from(format!(
-            "{}{}",
-            "opt.round=",
-            option_label(round_option.clone())
-        ));
-        if __hx_box_string.is_null() {
-            hxrt::dynamic::Dynamic::null()
-        } else {
-            hxrt::dynamic::from(__hx_box_string)
-        }
-    });
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+        "{}{}",
+        "opt.round=",
+        option_label(round_option.clone())
+    ))));
     let portable_result: Result<i32, hxrt::string::HxString> =
         Result::Err(hxrt::string::HxString::from("boom"));
     let rust_result: Result<i32, hxrt::string::HxString> = portable_result;
     let round_result: Result<i32, hxrt::string::HxString> = rust_result;
-    crate::sys::Sys::println({
-        let __hx_box_string = hxrt::string::HxString::from(format!(
-            "{}{}",
-            "res.round=",
-            result_label(round_result.clone())
-        ));
-        if __hx_box_string.is_null() {
-            hxrt::dynamic::Dynamic::null()
-        } else {
-            hxrt::dynamic::from(__hx_box_string)
-        }
-    });
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+        "{}{}",
+        "res.round=",
+        result_label(round_result.clone())
+    ))));
 }

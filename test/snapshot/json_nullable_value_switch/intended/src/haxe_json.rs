@@ -16,37 +16,6 @@ impl Json {
         ))
     }
 
-    pub fn stringify(
-        value: hxrt::dynamic::Dynamic,
-        replacer: crate::HxDynRef<
-            dyn Fn(hxrt::dynamic::Dynamic, hxrt::dynamic::Dynamic) -> hxrt::dynamic::Dynamic
-                + Send
-                + Sync,
-        >,
-        space: hxrt::string::HxString,
-    ) -> hxrt::string::HxString {
-        if !replacer.is_null() {
-            if !space.is_null() {
-                return hxrt::string::HxString::from(hxrt::json::stringify_with_replacer_pretty(
-                    value.clone(),
-                    replacer.clone(),
-                    &space,
-                ));
-            }
-            return hxrt::string::HxString::from(hxrt::json::stringify_with_replacer(
-                value.clone(),
-                replacer.clone(),
-            ));
-        }
-        if !space.is_null() {
-            return hxrt::string::HxString::from(hxrt::json::stringify_pretty(
-                value.clone(),
-                &space,
-            ));
-        }
-        hxrt::string::HxString::from(hxrt::json::stringify(value.clone()))
-    }
-
     fn dynamic_to_value(value: hxrt::dynamic::Dynamic) -> crate::haxe_json_value::Value {
         {
             let _g: i32 = hxrt::json::value_kind(&value);

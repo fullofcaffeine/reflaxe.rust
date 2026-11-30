@@ -8,9 +8,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
-mod haxe_call_stack_call_stack_impl_;
 mod haxe_exception;
-mod haxe_stack_item;
 
 /// Runtime subtype check for stable Haxe class type ids.
 ///

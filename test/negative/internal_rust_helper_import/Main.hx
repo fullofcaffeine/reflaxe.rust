@@ -1,8 +1,8 @@
-import rust._internal.MapStorageTools;
+import rust._internal.StringMapStorageTools;
 
 class Main {
 	static function main():Void {
-		var helperType = MapStorageTools;
+		var helperType = StringMapStorageTools;
 		trace(helperType);
 	}
 }

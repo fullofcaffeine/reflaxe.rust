@@ -99,6 +99,22 @@ run_negative_case() {
 	finish_policy_case "$failure_label" "$case_start"
 }
 
+# Prove that a codegen-only fixture is a complete crate: every emitted module file is declared and every
+# `use crate::...` resolves. Shape checks alone grep text and would miss a helper whose own helper
+# dependencies were not copied (the native TCP/UDP helpers import the socket address/error helpers).
+assert_generated_crate_compiles() {
+	local out_dir="$1"
+	local failure_label="$2"
+	if ! node "$root_dir/scripts/ci/check-declared-rust-modules.js" "$out_dir"; then
+		echo "[metal-policy] error: undeclared or missing Rust module files for ${failure_label}."
+		exit 1
+	fi
+	if ! (cd "$out_dir" && CARGO_TARGET_DIR="$root_dir/.cache/metal-policy-target" cargo check -q --offline); then
+		echo "[metal-policy] error: generated crate does not compile for ${failure_label}."
+		exit 1
+	fi
+}
+
 run_positive_compile_case() {
 	local fixture_rel="$1"
 	local success_label="$2"
@@ -160,7 +176,7 @@ run_main_scaffolding_retention_case() {
 }
 
 run_internal_helper_boundary_cases() {
-	run_negative_case "test/negative/internal_rust_helper_import" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `rust\._internal\.MapStorageTools`' \
+	run_negative_case "test/negative/internal_rust_helper_import" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `rust\._internal\.StringMapStorageTools`' \
 		'internal Rust helper import rejection' '^Main\.hx:'
 	run_negative_case "test/negative/internal_hxrt_helper_import" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `hxrt\.sys\.NativeSys`' \
 		'internal hxrt helper import rejection' '^Main\.hx:'
@@ -1642,6 +1658,7 @@ run_native_tcp_output_shape_case() {
 		echo "[metal-policy] error: missing native_tcp_tools.rs for ${failure_label}."
 		exit 1
 	fi
+	assert_generated_crate_compiles "$out_dir" "$failure_label"
 	if match_regex 'hxrt[[:space:]]*=' "$out_dir/Cargo.toml"; then
 		echo "[metal-policy] error: native TCP no-hxrt fixture emitted hxrt dependency for ${failure_label}."
 		sed "s|$root_dir|.|g" "$out_dir/Cargo.toml"
@@ -1761,6 +1778,7 @@ run_native_udp_output_shape_case() {
 		echo "[metal-policy] error: missing native_udp_tools.rs for ${failure_label}."
 		exit 1
 	fi
+	assert_generated_crate_compiles "$out_dir" "$failure_label"
 	if match_regex 'hxrt[[:space:]]*=' "$out_dir/Cargo.toml"; then
 		echo "[metal-policy] error: native UDP no-hxrt fixture emitted hxrt dependency for ${failure_label}."
 		sed "s|$root_dir|.|g" "$out_dir/Cargo.toml"

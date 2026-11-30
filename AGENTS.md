@@ -673,6 +673,24 @@ Agent policy:
 - Constructors: lift leading `this.field = <arg>` assignments into the struct literal to avoid requiring `T: Default` for generic fields (and to reduce borrow-mut noise).
 - Haxe desugaring/inlining introduces `_g*` temporaries; for `Array<T>` (a shared `hxrt::array::Array<T>` handle backed by Rust `Vec<T>` storage), avoid accidental moves by cloning `_g* = <local array>` initializers/assignments.
 - Use `Context.getAllModuleTypes()` (not `Context.getTypes()`) to enumerate generated module types for dependency closure / RTTI maps.
+- Dead-code elimination and emission gotcha: the framework's own std classes and enums load from an
+  ordinary classpath, so Haxe's default `-dce std` would keep all of them with every field (a one-line
+  program used to emit ~6,000 lines). `RustCompiler.markFrameworkStdForDce` adds `@:dce` to every
+  declaration under the library `std/` root in `onAfterTyping` (before elimination). Reflaxe compiles
+  the after-typing list, which still contains removed declarations, so `RustCompiler.filterTypes` keeps
+  only what the post-elimination `Context.getAllModuleTypes()` lists (`DceLiveness.keptModuleTypes`),
+  the same source as the crate-root `mod` items. `@:rustExtraSrc` helpers and `@:rustCargo`
+  dependencies follow `DceLiveness.isLiveOwner` instead (externs stay listed even when unused): live
+  means not eligible, marked `:used`, or carrying `@:keep` in source, recorded before elimination
+  because Haxe adds `:keep` to classes it removed and never marks kept externs `:used`. A helper that
+  imports another helper (`crate::<module>`) pulls it in, so split helpers per owner (as the map storage
+  helpers are) and let imports express helper-to-helper needs. The closure matches the plain text
+  `crate::<module>`: name a sibling helper as `use crate::<module>::Item;` (a grouped
+  `use crate::{a, b}` import is not seen), and do not mention another helper's module path in a comment
+  unless the helper really needs it. A declaration that only a native helper
+  references must carry `@:keep` with the reason in its HaxeDoc (as the `rust.tui` enums do).
+  `scripts/ci/check-declared-rust-modules.js` runs for every snapshot crate and the native TCP/UDP
+  metal fixtures, because Cargo ignores undeclared `.rs` files.
 - Stdlib emission model (important for “full stdlib parity” work):
   - Parity scope rule: “100% stdlib parity” refers to upstream cross-target std APIs (`Std`, `haxe.*`, `sys.*`, etc.).
     Target-specific namespaces (`cpp.*`, `js.*`, `lua.*`, `php.*`, `python.*`, `hl.*`, `neko.*`, and backend-native `rust.*`) are out of parity scope.

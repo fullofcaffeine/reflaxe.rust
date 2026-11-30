@@ -152,7 +152,7 @@
           },
           {
             "name": "smallvec",
-            "package": "smallvec@1.16.4:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "smallvec@1.16.6:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -308,7 +308,7 @@
           },
           {
             "name": "syn",
-            "package": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "syn@3.0.10:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -319,12 +319,12 @@
         ]
       },
       {
-        "id": "smallvec@1.16.4:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "smallvec@1.16.6:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": []
       },
       {
-        "id": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "syn@3.0.10:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [
           "clone-impls",
           "derive",
@@ -555,8 +555,7 @@
           "optional": false,
           "usesDefaultFeatures": false,
           "features": [
-            "core",
-            "io"
+            "core"
           ],
           "target": null
         }
@@ -1408,9 +1407,9 @@
       ]
     },
     {
-      "id": "smallvec@1.16.4:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "smallvec@1.16.6:registry+https://github.com/rust-lang/crates.io-index",
       "name": "smallvec",
-      "version": "1.16.4",
+      "version": "1.16.6",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": null,
       "enabledFeatures": [],
@@ -1484,9 +1483,9 @@
       ]
     },
     {
-      "id": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "syn@3.0.10:registry+https://github.com/rust-lang/crates.io-index",
       "name": "syn",
-      "version": "3.0.9",
+      "version": "3.0.10",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.71.0",
       "enabledFeatures": [
