@@ -103,7 +103,7 @@ impl Sha256 {
             let __hx_arr = m.clone();
             let __hx_idx = index as usize;
             let __current = __hx_arr.get_unchecked(__hx_idx);
-            let __rhs = 128 << (24 - l % 32);
+            let __rhs = 128 << ((24 - l % 32) & 31);
             let __tmp = __current | __rhs;
             __hx_arr.set(__hx_idx, __tmp);
             __tmp
@@ -153,9 +153,9 @@ impl Sha256 {
                                     let x_2: i32 = {
                                         let x_3: i32 = {
                                             let x_4: i32 = w.get_unchecked((j - 2) as usize);
-                                            ((x_4 as u32 >> 17 as u32) as i32 | x_4 << 15)
-                                                ^ ((x_4 as u32 >> 19 as u32) as i32 | x_4 << 13)
-                                                ^ (x_4 as u32 >> 10 as u32) as i32
+                                            ((x_4 as u32 >> 17) as i32 | x_4 << 15)
+                                                ^ ((x_4 as u32 >> 19) as i32 | x_4 << 13)
+                                                ^ (x_4 as u32 >> 10) as i32
                                         };
                                         let y: i32 = w.get_unchecked((j - 7) as usize);
                                         let lsw: i32 = (x_3 & 65535) + (y & 65535);
@@ -164,9 +164,9 @@ impl Sha256 {
                                     };
                                     let y_2: i32 = {
                                         let x_5: i32 = w.get_unchecked((j - 15) as usize);
-                                        ((x_5 as u32 >> 7 as u32) as i32 | x_5 << 25)
-                                            ^ ((x_5 as u32 >> 18 as u32) as i32 | x_5 << 14)
-                                            ^ (x_5 as u32 >> 3 as u32) as i32
+                                        ((x_5 as u32 >> 7) as i32 | x_5 << 25)
+                                            ^ ((x_5 as u32 >> 18) as i32 | x_5 << 14)
+                                            ^ (x_5 as u32 >> 3) as i32
                                     };
                                     let lsw_2: i32 = (x_2 & 65535) + (y_2 & 65535);
                                     let msw_2: i32 = (x_2 >> 16) + (y_2 >> 16) + (lsw_2 >> 16);
@@ -185,9 +185,9 @@ impl Sha256 {
                         let x_6: i32 = {
                             let x_7: i32 = {
                                 let x_8: i32 = {
-                                    let y_4: i32 = ((e as u32 >> 6 as u32) as i32 | e << 26)
-                                        ^ ((e as u32 >> 11 as u32) as i32 | e << 21)
-                                        ^ ((e as u32 >> 25 as u32) as i32 | e << 7);
+                                    let y_4: i32 = ((e as u32 >> 6) as i32 | e << 26)
+                                        ^ ((e as u32 >> 11) as i32 | e << 21)
+                                        ^ ((e as u32 >> 25) as i32 | e << 7);
                                     let lsw_4: i32 = (h & 65535) + (y_4 & 65535);
                                     let msw_4: i32 = (h >> 16) + (y_4 >> 16) + (lsw_4 >> 16);
                                     msw_4 << 16 | lsw_4 & 65535
@@ -208,9 +208,9 @@ impl Sha256 {
                         msw_7 << 16 | lsw_7 & 65535
                     };
                     t2 = {
-                        let x_9: i32 = ((a as u32 >> 2 as u32) as i32 | a << 30)
-                            ^ ((a as u32 >> 13 as u32) as i32 | a << 19)
-                            ^ ((a as u32 >> 22 as u32) as i32 | a << 10);
+                        let x_9: i32 = ((a as u32 >> 2) as i32 | a << 30)
+                            ^ ((a as u32 >> 13) as i32 | a << 19)
+                            ^ ((a as u32 >> 22) as i32 | a << 10);
                         let y_8: i32 = a & b ^ a & c ^ b & c;
                         let lsw_8: i32 = (x_9 & 65535) + (y_8 & 65535);
                         let msw_8: i32 = (x_9 >> 16) + (y_8 >> 16) + (lsw_8 >> 16);
@@ -380,7 +380,7 @@ impl Sha256 {
                     let __hx_arr = blks.clone();
                     let __hx_idx = p as usize;
                     let __current = __hx_arr.get_unchecked(__hx_idx);
-                    let __rhs = s_2.borrow().get(i_2) << (24 - ((i_2 & 3) << 3));
+                    let __rhs = s_2.borrow().get(i_2) << ((24 - ((i_2 & 3) << 3)) & 31);
                     let __tmp = __current | __rhs;
                     __hx_arr.set(__hx_idx, __tmp);
                     __tmp
@@ -393,7 +393,7 @@ impl Sha256 {
             let __hx_arr = blks.clone();
             let __hx_idx = p_2 as usize;
             let __current = __hx_arr.get_unchecked(__hx_idx);
-            let __rhs = 128 << (24 - ((i_3 & 3) << 3));
+            let __rhs = 128 << ((24 - ((i_3 & 3) << 3)) & 31);
             let __tmp = __current | __rhs;
             __hx_arr.set(__hx_idx, __tmp);
             __tmp

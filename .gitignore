@@ -19,6 +19,8 @@ out_rusty/
 **/out_rusty/
 out_ci_rusty/
 **/out_ci_rusty/
+# Every other generated variant directory (`out_metal/`, `out_tokio/`, `out_borrow/`, ...).
+**/out_*/
 
 # Release artifacts
 dist/

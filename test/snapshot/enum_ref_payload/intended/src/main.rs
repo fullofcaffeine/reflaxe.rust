@@ -78,7 +78,28 @@ fn main() {
     let same_shape: crate::ref_command::RefCommand = crate::ref_command::RefCommand::Use(
         crate::payload::Payload::new(hxrt::string::HxString::from("alpha")),
     );
-    crate::sys::Sys::println(hxrt::dynamic::from(verdict(same_ref_a == same_ref_b)));
-    crate::sys::Sys::println(hxrt::dynamic::from(verdict(same_ref_a == same_shape)));
-    crate::sys::Sys::println(hxrt::dynamic::from(verdict(true)));
+    crate::sys::Sys::println({
+        let __hx_box_string = verdict(same_ref_a == same_ref_b);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = verdict(same_ref_a == same_shape);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = verdict(true);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

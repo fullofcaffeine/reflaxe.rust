@@ -75,5 +75,12 @@ fn main() {
         }
         crate::action::Action::Toggle => hxrt::string::HxString::from("toggle"),
     });
-    println!("{}", hxrt::dynamic::from(s));
+    println!("{}", {
+        let __hx_box_string = s;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

@@ -151,59 +151,94 @@ fn main() {
         hxrt::string::HxString::from("SELECT id, name, done FROM todo ORDER BY id"),
     );
     let fields: hxrt::array::Array<hxrt::string::HxString> = rs.get_fields_names();
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "db=",
-        cnx.db_name()
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "fields=",
-        if fields.is_null() {
-            hxrt::string::HxString::from("null")
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!("{}{}", "db=", cnx.db_name()));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
         } else {
-            hxrt::string::HxString::from(fields.join(hxrt::string::HxString::from(",")))
+            hxrt::dynamic::from(__hx_box_string)
         }
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}",
-        "len0=",
-        hxrt::dynamic::from(rs.get_length()).to_haxe_string(),
-        " nf=",
-        hxrt::dynamic::from(rs.get_nfields()).to_haxe_string()
-    ))));
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "fields=",
+            if fields.is_null() {
+                hxrt::string::HxString::from("null")
+            } else {
+                hxrt::string::HxString::from(fields.join(hxrt::string::HxString::from(",")))
+            }
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}{}{}",
+            "len0=",
+            hxrt::dynamic::from(rs.get_length()).to_haxe_string(),
+            " nf=",
+            hxrt::dynamic::from(rs.get_nfields()).to_haxe_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let r1: crate::HxRef<hxrt::anon::Anon> = decode_todo(rs.next());
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}{}{}{}{}{}{}",
-        "len1=",
-        hxrt::dynamic::from(rs.get_length()).to_haxe_string(),
-        " row1=",
-        hxrt::dynamic::from(r1.borrow().get::<i32>("id")).to_haxe_string(),
-        ",",
-        r1.borrow().get::<hxrt::string::HxString>("name"),
-        ",",
-        hxrt::dynamic::from(r1.borrow().get::<i32>("done")).to_haxe_string(),
-        " get0=",
-        hxrt::dynamic::from(rs.get_int_result(0)).to_haxe_string()
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}{}{}{}{}{}{}{}{}",
+            "len1=",
+            hxrt::dynamic::from(rs.get_length()).to_haxe_string(),
+            " row1=",
+            hxrt::dynamic::from(r1.borrow().get::<i32>("id")).to_haxe_string(),
+            ",",
+            r1.borrow().get::<hxrt::string::HxString>("name"),
+            ",",
+            hxrt::dynamic::from(r1.borrow().get::<i32>("done")).to_haxe_string(),
+            " get0=",
+            hxrt::dynamic::from(rs.get_int_result(0)).to_haxe_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let r2: crate::HxRef<hxrt::anon::Anon> = decode_todo(rs.next());
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}{}{}{}{}{}{}",
-        "len2=",
-        hxrt::dynamic::from(rs.get_length()).to_haxe_string(),
-        " row2=",
-        hxrt::dynamic::from(r2.borrow().get::<i32>("id")).to_haxe_string(),
-        ",",
-        r2.borrow().get::<hxrt::string::HxString>("name"),
-        ",",
-        hxrt::dynamic::from(r2.borrow().get::<i32>("done")).to_haxe_string(),
-        " get1=",
-        rs.get_result(1)
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}{}{}{}{}{}{}{}{}",
+            "len2=",
+            hxrt::dynamic::from(rs.get_length()).to_haxe_string(),
+            " row2=",
+            hxrt::dynamic::from(r2.borrow().get::<i32>("id")).to_haxe_string(),
+            ",",
+            r2.borrow().get::<hxrt::string::HxString>("name"),
+            ",",
+            hxrt::dynamic::from(r2.borrow().get::<i32>("done")).to_haxe_string(),
+            " get1=",
+            rs.get_result(1)
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let r3: hxrt::dynamic::Dynamic = rs.next();
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "end=",
-        r3.is_null().to_string()
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(format!("{}{}", "end=", r3.is_null().to_string()));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

@@ -109,10 +109,22 @@ fn describe(value: crate::token_value::TokenValue) -> hxrt::string::HxString {
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(
-        crate::token_value::TokenValue::Text(hxrt::string::HxString::from("alpha")),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(
-        crate::token_value::TokenValue::Missing,
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(crate::token_value::TokenValue::Text(
+            hxrt::string::HxString::from("alpha"),
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(crate::token_value::TokenValue::Missing);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

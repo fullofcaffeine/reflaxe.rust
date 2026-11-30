@@ -1238,7 +1238,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function boxCompilerGeneratedStringAsDynamic(reason:String, value:RustExpr):RustExpr {
 		if (reason == null || reason.length == 0)
-			throw "Compiler-generated Dynamic String boxes require a stable reason";
+			throw "Compiler-generated Dynamic String boxes require a stable reason"; // dynamic-usage-guard: allow diagnostic names the compiler-owned Dynamic boxing contract
 		generatedDynamicCrossingFacts.push("compiler-string|" + reason);
 		return ECall(rustRelativeExpr(["hxrt", "dynamic", "from"]), [value]);
 	}
@@ -1941,7 +1941,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var result = build();
 			currentSavedCrossingReplay = previous;
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Dynamic) { // dynamic-usage-guard: allow upstream macro failures require catch-all restoration before rethrow
 			currentSavedCrossingReplay = previous;
 			throw error;
 		}
@@ -2063,7 +2063,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var origin = representationOriginAt(valueExpr.pos);
 		if (origin == null)
 			return false;
-		var subjectId = origin.modulePath + ":generated-open-generic-boundary:" + parameterName + "->Dynamic";
+		var subjectId = origin.modulePath + ":generated-open-generic-boundary:" + parameterName + "->Dynamic"; // dynamic-usage-guard: allow stable report identifier names the Dynamic boundary
 		generatedDynamicCrossingFacts.push(origin.sourceFile + ":" + origin.startByte + "-" + origin.endByte + "|" + subjectId);
 		return true;
 	}
@@ -2649,7 +2649,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (pos == null)
 				pos = Context.currentPos();
 			var state = problem.count == 0 ? "was never consumed" : 'was consumed ${problem.count} times';
-			Context.error('Internal Rust representation error: saved Dynamic crossing action ${crossing.ordinal} '
+			Context.error('Internal Rust representation error: saved Dynamic crossing action ${crossing.ordinal} ' // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
 				+ '(${crossing.materialization}, ${crossing.decision.subjectId}) $state during lowering', pos);
 		}
 		#end
@@ -2945,18 +2945,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		try {
 			var raw = File.getContent(pinPath);
-			var parsed:Dynamic = haxe.Json.parse(raw);
-			var root:haxe.DynamicAccess<Dynamic> = cast parsed;
+			var parsed:Dynamic = haxe.Json.parse(raw); // dynamic-usage-guard: allow upstream JSON parser result is narrowed to the pin report below
+			var root:haxe.DynamicAccess<Dynamic> = cast parsed; // dynamic-usage-guard: allow upstream JSON object access stays inside the pin report decoder
 			result.found = true;
 			result.name = readDynamicStringField(root, "name");
 			result.version = readDynamicStringField(root, "version");
 			result.source = readDynamicStringField(root, "source");
 			var migrationRaw = root.get("migration_window");
 			if (migrationRaw != null) {
-				var migration:haxe.DynamicAccess<Dynamic> = cast migrationRaw;
+				var migration:haxe.DynamicAccess<Dynamic> = cast migrationRaw; // dynamic-usage-guard: allow nested JSON access stays inside the pin report decoder
 				result.migrationMode = readDynamicStringField(migration, "mode");
 			}
-		} catch (_:Dynamic) {
+		} catch (_:Dynamic) { // dynamic-usage-guard: allow malformed optional pin report returns a deterministic typed fallback
 			// Keep reports deterministic and non-fatal when pin metadata is unavailable or malformed.
 			return result;
 		}
@@ -2964,7 +2964,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return result;
 	}
 
-	static function readDynamicStringField(obj:haxe.DynamicAccess<Dynamic>, key:String):String {
+	static function readDynamicStringField(obj:haxe.DynamicAccess<Dynamic>, key:String):String { // dynamic-usage-guard: allow JSON field reader immediately returns concrete text
 		if (obj == null)
 			return "";
 		var value = obj.get(key);
@@ -9187,7 +9187,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// Single-expression function body. Non-void expression bodies must remain tails so
 					// value expressions such as `try/catch` lower to the function return value.
 					if (allowTail && canUseAsTailExpr(e, expectedReturn))
-						{stmts: [], tail: RustOriginTools.sourceExpression(coerceExprToExpected(compileExprWithExpectedFunction(e, expectedReturn), e, expectedReturn), e.pos)} else {stmts: [compileStmt(e)], tail: null};
+						{stmts: [], tail: RustOriginTools.sourceExpression(coerceExprToExpected(maybeCloneCapturedReturnValue(compileExprWithExpectedFunction(e, expectedReturn), e), e, expectedReturn), e.pos)} else {stmts: [compileStmt(e)], tail: null};
 				}
 		};
 
@@ -9335,6 +9335,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/**
+		Why: Haxe blocks can produce values, including shared values captured by reusable closures.
+		What: preserve statement order and the ownership of the final value.
+		How: retain captured shared handles before return-type coercion. Ordinary values
+		remain available for move lowering, including whole-value switch aliases.
+	**/
 	function compileBlock(exprs:Array<TypedExpr>, allowTail:Bool = true, expectedTail:Null<Type> = null):RustBlock {
 		var stmts:Array<RustStmt> = [];
 		var tail:Null<RustExpr> = null;
@@ -9344,7 +9350,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var isLast = (i == exprs.length - 1);
 
 			if (allowTail && isLast && canUseAsTailExpr(e, expectedTail)) {
-				tail = RustOriginTools.sourceExpression(coerceExprToExpected(compileExprWithExpectedFunction(e, expectedTail), e, expectedTail), e.pos);
+				tail = RustOriginTools.sourceExpression(coerceExprToExpected(maybeCloneCapturedReturnValue(compileExprWithExpectedFunction(e, expectedTail), e), e, expectedTail), e.pos);
 				break;
 			}
 
@@ -10280,6 +10286,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							case _: {
 									var ex = compileExprWithExpectedFunction(retExpr, currentFunctionReturn);
 									if (ex != null) {
+										// A reusable closure must retain captured shared values across calls.
+										// Retain only closure captures before return-type coercion; ordinary
+										// values remain available for clone-free return and switch alias lowering.
+										ex = maybeCloneCapturedReturnValue(ex, retExpr);
 										ex = coerceExprToExpected(ex, retExpr, currentFunctionReturn);
 									}
 									if (ex != null && rustExprAlwaysDiverges(ex)) {
@@ -10320,6 +10330,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							RSemi(compileExpr(e));
 					}
 				}
+			case TBinop(OpAssign, lhs, rhs):
+				// A discarded assignment needs only the write. Keep direct Rust statements
+				// so declaration folding remains available; nested RHS expressions still need values.
+				RSemi(compileBinop(OpAssign, lhs, rhs, e, false));
 			case TBinop(OpAssignOp(OpAdd), lhs, rhs) if (isStringType(followType(e.t)) || isStringType(followType(lhs.t)) || isStringType(followType(rhs.t))): {
 					// Statement-position `x += y` where the result is unused.
 					//
@@ -11671,7 +11685,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var result = compileExpr(expression);
 			currentFunctionLiteralExpectedType = previous;
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Dynamic) { // dynamic-usage-guard: allow upstream macro failures require catch-all restoration before rethrow
 			currentFunctionLiteralExpectedType = previous;
 			throw error;
 		}
@@ -13304,6 +13318,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return EMatch(scrutinee, arms);
 	}
 
+	/**
+		Why: a match arm can return a captured shared value from a reusable closure.
+		What: retain closure captures without cloning ordinary whole-scrutinee returns.
+		How: compile the arm, preserve a captured handle, then coerce the result.
+		Ordinary values remain available for the switch alias and move analysis.
+	**/
 	function compileSwitchArmExpr(expr:TypedExpr, expectedReturn:Type):RustExpr {
 		if (TypeHelper.isVoid(expectedReturn)) {
 			return EBlock(compileVoidBody(expr));
@@ -13317,7 +13337,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TReturn(_) | TBreak | TContinue:
 				EBlock(compileVoidBody(expr));
 			case _:
-				coerceExprToExpected(compileExpr(expr), expr, expectedReturn);
+				coerceExprToExpected(maybeCloneCapturedReturnValue(compileExpr(expr), expr), expr, expectedReturn);
 		}
 	}
 
@@ -13797,6 +13817,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustField(expr, "clone"), []);
 		}
 		return expr;
+	}
+
+	/**
+		Why: a reusable closure cannot consume its captured shared value when returning it.
+		What: retain only captured return values, without imposing Clone on ordinary generics.
+		How: identify the captured local (or captured this) through typed wrappers, then
+		use the existing reuse policy. Function-wide read counts also include mutually
+		exclusive arms, so they cannot alone justify cloning an ordinary return value.
+		Keeping that value intact lets switch lowering bind and move the whole scrutinee.
+	**/
+	function maybeCloneCapturedReturnValue(expr:RustExpr, valueExpr:TypedExpr):RustExpr {
+		var captured = switch (unwrapStructuralSourceExpr(valueExpr).expr) {
+			case TLocal(local): isClosureCapturedReusableLocalId(local.id);
+			case TConst(TThis): currentClosureCapturedReusableLocals != null;
+			case _: false;
+		};
+		return captured ? maybeCloneForReuseValue(expr, valueExpr) : expr;
 	}
 
 	function maybeCloneForBranchReuseValue(expr:RustExpr, valueExpr:TypedExpr):RustExpr {
@@ -14443,7 +14480,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			- Prefers runtime id (`__hx_type_id`) for polymorphic class values.
 			- Falls back to compile-time literal ids for concrete class/enum values.
 		**/
-		function boxDynamicBoundaryValue(value:RustExpr, valueType:Type):RustExpr {
+		function boxDynamicBoundaryPayload(value:RustExpr, valueType:Type):RustExpr {
 			var byRef = if (dynamicBoundaryDecision != null) {
 				switch (dynamicBoundaryDecision.representation) {
 					case RustRepresentationKind.RepresentationSharedIdentity
@@ -14479,6 +14516,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustDynamicBoxFunctionExpr(byRef, false), [value]);
 		}
 
+		/**
+			Why: boxing an HxString null sentinel as a payload makes Dynamic null
+			comparisons false even though the value still prints as "null".
+			What: normalize ordinary nullable-string crossings, but retain exact
+			carriers in typed anonymous fields so their typed reads can downcast.
+			How: inspect the materialized type, evaluate once, then select Dynamic
+			null or the existing payload boxer. Both direct values and Option inner
+			values reach this helper after the saved reuse/materialization decision.
+		**/
+		function boxDynamicBoundaryValue(value:RustExpr, valueType:Type):RustExpr {
+			if (preserveDynamicStorageCarrier || isStringLiteralExpr(valueExpr)
+				|| !rustTypeIsNullableStringCarrier(toRustType(valueType, valueExpr.pos)))
+				return boxDynamicBoundaryPayload(value, valueType);
+
+			var stringValue = rustSingleExpr("__hx_box_string");
+			return EBlock({
+				stmts: [RLet("__hx_box_string", false, null, value)],
+				tail: EIf(ECall(rustField(stringValue, "is_null"), []), rustDynamicNullExpr(), boxDynamicBoundaryPayload(stringValue, valueType))
+			});
+		}
+
 		function materializeDynamicBoundaryValue(value:RustExpr, valueType:Type, cloneDirectValue:Bool):{value:RustExpr, valueType:Type} {
 			if (savedDynamicCrossing == null)
 				return {
@@ -14493,7 +14551,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var innerType = RepresentationTypeAnalyzer.immutableReferenceValueType(valueType);
 					if (innerType == null) {
 						#if eval
-						Context.error("Internal Rust representation error: the saved Dynamic crossing expected an immutable rust.Ref<T> value", valueExpr.pos);
+						Context.error("Internal Rust representation error: the saved Dynamic crossing expected an immutable rust.Ref<T> value", valueExpr.pos); // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
 						#end
 						{value: value, valueType: valueType};
 					} else {
@@ -14512,7 +14570,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var location = missingOrigin == null ? "unknown source range" : missingOrigin.modulePath + " " + missingOrigin.sourceFile + ":"
 				+ missingOrigin.startByte + "-" + missingOrigin.endByte;
 			var replayContext = currentSavedCrossingReplay == null ? "ordinary emission" : "repeated definition `" + currentSavedCrossingReplay.family.id + "`";
-			Context.error('Internal Rust representation error: Dynamic boxing at $location has no saved early decision '
+			Context.error('Internal Rust representation error: Dynamic boxing at $location has no saved early decision ' // dynamic-usage-guard: allow diagnostic identifies a missing saved Dynamic boxing decision
 				+ '(actual `${TypeTools.toString(valueExpr.t)}`, expected `${TypeTools.toString(expected)}`, $replayContext)', valueExpr.pos);
 			#end
 			return compiled;
@@ -15302,10 +15360,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return out;
 		}
 
+		/**
+			Why: a generic `Null<T>` return uses `Option<T>`, while a concrete
+			instantiation can carry null inside its own Rust value.
+			What: supplies that concrete carrier's null expression, if it has one.
+			How: inspect the selected Rust representation, so nullable Haxe strings
+			use `HxString::null()` without changing native non-null Rust strings.
+			The caller unwraps the generic option before typed use or Dynamic boxing.
+		**/
 		function explicitNullExprForExpected(t:Type, pos:haxe.macro.Expr.Position):Null<RustExpr> {
 			var rust = toRustType(t, pos);
 			if (rustTypeIsDynamicCarrier(rust))
 				return rustDynamicNullExpr();
+			if (rustTypeIsNullableStringCarrier(rust))
+				return ECall(rustRelativeExpr(["hxrt", "string", "HxString", "null"]), []);
 			if (isCoreClassOrEnumHandleType(t))
 				return ECast(ELitInt(0), rustNamedType("u32"));
 			if (rustTypeIsHxRef(rust))
@@ -15337,7 +15405,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// `i32`).
 			//
 			// However, when the generic type parameter is instantiated to a Rust type that already has
-			// an explicit null sentinel (notably `HxRef<T>`, `Array<T>`, and `HxDynRef<dyn Fn...>`),
+			// an explicit null sentinel (notably `HxString`, `HxRef<T>`, `Array<T>`, and `HxDynRef<dyn Fn...>`),
 			// Haxe will often treat `Null<T>` as just `T` and the typed call expression will be `T`.
 			// In that case we must coerce `Option<T>` -> `T` by mapping `None` to the type's explicit
 			// null value. This must apply to both generated Haxe methods and direct extern methods.
@@ -15830,6 +15898,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var ft = followType(value.t);
 
 								if (isStringType(ft)) {
+									// Why: cloning HxString preserves its null sentinel, but Std.string
+									// must return the non-null text "null" for a null input.
+									// What/How: use the existing carrier formatter only for nullable
+									// Haxe strings; native non-null Rust strings retain their clone path.
+									if (rustTypeIsNullableStringCarrier(toRustType(value.t, value.pos))) {
+										return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
+									}
 									return ECall(rustField(compileExpr(value), "clone"), []);
 								} else if (isDynamicType(ft)) {
 									return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
@@ -16505,7 +16580,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var s = args[0];
 								// Preserve evaluation order/side-effects for the encoding expression (even though we
 								// currently treat encodings the same at runtime).
-								if (args.length == 2) {
+								if (args.length == 2 && !isNullConstExpr(args[1])) {
 									var enc = compileExpr(args[1]);
 									// `{ let _ = enc; HxRef::new(Bytes::of_string(...)) }`
 									var asStr = ECall(rustField(compileExpr(s), "as_str"), []);
@@ -16634,8 +16709,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									if (args.length != 2 && args.length != 3)
 										return unsupported(fullExpr, "Bytes.getString args");
 									var borrowed = ECall(rustField(compileExpr(obj), "borrow"), []);
-									var call = ECall(rustField(borrowed, "get_string"), [compileExpr(args[0]), compileExpr(args[1])]);
-									if (args.length == 3) {
+									// Why: the native Bytes API returns Rust String, while callers
+									// rely on this expression's declared Haxe String carrier.
+									// What/How: wrap at the producer, including the encoding branch,
+									// so Dynamic and Std.string see the selected representation.
+									var call = wrapRustStringExpr(ECall(rustField(borrowed, "get_string"), [compileExpr(args[0]), compileExpr(args[1])]));
+									// A literal null has no effects and must not emit an untyped None.
+									if (args.length == 3 && !isNullConstExpr(args[2])) {
 										var enc = compileExpr(args[2]);
 										return EBlock({stmts: [RLet("_", false, null, enc)], tail: call});
 									}
@@ -16645,12 +16725,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									if (args.length != 0)
 										return unsupported(fullExpr, "Bytes.toString args");
 									var borrowed = ECall(rustField(compileExpr(obj), "borrow"), []);
-									return ECall(rustField(borrowed, "to_string"), []);
+									return wrapRustStringExpr(ECall(rustField(borrowed, "to_string"), []));
 								}
 							case "toHex": {
 									if (args.length != 0)
 										return unsupported(fullExpr, "Bytes.toHex args");
-									return ECall(rustRelativeExpr(["hxrt", "bytes", "to_hex"]), [EUnary("&", compileExpr(obj))]);
+									return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "bytes", "to_hex"]), [EUnary("&", compileExpr(obj))]));
 								}
 							case "getUInt16": {
 									if (args.length != 1)
@@ -19541,6 +19621,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Why: Haxe Int shifts mask counts to five bits; Rust can reject or panic on
+		the same negative or oversized count.
+
+		What: builds numeric values for ordinary shifts and compound assignments.
+		The target operator token is used unchanged for non-shift operations.
+
+		How: fold literal counts and mask other counts with 31. Logical right shift
+		uses u32 then returns the i32 bit pattern. Haxe UInt already lowers right
+		shifts to OpUShr. Each operand occurs once; callers preserve lvalue order.
+		Literal replacement retains source origins. No runtime state is required.
+	**/
+	function numericBinaryValue(op:Binop, opToken:String, left:RustExpr, right:RustExpr):RustExpr {
+		return switch (op) {
+			case OpShl | OpShr | OpUShr:
+				var count = switch (RustOriginTools.withoutExpressionOrigin(right)) {
+					case ELitInt(value): RustOriginTools.replaceExpressionPreservingOrigins(right, ELitInt(value & 31));
+					case _: EBinary("&", right, ELitInt(31));
+				};
+				if (op == OpUShr) {
+					ECast(EBinary(">>", ECast(left, rustNamedType("u32")), count), RI32);
+				} else {
+					EBinary(op == OpShl ? "<<" : ">>", left, count);
+				}
+			case _: EBinary(opToken, left, right);
+		};
+	}
+
+	/**
 		Lowers a compound update of one typed Haxe array element.
 
 		Why
@@ -19588,7 +19696,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var rhsString:RustExpr = rhsIsString ? rustSingleExpr(rhsName) : stringifyThroughDynamic(rustSingleExpr(rhsName), rhsExpr);
 			updated = wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), rustSingleExpr(currentName), rhsString]));
 		} else {
-			updated = EBinary(opStr, rustSingleExpr(currentName), rustSingleExpr(rhsName));
+			updated = numericBinaryValue(inner, opStr, rustSingleExpr(currentName), rustSingleExpr(rhsName));
 		}
 		stmts.push(RLet(updatedName, false, null, updated));
 
@@ -19597,7 +19705,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return EBlock({stmts: stmts, tail: preserveResult ? rustSingleExpr(updatedName) : null});
 	}
 
-	function compileBinop(op:Binop, e1:TypedExpr, e2:TypedExpr, fullExpr:TypedExpr):RustExpr {
+	function compileBinop(op:Binop, leftOperand:TypedExpr, rightOperand:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool = true):RustExpr {
 		function unwrapAssignLocal(e:TypedExpr):Null<TVar> {
 			var cur = unwrapMetaParen(e);
 			while (true) {
@@ -19632,19 +19740,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		if (op == OpAssign) {
-			var lhsLocal = unwrapAssignLocal(e1);
+			var lhsLocal = unwrapAssignLocal(leftOperand);
 			if (lhsLocal != null) {
 				var localName = rustLocalRefIdent(lhsLocal);
 				var cellBackedLocal = isCapturedCellLocal(lhsLocal) || isCapturedCellLocalName(localName);
-				var writesNullOption = isNullOptionType(lhsLocal.t, e1.pos) && !isNullType(e2.t) && !isNullConstExpr(e2);
+				var writesNullOption = isNullOptionType(lhsLocal.t, leftOperand.pos) && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand);
 
 				if (writesNullOption) {
 					var stmts:Array<RustStmt> = [];
-					stmts.push(RLet("__tmp", false, null, compileExpr(e2)));
-					var rhsVal:RustExpr = isCopyType(e2.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
-					var innerType = nullOptionInnerType(e1.t, e2.pos);
+					stmts.push(RLet("__tmp", false, null, compileExpr(rightOperand)));
+					var rhsVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+					var innerType = nullOptionInnerType(leftOperand.t, rightOperand.pos);
 					if (innerType != null)
-						rhsVal = coerceExprToExpected(rhsVal, e2, innerType);
+						rhsVal = coerceExprToExpected(rhsVal, rightOperand, innerType);
 					var wrapped = ECall(rustSingleExpr("Some"), [rhsVal]);
 					if (cellBackedLocal) {
 						var cellWrite = EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow_mut"), []));
@@ -19655,15 +19763,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 				}
 
-				var rhsExpr = compileExprWithExpectedFunction(e2, e1.t);
-				rhsExpr = maybeCloneForReuseValue(rhsExpr, e2);
-				rhsExpr = coerceExprToExpected(rhsExpr, e2, e1.t);
-				if (!cellBackedLocal)
-					return EAssign(rustSingleExpr(localName), rhsExpr);
+				var rhsExpr = compileExprWithExpectedFunction(rightOperand, leftOperand.t);
+				rhsExpr = maybeCloneForReuseValue(rhsExpr, rightOperand);
+				rhsExpr = coerceExprToExpected(rhsExpr, rightOperand, leftOperand.t);
+				if (!cellBackedLocal) {
+					var assignment = EAssign(rustSingleExpr(localName), rhsExpr);
+					// Why: Haxe assignments return a value, including inlined UInt compound shifts.
+					// What: preserve that result for copyable local storage without cloning.
+					// How: perform the write once, then read the assigned local as the block value.
+					// Non-copy storage retains its existing ownership lowering.
+					return resultRequired && isCopyType(lhsLocal.t)
+						? EBlock({stmts: [RSemi(assignment)], tail: rustSingleExpr(localName)})
+						: assignment;
+				}
 
 				var stmts:Array<RustStmt> = [];
 				stmts.push(RLet("__tmp", false, null, rhsExpr));
-				var writeVal = isCopyType(e2.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+				var writeVal = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 				var cellWrite = EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow_mut"), []));
 				stmts.push(RSemi(EAssign(cellWrite, writeVal)));
 				return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
@@ -19683,30 +19799,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		return switch (op) {
 			case OpAssign:
-				switch (e1.expr) {
+				switch (leftOperand.expr) {
 					case TCast(inner, _):
 						// Haxe often wraps lvalues in casts during desugaring (e.g. closure-local `x++` -> `x = x + 1`).
 						// Recurse on the inner lvalue so local-assignment lowering (including captured-cell locals)
 						// still applies.
-						compileBinop(OpAssign, inner, e2, fullExpr);
-					case TLocal(v) if (isNullOptionType(v.t, e1.pos) && !isNullType(e2.t) && !isNullConstExpr(e2)): {
+						compileBinop(OpAssign, inner, rightOperand, fullExpr, resultRequired);
+					case TLocal(v) if (isNullOptionType(v.t, leftOperand.pos) && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)): {
 							// Assignment to `Null<T>` (Option<T>) from a non-null `T`:
 							// `{ let __tmp = rhs; lhs = Some(__tmp.clone()); __tmp }`
 							var localName = rustLocalRefIdent(v);
 							var cellBackedLocal = isCapturedCellLocal(v) || isCapturedCellLocalName(localName);
 							var stmts:Array<RustStmt> = [];
-							stmts.push(RLet("__tmp", false, null, compileExpr(e2)));
+							stmts.push(RLet("__tmp", false, null, compileExpr(rightOperand)));
 
-							var rhsVal:RustExpr = isCopyType(e2.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
-							var innerType = nullOptionInnerType(e1.t, e2.pos);
+							var rhsVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+							var innerType = nullOptionInnerType(leftOperand.t, rightOperand.pos);
 							if (innerType != null)
-								rhsVal = coerceExprToExpected(rhsVal, e2, innerType);
+								rhsVal = coerceExprToExpected(rhsVal, rightOperand, innerType);
 							var wrapped = ECall(rustSingleExpr("Some"), [rhsVal]);
 							if (cellBackedLocal) {
 								var cellWrite = EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow_mut"), []));
 								stmts.push(RSemi(EAssign(cellWrite, wrapped)));
 							} else {
-								stmts.push(RSemi(EAssign(compileExpr(e1), wrapped)));
+								stmts.push(RSemi(EAssign(compileExpr(leftOperand), wrapped)));
 							}
 
 							return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
@@ -19716,21 +19832,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							// This handles trait upcasts and structural typedef adapters (TypeResolver).
 							var localName = rustLocalRefIdent(v);
 							var cellBackedLocal = isCapturedCellLocal(v) || isCapturedCellLocalName(localName);
-							var rhsExpr = compileExprWithExpectedFunction(e2, e1.t);
-							rhsExpr = maybeCloneForReuseValue(rhsExpr, e2);
-							rhsExpr = coerceExprToExpected(rhsExpr, e2, e1.t);
+							var rhsExpr = compileExprWithExpectedFunction(rightOperand, leftOperand.t);
+							rhsExpr = maybeCloneForReuseValue(rhsExpr, rightOperand);
+							rhsExpr = coerceExprToExpected(rhsExpr, rightOperand, leftOperand.t);
 							if (!cellBackedLocal)
-								return EAssign(compileExpr(e1), rhsExpr);
+								return EAssign(compileExpr(leftOperand), rhsExpr);
 
 							var stmts:Array<RustStmt> = [];
 							stmts.push(RLet("__tmp", false, null, rhsExpr));
-							var writeVal = isCopyType(e2.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+							var writeVal = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 							var cellWrite = EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow_mut"), []));
 							stmts.push(RSemi(EAssign(cellWrite, writeVal)));
 							return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 						}
 					case TArray(arr, index): {
-							compileArrayIndexAssign(arr, index, e2);
+							compileArrayIndexAssign(arr, index, rightOperand);
 						}
 					case TField(obj, FAnon(cfRef)): {
 							// Assignment into anonymous-object fields:
@@ -19738,9 +19854,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							//
 							// Only supported for general anonymous objects, not iterator protocol structs.
 							if (!isAnonObjectType(obj.t)) {
-								var rhsExpr = compileExpr(e2);
-								rhsExpr = maybeCloneForReuseValue(rhsExpr, e2);
-								return EAssign(compileExpr(e1), rhsExpr);
+								var rhsExpr = compileExpr(rightOperand);
+								rhsExpr = maybeCloneForReuseValue(rhsExpr, rightOperand);
+								return EAssign(compileExpr(leftOperand), rhsExpr);
 							}
 
 							var cf = cfRef.get();
@@ -19753,12 +19869,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							stmts.push(RLet("__obj", false, null, maybeCloneForReuseValue(compileExpr(obj), obj)));
 
 							// Evaluate RHS before taking a mutable borrow.
-							var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(e2, cf.type), e2);
+							var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(rightOperand, cf.type), rightOperand);
 							stmts.push(RLet("__tmp", false, null, rhsExpr));
 
-							var rhsVal:RustExpr = isCopyType(e2.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
-							var assigned = coerceExprToExpected(rhsVal, e2, haxeDynamicBoundaryType(), false,
-								preserveAnonymousStorageCarrier(cf.type, e2.pos));
+							var rhsVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+							var assigned = coerceExprToExpected(rhsVal, rightOperand, haxeDynamicBoundaryType(), false,
+								preserveAnonymousStorageCarrier(cf.type, rightOperand.pos));
 
 							var borrowed = ECall(rustField(rustSingleExpr("__obj"), "borrow_mut"), []);
 							var setCall = ECall(rustField(borrowed, "set_dyn"), [ELitString(cf.getHaxeName()), assigned]);
@@ -19779,22 +19895,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							switch (cf.kind) {
 								case FVar(_, _): {
 									var stmts:Array<RustStmt> = [];
-									var rhsExpr = compileExprWithExpectedFunction(e2, cf.type);
-									rhsExpr = maybeCloneForReuseValue(rhsExpr, e2);
+									var rhsExpr = compileExprWithExpectedFunction(rightOperand, cf.type);
+									rhsExpr = maybeCloneForReuseValue(rhsExpr, rightOperand);
 									stmts.push(RLet("__tmp", false, null, rhsExpr));
 
 									var rustName = rustMethodName(owner, cf);
 									var setterFn = rustStaticVarHelperName("__hx_static_set", rustName);
 									var setter = staticVarHelperExpr(owner, setterFn);
 
-									var argVal:RustExpr = isCopyType(e2.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
-									argVal = coerceExprToExpected(argVal, e2, cf.type);
+									var argVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+									argVal = coerceExprToExpected(argVal, rightOperand, cf.type);
 									stmts.push(RSemi(ECall(setter, [argVal])));
 									return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 								}
 								case _:
 									// Fall back to plain assignment (likely invalid), but keep behavior explicit.
-									EAssign(compileExpr(e1), compileExpr(e2));
+									EAssign(compileExpr(leftOperand), compileExpr(rightOperand));
 							}
 						}
 					case TField(obj, FDynamic(name)): {
@@ -19806,16 +19922,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var stmts:Array<RustStmt> = [];
 							stmts.push(RLet("__obj", false, null, maybeCloneForReuseValue(compileExpr(obj), obj)));
 
-							var rhsExpr:RustExpr = maybeCloneForReuseValue(compileExpr(e2), e2);
+							var rhsExpr:RustExpr = maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
 							stmts.push(RLet("__tmp", false, null, rhsExpr));
 
-							var rhsVal:RustExpr = isCopyType(e2.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
-							var boxed:RustExpr = if (mapsToRustDynamic(e2.t, e2.pos)) {
+							var rhsVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+							var boxed:RustExpr = if (mapsToRustDynamic(rightOperand.t, rightOperand.pos)) {
 								rhsVal;
-							} else if (isNullConstExpr(e2)) {
+							} else if (isNullConstExpr(rightOperand)) {
 								rustDynamicNullExpr();
 							} else {
-								coerceExprToExpected(rhsVal, e2, haxeDynamicBoundaryType(), false);
+								coerceExprToExpected(rhsVal, rightOperand, haxeDynamicBoundaryType(), false);
 							}
 
 							stmts.push(RSemi(ECall(rustRelativeExpr(["hxrt", "dynamic", "field_set"]), [EUnary("&", rustSingleExpr("__obj")), ELitString(name), boxed])));
@@ -19826,7 +19942,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var cf = cfRef.get();
 							switch (cf.kind) {
 								case FVar(_, _):
-									compileInstanceFieldAssign(obj, owner, cf, e2);
+									compileInstanceFieldAssign(obj, owner, cf, rightOperand);
 								case FMethod(MethDynamic): {
 										if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
 											return unsupported(fullExpr, "dynamic method assign (polymorphic)");
@@ -19838,38 +19954,38 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										var stmts:Array<RustStmt> = [];
 										if (!isThisExpr(obj))
 											stmts.push(RLet(recvName, false, null, ECall(rustField(compileExpr(obj), "clone"), [])));
-										var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(e2, cf.type), e2);
+										var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(rightOperand, cf.type), rightOperand);
 										stmts.push(RLet("__tmp", false, null, rhsExpr));
 										stmts.push(RSemi(EAssign(rustField(ECall(rustField(recvExpr, "borrow_mut"), []), fieldName),
 											ECall(rustField(rustSingleExpr("__tmp"), "clone"), []))));
 										return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 									}
 								case _:
-									EAssign(compileExpr(e1), compileExpr(e2));
+									EAssign(compileExpr(leftOperand), compileExpr(rightOperand));
 							}
 						}
 					case _:
-						switch (e1.expr) {
+						switch (leftOperand.expr) {
 							case TLocal(v) if (v != null && v.name != null && StringTools.startsWith(v.name, "_g") && isArrayType(v.t)): {
 									// Same heuristic as above for `_g*` temporaries: avoid moving arrays.
-									var rhsU = unwrapMetaParen(e2);
+									var rhsU = unwrapMetaParen(rightOperand);
 									switch (rhsU.expr) {
 										case TLocal(_):
-											EAssign(compileExpr(e1), ECall(rustField(compileExpr(e2), "clone"), []));
+											EAssign(compileExpr(leftOperand), ECall(rustField(compileExpr(rightOperand), "clone"), []));
 										case _:
-											EAssign(compileExpr(e1), compileExpr(e2));
+											EAssign(compileExpr(leftOperand), compileExpr(rightOperand));
 									}
 								}
 							case _:
-								var rhsExpr = compileExpr(e2);
-								rhsExpr = maybeCloneForReuseValue(rhsExpr, e2);
-								EAssign(compileExpr(e1), rhsExpr);
+								var rhsExpr = compileExpr(rightOperand);
+								rhsExpr = maybeCloneForReuseValue(rhsExpr, rightOperand);
+								EAssign(compileExpr(leftOperand), rhsExpr);
 						}
 				}
 
 			case OpAdd:
 				var ft = followType(fullExpr.t);
-				if (isStringType(ft) || isStringType(followType(e1.t)) || isStringType(followType(e2.t))) {
+				if (isStringType(ft) || isStringType(followType(leftOperand.t)) || isStringType(followType(rightOperand.t))) {
 					// String concatenation via a single `format!` call.
 					//
 					// This flattens nested `a + b + c` chains into `format!("{}{}{}", a, b, c)` to avoid
@@ -19967,32 +20083,32 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// When the result is `Float`, coerce both sides to `f64` to satisfy Rust's typing.
 					if (TypeHelper.isFloat(ft)) {
 						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(e1), e1, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(e2), e2, floatTy);
+						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
+						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
 						EBinary("+", lhs, rhs);
 					} else {
-						EBinary("+", compileNumericOperand(e1), compileNumericOperand(e2));
+						EBinary("+", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					}
 				}
 
 			case OpSub: {
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
 						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(e1), e1, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(e2), e2, floatTy);
+						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
+						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
 						EBinary("-", lhs, rhs);
 					} else {
-						EBinary("-", compileNumericOperand(e1), compileNumericOperand(e2));
+						EBinary("-", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					}
 				}
 			case OpMult: {
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
 						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(e1), e1, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(e2), e2, floatTy);
+						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
+						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
 						EBinary("*", lhs, rhs);
 					} else {
-						EBinary("*", compileNumericOperand(e1), compileNumericOperand(e2));
+						EBinary("*", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					}
 				}
 			case OpDiv: {
@@ -20002,41 +20118,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// `f64` so generated code matches Haxe semantics (and upstream stdlib expectations).
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
 						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(e1), e1, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(e2), e2, floatTy);
+						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
+						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
 						EBinary("/", lhs, rhs);
 					} else {
-						EBinary("/", compileNumericOperand(e1), compileNumericOperand(e2));
+						EBinary("/", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					}
 				}
 			case OpMod: {
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
 						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(e1), e1, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(e2), e2, floatTy);
+						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
+						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
 						EBinary("%", lhs, rhs);
 					} else {
-						EBinary("%", compileNumericOperand(e1), compileNumericOperand(e2));
+						EBinary("%", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					}
 				}
 
 			// Bitwise ops (Int).
-			case OpAnd: EBinary("&", compileNumericOperand(e1), compileNumericOperand(e2));
-			case OpOr: EBinary("|", compileNumericOperand(e1), compileNumericOperand(e2));
-			case OpXor: EBinary("^", compileNumericOperand(e1), compileNumericOperand(e2));
-			case OpShl: EBinary("<<", compileNumericOperand(e1), compileNumericOperand(e2));
-			case OpShr: EBinary(">>", compileNumericOperand(e1), compileNumericOperand(e2));
-			case OpUShr: {
-					// Unsigned shift-right (`>>>`) uses `u32` then casts back to `i32`.
-					// This matches Haxe's `Int` semantics for `>>>` (logical shift).
-					var lhs = ECast(compileExpr(e1), rustNamedType("u32"));
-					var rhs = ECast(compileExpr(e2), rustNamedType("u32"));
-					ECast(EBinary(">>", lhs, rhs), RI32);
-				}
+			case OpAnd: EBinary("&", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
+			case OpOr: EBinary("|", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
+			case OpXor: EBinary("^", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
+			case OpShl | OpShr | OpUShr:
+				numericBinaryValue(op, op == OpShl ? "<<" : ">>", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 
 			case OpEq: {
-					if ((isNullConstExpr(e2) && isStrictNonNullableStringType(e1.t, e1.pos))
-						|| (isNullConstExpr(e1) && isStrictNonNullableStringType(e2.t, e2.pos))) {
+					if ((isNullConstExpr(rightOperand) && isStrictNonNullableStringType(leftOperand.t, leftOperand.pos))
+						|| (isNullConstExpr(leftOperand) && isStrictNonNullableStringType(rightOperand.t, rightOperand.pos))) {
 						// In strict non-null string contract mode, `String` cannot be null.
 						// Keep comparisons valid and explicit without forcing users to rewrite common guard code.
 						return ELitBool(false);
@@ -20045,16 +20154,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// respect our two null representations:
 					// - `Option<T>` when `Null<T>` maps to Rust `Option<T>`
 					// - erased `Null<T>` when the Rust representation already has an explicit null value
-					var e1NullOpt = isNullOptionType(e1.t, e1.pos);
-					var e2NullOpt = isNullOptionType(e2.t, e2.pos);
+					var e1NullOpt = isNullOptionType(leftOperand.t, leftOperand.pos);
+					var e2NullOpt = isNullOptionType(rightOperand.t, rightOperand.pos);
 
-					if (isNullType(e1.t) && isNullConstExpr(e2)) {
-						var lhs = compileExpr(e1);
+					if (isNullType(leftOperand.t) && isNullConstExpr(rightOperand)) {
+						var lhs = compileExpr(leftOperand);
 						if (e1NullOpt) {
 							ECall(rustField(lhs, "is_none"), []);
 						} else {
 							// Erased null: compare the underlying nullable value.
-							switch (followType(e1.t)) {
+							switch (followType(leftOperand.t)) {
 								case TAbstract(absRef, _): {
 										var abs = absRef.get();
 										if (abs != null && abs.module == "StdTypes" && (abs.name == "Class" || abs.name == "Enum")) {
@@ -20065,12 +20174,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							ECall(rustField(lhs, "is_null"), []);
 						}
-					} else if (isNullType(e2.t) && isNullConstExpr(e1)) {
-						var rhs = compileExpr(e2);
+					} else if (isNullType(rightOperand.t) && isNullConstExpr(leftOperand)) {
+						var rhs = compileExpr(rightOperand);
 						if (e2NullOpt) {
 							ECall(rustField(rhs, "is_none"), []);
 						} else {
-							switch (followType(e2.t)) {
+							switch (followType(rightOperand.t)) {
 								case TAbstract(absRef, _): {
 										var abs = absRef.get();
 										if (abs != null && abs.module == "StdTypes" && (abs.name == "Class" || abs.name == "Enum")) {
@@ -20081,88 +20190,88 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							ECall(rustField(rhs, "is_null"), []);
 						}
-					} else if (e1NullOpt && !isNullType(e2.t) && !isNullConstExpr(e2)) {
+					} else if (e1NullOpt && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)) {
 						// `Option<T> == T` -> `Option<T> == Some(T)`
-						var inner = nullOptionInnerType(e1.t, e1.pos);
-						var rhs = maybeCloneForReuseValue(compileExpr(e2), e2);
+						var inner = nullOptionInnerType(leftOperand.t, leftOperand.pos);
+						var rhs = maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
 						if (inner != null)
-							rhs = coerceExprToExpected(rhs, e2, inner);
-						EBinary("==", compileExpr(e1), ECall(rustSingleExpr("Some"), [rhs]));
-					} else if (e2NullOpt && !isNullType(e1.t) && !isNullConstExpr(e1)) {
-						var inner = nullOptionInnerType(e2.t, e2.pos);
-						var lhs = maybeCloneForReuseValue(compileExpr(e1), e1);
+							rhs = coerceExprToExpected(rhs, rightOperand, inner);
+						EBinary("==", compileExpr(leftOperand), ECall(rustSingleExpr("Some"), [rhs]));
+					} else if (e2NullOpt && !isNullType(leftOperand.t) && !isNullConstExpr(leftOperand)) {
+						var inner = nullOptionInnerType(rightOperand.t, rightOperand.pos);
+						var lhs = maybeCloneForReuseValue(compileExpr(leftOperand), leftOperand);
 						if (inner != null)
-							lhs = coerceExprToExpected(lhs, e1, inner);
-						EBinary("==", ECall(rustSingleExpr("Some"), [lhs]), compileExpr(e2));
+							lhs = coerceExprToExpected(lhs, leftOperand, inner);
+						EBinary("==", ECall(rustSingleExpr("Some"), [lhs]), compileExpr(rightOperand));
 					} else {
-						var ft1 = followType(e1.t);
-						var ft2 = followType(e2.t);
-						var isDyn1 = mapsToRustDynamic(ft1, e1.pos);
-						var isDyn2 = mapsToRustDynamic(ft2, e2.pos);
+						var leftFollowedType = followType(leftOperand.t);
+						var rightFollowedType = followType(rightOperand.t);
+						var leftMapsToDynamic = mapsToRustDynamic(leftFollowedType, leftOperand.pos);
+						var rightMapsToDynamic = mapsToRustDynamic(rightFollowedType, rightOperand.pos);
 
 						// `Dynamic == null` should not require `Dynamic: PartialEq`.
-						if (isDyn1 && isNullConstExpr(e2)) {
-							ECall(rustField(compileExpr(e1), "is_null"), []);
-						} else if (isDyn2 && isNullConstExpr(e1)) {
-							ECall(rustField(compileExpr(e2), "is_null"), []);
+						if (leftMapsToDynamic && isNullConstExpr(rightOperand)) {
+							ECall(rustField(compileExpr(leftOperand), "is_null"), []);
+						} else if (rightMapsToDynamic && isNullConstExpr(leftOperand)) {
+							ECall(rustField(compileExpr(rightOperand), "is_null"), []);
 						} else {
 							// `Dynamic == Dynamic` (and mixed `Dynamic == T`) cannot rely on Rust `PartialEq`.
 							// Route through runtime equality helpers.
-							if (isDyn1 || isDyn2) {
+							if (leftMapsToDynamic || rightMapsToDynamic) {
 								var dynTy = haxeDynamicBoundaryType();
 								function toDynamic(te:TypedExpr, compiled:RustExpr):RustExpr {
 									if (isNullConstExpr(te))
 										return rustDynamicNullExpr();
 									return coerceExprToExpected(compiled, te, dynTy);
 								}
-								var lhs = toDynamic(e1, compileExpr(e1));
-								var rhs = toDynamic(e2, compileExpr(e2));
+								var lhs = toDynamic(leftOperand, compileExpr(leftOperand));
+								var rhs = toDynamic(rightOperand, compileExpr(rightOperand));
 								return ECall(rustRelativeExpr(["hxrt", "dynamic", "eq"]), [EUnary("&", lhs), EUnary("&", rhs)]);
 							}
 
 							// Mixed numeric equality: Haxe allows comparing `Int` and `Float` freely.
 							// Coerce the `Int` side to `f64` when the other side is `Float`.
-							if (TypeHelper.isFloat(ft1) && TypeHelper.isInt(ft2)) {
-								return EBinary("==", compileExpr(e1), ECast(compileExpr(e2), RF64));
-							} else if (TypeHelper.isInt(ft1) && TypeHelper.isFloat(ft2)) {
-								return EBinary("==", ECast(compileExpr(e1), RF64), compileExpr(e2));
+							if (TypeHelper.isFloat(leftFollowedType) && TypeHelper.isInt(rightFollowedType)) {
+								return EBinary("==", compileExpr(leftOperand), ECast(compileExpr(rightOperand), RF64));
+							} else if (TypeHelper.isInt(leftFollowedType) && TypeHelper.isFloat(rightFollowedType)) {
+								return EBinary("==", ECast(compileExpr(leftOperand), RF64), compileExpr(rightOperand));
 							}
 
 							// Interface/polymorphic values lower to non-null trait-object `HxRc` handles once
 							// constructed/upcast. A direct comparison against the null literal must not go
 							// through generic pointer equality with an untyped `Default::default()`.
-							if ((isInterfaceType(ft1) || isPolymorphicClassType(ft1)) && isNullConstExpr(e2)) {
-								return EBlock({stmts: [RLet("_", false, null, compileExpr(e1))], tail: ELitBool(false)});
-							} else if ((isInterfaceType(ft2) || isPolymorphicClassType(ft2)) && isNullConstExpr(e1)) {
-								return EBlock({stmts: [RLet("_", false, null, compileExpr(e2))], tail: ELitBool(false)});
+							if ((isInterfaceType(leftFollowedType) || isPolymorphicClassType(leftFollowedType)) && isNullConstExpr(rightOperand)) {
+								return EBlock({stmts: [RLet("_", false, null, compileExpr(leftOperand))], tail: ELitBool(false)});
+							} else if ((isInterfaceType(rightFollowedType) || isPolymorphicClassType(rightFollowedType)) && isNullConstExpr(leftOperand)) {
+								return EBlock({stmts: [RLet("_", false, null, compileExpr(rightOperand))], tail: ELitBool(false)});
 							}
 
 							// Haxe object/array equality is identity-based.
-							if (isArrayType(ft1) && isArrayType(ft2)) {
-								ECall(rustField(compileExpr(e1), "ptr_eq"), [EUnary("&", compileExpr(e2))]);
-							} else if (isRcBackedType(ft1) && isRcBackedType(ft2)) {
-								ECall(rustRelativeExpr(["hxrt", "hxref", "ptr_eq"]), [EUnary("&", compileExpr(e1)), EUnary("&", compileExpr(e2))]);
+							if (isArrayType(leftFollowedType) && isArrayType(rightFollowedType)) {
+								ECall(rustField(compileExpr(leftOperand), "ptr_eq"), [EUnary("&", compileExpr(rightOperand))]);
+							} else if (isRcBackedType(leftFollowedType) && isRcBackedType(rightFollowedType)) {
+								ECall(rustRelativeExpr(["hxrt", "hxref", "ptr_eq"]), [EUnary("&", compileExpr(leftOperand)), EUnary("&", compileExpr(rightOperand))]);
 							} else {
-								EBinary("==", compileExpr(e1), compileExpr(e2));
+								EBinary("==", compileExpr(leftOperand), compileExpr(rightOperand));
 							}
 						}
 					}
 				}
 			case OpNotEq: {
-					if ((isNullConstExpr(e2) && isStrictNonNullableStringType(e1.t, e1.pos))
-						|| (isNullConstExpr(e1) && isStrictNonNullableStringType(e2.t, e2.pos))) {
+					if ((isNullConstExpr(rightOperand) && isStrictNonNullableStringType(leftOperand.t, leftOperand.pos))
+						|| (isNullConstExpr(leftOperand) && isStrictNonNullableStringType(rightOperand.t, rightOperand.pos))) {
 						// `String != null` is always true under strict non-null string contract.
 						return ELitBool(true);
 					}
-					var e1NullOpt = isNullOptionType(e1.t, e1.pos);
-					var e2NullOpt = isNullOptionType(e2.t, e2.pos);
+					var e1NullOpt = isNullOptionType(leftOperand.t, leftOperand.pos);
+					var e2NullOpt = isNullOptionType(rightOperand.t, rightOperand.pos);
 
-					if (isNullType(e1.t) && isNullConstExpr(e2)) {
-						var lhs = compileExpr(e1);
+					if (isNullType(leftOperand.t) && isNullConstExpr(rightOperand)) {
+						var lhs = compileExpr(leftOperand);
 						if (e1NullOpt) {
 							ECall(rustField(lhs, "is_some"), []);
 						} else {
-							switch (followType(e1.t)) {
+							switch (followType(leftOperand.t)) {
 								case TAbstract(absRef, _): {
 										var abs = absRef.get();
 										if (abs != null && abs.module == "StdTypes" && (abs.name == "Class" || abs.name == "Enum")) {
@@ -20173,12 +20282,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							EUnary("!", ECall(rustField(lhs, "is_null"), []));
 						}
-					} else if (isNullType(e2.t) && isNullConstExpr(e1)) {
-						var rhs = compileExpr(e2);
+					} else if (isNullType(rightOperand.t) && isNullConstExpr(leftOperand)) {
+						var rhs = compileExpr(rightOperand);
 						if (e2NullOpt) {
 							ECall(rustField(rhs, "is_some"), []);
 						} else {
-							switch (followType(e2.t)) {
+							switch (followType(rightOperand.t)) {
 								case TAbstract(absRef, _): {
 										var abs = absRef.get();
 										if (abs != null && abs.module == "StdTypes" && (abs.name == "Class" || abs.name == "Enum")) {
@@ -20189,61 +20298,61 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							EUnary("!", ECall(rustField(rhs, "is_null"), []));
 						}
-					} else if (e1NullOpt && !isNullType(e2.t) && !isNullConstExpr(e2)) {
-						var inner = nullOptionInnerType(e1.t, e1.pos);
-						var rhs = maybeCloneForReuseValue(compileExpr(e2), e2);
+					} else if (e1NullOpt && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)) {
+						var inner = nullOptionInnerType(leftOperand.t, leftOperand.pos);
+						var rhs = maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
 						if (inner != null)
-							rhs = coerceExprToExpected(rhs, e2, inner);
-						EBinary("!=", compileExpr(e1), ECall(rustSingleExpr("Some"), [rhs]));
-					} else if (e2NullOpt && !isNullType(e1.t) && !isNullConstExpr(e1)) {
-						var inner = nullOptionInnerType(e2.t, e2.pos);
-						var lhs = maybeCloneForReuseValue(compileExpr(e1), e1);
+							rhs = coerceExprToExpected(rhs, rightOperand, inner);
+						EBinary("!=", compileExpr(leftOperand), ECall(rustSingleExpr("Some"), [rhs]));
+					} else if (e2NullOpt && !isNullType(leftOperand.t) && !isNullConstExpr(leftOperand)) {
+						var inner = nullOptionInnerType(rightOperand.t, rightOperand.pos);
+						var lhs = maybeCloneForReuseValue(compileExpr(leftOperand), leftOperand);
 						if (inner != null)
-							lhs = coerceExprToExpected(lhs, e1, inner);
-						EBinary("!=", ECall(rustSingleExpr("Some"), [lhs]), compileExpr(e2));
+							lhs = coerceExprToExpected(lhs, leftOperand, inner);
+						EBinary("!=", ECall(rustSingleExpr("Some"), [lhs]), compileExpr(rightOperand));
 					} else {
-						var ft1 = followType(e1.t);
-						var ft2 = followType(e2.t);
-						var isDyn1 = mapsToRustDynamic(ft1, e1.pos);
-						var isDyn2 = mapsToRustDynamic(ft2, e2.pos);
+						var leftFollowedType = followType(leftOperand.t);
+						var rightFollowedType = followType(rightOperand.t);
+						var leftMapsToDynamic = mapsToRustDynamic(leftFollowedType, leftOperand.pos);
+						var rightMapsToDynamic = mapsToRustDynamic(rightFollowedType, rightOperand.pos);
 
-						if (isDyn1 && isNullConstExpr(e2)) {
-							EUnary("!", ECall(rustField(compileExpr(e1), "is_null"), []));
-						} else if (isDyn2 && isNullConstExpr(e1)) {
-							EUnary("!", ECall(rustField(compileExpr(e2), "is_null"), []));
+						if (leftMapsToDynamic && isNullConstExpr(rightOperand)) {
+							EUnary("!", ECall(rustField(compileExpr(leftOperand), "is_null"), []));
+						} else if (rightMapsToDynamic && isNullConstExpr(leftOperand)) {
+							EUnary("!", ECall(rustField(compileExpr(rightOperand), "is_null"), []));
 						} else {
-							if (isDyn1 || isDyn2) {
+							if (leftMapsToDynamic || rightMapsToDynamic) {
 								var dynTy = haxeDynamicBoundaryType();
 								function toDynamic(te:TypedExpr, compiled:RustExpr):RustExpr {
 									if (isNullConstExpr(te))
 										return rustDynamicNullExpr();
 									return coerceExprToExpected(compiled, te, dynTy);
 								}
-								var lhs = toDynamic(e1, compileExpr(e1));
-								var rhs = toDynamic(e2, compileExpr(e2));
+								var lhs = toDynamic(leftOperand, compileExpr(leftOperand));
+								var rhs = toDynamic(rightOperand, compileExpr(rightOperand));
 								return EUnary("!", ECall(rustRelativeExpr(["hxrt", "dynamic", "eq"]), [EUnary("&", lhs), EUnary("&", rhs)]));
 							}
 
 							// Mixed numeric inequality: Haxe allows comparing `Int` and `Float` freely.
 							// Coerce the `Int` side to `f64` when the other side is `Float`.
-							if (TypeHelper.isFloat(ft1) && TypeHelper.isInt(ft2)) {
-								return EBinary("!=", compileExpr(e1), ECast(compileExpr(e2), RF64));
-							} else if (TypeHelper.isInt(ft1) && TypeHelper.isFloat(ft2)) {
-								return EBinary("!=", ECast(compileExpr(e1), RF64), compileExpr(e2));
+							if (TypeHelper.isFloat(leftFollowedType) && TypeHelper.isInt(rightFollowedType)) {
+								return EBinary("!=", compileExpr(leftOperand), ECast(compileExpr(rightOperand), RF64));
+							} else if (TypeHelper.isInt(leftFollowedType) && TypeHelper.isFloat(rightFollowedType)) {
+								return EBinary("!=", ECast(compileExpr(leftOperand), RF64), compileExpr(rightOperand));
 							}
 
-							if ((isInterfaceType(ft1) || isPolymorphicClassType(ft1)) && isNullConstExpr(e2)) {
-								return EBlock({stmts: [RLet("_", false, null, compileExpr(e1))], tail: ELitBool(true)});
-							} else if ((isInterfaceType(ft2) || isPolymorphicClassType(ft2)) && isNullConstExpr(e1)) {
-								return EBlock({stmts: [RLet("_", false, null, compileExpr(e2))], tail: ELitBool(true)});
+							if ((isInterfaceType(leftFollowedType) || isPolymorphicClassType(leftFollowedType)) && isNullConstExpr(rightOperand)) {
+								return EBlock({stmts: [RLet("_", false, null, compileExpr(leftOperand))], tail: ELitBool(true)});
+							} else if ((isInterfaceType(rightFollowedType) || isPolymorphicClassType(rightFollowedType)) && isNullConstExpr(leftOperand)) {
+								return EBlock({stmts: [RLet("_", false, null, compileExpr(rightOperand))], tail: ELitBool(true)});
 							}
 
-							if (isArrayType(ft1) && isArrayType(ft2)) {
-								EUnary("!", ECall(rustField(compileExpr(e1), "ptr_eq"), [EUnary("&", compileExpr(e2))]));
-							} else if (isRcBackedType(ft1) && isRcBackedType(ft2)) {
-								EUnary("!", ECall(rustRelativeExpr(["hxrt", "hxref", "ptr_eq"]), [EUnary("&", compileExpr(e1)), EUnary("&", compileExpr(e2))]));
+							if (isArrayType(leftFollowedType) && isArrayType(rightFollowedType)) {
+								EUnary("!", ECall(rustField(compileExpr(leftOperand), "ptr_eq"), [EUnary("&", compileExpr(rightOperand))]));
+							} else if (isRcBackedType(leftFollowedType) && isRcBackedType(rightFollowedType)) {
+								EUnary("!", ECall(rustRelativeExpr(["hxrt", "hxref", "ptr_eq"]), [EUnary("&", compileExpr(leftOperand)), EUnary("&", compileExpr(rightOperand))]));
 							} else {
-								EBinary("!=", compileExpr(e1), compileExpr(e2));
+								EBinary("!=", compileExpr(leftOperand), compileExpr(rightOperand));
 							}
 						}
 					}
@@ -20251,8 +20360,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case OpLt | OpLte | OpGt | OpGte: {
 					// Mixed numeric comparisons: Haxe allows comparing `Int` and `Float` freely.
 					// Coerce the `Int` side to `f64` when the other side is `Float`.
-					var ft1 = followType(e1.t);
-					var ft2 = followType(e2.t);
+					var leftFollowedType = followType(leftOperand.t);
+					var rightFollowedType = followType(rightOperand.t);
 
 					var opStr = switch (op) {
 						case OpLt: "<";
@@ -20298,26 +20407,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 
 					var nullableCmp:Null<RustExpr> = null;
-					if (isNullOptionType(e1.t, e1.pos) && !isNullOptionType(e2.t, e2.pos) && !isNullType(e2.t) && !isNullConstExpr(e2)) {
-						nullableCmp = nullableOrderedComparison(e1, e2, true);
-					} else if (isNullOptionType(e2.t, e2.pos) && !isNullOptionType(e1.t, e1.pos) && !isNullType(e1.t) && !isNullConstExpr(e1)) {
-						nullableCmp = nullableOrderedComparison(e2, e1, false);
+					if (isNullOptionType(leftOperand.t, leftOperand.pos) && !isNullOptionType(rightOperand.t, rightOperand.pos) && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)) {
+						nullableCmp = nullableOrderedComparison(leftOperand, rightOperand, true);
+					} else if (isNullOptionType(rightOperand.t, rightOperand.pos) && !isNullOptionType(leftOperand.t, leftOperand.pos) && !isNullType(leftOperand.t) && !isNullConstExpr(leftOperand)) {
+						nullableCmp = nullableOrderedComparison(rightOperand, leftOperand, false);
 					}
 					if (nullableCmp != null) {
 						nullableCmp;
-					} else if (TypeHelper.isFloat(ft1) && TypeHelper.isInt(ft2)) {
-						EBinary(opStr, compileExpr(e1), ECast(compileExpr(e2), RF64));
-					} else if (TypeHelper.isInt(ft1) && TypeHelper.isFloat(ft2)) {
-						EBinary(opStr, ECast(compileExpr(e1), RF64), compileExpr(e2));
+					} else if (TypeHelper.isFloat(leftFollowedType) && TypeHelper.isInt(rightFollowedType)) {
+						EBinary(opStr, compileExpr(leftOperand), ECast(compileExpr(rightOperand), RF64));
+					} else if (TypeHelper.isInt(leftFollowedType) && TypeHelper.isFloat(rightFollowedType)) {
+						EBinary(opStr, ECast(compileExpr(leftOperand), RF64), compileExpr(rightOperand));
 					} else {
-						EBinary(opStr, compileExpr(e1), compileExpr(e2));
+						EBinary(opStr, compileExpr(leftOperand), compileExpr(rightOperand));
 					}
 				}
-			case OpBoolAnd: EBinary("&&", compileExpr(e1), compileExpr(e2));
-			case OpBoolOr: EBinary("||", compileExpr(e1), compileExpr(e2));
+			case OpBoolAnd: EBinary("&&", compileExpr(leftOperand), compileExpr(rightOperand));
+			case OpBoolOr: EBinary("||", compileExpr(leftOperand), compileExpr(rightOperand));
 
 			case OpInterval:
-				ERange(compileExpr(e1), compileExpr(e2));
+				ERange(compileExpr(leftOperand), compileExpr(rightOperand));
 
 			case OpAssignOp(inner): {
 					// Compound assignments (`x += y`, `x %= y`, ...).
@@ -20334,13 +20443,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case OpOr: "|";
 						case OpXor: "^";
 						case OpShl: "<<";
-						case OpShr: ">>";
+						case OpShr | OpUShr: ">>";
 						case _: null;
 					}
 					if (opStr == null)
 						return unsupported(fullExpr, "assignop" + Std.string(inner));
 
-					switch (e1.expr) {
+					switch (leftOperand.expr) {
 						case TLocal(v): {
 								var localName = rustLocalRefIdent(v);
 								var cellBackedLocal = isCapturedCellLocal(v) || isCapturedCellLocalName(localName);
@@ -20350,13 +20459,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// (Haxe strings are reusable). Implement as `x = format!("{}{}", x, rhs); x.clone()`.
 								var stringy = inner == OpAdd
 									&& (isStringType(followType(fullExpr.t))
-										|| isStringType(followType(e1.t))
-										|| isStringType(followType(e2.t)));
-								var rhsIsString = isStringType(followType(e2.t));
+										|| isStringType(followType(leftOperand.t))
+										|| isStringType(followType(rightOperand.t)));
+								var rhsIsString = isStringType(followType(rightOperand.t));
 								if (cellBackedLocal) {
 									if (stringy) {
-										var rhsExpr = !rhsIsString ? compileExpr(e2) : maybeCloneForReuseValue(compileExpr(e2), e2);
-										var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), e2);
+										var rhsExpr = !rhsIsString ? compileExpr(rightOperand) : maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
+										var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), rightOperand);
 										return EBlock({
 											stmts: [
 												RLet("__tmp", false, null, rhsExpr),
@@ -20367,20 +20476,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											tail: ECall(rustField(EUnary("*", rustSingleExpr("__b")), "clone"), [])
 										});
 									}
-									var rhs = compileExpr(e2);
+									var rhs = compileExpr(rightOperand);
 									return EBlock({
 										stmts: [
+											// Snapshot before RHS mutation; the read guard ends at this statement.
+											RLet("__current", false, null, EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow"), []))),
 											RLet("__rhs", false, null, rhs),
 											RLet("__b", true, null, ECall(rustField(rustSingleExpr(localName), "borrow_mut"), [])),
-											RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), EBinary(opStr, EUnary("*", rustSingleExpr("__b")), rustSingleExpr("__rhs"))))
+											RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), numericBinaryValue(inner, opStr, rustSingleExpr("__current"), rustSingleExpr("__rhs"))))
 										],
-										tail: isCopyType(e1.t) ? EUnary("*", rustSingleExpr("__b")) : ECall(rustField(EUnary("*", rustSingleExpr("__b")), "clone"), [])
+										tail: isCopyType(leftOperand.t) ? EUnary("*", rustSingleExpr("__b")) : ECall(rustField(EUnary("*", rustSingleExpr("__b")), "clone"), [])
 									});
 								}
-								var lhs = compileExpr(e1);
+								var lhs = compileExpr(leftOperand);
 								if (stringy) {
-									var rhsExpr = !rhsIsString ? compileExpr(e2) : maybeCloneForReuseValue(compileExpr(e2), e2);
-									var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), e2);
+									var rhsExpr = !rhsIsString ? compileExpr(rightOperand) : maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
+									var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), rightOperand);
 									EBlock({
 										stmts: [
 											RLet("__tmp", false, null, rhsExpr),
@@ -20389,9 +20500,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										tail: ECall(rustField(lhs, "clone"), [])
 									});
 								} else {
-									var rhs = compileExpr(e2);
+									var rhs = compileExpr(rightOperand);
 									EBlock({
-										stmts: [RSemi(EAssign(lhs, EBinary(opStr, lhs, rhs)))],
+										stmts: [RSemi(EAssign(lhs, numericBinaryValue(inner, opStr, lhs, rhs)))],
 										tail: lhs
 									});
 								}
@@ -20411,9 +20522,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 								var stringy = inner == OpAdd
 									&& (isStringType(followType(fullExpr.t))
-										|| isStringType(followType(e1.t))
-										|| isStringType(followType(e2.t)));
-								if (!isCopyType(e1.t) && !stringy)
+										|| isStringType(followType(leftOperand.t))
+										|| isStringType(followType(rightOperand.t)));
+								if (!isCopyType(leftOperand.t) && !stringy)
 									return unsupported(fullExpr, "assignop static field lvalue (non-copy)");
 
 								// Why: generated static reads are getter calls, so they are not Rust lvalues.
@@ -20423,18 +20534,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var rustName = rustMethodName(owner, cf);
 								var getter = staticVarHelperExpr(owner, rustStaticVarHelperName("__hx_static_get", rustName));
 								var setter = staticVarHelperExpr(owner, rustStaticVarHelperName("__hx_static_set", rustName));
-								var rhsIsString = isStringType(followType(e2.t));
-								var rhsExpr = stringy && !rhsIsString ? compileExpr(e2) : maybeCloneForReuseValue(compileExpr(e2), e2);
+								var rhsIsString = isStringType(followType(rightOperand.t));
+								var rhsExpr = stringy && !rhsIsString ? compileExpr(rightOperand) : maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
 								var stmts:Array<RustStmt> = [
 									RLet("__current", false, null, ECall(getter, [])),
 									RLet("__rhs", false, null, rhsExpr)
 								];
 								var updated:RustExpr;
 								if (stringy) {
-									var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__rhs") : stringifyThroughDynamic(rustSingleExpr("__rhs"), e2);
+									var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__rhs") : stringifyThroughDynamic(rustSingleExpr("__rhs"), rightOperand);
 									updated = wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), rustSingleExpr("__current"), rhsStr]));
 								} else {
-									updated = EBinary(opStr, rustSingleExpr("__current"), rustSingleExpr("__rhs"));
+									updated = numericBinaryValue(inner, opStr, rustSingleExpr("__current"), rustSingleExpr("__rhs"));
 								}
 								stmts.push(RLet("__tmp", false, null, updated));
 								var setterValue:RustExpr = stringy ? ECall(rustField(rustSingleExpr("__tmp"), "clone"), []) : rustSingleExpr("__tmp");
@@ -20442,7 +20553,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 							}
 						case TArray(arr, index): {
-								compileArrayElementAssignOp(inner, opStr, e1, arr, index, e2, fullExpr, true);
+								compileArrayElementAssignOp(inner, opStr, leftOperand, arr, index, rightOperand, fullExpr, true);
 							}
 						case TField(obj, FInstance(clsRef, _, cfRef)): {
 								// Compound assignment on a concrete instance field: `obj.field <op>= rhs`.
@@ -20455,9 +20566,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									case FVar(_, _): {
 											var stringy = inner == OpAdd
 												&& (isStringType(followType(fullExpr.t))
-													|| isStringType(followType(e1.t))
-													|| isStringType(followType(e2.t)));
-											if (!isCopyType(e1.t) && !stringy) {
+													|| isStringType(followType(leftOperand.t))
+													|| isStringType(followType(rightOperand.t)));
+											if (!isCopyType(leftOperand.t) && !stringy) {
 												return unsupported(fullExpr, "assignop field lvalue (non-copy)");
 											}
 
@@ -20543,7 +20654,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											}
 
 											function stringAssignOpValue(currentValue:RustExpr):RustExpr {
-												var rhsStr:RustExpr = isStringType(followType(e2.t)) ? rustSingleExpr(rhsName) : stringifyThroughDynamic(rustSingleExpr(rhsName), e2);
+												var rhsStr:RustExpr = isStringType(followType(rightOperand.t)) ? rustSingleExpr(rhsName) : stringifyThroughDynamic(rustSingleExpr(rhsName), rightOperand);
 												return wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), currentValue, rhsStr]));
 											}
 
@@ -20577,10 +20688,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 													case _: false;
 												};
 											}
-											var borrowStringAfterRhs = stringy && read != AccCall && !polymorphicField && rhsIsTriviallyEffectFree(e2);
+											var borrowStringAfterRhs = stringy && read != AccCall && !polymorphicField && rhsIsTriviallyEffectFree(rightOperand);
 
-											var rhsIsString = isStringType(followType(e2.t));
-											var rhsExpr = stringy && rhsIsString ? maybeCloneForReuseValue(compileExpr(e2), e2) : compileExpr(e2);
+											var rhsIsString = isStringType(followType(rightOperand.t));
+											var rhsExpr = stringy && rhsIsString ? maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand) : compileExpr(rightOperand);
 											if (borrowStringAfterRhs) {
 												stmts.push(RLet(rhsName, false, null, rhsExpr));
 												var borrowedUpdate = EBlock({
@@ -20606,7 +20717,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												}
 												stmts.push(RLet(currentName, false, null, currentValue));
 												stmts.push(RLet(rhsName, false, null, rhsExpr));
-												var tmpExpr:RustExpr = stringy ? stringAssignOpValue(rustSingleExpr(currentName)) : EBinary(opStr, rustSingleExpr(currentName), rustSingleExpr(rhsName));
+												var tmpExpr:RustExpr = stringy ? stringAssignOpValue(rustSingleExpr(currentName)) : numericBinaryValue(inner, opStr, rustSingleExpr(currentName), rustSingleExpr(rhsName));
 												stmts.push(RLet(tmpName, false, null, tmpExpr));
 											}
 
@@ -20643,7 +20754,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								if (!isAnonObjectType(obj.t)) {
 									return unsupported(fullExpr, "assignop anon field lvalue (non-anon)");
 								}
-								if (!isCopyType(e1.t)) {
+								if (!isCopyType(leftOperand.t)) {
 									return unsupported(fullExpr, "assignop anon field lvalue (non-copy)");
 								}
 
@@ -20663,8 +20774,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var borrowRead = ECall(rustField(rustSingleExpr(recvName), "borrow"), []);
 								var read = ECall(rustGenericField(borrowRead, "get", [GenericType(fieldType)]), [ELitString(fieldName)]);
 								stmts.push(RLet("__current", false, null, read));
-								stmts.push(RLet(rhsName, false, null, compileExpr(e2)));
-								stmts.push(RLet(tmpName, false, null, EBinary(opStr, rustSingleExpr("__current"), rustSingleExpr(rhsName))));
+								stmts.push(RLet(rhsName, false, null, compileExpr(rightOperand)));
+								stmts.push(RLet(tmpName, false, null, numericBinaryValue(inner, opStr, rustSingleExpr("__current"), rustSingleExpr(rhsName))));
 
 								var borrowWrite = ECall(rustField(rustSingleExpr(recvName), "borrow_mut"), []);
 								var setCall = ECall(rustField(borrowWrite, "set"), [ELitString(fieldName), rustSingleExpr(tmpName)]);
@@ -21089,7 +21200,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function unsupportedDynamicFieldOperator(e:TypedExpr, operation:String):RustExpr {
 		#if eval
 		RustDiagnostic.error(RustDiagnosticId.DynamicFieldOperator,
-			"Dynamic field " + operation
+			"Dynamic field " + operation // dynamic-usage-guard: allow diagnostic describes unsupported Dynamic field operators
 			+ " requires runtime payload-kind dispatch and is not supported. Decode the field to `Int`, `Float`, or `String`, perform the update, then write it back explicitly.",
 			e.pos);
 		#end

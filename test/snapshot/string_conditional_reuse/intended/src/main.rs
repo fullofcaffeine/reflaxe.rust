@@ -86,9 +86,12 @@ fn render(
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(render(
-        hxrt::string::HxString::from("hello"),
-        true,
-        false,
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string = render(hxrt::string::HxString::from("hello"), true, false);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

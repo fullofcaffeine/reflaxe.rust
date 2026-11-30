@@ -96,7 +96,18 @@ pub fn last_insert_id(handle: &HxRef<SqliteConnectionHandle>) -> i32 {
     conn.last_insert_rowid() as i32
 }
 
-pub fn render_sql_value(v: Dynamic) -> String {
+/// Renders one SQL literal as a Haxe `String`.
+///
+/// Why: the Haxe extern declares `renderSqlValue(v):String`, and `sys.db` runs under the
+/// portable contract where Haxe `String` is `hxrt::string::HxString`. Returning a native
+/// `String` made the extern's declared type untrue, so typed lowering that relies on it
+/// (for example nullable-String Dynamic boxing) produced Rust that does not compile.
+/// What/How: the literal is built as a native `String` and wrapped once; it is never null.
+pub fn render_sql_value(v: Dynamic) -> HxString {
+    HxString::from(render_sql_text(v))
+}
+
+fn render_sql_text(v: Dynamic) -> String {
     if v.is_null() {
         return String::from("NULL");
     }

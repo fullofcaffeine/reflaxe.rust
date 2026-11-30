@@ -337,7 +337,7 @@ impl Stdin {
         crate::sys_io_stdin::Stdin::read_full_bytes(&*__hx_this, b.clone(), 0, len);
         return hxrt::string::HxString::from({
             let _ = encoding;
-            b.borrow().get_string(0, len)
+            hxrt::string::HxString::from(b.borrow().get_string(0, len))
         });
     }
 }

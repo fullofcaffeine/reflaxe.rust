@@ -101,7 +101,14 @@ fn main() {
     } else {
         branch_value = hxrt::string::HxString::from("narrow");
     }
-    println!("{}", hxrt::dynamic::from(branch_value));
+    println!("{}", {
+        let __hx_box_string = branch_value;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let mut vec: Vec<i32> = Vec::<i32>::new();
     vec.push(1);
     vec.push(2);

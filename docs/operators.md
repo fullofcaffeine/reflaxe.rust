@@ -8,14 +8,35 @@ This target lowers Haxe numeric operators to Rust operators with a few target-sp
 - `&` (`OpAnd`) → `&`
 - `|` (`OpOr`) → `|`
 - `^` (`OpXor`) → `^`
-- `<<` (`OpShl`) → `<<`
-- `>>` (`OpShr`) → `>>` (arithmetic shift on `i32`)
-- `>>>` (`OpUShr`) → logical shift implemented as `((x as u32) >> (y as u32)) as i32`
+- `<<` (`OpShl`) → `x << (count & 31)`
+- `>>` (`OpShr`) → `x >> (count & 31)` (arithmetic shift on `i32`)
+- `>>>` (`OpUShr`) → `((x as u32) >> (count & 31)) as i32` (logical shift)
 - `~x` (`OpNegBits`) → `!x`
+
+Haxe uses only the low five bits of an `Int` shift count. For example, a count of
+32 acts as 0, and -1 acts as 31. The compiler folds literal counts; other counts
+use a direct Rust bit mask. This preserves the same result in debug and release
+builds without a runtime helper. Each operand is evaluated once.
+
+`UInt` keeps the same 32-bit pattern, but both `UInt >>` and `UInt >>>` shift in
+zero bits. Haxe's standard `UInt` abstraction supplies that distinction before
+Rust lowering. This rule does not change the separate `haxe.Int64` contract.
+
+## Local assignment values
+
+A Haxe assignment expression returns the assigned value. For primitive locals,
+`var result = (value = 7)` writes `value` once and makes `result` equal to 7.
+Generated Rust uses a block for this value-producing assignment because a Rust
+assignment returns `()`. A discarded assignment stays a direct Rust statement.
+This also preserves assignment values produced by inline `UInt` operations.
 
 ## Compound assignments
 
-Compound assignments for locals are supported (e.g. `x += y`, `x %= y`, `x <<= 1`).
+Compound assignments for locals are supported (e.g. `x += y`, `x %= y`, `x <<= 1`,
+`x >>>= count`). All three shift assignments use the same count rules as ordinary
+shifts. Numeric captured locals save their current value before the right-hand
+side runs, so a closure that mutates the same local cannot change that saved
+operand. No read borrow is held while that closure runs.
 
 Copy-like numeric array elements support compound assignment plus prefix/postfix `++` and `--`.
 `Array<String>` elements also support append assignment (`values[index] += suffix`). Compound
@@ -66,6 +87,12 @@ The compiler reports this boundary as `[HXRS-DYNAMIC-FIELD-OPERATOR]` at the use
 See:
 
 - `test/snapshot/mod_bitwise`
+- `test/semantic_diff/int_shift_counts`
+- `test/semantic_diff/int_shift_compound_effects`
+- `test/semantic_diff/int_shift_captured`
+- `test/semantic_diff/int_shift_fields`
+- `test/semantic_diff/captured_numeric_compound`
+- `test/semantic_diff/copy_assignment_value`
 - `test/snapshot/array_assignop_index`
 - `test/snapshot/class_string_field_assignop`
 - `test/semantic_diff/array_index_updates`

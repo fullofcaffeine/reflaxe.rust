@@ -145,10 +145,14 @@ impl MysqlConnection {
         sb: crate::HxRef<crate::string_buf::StringBuf>,
         v: hxrt::dynamic::Dynamic,
     ) {
-        crate::string_buf::StringBuf::add(
-            &*sb,
-            hxrt::dynamic::from(crate::db_mysql_driver::render_sql_value(v.clone())),
-        );
+        crate::string_buf::StringBuf::add(&*sb, {
+            let __hx_box_string = crate::db_mysql_driver::render_sql_value(v.clone());
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
     }
 
     pub fn last_insert_id(self_: &crate::HxRefCell<MysqlConnection>) -> i32 {

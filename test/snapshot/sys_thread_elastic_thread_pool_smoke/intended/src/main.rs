@@ -177,15 +177,22 @@ fn main() {
     }
     crate::sys_thread_lock::Lock::wait(&*done, None);
     crate::sys::Sys::sleep(0.25);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}",
-        "done=",
-        hxrt::dynamic::from(*state1_0.borrow()).to_haxe_string(),
-        ";threads=",
-        hxrt::dynamic::from(
-            crate::sys_thread_elastic_thread_pool::ElasticThreadPool::get_threads_count(&*pool)
-        )
-        .to_haxe_string()
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}{}{}",
+            "done=",
+            hxrt::dynamic::from(*state1_0.borrow()).to_haxe_string(),
+            ";threads=",
+            hxrt::dynamic::from(
+                crate::sys_thread_elastic_thread_pool::ElasticThreadPool::get_threads_count(&*pool)
+            )
+            .to_haxe_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys_thread_elastic_thread_pool::ElasticThreadPool::shutdown(&*pool);
 }

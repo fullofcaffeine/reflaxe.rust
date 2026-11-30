@@ -84,12 +84,14 @@ fn main() {
         hxrt::string::HxString::from("HX_TEST_ENV"),
         hxrt::string::HxString::from("ok"),
     );
-    println!(
-        "{}",
-        hxrt::dynamic::from(crate::sys::Sys::get_env(hxrt::string::HxString::from(
-            "HX_TEST_ENV"
-        )))
-    );
+    println!("{}", {
+        let __hx_box_string = crate::sys::Sys::get_env(hxrt::string::HxString::from("HX_TEST_ENV"));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let env: crate::HxRef<crate::haxe_ds_string_map::StringMap<hxrt::string::HxString>> =
         crate::sys::Sys::environment();
     println!(
@@ -99,23 +101,35 @@ fn main() {
             hxrt::string::HxString::from("HX_TEST_ENV")
         ))
     );
-    println!(
-        "{}",
-        hxrt::dynamic::from(crate::haxe_ds_string_map::StringMap::get(
-            &*env,
-            hxrt::string::HxString::from("HX_TEST_ENV")
-        ))
-    );
+    println!("{}", {
+        let __hx_box_string = {
+            let __hx_opt = crate::haxe_ds_string_map::StringMap::get(
+                &*env,
+                hxrt::string::HxString::from("HX_TEST_ENV"),
+            );
+            match __hx_opt {
+                Some(__v) => __v,
+                None => hxrt::string::HxString::null(),
+            }
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::put_env(
         hxrt::string::HxString::from("HX_TEST_ENV"),
         hxrt::string::HxString::null(),
     );
-    println!(
-        "{}",
-        hxrt::dynamic::from(crate::sys::Sys::get_env(hxrt::string::HxString::from(
-            "HX_TEST_ENV"
-        )))
-    );
+    println!("{}", {
+        let __hx_box_string = crate::sys::Sys::get_env(hxrt::string::HxString::from("HX_TEST_ENV"));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     println!(
         "{}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- stdout ---"))
@@ -131,12 +145,15 @@ fn main() {
         hxrt::string::HxString::from(path.clone()),
         hxrt::string::HxString::from("hello"),
     );
-    println!(
-        "{}",
-        hxrt::dynamic::from(crate::sys_io_file::File::get_content(
-            hxrt::string::HxString::from(path.clone())
-        ))
-    );
+    println!("{}", {
+        let __hx_box_string =
+            crate::sys_io_file::File::get_content(hxrt::string::HxString::from(path.clone()));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     println!(
         "{}",
         hxrt::dynamic::from(crate::sys_file_system::FileSystem::exists(
@@ -161,7 +178,14 @@ fn main() {
     crate::sys_io_file::File::save_bytes(hxrt::string::HxString::from(bin.clone()), bytes.clone());
     let bytes2: crate::HxRef<hxrt::bytes::Bytes> =
         crate::sys_io_file::File::get_bytes(hxrt::string::HxString::from(bin.clone()));
-    println!("{}", hxrt::dynamic::from(bytes2.borrow().to_string()));
+    println!("{}", {
+        let __hx_box_string = hxrt::string::HxString::from(bytes2.borrow().to_string());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys_file_system::FileSystem::delete_file(hxrt::string::HxString::from(bin.clone()));
     println!(
         "{}",

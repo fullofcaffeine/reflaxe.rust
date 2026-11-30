@@ -103,18 +103,32 @@ fn main() {
     let portable_option: Option<i32> = Option::Some(7);
     let rust_option: Option<i32> = portable_option;
     let round_option: Option<i32> = rust_option;
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "opt.round=",
-        option_label(round_option.clone())
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "opt.round=",
+            option_label(round_option.clone())
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let portable_result: Result<i32, hxrt::string::HxString> =
         Result::Err(hxrt::string::HxString::from("boom"));
     let rust_result: Result<i32, hxrt::string::HxString> = portable_result;
     let round_result: Result<i32, hxrt::string::HxString> = rust_result;
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "res.round=",
-        result_label(round_result.clone())
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "res.round=",
+            result_label(round_result.clone())
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

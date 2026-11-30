@@ -123,7 +123,12 @@ Run it locally with:
 npm run test:codex-hxrust
 ```
 
-The command expects a sibling checkout at `../codex-hxrust` and skips when that app is absent. The
+The command selects the compiler checkout that owns the wrapper through the application’s
+`HAXE_RUST_ROOT` option, including when run from a linked worktree. It overrides an inherited
+compiler selection so the reported compiler and tested compiler agree. The optional
+`metal` and `portable` QA modes use the app’s checkout-aware build script; the default
+mode keeps its normal `test:generated-cargo` command. The command expects
+a sibling checkout at `../codex-hxrust` and skips when that app is absent. The
 weekly evidence workflow clones `https://github.com/fullofcaffeine/codex-hxrust` beside this repo
 and runs the same command as scheduled QA.
 

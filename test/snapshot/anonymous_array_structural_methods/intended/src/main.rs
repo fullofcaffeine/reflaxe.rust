@@ -179,30 +179,37 @@ fn main() {
         }
         __hx_array_output
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
-        "",
-        hxrt::dynamic::from(iterated).to_haxe_string(),
-        ":",
-        ({
-            let __hx_opt = shifted;
-            match __hx_opt {
-                Some(__v) => hxrt::dynamic::from(__v),
-                None => hxrt::dynamic::Dynamic::null(),
-            }
-        })
-        .to_haxe_string(),
-        ":",
-        hxrt::dynamic::from(mapped.get_unchecked(0 as usize)).to_haxe_string(),
-        ":",
-        hxrt::dynamic::from(filtered.get_unchecked(0 as usize)).to_haxe_string(),
-        ":",
-        &joined,
-        ":",
-        &filtered_string,
-        ":",
-        live_mapped.join(hxrt::string::HxString::from(",")),
-        ":",
-        live_filtered.join(hxrt::string::HxString::from(","))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+            "",
+            hxrt::dynamic::from(iterated).to_haxe_string(),
+            ":",
+            ({
+                let __hx_opt = shifted;
+                match __hx_opt {
+                    Some(__v) => hxrt::dynamic::from(__v),
+                    None => hxrt::dynamic::Dynamic::null(),
+                }
+            })
+            .to_haxe_string(),
+            ":",
+            hxrt::dynamic::from(mapped.get_unchecked(0 as usize)).to_haxe_string(),
+            ":",
+            hxrt::dynamic::from(filtered.get_unchecked(0 as usize)).to_haxe_string(),
+            ":",
+            &joined,
+            ":",
+            &filtered_string,
+            ":",
+            live_mapped.join(hxrt::string::HxString::from(",")),
+            ":",
+            live_filtered.join(hxrt::string::HxString::from(","))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

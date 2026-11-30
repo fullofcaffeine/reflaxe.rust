@@ -90,10 +90,20 @@ fn describe(
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(parse(
-        hxrt::string::HxString::from("abc"),
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(parse(
-        hxrt::string::HxString::from(""),
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(parse(hxrt::string::HxString::from("abc")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(parse(hxrt::string::HxString::from("")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

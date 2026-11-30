@@ -64,18 +64,25 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn main() {
     let http: crate::HxRef<crate::probe_http::ProbeHttp> = crate::probe_http::ProbeHttp::new();
     crate::probe_http::ProbeHttp::emit(&*http, hxrt::string::HxString::from("ok"));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}",
-        ({
-            let __b = http.borrow();
-            __b.seen_data.clone()
-        })
-        .join(hxrt::string::HxString::from(",")),
-        "|",
-        ({
-            let __b = http.borrow();
-            __b.seen_bytes.clone()
-        })
-        .join(hxrt::string::HxString::from(","))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}{}",
+            ({
+                let __b = http.borrow();
+                __b.seen_data.clone()
+            })
+            .join(hxrt::string::HxString::from(",")),
+            "|",
+            ({
+                let __b = http.borrow();
+                __b.seen_bytes.clone()
+            })
+            .join(hxrt::string::HxString::from(","))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

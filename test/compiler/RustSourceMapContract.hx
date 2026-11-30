@@ -15,6 +15,7 @@ import reflaxe.rust.ast.RustAST.RustComment;
 import reflaxe.rust.ast.RustAST.RustFile;
 import reflaxe.rust.ast.RustAST.RustExpr;
 import reflaxe.rust.ast.RustAST.RustStmt;
+import reflaxe.rust.ast.RustAST.RustType;
 import reflaxe.rust.ast.RustAST.RustGeneratedOriginReason;
 import reflaxe.rust.ast.RustAST.RustMember;
 import reflaxe.rust.ast.RustAST.RustOrigin;
@@ -156,6 +157,8 @@ class RustSourceMapContract {
 					ret: reflaxe.rust.ast.RustAST.RustType.RUnit,
 					body: {
 						stmts: [
+							RLet("cast_shift", false, null, EBinary("<<",
+								RustOriginTools.sourceExpression(ECast(ELitInt(7), RI32), expressionPos), ELitInt(2))),
 							reflaxe.rust.ast.RustAST.RustStmt.RSemi(RustOriginTools.sourceExpression(
 								reflaxe.rust.ast.RustAST.RustExpr.ERaw(RustRawCode.targetCodeInjectionAt("third();  ", rawPos)), expressionPos)),
 							reflaxe.rust.ast.RustAST.RustStmt.RSemi(reflaxe.rust.ast.RustAST.RustExpr.ERaw(
@@ -173,6 +176,12 @@ class RustSourceMapContract {
 		expect(printerEdgePlain.indexOf("third();;") == -1,
 			"raw expression semicolon normalization regressed");
 		var edgeDocument = RustSourceMap.decode(RustSourceMap.encode([printerEdgeMapped], Sys.getCwd()));
+		var castText = "(7 as i32)";
+		var castStart = printerEdgePlain.indexOf(castText + " << 2");
+		expect(castStart >= 0, "cast before left shift must be grouped to avoid Rust generic-argument parsing");
+		expectSourceOrigin(RustSourceMap.lookup(edgeDocument,
+			RustcGeneratedSpan.at("src/printer_edges.rs", castStart, castStart + castText.length), printerEdgePlain),
+			expressionPos, "parenthesized cast lost its complete source mapping");
 		var generatedTypedStart = printerEdgePlain.indexOf("// compiler-generated typed");
 		var generatedTypedHit = RustSourceMap.lookup(edgeDocument,
 			RustcGeneratedSpan.at("src/printer_edges.rs", generatedTypedStart, generatedTypedStart + 2), printerEdgePlain);

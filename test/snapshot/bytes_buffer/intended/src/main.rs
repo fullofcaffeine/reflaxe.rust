@@ -76,11 +76,18 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(
         crate::haxe_io_bytes_buffer::BytesBuffer::get_length(&*bb),
     ));
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*bb)
-            .borrow()
-            .to_string(),
-    ));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(
+            crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*bb)
+                .borrow()
+                .to_string(),
+        );
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let bb2: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> =
         crate::haxe_io_bytes_buffer::BytesBuffer::new();
     match hxrt::exception::catch_unwind(|| {
@@ -98,9 +105,16 @@ fn main() {
         Err(__hx_ex) => match __hx_ex.downcast::<hxrt::io::Error>() {
             Ok(__hx_box) => {
                 let e: hxrt::io::Error = *__hx_box;
-                crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-                    hxrt::dynamic::from_with_type_id(e, 0x6666eea1u32).to_haxe_string(),
-                )));
+                crate::sys::Sys::println({
+                    let __hx_box_string = hxrt::string::HxString::from(
+                        hxrt::dynamic::from_with_type_id(e, 0x6666eea1u32).to_haxe_string(),
+                    );
+                    if __hx_box_string.is_null() {
+                        hxrt::dynamic::Dynamic::null()
+                    } else {
+                        hxrt::dynamic::from(__hx_box_string)
+                    }
+                });
             }
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
         },

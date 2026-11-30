@@ -71,10 +71,14 @@ fn main() {
         "{}",
         hxrt::dynamic::from(hxrt::string::HxString::from("true"))
     );
-    println!(
-        "{}",
-        hxrt::dynamic::from(hxrt::string::HxString::from(1.5.to_string()))
-    );
+    println!("{}", {
+        let __hx_box_string = hxrt::string::HxString::from(1.5.to_string());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     println!(
         "{}",
         hxrt::dynamic::from(hxrt::string::HxString::from("hi"))
@@ -84,27 +88,38 @@ fn main() {
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Std.string array ---"))
     );
     let xs: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3]);
-    println!(
-        "{}",
-        hxrt::dynamic::from(hxrt::string::HxString::from(
-            hxrt::dynamic::from_ref(xs.clone()).to_haxe_string()
-        ))
-    );
-    println!(
-        "{}",
-        hxrt::dynamic::from(hxrt::string::HxString::from(xs.toString()))
-    );
+    println!("{}", {
+        let __hx_box_string =
+            hxrt::string::HxString::from(hxrt::dynamic::from_ref(xs.clone()).to_haxe_string());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    println!("{}", {
+        let __hx_box_string = hxrt::string::HxString::from(xs.toString());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     println!(
         "{}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Std.string object ---"))
     );
     let foo: crate::HxRef<crate::foo::Foo> = crate::foo::Foo::new(3);
-    println!(
-        "{}",
-        hxrt::dynamic::from(hxrt::string::HxString::from(
-            hxrt::dynamic::from_ref_with_type_id(foo.clone(), 0x43dd80b3u32).to_haxe_string()
-        ))
-    );
+    println!("{}", {
+        let __hx_box_string = hxrt::string::HxString::from(
+            hxrt::dynamic::from_ref_with_type_id(foo.clone(), 0x43dd80b3u32).to_haxe_string(),
+        );
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     println!(
         "{}",
         hxrt::dynamic::from(hxrt::string::HxString::from(

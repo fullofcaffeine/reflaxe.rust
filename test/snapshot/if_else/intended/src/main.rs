@@ -116,14 +116,18 @@ fn main() {
             work();
         }
     }
-    println!(
-        "{}",
-        hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+    println!("{}", {
+        let __hx_box_string = hxrt::string::HxString::from(format!(
             "{}{}{}{}",
             "",
             hxrt::dynamic::from(crate::__hx_static_get_condition_calls()).to_haxe_string(),
             ":",
             hxrt::dynamic::from(crate::__hx_static_get_work_calls()).to_haxe_string()
-        )))
-    );
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

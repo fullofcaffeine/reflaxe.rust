@@ -437,19 +437,21 @@ impl ProbeHttp {
             {
                 let __tmp = {
                     let _ = crate::haxe_io_encoding::Encoding::UTF8;
-                    ({
-                        let __b = __hx_this.borrow();
-                        __b.response_bytes.clone()
-                    })
-                    .borrow()
-                    .get_string(
-                        0,
+                    hxrt::string::HxString::from(
                         ({
                             let __b = __hx_this.borrow();
                             __b.response_bytes.clone()
                         })
                         .borrow()
-                        .length(),
+                        .get_string(
+                            0,
+                            ({
+                                let __b = __hx_this.borrow();
+                                __b.response_bytes.clone()
+                            })
+                            .borrow()
+                            .length(),
+                        ),
                     )
                 };
                 __hx_this.borrow_mut().response_as_string =

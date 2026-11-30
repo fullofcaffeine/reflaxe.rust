@@ -63,7 +63,14 @@ impl OptionTools {
                     v
                 }
             }
-            Option::None => hxrt::exception::throw(hxrt::dynamic::from(message)),
+            Option::None => hxrt::exception::throw({
+                let __hx_box_string = message;
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            }),
         }
     }
 

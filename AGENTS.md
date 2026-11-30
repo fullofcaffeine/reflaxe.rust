@@ -1029,3 +1029,11 @@ Agent policy:
   than copying haxe.rust-specific paths blindly.
 
 - Snapshot-update gotcha: preserve existing `intended*/stdout.txt` when `--update` skips runtime execution or `cargo run` fails. Let the generated-file sync remove obsolete files while protecting excluded stdout; replace the expectation only after a successful explicit runtime update.
+
+- Consumer QA checkout selection: the compiler-owned smoke wrapper must set the app's documented
+  `HAXE_RUST_ROOT` to its own checkout. A linked worktree run must not silently test the
+  sibling main checkout. Keep `test/scripts/codex-hxrust-selection.test.js` wired before
+  consumer QA and inspect the application's emitted compiler identity before counting evidence.
+- Live shell script edits: do not modify a shell script while a process is executing it.
+  Bash can read later commands from the changed file and fail after successful child work.
+  Wait for the owner to exit, then start a fresh invocation; retain the interrupted run as failed.

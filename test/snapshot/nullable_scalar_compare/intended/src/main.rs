@@ -60,12 +60,23 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn assert_eq(label: hxrt::string::HxString, actual: bool, expected: bool) {
     if actual != expected {
-        hxrt::exception::throw(hxrt::dynamic::from(label));
+        hxrt::exception::throw({
+            let __hx_box_string = label.clone();
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
     }
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        &label, "=ok"
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!("{}{}", &label, "=ok"));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }
 
 fn parsed(value: hxrt::string::HxString) -> Option<i32> {

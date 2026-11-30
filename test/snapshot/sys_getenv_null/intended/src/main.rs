@@ -69,7 +69,12 @@ fn main() {
     crate::sys::Sys::println(if missing.is_null() {
         hxrt::dynamic::from(hxrt::string::HxString::from("<null>"))
     } else {
-        hxrt::dynamic::from(missing)
+        let __hx_box_string = missing;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
     });
     crate::sys::Sys::put_env(
         hxrt::string::HxString::from("__REFLAXE_RUST_PRESENT_ENV__"),
@@ -81,7 +86,12 @@ fn main() {
     crate::sys::Sys::println(if present.is_null() {
         hxrt::dynamic::from(hxrt::string::HxString::from("<null>"))
     } else {
-        hxrt::dynamic::from(present)
+        let __hx_box_string = present;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
     });
     crate::sys::Sys::put_env(
         hxrt::string::HxString::from("__REFLAXE_RUST_PRESENT_ENV__"),

@@ -62,134 +62,169 @@ fn main() {
     let value: hxrt::string::HxString = hxrt::string::HxString::from("abcdef");
     let start: i32 = 1;
     let end: i32 = 4;
-    crate::sys::Sys::println(hxrt::dynamic::from({
-        let __hx_s = value.clone();
-        let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
-        let mut __hx_start: i32 = start;
-        let mut __hx_end: i32 = Some(end).unwrap_or(__hx_total);
-        if __hx_start < 0 {
-            __hx_start = 0;
+    crate::sys::Sys::println({
+        let __hx_box_string = {
+            let __hx_s = value.clone();
+            let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
+            let mut __hx_start: i32 = start;
+            let mut __hx_end: i32 = Some(end).unwrap_or(__hx_total);
+            if __hx_start < 0 {
+                __hx_start = 0;
+            }
+            if __hx_end < 0 {
+                __hx_end = 0;
+            }
+            if __hx_start > __hx_total {
+                __hx_start = __hx_total;
+            }
+            if __hx_end > __hx_total {
+                __hx_end = __hx_total;
+            }
+            if __hx_start > __hx_end {
+                std::mem::swap(&mut __hx_start, &mut __hx_end);
+            }
+            hxrt::string::HxString::from(hxrt::string::substr(
+                __hx_s.as_str(),
+                __hx_start,
+                Some(__hx_end - __hx_start),
+            ))
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
         }
-        if __hx_end < 0 {
-            __hx_end = 0;
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = {
+            let __hx_s = value.clone();
+            let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
+            let mut __hx_start: i32 = 2;
+            let mut __hx_end: i32 = None.unwrap_or(__hx_total);
+            if __hx_start < 0 {
+                __hx_start = 0;
+            }
+            if __hx_end < 0 {
+                __hx_end = 0;
+            }
+            if __hx_start > __hx_total {
+                __hx_start = __hx_total;
+            }
+            if __hx_end > __hx_total {
+                __hx_end = __hx_total;
+            }
+            if __hx_start > __hx_end {
+                std::mem::swap(&mut __hx_start, &mut __hx_end);
+            }
+            hxrt::string::HxString::from(hxrt::string::substr(
+                __hx_s.as_str(),
+                __hx_start,
+                Some(__hx_end - __hx_start),
+            ))
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
         }
-        if __hx_start > __hx_total {
-            __hx_start = __hx_total;
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = {
+            let __hx_s = value.clone();
+            let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
+            let mut __hx_start: i32 = 4;
+            let mut __hx_end: i32 = Some(1).unwrap_or(__hx_total);
+            if __hx_start < 0 {
+                __hx_start = 0;
+            }
+            if __hx_end < 0 {
+                __hx_end = 0;
+            }
+            if __hx_start > __hx_total {
+                __hx_start = __hx_total;
+            }
+            if __hx_end > __hx_total {
+                __hx_end = __hx_total;
+            }
+            if __hx_start > __hx_end {
+                std::mem::swap(&mut __hx_start, &mut __hx_end);
+            }
+            hxrt::string::HxString::from(hxrt::string::substr(
+                __hx_s.as_str(),
+                __hx_start,
+                Some(__hx_end - __hx_start),
+            ))
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
         }
-        if __hx_end > __hx_total {
-            __hx_end = __hx_total;
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = {
+            let __hx_s = value.clone();
+            let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
+            let mut __hx_start: i32 = 3;
+            let mut __hx_end: i32 = Some(3).unwrap_or(__hx_total);
+            if __hx_start < 0 {
+                __hx_start = 0;
+            }
+            if __hx_end < 0 {
+                __hx_end = 0;
+            }
+            if __hx_start > __hx_total {
+                __hx_start = __hx_total;
+            }
+            if __hx_end > __hx_total {
+                __hx_end = __hx_total;
+            }
+            if __hx_start > __hx_end {
+                std::mem::swap(&mut __hx_start, &mut __hx_end);
+            }
+            hxrt::string::HxString::from(hxrt::string::substr(
+                __hx_s.as_str(),
+                __hx_start,
+                Some(__hx_end - __hx_start),
+            ))
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
         }
-        if __hx_start > __hx_end {
-            std::mem::swap(&mut __hx_start, &mut __hx_end);
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = {
+            let __hx_s = value.clone();
+            let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
+            let mut __hx_start: i32 = 0;
+            let mut __hx_end: i32 = Some(hxrt::string::len(value.as_str())).unwrap_or(__hx_total);
+            if __hx_start < 0 {
+                __hx_start = 0;
+            }
+            if __hx_end < 0 {
+                __hx_end = 0;
+            }
+            if __hx_start > __hx_total {
+                __hx_start = __hx_total;
+            }
+            if __hx_end > __hx_total {
+                __hx_end = __hx_total;
+            }
+            if __hx_start > __hx_end {
+                std::mem::swap(&mut __hx_start, &mut __hx_end);
+            }
+            hxrt::string::HxString::from(hxrt::string::substr(
+                __hx_s.as_str(),
+                __hx_start,
+                Some(__hx_end - __hx_start),
+            ))
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
         }
-        hxrt::string::HxString::from(hxrt::string::substr(
-            __hx_s.as_str(),
-            __hx_start,
-            Some(__hx_end - __hx_start),
-        ))
-    }));
-    crate::sys::Sys::println(hxrt::dynamic::from({
-        let __hx_s = value.clone();
-        let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
-        let mut __hx_start: i32 = 2;
-        let mut __hx_end: i32 = None.unwrap_or(__hx_total);
-        if __hx_start < 0 {
-            __hx_start = 0;
-        }
-        if __hx_end < 0 {
-            __hx_end = 0;
-        }
-        if __hx_start > __hx_total {
-            __hx_start = __hx_total;
-        }
-        if __hx_end > __hx_total {
-            __hx_end = __hx_total;
-        }
-        if __hx_start > __hx_end {
-            std::mem::swap(&mut __hx_start, &mut __hx_end);
-        }
-        hxrt::string::HxString::from(hxrt::string::substr(
-            __hx_s.as_str(),
-            __hx_start,
-            Some(__hx_end - __hx_start),
-        ))
-    }));
-    crate::sys::Sys::println(hxrt::dynamic::from({
-        let __hx_s = value.clone();
-        let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
-        let mut __hx_start: i32 = 4;
-        let mut __hx_end: i32 = Some(1).unwrap_or(__hx_total);
-        if __hx_start < 0 {
-            __hx_start = 0;
-        }
-        if __hx_end < 0 {
-            __hx_end = 0;
-        }
-        if __hx_start > __hx_total {
-            __hx_start = __hx_total;
-        }
-        if __hx_end > __hx_total {
-            __hx_end = __hx_total;
-        }
-        if __hx_start > __hx_end {
-            std::mem::swap(&mut __hx_start, &mut __hx_end);
-        }
-        hxrt::string::HxString::from(hxrt::string::substr(
-            __hx_s.as_str(),
-            __hx_start,
-            Some(__hx_end - __hx_start),
-        ))
-    }));
-    crate::sys::Sys::println(hxrt::dynamic::from({
-        let __hx_s = value.clone();
-        let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
-        let mut __hx_start: i32 = 3;
-        let mut __hx_end: i32 = Some(3).unwrap_or(__hx_total);
-        if __hx_start < 0 {
-            __hx_start = 0;
-        }
-        if __hx_end < 0 {
-            __hx_end = 0;
-        }
-        if __hx_start > __hx_total {
-            __hx_start = __hx_total;
-        }
-        if __hx_end > __hx_total {
-            __hx_end = __hx_total;
-        }
-        if __hx_start > __hx_end {
-            std::mem::swap(&mut __hx_start, &mut __hx_end);
-        }
-        hxrt::string::HxString::from(hxrt::string::substr(
-            __hx_s.as_str(),
-            __hx_start,
-            Some(__hx_end - __hx_start),
-        ))
-    }));
-    crate::sys::Sys::println(hxrt::dynamic::from({
-        let __hx_s = value.clone();
-        let __hx_total: i32 = hxrt::string::len(__hx_s.as_str());
-        let mut __hx_start: i32 = 0;
-        let mut __hx_end: i32 = Some(hxrt::string::len(value.as_str())).unwrap_or(__hx_total);
-        if __hx_start < 0 {
-            __hx_start = 0;
-        }
-        if __hx_end < 0 {
-            __hx_end = 0;
-        }
-        if __hx_start > __hx_total {
-            __hx_start = __hx_total;
-        }
-        if __hx_end > __hx_total {
-            __hx_end = __hx_total;
-        }
-        if __hx_start > __hx_end {
-            std::mem::swap(&mut __hx_start, &mut __hx_end);
-        }
-        hxrt::string::HxString::from(hxrt::string::substr(
-            __hx_s.as_str(),
-            __hx_start,
-            Some(__hx_end - __hx_start),
-        ))
-    }));
+    });
 }

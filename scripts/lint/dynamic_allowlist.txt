@@ -1,23 +1,12 @@
-# Dynamic allowlist entries.
+# Legacy Dynamic allowlist entries.
+# New narrow approvals belong on the source line: // dynamic-usage-guard: allow REASON
+# RustCompiler approvals have moved to those annotations; do not reintroduce coordinates.
 # - `path` allows every `Dynamic` mention in that file.
 # - `path:line` allows only that exact line.
-# Keep this list minimal. Any non-listed `.hx`/`.cross.hx` `Dynamic` mention fails CI.
+# Keep this list minimal. A Dynamic mention without a source approval or legacy entry fails CI.
 
 # Rust compiler dynamic bridge points (line-scoped; see docs/dynamic-boundaries.md)
 src/reflaxe/rust/DynamicBoundary.hx:23
-src/reflaxe/rust/RustCompiler.hx:1241
-src/reflaxe/rust/RustCompiler.hx:1944
-src/reflaxe/rust/RustCompiler.hx:2066
-src/reflaxe/rust/RustCompiler.hx:2652
-src/reflaxe/rust/RustCompiler.hx:2948
-src/reflaxe/rust/RustCompiler.hx:2949
-src/reflaxe/rust/RustCompiler.hx:2956
-src/reflaxe/rust/RustCompiler.hx:2959
-src/reflaxe/rust/RustCompiler.hx:2967
-src/reflaxe/rust/RustCompiler.hx:11674
-src/reflaxe/rust/RustCompiler.hx:14496
-src/reflaxe/rust/RustCompiler.hx:14515
-src/reflaxe/rust/RustCompiler.hx:21092
 # Package policy JSON is decoded into checked records immediately; no Dynamic value enters planning or emission.
 src/reflaxe/rust/SupportCrateDependencyPolicy.hx:236
 src/reflaxe/rust/SupportCrateDependencyPolicy.hx:345

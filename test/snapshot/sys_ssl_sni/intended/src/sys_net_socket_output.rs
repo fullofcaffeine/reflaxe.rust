@@ -252,7 +252,7 @@ impl SocketOutput {
         } {
             crate::sys_net_socket_output::SocketOutput::write_byte(
                 &*__hx_this,
-                (x as u32 >> 24 as u32) as i32,
+                (x as u32 >> 24) as i32,
             );
             crate::sys_net_socket_output::SocketOutput::write_byte(&*__hx_this, x >> 16 & 255);
             crate::sys_net_socket_output::SocketOutput::write_byte(&*__hx_this, x >> 8 & 255);
@@ -263,7 +263,7 @@ impl SocketOutput {
             crate::sys_net_socket_output::SocketOutput::write_byte(&*__hx_this, x >> 16 & 255);
             crate::sys_net_socket_output::SocketOutput::write_byte(
                 &*__hx_this,
-                (x as u32 >> 24 as u32) as i32,
+                (x as u32 >> 24) as i32,
             );
         }
     }

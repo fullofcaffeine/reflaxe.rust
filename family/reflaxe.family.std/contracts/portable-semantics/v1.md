@@ -21,7 +21,9 @@ Portable surface membership is governed by `test/portable_allowlist.json`.
 
 ### 1) Null and string behavior
 
-1. `Std.string(null)` must produce `"null"`.
+1. `Std.string(null)` must produce the non-null text `"null"`, including when the input is
+   already typed as `String`. Checking printed output alone is insufficient: the result must
+   compare unequal to `null`, compare equal to `"null"`, and have length four.
 2. String concatenation with `null` must preserve portable `"null"` semantics.
 
 Conformance fixtures:

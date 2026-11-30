@@ -73,12 +73,16 @@ fn pick(
 }
 
 fn main() {
-    println!(
-        "{}",
-        hxrt::dynamic::from(pick(
+    println!("{}", {
+        let __hx_box_string = pick(
             false,
             hxrt::string::HxString::from("live"),
-            hxrt::string::HxString::from("backup")
-        ))
-    );
+            hxrt::string::HxString::from("backup"),
+        );
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

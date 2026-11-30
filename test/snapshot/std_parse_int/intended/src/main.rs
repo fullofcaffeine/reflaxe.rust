@@ -65,12 +65,23 @@ fn assert_parsed(
 ) {
     let parsed: Option<i32> = hxrt::string::parse_int(value.as_str());
     if parsed != expected {
-        hxrt::exception::throw(hxrt::dynamic::from(label));
+        hxrt::exception::throw({
+            let __hx_box_string = label.clone();
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
     }
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        &label, "=ok"
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!("{}{}", &label, "=ok"));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }
 
 fn main() {

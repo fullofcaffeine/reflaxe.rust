@@ -103,7 +103,28 @@ fn main() {
     let done: Result<i32, hxrt::string::HxString> = Result::Ok(5);
     let fail: Result<i32, hxrt::string::HxString> =
         Result::Err(hxrt::string::HxString::from("boom"));
-    crate::sys::Sys::println(hxrt::dynamic::from(option_label(maybe.clone())));
-    crate::sys::Sys::println(hxrt::dynamic::from(result_label(done.clone())));
-    crate::sys::Sys::println(hxrt::dynamic::from(result_label(fail.clone())));
+    crate::sys::Sys::println({
+        let __hx_box_string = option_label(maybe.clone());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = result_label(done.clone());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = result_label(fail.clone());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

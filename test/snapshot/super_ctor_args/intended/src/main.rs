@@ -71,13 +71,17 @@ fn main() {
             __b.x
         })
     );
-    println!(
-        "{}",
-        hxrt::dynamic::from({
+    println!("{}", {
+        let __hx_box_string = {
             let __b = s.borrow();
             __b.y.clone()
-        })
-    );
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     println!(
         "{}",
         hxrt::dynamic::from({

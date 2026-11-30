@@ -72,10 +72,22 @@ fn main() {
             Some(7),
             hxrt::string::HxString::from("fast"),
         );
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        crate::optional_primitive_defaults::OptionalPrimitiveDefaults::describe(&*defaults),
-    ));
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        crate::optional_primitive_defaults::OptionalPrimitiveDefaults::describe(&*explicit),
-    ));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            crate::optional_primitive_defaults::OptionalPrimitiveDefaults::describe(&*defaults);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            crate::optional_primitive_defaults::OptionalPrimitiveDefaults::describe(&*explicit);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

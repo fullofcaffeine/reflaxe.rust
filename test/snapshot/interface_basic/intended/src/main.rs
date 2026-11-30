@@ -68,5 +68,12 @@ fn main() {
             __tmp.as_arc_opt().unwrap().clone();
         __up
     };
-    println!("{}", hxrt::dynamic::from(t.say()));
+    println!("{}", {
+        let __hx_box_string = t.say();
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

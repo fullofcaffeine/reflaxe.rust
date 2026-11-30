@@ -142,14 +142,18 @@ fn main() {
                 Ok(__hx_ok) => __hx_ok,
                 Err(__hx_ex) => {
                     let e: hxrt::dynamic::Dynamic = __hx_ex;
-                    crate::sys_thread_thread::Thread::send_message(
-                        &*main_thread,
-                        hxrt::dynamic::from(hxrt::string::HxString::from(format!(
+                    crate::sys_thread_thread::Thread::send_message(&*main_thread, {
+                        let __hx_box_string = hxrt::string::HxString::from(format!(
                             "{}{}",
                             "error:",
                             e.to_haxe_string()
-                        ))),
-                    );
+                        ));
+                        if __hx_box_string.is_null() {
+                            hxrt::dynamic::Dynamic::null()
+                        } else {
+                            hxrt::dynamic::from(__hx_box_string)
+                        }
+                    });
                 }
             };
         });
@@ -179,46 +183,74 @@ fn main() {
         );
         crate::sys_ssl_socket::Socket::connect(&*client, host.clone(), port);
         crate::sys_ssl_socket::Socket::handshake(&*client);
-        crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-            "{}{}",
-            "peerCN=",
-            crate::sys_ssl_certificate::Certificate::get_common_name(
-                &*crate::sys_ssl_socket::Socket::peer_certificate(&*client)
-            )
-        ))));
-        crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-            "{}{}",
-            "payload=",
-            ({
-                let __b = client.borrow();
-                __b.input.as_ref().unwrap().clone()
-            })
-            .read_string(
-                hxrt::string::len(hxrt::string::HxString::from("server-ok").as_str()),
-                None
-            )
-        ))));
+        crate::sys::Sys::println({
+            let __hx_box_string = hxrt::string::HxString::from(format!(
+                "{}{}",
+                "peerCN=",
+                crate::sys_ssl_certificate::Certificate::get_common_name(
+                    &*crate::sys_ssl_socket::Socket::peer_certificate(&*client)
+                )
+            ));
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
+        crate::sys::Sys::println({
+            let __hx_box_string = hxrt::string::HxString::from(format!(
+                "{}{}",
+                "payload=",
+                ({
+                    let __b = client.borrow();
+                    __b.input.as_ref().unwrap().clone()
+                })
+                .read_string(
+                    hxrt::string::len(hxrt::string::HxString::from("server-ok").as_str()),
+                    None
+                )
+            ));
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
         crate::sys_ssl_socket::Socket::close(&*client);
     }) {
         Ok(__hx_ok) => __hx_ok,
         Err(__hx_ex) => {
             let e: hxrt::dynamic::Dynamic = __hx_ex;
-            crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-                "{}{}",
-                "clientError=",
-                e.to_haxe_string()
-            ))));
+            crate::sys::Sys::println({
+                let __hx_box_string = hxrt::string::HxString::from(format!(
+                    "{}{}",
+                    "clientError=",
+                    e.to_haxe_string()
+                ));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            });
         }
     };
     let server_status: hxrt::string::HxString =
         hxrt::string::HxString::from(crate::sys_thread_thread::Thread::read_message_string(false));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "serverStatus=",
-        if server_status.is_null() {
-            hxrt::string::HxString::from("ok")
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "serverStatus=",
+            if server_status.is_null() {
+                hxrt::string::HxString::from("ok")
+            } else {
+                hxrt::string::HxString::from(server_status)
+            }
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
         } else {
-            hxrt::string::HxString::from(server_status)
+            hxrt::dynamic::from(__hx_box_string)
         }
-    ))));
+    });
 }

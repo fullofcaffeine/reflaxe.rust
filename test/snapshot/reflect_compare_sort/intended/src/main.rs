@@ -138,11 +138,18 @@ fn main() {
         crate::HxDynRef::new(__rc)
     });
     for item in items.iter_borrowed() {
-        crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-            "{}{}{}",
-            item.borrow().get::<hxrt::string::HxString>("modelId"),
-            ":",
-            hxrt::dynamic::from(item.borrow().get::<i32>("rank")).to_haxe_string()
-        ))));
+        crate::sys::Sys::println({
+            let __hx_box_string = hxrt::string::HxString::from(format!(
+                "{}{}{}",
+                item.borrow().get::<hxrt::string::HxString>("modelId"),
+                ":",
+                hxrt::dynamic::from(item.borrow().get::<i32>("rank")).to_haxe_string()
+            ));
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
     }
 }

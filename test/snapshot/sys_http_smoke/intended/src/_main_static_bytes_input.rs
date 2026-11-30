@@ -447,7 +447,7 @@ impl StaticBytesInput {
         );
         return hxrt::string::HxString::from({
             let _ = encoding;
-            b.borrow().get_string(0, len)
+            hxrt::string::HxString::from(b.borrow().get_string(0, len))
         });
     }
 }

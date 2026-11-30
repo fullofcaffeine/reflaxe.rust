@@ -286,14 +286,19 @@ impl Http {
         if !repeated.is_null() {
             return repeated;
         }
-        let single: hxrt::string::HxString =
-            hxrt::string::HxString::from(crate::haxe_ds_string_map::StringMap::get(
+        let single: hxrt::string::HxString = hxrt::string::HxString::from({
+            let __hx_opt = crate::haxe_ds_string_map::StringMap::get(
                 &*({
                     let __b = __hx_this.borrow();
                     __b.response_headers_sm.clone()
                 }),
                 hxrt::string::HxString::from(key.clone()),
-            ));
+            );
+            match __hx_opt {
+                Some(__v) => __v,
+                None => hxrt::string::HxString::null(),
+            }
+        });
         if single.is_null() {
             hxrt::array::Array::<hxrt::string::HxString>::null()
         } else {
@@ -738,7 +743,14 @@ impl Http {
                     &*b,
                     hxrt::dynamic::from(hxrt::string::HxString::from("--")),
                 );
-                crate::string_buf::StringBuf::add(&*b, hxrt::dynamic::from(boundary.clone()));
+                crate::string_buf::StringBuf::add(&*b, {
+                    let __hx_box_string = boundary.clone();
+                    if __hx_box_string.is_null() {
+                        hxrt::dynamic::Dynamic::null()
+                    } else {
+                        hxrt::dynamic::from(__hx_box_string)
+                    }
+                });
                 crate::string_buf::StringBuf::add(
                     &*b,
                     hxrt::dynamic::from(hxrt::string::HxString::from("\r\n")),
@@ -749,10 +761,14 @@ impl Http {
                         "Content-Disposition: form-data; name=\"",
                     )),
                 );
-                crate::string_buf::StringBuf::add(
-                    &*b,
-                    hxrt::dynamic::from(p.borrow().get::<hxrt::string::HxString>("name")),
-                );
+                crate::string_buf::StringBuf::add(&*b, {
+                    let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("name");
+                    if __hx_box_string.is_null() {
+                        hxrt::dynamic::Dynamic::null()
+                    } else {
+                        hxrt::dynamic::from(__hx_box_string)
+                    }
+                });
                 crate::string_buf::StringBuf::add(
                     &*b,
                     hxrt::dynamic::from(hxrt::string::HxString::from("\"")),
@@ -761,10 +777,14 @@ impl Http {
                     &*b,
                     hxrt::dynamic::from(hxrt::string::HxString::from("\r\n\r\n")),
                 );
-                crate::string_buf::StringBuf::add(
-                    &*b,
-                    hxrt::dynamic::from(p.borrow().get::<hxrt::string::HxString>("value")),
-                );
+                crate::string_buf::StringBuf::add(&*b, {
+                    let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("value");
+                    if __hx_box_string.is_null() {
+                        hxrt::dynamic::Dynamic::null()
+                    } else {
+                        hxrt::dynamic::from(__hx_box_string)
+                    }
+                });
                 crate::string_buf::StringBuf::add(
                     &*b,
                     hxrt::dynamic::from(hxrt::string::HxString::from("\r\n")),
@@ -775,7 +795,14 @@ impl Http {
             &*b,
             hxrt::dynamic::from(hxrt::string::HxString::from("--")),
         );
-        crate::string_buf::StringBuf::add(&*b, hxrt::dynamic::from(boundary));
+        crate::string_buf::StringBuf::add(&*b, {
+            let __hx_box_string = boundary.clone();
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
         crate::string_buf::StringBuf::add(
             &*b,
             hxrt::dynamic::from(hxrt::string::HxString::from("\r\n")),
@@ -786,18 +813,26 @@ impl Http {
                 "Content-Disposition: form-data; name=\"",
             )),
         );
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(upload.borrow().get::<hxrt::string::HxString>("param")),
-        );
+        crate::string_buf::StringBuf::add(&*b, {
+            let __hx_box_string = upload.borrow().get::<hxrt::string::HxString>("param");
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
         crate::string_buf::StringBuf::add(
             &*b,
             hxrt::dynamic::from(hxrt::string::HxString::from("\"; filename=\"")),
         );
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(upload.borrow().get::<hxrt::string::HxString>("filename")),
-        );
+        crate::string_buf::StringBuf::add(&*b, {
+            let __hx_box_string = upload.borrow().get::<hxrt::string::HxString>("filename");
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
         crate::string_buf::StringBuf::add(
             &*b,
             hxrt::dynamic::from(hxrt::string::HxString::from("\"")),
@@ -810,10 +845,14 @@ impl Http {
             &*b,
             hxrt::dynamic::from(hxrt::string::HxString::from("Content-Type: ")),
         );
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(upload.borrow().get::<hxrt::string::HxString>("mimeType")),
-        );
+        crate::string_buf::StringBuf::add(&*b, {
+            let __hx_box_string = upload.borrow().get::<hxrt::string::HxString>("mimeType");
+            if __hx_box_string.is_null() {
+                hxrt::dynamic::Dynamic::null()
+            } else {
+                hxrt::dynamic::from(__hx_box_string)
+            }
+        });
         crate::string_buf::StringBuf::add(
             &*b,
             hxrt::dynamic::from(hxrt::string::HxString::from("\r\n\r\n")),
@@ -1039,14 +1078,19 @@ impl Http {
                         )),
                     ))
                 });
-            let previous: hxrt::string::HxString =
-                hxrt::string::HxString::from(crate::haxe_ds_string_map::StringMap::get(
+            let previous: hxrt::string::HxString = hxrt::string::HxString::from({
+                let __hx_opt = crate::haxe_ds_string_map::StringMap::get(
                     &*({
                         let __b = __hx_this.borrow();
                         __b.response_headers_sm.clone()
                     }),
                     hxrt::string::HxString::from(hname.clone()),
-                ));
+                );
+                match __hx_opt {
+                    Some(__v) => __v,
+                    None => hxrt::string::HxString::null(),
+                }
+            });
             if !previous.is_null() {
                 let mut repeated: hxrt::array::Array<hxrt::string::HxString> = {
                     let __hx_opt = crate::haxe_ds_string_map::StringMap::get(
@@ -1169,11 +1213,18 @@ impl Http {
             }
         }
         if status < 200 || status >= 400 {
-            hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-                "{}{}",
-                "Http Error #",
-                hxrt::dynamic::from(status).to_haxe_string()
-            ))));
+            hxrt::exception::throw({
+                let __hx_box_string = hxrt::string::HxString::from(format!(
+                    "{}{}",
+                    "Http Error #",
+                    hxrt::dynamic::from(status).to_haxe_string()
+                ));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            });
         }
         api.close();
     }
@@ -1521,19 +1572,21 @@ impl Http {
             {
                 let __tmp = {
                     let _ = crate::haxe_io_encoding::Encoding::UTF8;
-                    ({
-                        let __b = __hx_this.borrow();
-                        __b.response_bytes.clone()
-                    })
-                    .borrow()
-                    .get_string(
-                        0,
+                    hxrt::string::HxString::from(
                         ({
                             let __b = __hx_this.borrow();
                             __b.response_bytes.clone()
                         })
                         .borrow()
-                        .length(),
+                        .get_string(
+                            0,
+                            ({
+                                let __b = __hx_this.borrow();
+                                __b.response_bytes.clone()
+                            })
+                            .borrow()
+                            .length(),
+                        ),
                     )
                 };
                 __hx_this.borrow_mut().response_as_string =
@@ -1735,7 +1788,14 @@ impl Http {
             let __tmp = {
                 let __rc: crate::HxRc<dyn Fn(hxrt::string::HxString) + Send + Sync> =
                     crate::HxRc::new(move |e: hxrt::string::HxString| {
-                        hxrt::exception::throw(hxrt::dynamic::from(e));
+                        hxrt::exception::throw({
+                            let __hx_box_string = e;
+                            if __hx_box_string.is_null() {
+                                hxrt::dynamic::Dynamic::null()
+                            } else {
+                                hxrt::dynamic::from(__hx_box_string)
+                            }
+                        });
                     });
                 crate::HxDynRef::new(__rc)
             };

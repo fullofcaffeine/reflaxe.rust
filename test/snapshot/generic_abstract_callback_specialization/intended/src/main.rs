@@ -78,9 +78,15 @@ fn main() {
             },
         ),
     );
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        values.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(values.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let projector: hxrt::array::Array<i32> = {
         let this1_2: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![4, 5]);
         this1_2
@@ -93,9 +99,15 @@ fn main() {
                 });
             crate::HxDynRef::new(__rc)
         });
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        labels.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(labels.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let rendered: hxrt::array::Array<hxrt::string::HxString> =
         crate::_main_window_impl_::WindowImpl::map_to(
             {
@@ -115,9 +127,15 @@ fn main() {
                 crate::HxDynRef::new(__rc)
             },
         );
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        rendered.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(rendered.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let phantom: hxrt::array::Array<i32> = {
         let this1_4: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![8, 9]);
         this1_4
@@ -130,7 +148,13 @@ fn main() {
                 });
             crate::HxDynRef::new(__rc)
         });
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        shifted.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(shifted.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

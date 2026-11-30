@@ -73,11 +73,25 @@ fn describe(
 fn main() {
     let missing: crate::HxDynRef<dyn crate::service::Service + Send + Sync> =
         crate::HxDynRef::<dyn crate::service::Service + Send + Sync>::null();
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(missing.clone())));
-    crate::sys::Sys::println(hxrt::dynamic::from(describe({
-        let __tmp = crate::impl_::Impl::new();
-        let __up: crate::HxDynRef<dyn crate::service::Service + Send + Sync> =
-            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
-        __up
-    })));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(missing.clone());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = describe({
+            let __tmp = crate::impl_::Impl::new();
+            let __up: crate::HxDynRef<dyn crate::service::Service + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
+            __up
+        });
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

@@ -214,7 +214,7 @@ impl Stdout {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
-            crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, (x as u32 >> 24 as u32) as i32);
+            crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, (x as u32 >> 24) as i32);
             crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, x >> 16 & 255);
             crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, x >> 8 & 255);
             crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, x & 255);
@@ -222,7 +222,7 @@ impl Stdout {
             crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, x & 255);
             crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, x >> 8 & 255);
             crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, x >> 16 & 255);
-            crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, (x as u32 >> 24 as u32) as i32);
+            crate::sys_io_stdout::Stdout::write_byte(&*__hx_this, (x as u32 >> 24) as i32);
         }
     }
 

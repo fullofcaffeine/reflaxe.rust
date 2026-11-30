@@ -72,10 +72,17 @@ fn describe(
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(describe({
-        let __tmp = crate::impl_::Impl::new();
-        let __up: crate::HxRc<dyn crate::service::Service + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
-        __up
-    })));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe({
+            let __tmp = crate::impl_::Impl::new();
+            let __up: crate::HxRc<dyn crate::service::Service + Send + Sync> =
+                __tmp.as_arc_opt().unwrap().clone();
+            __up
+        });
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

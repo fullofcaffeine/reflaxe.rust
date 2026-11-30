@@ -39,10 +39,14 @@ impl StringTools {
                             &*out,
                             hxrt::dynamic::from(hxrt::string::HxString::from("%")),
                         );
-                        crate::string_buf::StringBuf::add(
-                            &*out,
-                            hxrt::dynamic::from(crate::string_tools::StringTools::hex(b, Some(2))),
-                        );
+                        crate::string_buf::StringBuf::add(&*out, {
+                            let __hx_box_string = crate::string_tools::StringTools::hex(b, Some(2));
+                            if __hx_box_string.is_null() {
+                                hxrt::dynamic::Dynamic::null()
+                            } else {
+                                hxrt::dynamic::from(__hx_box_string)
+                            }
+                        });
                     }
                 }
             }

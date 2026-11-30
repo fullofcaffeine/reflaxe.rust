@@ -65,5 +65,12 @@ fn main() {
         2 | 3 => hxrt::string::HxString::from("two_or_three"),
         _ => hxrt::string::HxString::from("other"),
     });
-    println!("{}", hxrt::dynamic::from(s));
+    println!("{}", {
+        let __hx_box_string = s;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

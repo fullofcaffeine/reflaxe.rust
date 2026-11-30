@@ -123,24 +123,51 @@ fn main() {
         __tmp
     };
     crate::sys::Sys::sleep(0.05);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "before=",
-        describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "before=",
+            describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::sleep(0.02);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "after=",
-        describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "after=",
+            describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::sleep(0.02);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "final=",
-        describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        seen.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "final=",
+            describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(seen.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

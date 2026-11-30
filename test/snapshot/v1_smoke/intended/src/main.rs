@@ -69,16 +69,34 @@ fn main() {
             });
         crate::HxDynRef::new(__rc)
     });
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        xs.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(xs.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let removed: hxrt::array::Array<i32> = xs.splice(1, 1);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        removed.join(hxrt::string::HxString::from(",")),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        xs.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(removed.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(xs.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let c: crate::HxRef<crate::counter::Counter> = crate::counter::Counter::new(0);
     crate::counter::Counter::inc(&*c);
     crate::sys::Sys::println(hxrt::dynamic::from({
@@ -100,7 +118,14 @@ fn main() {
             })
         }
     });
-    crate::sys::Sys::println(hxrt::dynamic::from(msg));
+    crate::sys::Sys::println({
+        let __hx_box_string = msg;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let caught: hxrt::string::HxString = hxrt::string::HxString::from(
         match hxrt::exception::catch_unwind(|| {
             hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from("boom")));
@@ -112,7 +137,14 @@ fn main() {
             },
         },
     );
-    crate::sys::Sys::println(hxrt::dynamic::from(caught));
+    crate::sys::Sys::println({
+        let __hx_box_string = caught;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     let f: crate::HxDynRef<dyn Fn(i32) -> i32 + Send + Sync> = {
         let __rc: crate::HxRc<dyn Fn(i32) -> i32 + Send + Sync> =
             crate::HxRc::new(move |x: i32| {

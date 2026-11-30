@@ -932,7 +932,13 @@ class RustASTPrinter {
 				}
 			case EBinary(op, left, right): {
 					var prec = binaryPrec(op);
-					var leftStr = printExprPrec(left, indent, binaryOperandContext(op, left, prec));
+					// A cast before << otherwise parses as generic arguments on the cast type.
+					// Group inside printing so the source range includes the parentheses.
+					var leftPrec = switch [op, RustOriginTools.withoutExpressionOrigin(left)] {
+						case ["<<", ECast(_, _)]: PREC_CAST + 1;
+						case _: prec;
+					};
+					var leftStr = printExprPrec(left, indent, binaryOperandContext(op, left, leftPrec));
 					if (isComparisonLikeOp(op) && isComparisonLikeExpr(left))
 						leftStr = "(" + leftStr + ")";
 					// Rust parsing gotcha: `x as i32 < 0` parses as `x as i32<0>` (generic arguments).

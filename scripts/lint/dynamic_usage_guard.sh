@@ -86,13 +86,17 @@ while IFS= read -r file || [ -n "$file" ]; do
   awk '
     BEGIN {
       in_block = 0;
+      in_regex = 0;
+      in_str = 0;
+      str_ch = "";
+      single_quote = sprintf("%c", 39);
+      interpolation_depth = 0;
     }
     {
       line = $0;
       code = "";
       i = 1;
-      in_str = 0;
-      str_ch = "";
+      approved = 0;
 
       while (i <= length(line)) {
         c = substr(line, i, 1);
@@ -108,8 +112,36 @@ while IFS= read -r file || [ -n "$file" ]; do
           continue;
         }
 
+        if (in_regex) {
+          code = code c;
+          if (c == "\\") {
+            if (i < length(line)) code = code substr(line, i + 1, 1);
+            i += 2;
+            continue;
+          }
+          if (c == "/") in_regex = 0;
+          i++;
+          continue;
+        }
+
         if (in_str) {
           code = code c;
+          # Haxe interpolation contains expressions with their own quoted strings.
+          # Keep their braces separate so nested quotes cannot expose a fake comment.
+          if (str_ch == single_quote && two == "$$") {
+            code = code "$";
+            i += 2;
+            continue;
+          }
+          if (str_ch == single_quote && two == "${") {
+            code = code "{";
+            interpolation_depth++;
+            interpolation_braces[interpolation_depth] = 1;
+            in_str = 0;
+            str_ch = "";
+            i += 2;
+            continue;
+          }
           if (c == "\\") {
             if (i < length(line)) {
               code = code substr(line, i + 1, 1);
@@ -125,12 +157,24 @@ while IFS= read -r file || [ -n "$file" ]; do
           continue;
         }
 
+        if (two == "~/") {
+          code = code two;
+          in_regex = 1;
+          i += 2;
+          continue;
+        }
         if (two == "/*") {
           in_block = 1;
           i += 2;
           continue;
         }
         if (two == "//") {
+          # Only a real trailing line comment can approve this exact source line.
+          # Strings and block comments have already been handled above.
+          comment = substr(line, i + 2);
+          if (comment ~ /^[[:space:]]*dynamic-usage-guard: allow[[:space:]]+[^[:space:]]/) {
+            approved = 1;
+          }
           break;
         }
         if (c == "\"" || c == "'\''") {
@@ -141,11 +185,23 @@ while IFS= read -r file || [ -n "$file" ]; do
           continue;
         }
 
+        if (interpolation_depth > 0) {
+          if (c == "{") interpolation_braces[interpolation_depth]++;
+          if (c == "}") {
+            interpolation_braces[interpolation_depth]--;
+            if (interpolation_braces[interpolation_depth] == 0) {
+              delete interpolation_braces[interpolation_depth];
+              interpolation_depth--;
+              in_str = 1;
+              str_ch = single_quote;
+            }
+          }
+        }
         code = code c;
         i++;
       }
 
-      if (code ~ /(^|[^[:alnum:]_])Dynamic([^[:alnum:]_]|$)/) {
+      if (!approved && code ~ /(^|[^[:alnum:]_])Dynamic([^[:alnum:]_]|$)/) {
         print FNR;
       }
     }
@@ -172,7 +228,7 @@ while IFS= read -r hit || [ -n "$hit" ]; do
 done < "$hits_tmp"
 
 if [ $violations -ne 0 ]; then
-  echo "[guard:dynamic] Update code to remove Dynamic or explicitly justify and add the exact line (path:line) to scripts/lint/dynamic_allowlist.txt." >&2
+  echo "[guard:dynamic] Remove Dynamic or justify this exact line with a trailing // dynamic-usage-guard: allow REASON comment." >&2
   exit 1
 fi
 

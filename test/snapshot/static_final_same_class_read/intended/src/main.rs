@@ -84,7 +84,14 @@ fn next() -> i32 {
 }
 
 fn main() {
-    crate::sys::Sys::println(hxrt::dynamic::from(label_2()));
+    crate::sys::Sys::println({
+        let __hx_box_string = label_2();
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(next()));
     crate::sys::Sys::println(hxrt::dynamic::from(next()));
 }

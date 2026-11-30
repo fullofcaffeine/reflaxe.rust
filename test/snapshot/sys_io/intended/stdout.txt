@@ -1,0 +1,21 @@
+--- args ---
+0
+--- env ---
+ok
+true
+ok
+null
+--- stdout ---
+hello stdout
+--- file content ---
+hello
+true
+false
+--- file bytes ---
+ABC
+--- dir listing ---
+true
+true
+false
+false
+false

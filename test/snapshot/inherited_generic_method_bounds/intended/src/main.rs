@@ -74,12 +74,17 @@ fn main() {
             hxrt::string::HxString::from("same"),
         ),
     ));
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        crate::generic_child::GenericChild::identity(
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::generic_child::GenericChild::identity(
             &*child,
             hxrt::string::HxString::from("plain"),
-        ),
-    ));
+        );
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(
         crate::generic_child::GenericChild::child_comparison(&*child, 4, 4),
     ));
@@ -92,5 +97,12 @@ fn main() {
             };
         __up
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(base.label()));
+    crate::sys::Sys::println({
+        let __hx_box_string = base.label();
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

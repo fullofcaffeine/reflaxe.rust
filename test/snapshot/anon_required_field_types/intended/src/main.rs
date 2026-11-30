@@ -169,9 +169,15 @@ fn string_field(
                     value
                 })
             }
-            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                format!("{}{}", "expected string field: ", &name),
-            ))),
+            _ => hxrt::exception::throw({
+                let __hx_box_string =
+                    hxrt::string::HxString::from(format!("{}{}", "expected string field: ", &name));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            }),
         })
     }
 }
@@ -193,9 +199,15 @@ fn bool_field(
                     value
                 }
             }
-            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                format!("{}{}", "expected bool field: ", &name),
-            ))),
+            _ => hxrt::exception::throw({
+                let __hx_box_string =
+                    hxrt::string::HxString::from(format!("{}{}", "expected bool field: ", &name));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            }),
         }
     }
 }
@@ -217,9 +229,15 @@ fn int_field(
                     value as i32
                 }
             }
-            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                format!("{}{}", "expected int field: ", &name),
-            ))),
+            _ => hxrt::exception::throw({
+                let __hx_box_string =
+                    hxrt::string::HxString::from(format!("{}{}", "expected int field: ", &name));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            }),
         }
     }
 }
@@ -241,9 +259,15 @@ fn mode_field(
                     value
                 })
             }
-            _ => hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                format!("{}{}", "expected mode field: ", &name),
-            ))),
+            _ => hxrt::exception::throw({
+                let __hx_box_string =
+                    hxrt::string::HxString::from(format!("{}{}", "expected mode field: ", &name));
+                if __hx_box_string.is_null() {
+                    hxrt::dynamic::Dynamic::null()
+                } else {
+                    hxrt::dynamic::from(__hx_box_string)
+                }
+            }),
         })
     }
 }
@@ -325,24 +349,56 @@ fn make_binding_from_json_value() -> crate::HxRef<crate::binding::Binding> {
 fn main() {
     let p: crate::HxRef<hxrt::anon::Anon> = forward(4);
     crate::sys::Sys::println(hxrt::dynamic::from(p.borrow().get::<bool>("enabled")));
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        p.borrow().get::<hxrt::string::HxString>("label"),
-    ));
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        p.borrow().get::<hxrt::string::HxString>("mode"),
-    ));
+    crate::sys::Sys::println({
+        let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("label");
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("mode");
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(p.borrow().get::<i32>("functionNumber")));
     crate::sys::Sys::println(hxrt::dynamic::from(
         p.borrow().get::<i32>("functionNumber") + 1,
     ));
-    crate::sys::Sys::println(hxrt::dynamic::from(describe(p.clone())));
-    crate::sys::Sys::println(hxrt::dynamic::from(crate::binding::Binding::summary(
-        &*make_binding_from_payload(),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(crate::binding::Binding::summary(
-        &*make_binding_from_literal(),
-    )));
-    crate::sys::Sys::println(hxrt::dynamic::from(crate::binding::Binding::summary(
-        &*make_binding_from_json_value(),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string = describe(p.clone());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::binding::Binding::summary(&*make_binding_from_payload());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::binding::Binding::summary(&*make_binding_from_literal());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::binding::Binding::summary(&*make_binding_from_json_value());
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

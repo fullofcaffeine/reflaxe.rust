@@ -81,17 +81,27 @@ fn main() {
     crate::sys::Sys::println(if first.is_null() {
         hxrt::dynamic::from(hxrt::string::HxString::from("null"))
     } else {
-        hxrt::dynamic::from({
+        let __hx_box_string = {
             let __b = first.borrow();
             __b.label.clone()
-        })
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
     });
     crate::sys::Sys::println(if second.is_null() {
         hxrt::dynamic::from(hxrt::string::HxString::from("null"))
     } else {
-        hxrt::dynamic::from({
+        let __hx_box_string = {
             let __b = second.borrow();
             __b.label.clone()
-        })
+        };
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
     });
 }

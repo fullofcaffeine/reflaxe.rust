@@ -71,7 +71,14 @@ fn main() {
             total
         };
     }
-    println!("{}", hxrt::dynamic::from(banner));
+    println!("{}", {
+        let __hx_box_string = banner;
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     println!("{}", hxrt::dynamic::from(frozen));
     println!("{}", hxrt::dynamic::from(total));
 }

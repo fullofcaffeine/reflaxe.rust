@@ -130,10 +130,7 @@ impl BytesBuffer {
         crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*__hx_this, v & 255);
         crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*__hx_this, v >> 8 & 255);
         crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*__hx_this, v >> 16 & 255);
-        crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(
-            &*__hx_this,
-            (v as u32 >> 24 as u32) as i32,
-        );
+        crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*__hx_this, (v as u32 >> 24) as i32);
     }
 
     pub fn add_int64(

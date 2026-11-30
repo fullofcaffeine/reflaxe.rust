@@ -109,7 +109,13 @@ fn main() {
         __tmp
     };
     crate::haxe_entry_point::EntryPoint::run();
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
-        seen.join(hxrt::string::HxString::from(",")),
-    )));
+    crate::sys::Sys::println({
+        let __hx_box_string =
+            hxrt::string::HxString::from(seen.join(hxrt::string::HxString::from(",")));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

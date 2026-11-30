@@ -89,11 +89,18 @@ fn main() {
         crate::sys_thread_thread::Thread::get_events(&*crate::sys_thread_thread::Thread::current());
     let entry_seen: crate::HxRef<bool> = crate::HxRef::new(false);
     let promised_seen: crate::HxRef<bool> = crate::HxRef::new(false);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "initial=",
-        describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "initial=",
+            describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys_thread_event_loop::EventLoop::run(&*loop_, {
         let entry_seen = entry_seen.clone();
         let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
@@ -105,22 +112,43 @@ fn main() {
         });
         crate::HxDynRef::new(__rc)
     });
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "after_run=",
-        describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "entry_seen=",
-        (*entry_seen.borrow()).to_string()
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "after_run=",
+            describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "entry_seen=",
+            (*entry_seen.borrow()).to_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys_thread_event_loop::EventLoop::promise(&*loop_);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "after_promise=",
-        describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "after_promise=",
+            describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys_thread_event_loop::EventLoop::run_promised(&*loop_, {
         let promised_seen = promised_seen.clone();
         let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
@@ -132,19 +160,40 @@ fn main() {
         });
         crate::HxDynRef::new(__rc)
     });
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "after_run_promised=",
-        describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "promised_seen=",
-        (*promised_seen.borrow()).to_string()
-    ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}",
-        "final=",
-        describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
-    ))));
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "after_run_promised=",
+            describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "promised_seen=",
+            (*promised_seen.borrow()).to_string()
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
+    crate::sys::Sys::println({
+        let __hx_box_string = hxrt::string::HxString::from(format!(
+            "{}{}",
+            "final=",
+            describe(crate::sys_thread_event_loop::EventLoop::progress(&*loop_))
+        ));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }

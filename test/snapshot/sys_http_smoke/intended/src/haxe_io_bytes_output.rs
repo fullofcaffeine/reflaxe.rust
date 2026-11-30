@@ -256,7 +256,7 @@ impl BytesOutput {
         } {
             crate::haxe_io_bytes_output::BytesOutput::write_byte(
                 &*__hx_this,
-                (x as u32 >> 24 as u32) as i32,
+                (x as u32 >> 24) as i32,
             );
             crate::haxe_io_bytes_output::BytesOutput::write_byte(&*__hx_this, x >> 16 & 255);
             crate::haxe_io_bytes_output::BytesOutput::write_byte(&*__hx_this, x >> 8 & 255);
@@ -267,7 +267,7 @@ impl BytesOutput {
             crate::haxe_io_bytes_output::BytesOutput::write_byte(&*__hx_this, x >> 16 & 255);
             crate::haxe_io_bytes_output::BytesOutput::write_byte(
                 &*__hx_this,
-                (x as u32 >> 24 as u32) as i32,
+                (x as u32 >> 24) as i32,
             );
         }
     }

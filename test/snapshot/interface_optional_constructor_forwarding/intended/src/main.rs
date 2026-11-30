@@ -76,7 +76,12 @@ fn main() {
             __tmp.as_arc_opt().unwrap().clone();
         __up
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(
-        crate::channel_owner::ChannelOwner::label(&*forward(channel.clone())),
-    ));
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::channel_owner::ChannelOwner::label(&*forward(channel.clone()));
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
 }
