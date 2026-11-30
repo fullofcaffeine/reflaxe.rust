@@ -23,6 +23,9 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+# Importing the shared helper must not write scripts/ci/__pycache__: package checks treat every
+# file under a package root as release input, so a stray .pyc fails the release-input guard.
+sys.dont_write_bytecode = True
 from python_tool_commands import project_haxe_command
 
 SEMANTIC_CORE_ROOT = ROOT / "test" / "semantic_diff"
