@@ -147,8 +147,22 @@ function compileSupportCrateSource(source, extraArgs = []) {
   return compileSupportProject({ files: { 'Main.hx': source }, extraArgs })
 }
 
+// A fixture outside the checkout has no `.haxerc`, so the lix `haxe` shim would resolve `-lib
+// reflaxe.rust` from the machine's global scope. That only works where a developer registered the
+// library globally (CI has no such registration). Give the fixture the repository's own scope: its
+// `.haxerc` plus the two library files, with `${SCOPE_DIR}` pointing at this checkout.
+function writeRepositoryHaxeScope(dir) {
+  fs.copyFileSync(path.join(repoRoot, '.haxerc'), path.join(dir, '.haxerc'))
+  fs.mkdirSync(path.join(dir, 'haxe_libraries'), { recursive: true })
+  for (const library of fs.readdirSync(path.join(repoRoot, 'haxe_libraries')).filter((name) => name.endsWith('.hxml'))) {
+    const text = fs.readFileSync(path.join(repoRoot, 'haxe_libraries', library), 'utf8')
+    fs.writeFileSync(path.join(dir, 'haxe_libraries', library), text.split('${SCOPE_DIR}').join(repoRoot))
+  }
+}
+
 function compileSupportProject({ files, extraArgs = [], main = 'Main', noBuild = true }) {
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-support-crate-plan-'))
+  writeRepositoryHaxeScope(fixtureRoot)
   const output = path.join(fixtureRoot, 'out')
   for (const [relativePath, content] of Object.entries(files)) {
     const absolutePath = path.join(fixtureRoot, relativePath)
