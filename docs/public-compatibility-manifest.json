@@ -14677,6 +14677,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:slotTakesDefault",
+          "kind": "function",
+          "name": "slotTakesDefault",
+          "signature": "public static function slotTakesDefault (argument : Null < TypedExpr >, defaultExpression : Null < TypedExpr >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:defaultArgumentIsCallsiteSafe",
           "kind": "function",
           "name": "defaultArgumentIsCallsiteSafe",

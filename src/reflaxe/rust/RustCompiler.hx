@@ -7763,6 +7763,78 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Finds the declared default-argument expressions of the method a call targets.
+
+		Why / What / How
+		- Haxe keeps a parameter default (`x = <expr>`) on the typed function argument, not in the Rust
+		  signature, so every call path that fills omitted arguments must look it up the same way. Instance
+		  method calls used to fill only the parameter's null value (haxe_rust-dp9c).
+		- Static and instance class methods return the typed defaults plus the replay family that
+		  identifies each default's source definition for saved-crossing replay. Anything else returns
+		  `null` lists, and callers then fill the parameter's null value.
+	**/
+	function calleeDefaultArguments(callExpr:TypedExpr):{exprs:Null<Array<Null<TypedExpr>>>, families:Null<Array<TypedExprReplayFamily>>} {
+		var target:Null<{owner:ClassType, field:ClassField, isStatic:Bool}> = switch (unwrapMetaParen(callExpr).expr) {
+			case TField(_, FStatic(clsRef, fieldRef)): {owner: clsRef.get(), field: fieldRef.get(), isStatic: true};
+			case TField(_, FInstance(clsRef, _, fieldRef)): {owner: clsRef.get(), field: fieldRef.get(), isStatic: false};
+			case _: null;
+		}
+		if (target == null || target.owner == null || target.field == null)
+			return {exprs: null, families: null};
+		switch (target.field.kind) {
+			case FMethod(_):
+			case _:
+				return {exprs: null, families: null};
+		}
+		var fd = target.field.findFuncData(target.owner, target.isStatic);
+		if (fd == null || fd.args == null)
+			return {exprs: null, families: null};
+		return {
+			exprs: [for (a in fd.args) a.expr],
+			families: [for (i in 0...fd.args.length) TypedExprReplayFamily.methodDefault(target.owner, target.field, i)]
+		};
+	}
+
+	/**
+		Compiles the declared default for slot `index` when the slot takes it (the argument is omitted, so
+		`argument` is `null`, or is a literal `null`; see `TypedExprEmissionPolicy.slotTakesDefault`), or
+		returns `null`, and the caller then compiles the argument or fills the parameter's null value.
+	**/
+	function compileDefaultForSlot(defaults:{exprs:Null<Array<Null<TypedExpr>>>, families:Null<Array<TypedExprReplayFamily>>}, index:Int,
+			argument:Null<TypedExpr>, paramType:Type, pos:haxe.macro.Expr.Position):Null<RustExpr> {
+		var def:Null<TypedExpr> = (defaults.exprs != null && index < defaults.exprs.length) ? defaults.exprs[index] : null;
+		if (!TypedExprEmissionPolicy.slotTakesDefault(argument, def))
+			return null;
+		if (defaults.families == null || index >= defaults.families.length)
+			throw "Method default lowering is missing its typed source definition identity";
+		return withSavedCrossingReplay(defaults.families[index], savedCrossingEmissionId("method-default-call-" + index, pos), () -> {
+			var value = compileExprWithExpectedFunction(def, paramType);
+			return coerceArgForParam(value, def, paramType);
+		});
+	}
+
+	/** Constructor `owner`'s declared default for parameter `index`, or `null`. **/
+	function constructorDefaultExpr(owner:ClassType, index:Int):Null<TypedExpr> {
+		if (owner == null || owner.constructor == null)
+			return null;
+		var ctorField = owner.constructor.get();
+		var ctorData = ctorField == null ? null : ctorField.findFuncData(owner, false);
+		return (ctorData != null && ctorData.args != null && index < ctorData.args.length) ? ctorData.args[index].expr : null;
+	}
+
+	/**
+		Compiles constructor `owner`'s default `def` for parameter `index` at a `super(...)` call inside an
+		inlined constructor chain, under the default's replay family (the analysis saves it at that call).
+	**/
+	function compileConstructorDefault(owner:ClassType, index:Int, def:TypedExpr, paramType:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		return withSavedCrossingReplay(TypedExprReplayFamily.constructorDefault(owner, index),
+			savedCrossingEmissionId("constructor-default-super-" + index, pos), () -> {
+				var value = compileExprWithExpectedFunction(def, paramType);
+				return coerceArgForParam(value, def, paramType);
+			});
+	}
+
+	/**
 		Returns whether a default-argument expression can be emitted at the caller.
 
 		Why
@@ -8423,7 +8495,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var out:Array<{param:{name:String, t:Type, opt:Bool}, rust:RustExpr, typed:Null<TypedExpr>}> = [];
 					for (i in 0...params.length) {
 						var p = params[i];
-						if (i < args.length) {
+						var slotDefault = p.opt ? constructorDefaultExpr(owner, i) : null;
+						if (i < args.length && slotDefault != null && TypedExprEmissionPolicy.slotTakesDefault(args[i], slotDefault)) {
+							// `super(null, ...)` or a skipped optional argument takes the parent's default.
+							out.push({param: p, rust: compileConstructorDefault(owner, i, slotDefault, p.t, f.field.pos), typed: null});
+						} else if (i < args.length) {
 							var a = args[i];
 							var compiled = compileExpr(a);
 							compiled = coerceArgForParam(compiled, a, p.t);
@@ -8444,7 +8520,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							out.push({param: p, rust: compiled, typed: a});
 						} else if (p.opt) {
-							out.push({param: p, rust: nullFillExprForType(p.t, f.field.pos), typed: null});
+							// The parent constructor's declared default, as `new Parent()` would pass it
+							// (haxe_rust-dp9c); otherwise the parameter's null value.
+							var omittedDefault = TypedExprEmissionPolicy.slotTakesDefault(null, slotDefault) ? compileConstructorDefault(owner, i, slotDefault, p.t,
+								f.field.pos) : null;
+							out.push({param: p, rust: omittedDefault != null ? omittedDefault : nullFillExprForType(p.t, f.field.pos), typed: null});
 						} else {
 							// Typechecker should prevent this; keep a deterministic fallback.
 							out.push({
@@ -12763,6 +12843,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (ctorParamDefs != null) {
 						for (i in 0...ctorParamDefs.length) {
 							var p = ctorParamDefs[i];
+							var explicitDefault:Null<TypedExpr> = (p.opt && ctorParamDefaultExprs != null && i < ctorParamDefaultExprs.length) ? ctorParamDefaultExprs[i] : null;
+							if (i < args.length && explicitDefault != null && TypedExprEmissionPolicy.slotTakesDefault(args[i], explicitDefault)) {
+								// A skipped optional argument or a literal `null` takes the declared default.
+								if (ctorParamDefaultFamilies == null || i >= ctorParamDefaultFamilies.length)
+									throw "Constructor default lowering is missing its typed source definition identity";
+								var slotFamily = ctorParamDefaultFamilies[i];
+								var slotDefault = explicitDefault;
+								outArgs.push(withSavedCrossingReplay(slotFamily, savedCrossingEmissionId("constructor-default-call-" + i, e.pos), () -> {
+									var value = compileExprWithExpectedFunction(slotDefault, p.t);
+									return coerceArgForParam(value, slotDefault, p.t);
+								}));
+								continue;
+							}
 							if (i < args.length) {
 								var a = args[i];
 								var compiled = compileExprWithExpectedFunction(a, p.t);
@@ -16050,8 +16143,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			}
 
+			var slotDefaults = calleeDefaultArguments(callExpr);
 			for (i in 0...args.length) {
 				var arg = args[i];
+				// A skipped optional argument arrives as a literal `null` and takes the declared default.
+				if (effectiveParams != null && i < effectiveParams.length && effectiveParams[i].opt) {
+					var slotDefault = compileDefaultForSlot(slotDefaults, i, arg, effectiveParams[i].t, fullExpr.pos);
+					if (slotDefault != null) {
+						out.push(slotDefault);
+						continue;
+					}
+				}
 				var compiled = compileExpr(arg);
 				if (effectiveParams != null && i < effectiveParams.length) {
 					compiled = coerceArgForParam(compiled, arg, effectiveParams[i].t);
@@ -16059,12 +16161,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				out.push(compiled);
 			}
 
-			// Fill omitted optional args (`null` => `None` for `Null<T>`).
+			// Fill omitted optional args: the declared default when it can be emitted at the caller,
+			// otherwise the parameter's null value (`None` for `Null<T>`).
 			if (effectiveParams != null && args.length < effectiveParams.length) {
 				for (i in args.length...effectiveParams.length) {
 					if (!effectiveParams[i].opt)
 						break;
-					out.push(nullFillExprForType(effectiveParams[i].t, fullExpr.pos));
+					var filled = compileDefaultForSlot(slotDefaults, i, null, effectiveParams[i].t, fullExpr.pos);
+					out.push(filled != null ? filled : nullFillExprForType(effectiveParams[i].t, fullExpr.pos));
 				}
 			}
 
@@ -17813,58 +17917,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = funParamDefs(fnTypeForParams);
-		var paramDefaultExprs:Null<Array<Null<TypedExpr>>> = null;
-		var paramDefaultFamilies:Null<Array<TypedExprReplayFamily>> = null;
-
-		// If this call targets a known class field, attempt to retrieve default-arg expressions.
-		//
-		// This is needed for Haxe default parameters (`x = <expr>`), where `opt=true` but the
-		// parameter type is not `Null<T>`. In those cases, omitted args must lower to the
-		// default expression (not to `None`).
-		switch (callExpr.expr) {
-			case TField(_, FStatic(clsRef, fieldRef)):
-				{
-					var cls = clsRef.get();
-					var cf = fieldRef.get();
-					if (cls != null && cf != null) {
-						switch (cf.kind) {
-							case FMethod(_): {
-									var fd = cf.findFuncData(cls, true);
-									if (fd != null && fd.args != null) {
-										paramDefaultExprs = [for (a in fd.args) a.expr];
-									paramDefaultFamilies = [for (i in 0...fd.args.length) TypedExprReplayFamily.methodDefault(cls, cf, i)];
-									}
-								}
-							case _:
-						}
-					}
-				}
-			case TField(_, FAnon(cfRef)):
-				{
-					var cf = cfRef.get();
-					if (cf != null) {
-						// Anonymous function fields do not retain default values in a stable way today.
-					}
-				}
-			case TField(obj, FInstance(clsRef, _, cfRef)):
-				{
-					var owner = clsRef.get();
-					var cf = cfRef.get();
-					if (owner != null && cf != null) {
-						switch (cf.kind) {
-							case FMethod(_): {
-									var fd = cf.findFuncData(owner, false);
-									if (fd != null && fd.args != null) {
-										paramDefaultExprs = [for (a in fd.args) a.expr];
-									paramDefaultFamilies = [for (i in 0...fd.args.length) TypedExprReplayFamily.methodDefault(owner, cf, i)];
-									}
-								}
-							case _:
-						}
-					}
-				}
-			case _:
-		}
+		// Haxe default parameters (`x = <expr>`) keep `opt=true` with a non-`Null<T>` type, so omitted
+		// arguments must lower to the declared default (not to `None`).
+		var calleeDefaults = calleeDefaultArguments(callExpr);
 
 		// Calling `Null<Fn>` values:
 		//
@@ -17885,6 +17940,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var a:Array<RustExpr> = [];
 		for (i in 0...args.length) {
 			var arg = args[i];
+			// A skipped optional argument arrives as a literal `null` and takes the declared default.
+			if (paramDefs != null && i < paramDefs.length && paramDefs[i].opt) {
+				var slotDefault = compileDefaultForSlot(calleeDefaults, i, arg, paramDefs[i].t, fullExpr.pos);
+				if (slotDefault != null) {
+					a.push(slotDefault);
+					continue;
+				}
+			}
 			var compiled = paramDefs != null && i < paramDefs.length ? compileExprWithExpectedFunction(arg, paramDefs[i].t) : compileExpr(arg);
 
 			if (paramDefs != null && i < paramDefs.length) {
@@ -17901,16 +17964,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (i in args.length...paramDefs.length) {
 				if (!paramDefs[i].opt)
 					break;
-			var def:Null<TypedExpr> = (paramDefaultExprs != null && i < paramDefaultExprs.length) ? paramDefaultExprs[i] : null;
-			if (def != null && defaultArgExprIsCallsiteSafe(def)) {
-				if (paramDefaultFamilies == null || i >= paramDefaultFamilies.length)
-					throw "Method default lowering is missing its typed source definition identity";
-				var family = paramDefaultFamilies[i];
-					var compiled = withSavedCrossingReplay(family, savedCrossingEmissionId("method-default-call-" + i, fullExpr.pos), () -> {
-						var value = compileExprWithExpectedFunction(def, paramDefs[i].t);
-						return coerceArgForParam(value, def, paramDefs[i].t);
-					});
-					a.push(compiled);
+				var compiledDefault = compileDefaultForSlot(calleeDefaults, i, null, paramDefs[i].t, fullExpr.pos);
+				if (compiledDefault != null) {
+					a.push(compiledDefault);
 					continue;
 				}
 

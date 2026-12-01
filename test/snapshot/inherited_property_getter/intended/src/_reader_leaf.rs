@@ -10,7 +10,7 @@ pub struct Leaf {
 impl Leaf {
     pub fn new() -> crate::HxRef<crate::_reader_leaf::Leaf> {
         let self_: crate::HxRef<crate::_reader_leaf::Leaf> = crate::HxRef::new(Leaf { value: 0 });
-        let __hx_super_0_0: i32 = 0;
+        let __hx_super_0_0: i32 = 42;
         {
             let __tmp = __hx_super_0_0;
             self_.borrow_mut().value = __tmp;

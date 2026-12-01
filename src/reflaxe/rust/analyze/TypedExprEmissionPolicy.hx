@@ -49,6 +49,29 @@ class TypedExprEmissionPolicy {
 		return constantThroughWrappers(initializer);
 	}
 
+	/**
+		Whether a call slot takes the parameter's declared default instead of its own value.
+
+		Why / What / How
+		- Haxe applies a parameter default whenever the argument is omitted or `null`. For a skipped optional
+		  argument (`f(5)` matching a later parameter), the typer writes a literal `null` into the skipped slot.
+		- The compiler emits a default at the caller only when the default is call-site safe. Analysis (which
+		  saves the default's representation actions) and lowering both ask this one question, so they agree
+		  on every slot. `argument` is `null` for an omitted trailing argument.
+		- A `null` that arrives at run time through a variable is not detected here; that needs callee-side
+		  defaults.
+	**/
+	public static function slotTakesDefault(argument:Null<TypedExpr>, defaultExpression:Null<TypedExpr>):Bool {
+		if (!defaultArgumentIsCallsiteSafe(defaultExpression))
+			return false;
+		if (argument == null)
+			return true;
+		return switch (unwrap(argument).expr) {
+			case TConst(TNull): true;
+			case _: false;
+		}
+	}
+
 	public static function defaultArgumentIsCallsiteSafe(expression:TypedExpr):Bool {
 		if (expression == null)
 			return false;

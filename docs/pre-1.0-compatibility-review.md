@@ -91,7 +91,7 @@ exact admitted surface.
 | `generated-package` | `stable-candidate` | `candidate` | `active` | Published Haxelib-shaped package and installed-package workflow. |
 | `generated-private` | `excluded-internal` | `internal` | `active` | Generated helper/wrapper details not admitted as consumer API. |
 
-Inventory: 479 shipped Haxe types, 2405 public operations, 20 metadata names, 58 defines, 4 JSON reports, 6 generated-artifact contracts, and 38 validated evidence records.
+Inventory: 479 shipped Haxe types, 2406 public operations, 20 metadata names, 58 defines, 4 JSON reports, 6 generated-artifact contracts, and 38 validated evidence records.
 <!-- END GENERATED PUBLIC COMPATIBILITY SUMMARY -->
 
 The guard enumerates no-package overrides, primary and secondary module types, direct `std/**`
