@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 53,
+    "portableSemanticDiffCases": 54,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 153,
     "bucketsByClass": {
@@ -94,6 +94,7 @@
       "rust_struct_value",
       "static_field_updates",
       "static_property_updates",
+      "string_methods",
       "sys_core_failure_paths",
       "sys_getenv_null",
       "sys_http_callback_contract",

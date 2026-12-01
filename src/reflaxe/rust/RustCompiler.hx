@@ -16833,6 +16833,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							if (compiledArgs.length != 0)
 								return unsupported(fullExpr, "String.toLowerCase args");
 							return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "string", "to_lower_case"]), [asStr]));
+						case "toUpperCase":
+							if (compiledArgs.length != 0)
+								return unsupported(fullExpr, "String.toUpperCase args");
+							// Plain Rust (full Unicode case mapping); no runtime-only semantics are involved.
+							return wrapRustStringExpr(ECall(rustField(asStr, "to_uppercase"), []));
+						case "toString":
+							// `String.toString()` is the string itself.
+							if (compiledArgs.length != 0)
+								return unsupported(fullExpr, "String.toString args");
+							return wrapRustStringExpr(ECall(rustField(asStr, "to_string"), []));
 						case "charCodeAt":
 							if (compiledArgs.length != 1)
 								return unsupported(fullExpr, "String.charCodeAt args");
