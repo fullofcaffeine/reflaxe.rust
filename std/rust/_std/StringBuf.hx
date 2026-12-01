@@ -36,7 +36,10 @@ class StringBuf {
 	}
 
 	public function add(x:StringBufAddBoundaryValue):Void {
-		b = b + Std.string(x);
+		// Format first: `x.toString()` may run user code, and the concatenation would otherwise copy the
+		// whole buffer to protect `b` from it (haxe_rust-f4vm).
+		var text = Std.string(x);
+		b = b + text;
 	}
 
 	public function addChar(c:Int):Void {

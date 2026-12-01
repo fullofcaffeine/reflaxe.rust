@@ -692,16 +692,20 @@ impl Http {
                 __b.params.clone()
             };
             for p in _g1.iter_borrowed() {
-                encoded.push(hxrt::string::HxString::from(format!(
-                    "{}{}{}",
-                    crate::string_tools::StringTools::url_encode(hxrt::string::HxString::from(
-                        p.borrow().get::<hxrt::string::HxString>("name")
-                    )),
-                    "=",
-                    crate::string_tools::StringTools::url_encode(hxrt::string::HxString::from(
-                        p.borrow().get::<hxrt::string::HxString>("value")
-                    ))
-                )));
+                encoded.push(hxrt::string::HxString::from({
+                    let __hx_concat_0 =
+                        crate::string_tools::StringTools::url_encode(hxrt::string::HxString::from(
+                            p.borrow().get::<hxrt::string::HxString>("name"),
+                        ));
+                    format!(
+                        "{}{}{}",
+                        &__hx_concat_0,
+                        "=",
+                        crate::string_tools::StringTools::url_encode(hxrt::string::HxString::from(
+                            p.borrow().get::<hxrt::string::HxString>("value")
+                        ))
+                    )
+                }));
             }
         }
         hxrt::string::HxString::from(encoded.join(hxrt::string::HxString::from("&")))

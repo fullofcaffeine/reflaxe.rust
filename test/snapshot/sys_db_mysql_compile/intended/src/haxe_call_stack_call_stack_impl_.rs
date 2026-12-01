@@ -29,14 +29,17 @@ impl CallStackImpl {
     fn exception_to_string(
         e: crate::HxRef<crate::haxe_exception::Exception>,
     ) -> hxrt::string::HxString {
-        hxrt::string::HxString::from(format!(
-            "{}{}{}",
-            "Exception: ",
-            crate::haxe_exception::Exception::to_string(&*e),
-            crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
-                crate::haxe_exception::Exception::get_stack(&*e)
+        hxrt::string::HxString::from({
+            let __hx_concat_1 = crate::haxe_exception::Exception::to_string(&*e);
+            format!(
+                "{}{}{}",
+                "Exception: ",
+                &__hx_concat_1,
+                crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
+                    crate::haxe_exception::Exception::get_stack(&*e)
+                )
             )
-        ))
+        })
     }
 
     pub fn subtract(

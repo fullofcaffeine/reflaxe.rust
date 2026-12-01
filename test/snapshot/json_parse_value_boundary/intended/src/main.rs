@@ -132,12 +132,15 @@ fn render_value(value: crate::haxe_json_value::Value) -> hxrt::string::HxString 
                         hxrt::array::Array::<hxrt::string::HxString>::new();
                     let mut i: i32 = 0;
                     while i < (keys.len() as i32) {
-                        pairs.push(hxrt::string::HxString::from(format!(
-                            "{}{}{}",
-                            keys.get_unchecked(i as usize),
-                            "=",
-                            render_value(values.get_unchecked(i as usize))
-                        )));
+                        pairs.push(hxrt::string::HxString::from({
+                            let __hx_concat_0 = keys.get_unchecked(i as usize);
+                            format!(
+                                "{}{}{}",
+                                &__hx_concat_0,
+                                "=",
+                                render_value(values.get_unchecked(i as usize))
+                            )
+                        }));
                         i = i + 1;
                     }
                     hxrt::string::HxString::from(format!(

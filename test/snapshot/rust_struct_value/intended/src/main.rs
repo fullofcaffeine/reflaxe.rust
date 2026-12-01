@@ -253,12 +253,15 @@ fn main() {
         }
     });
     let half: crate::ratio::Ratio = crate::ratio::Ratio::new(1, 2);
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}",
-        crate::ratio::Ratio::to_string(half),
-        " = ",
-        hxrt::dynamic::from(crate::ratio::Ratio::get_value(half)).to_haxe_string()
-    ))));
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from({
+        let __hx_concat_0 = crate::ratio::Ratio::to_string(half);
+        format!(
+            "{}{}{}",
+            &__hx_concat_0,
+            " = ",
+            hxrt::dynamic::from(crate::ratio::Ratio::get_value(half)).to_haxe_string()
+        )
+    })));
     match hxrt::exception::catch_unwind(|| {
         crate::ratio::Ratio::new(1, 0);
     }) {

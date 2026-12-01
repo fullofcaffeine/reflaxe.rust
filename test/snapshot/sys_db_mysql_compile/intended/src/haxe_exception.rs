@@ -79,14 +79,17 @@ impl Exception {
 
     pub fn details(self_: &crate::HxRefCell<Exception>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
-        hxrt::string::HxString::from(format!(
-            "{}{}{}",
-            "Exception: ",
-            crate::haxe_exception::Exception::to_string(&*__hx_this),
-            crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
-                crate::haxe_exception::Exception::get_stack(&*__hx_this)
+        hxrt::string::HxString::from({
+            let __hx_concat_1 = crate::haxe_exception::Exception::to_string(&*__hx_this);
+            format!(
+                "{}{}{}",
+                "Exception: ",
+                &__hx_concat_1,
+                crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
+                    crate::haxe_exception::Exception::get_stack(&*__hx_this)
+                )
             )
-        ))
+        })
     }
 
     fn caught(value: hxrt::dynamic::Dynamic) -> crate::HxRef<crate::haxe_exception::Exception> {

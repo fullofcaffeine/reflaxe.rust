@@ -21210,10 +21210,97 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					for (_ in 0...parts.length)
 						fmt += "{}";
 
+					// Haxe evaluates each operand to a value before the next one runs. A borrowed field
+					// operand (`&s.borrow().acc`) keeps its lock guard alive until `format!` returns, so a
+					// later operand that runs code (`s.app()` writing `s.acc`) would deadlock or observe a
+					// later value. Then every operand before the last code-running one is first formatted
+					// into its own owned String, in order (haxe_rust-f4vm).
+					// `Std.string` of a scalar or String, `String.fromCharCode`, and String's own methods run no user
+					// code, so they do not force earlier operands to be copied. A receiver or argument that runs code
+					// is still found, because the scan continues into them.
+					function isPureFormattingCall(target:TypedExpr, callArgs:Array<TypedExpr>):Bool {
+						return switch (unwrapMetaParen(target).expr) {
+							// String's own methods (`substr`, `charAt`, `toUpperCase`, ...) run no user code.
+							case TField(receiver, FInstance(_, _, _)) if (isStringType(followType(receiver.t))):
+								true;
+							case TField(_, FStatic(clsRef, fieldRef)):
+								var cls = clsRef.get();
+								var name = fieldRef.get().name;
+								if (cls.pack.length != 0)
+									false;
+								else if (cls.name == "String" && name == "fromCharCode")
+									true;
+								else if (cls.name == "Std" && name == "string" && callArgs.length == 1) {
+									var argType = followType(callArgs[0].t);
+									isStringType(argType) || TypeHelper.isInt(argType) || TypeHelper.isFloat(argType) || TypeHelper.isBool(argType);
+								} else
+									false;
+							case _: false;
+						};
+					}
+					function mayRunCode(e:TypedExpr):Bool {
+						var found = false;
+						function scan(x:TypedExpr):Void {
+							if (found)
+								return;
+							switch (x.expr) {
+								case TCall(target, callArgs) if (isPureFormattingCall(target, callArgs)):
+									scan(target);
+									for (arg in callArgs)
+										scan(arg);
+									return;
+								case TCall(_, _) | TNew(_, _, _) | TBinop(OpAssign, _, _) | TBinop(OpAssignOp(_), _, _)
+									| TUnop(OpIncrement, _, _) | TUnop(OpDecrement, _, _):
+									found = true;
+									return;
+								case TFunction(_):
+									return;
+								case _:
+							}
+							TypedExprTools.iter(x, scan);
+						}
+						scan(e);
+						return found;
+					}
+					// A plain local cannot change while a later operand runs; a local captured by a closure is a
+					// shared cell whose read holds its guard, so it is copied like a field.
+					function isPlainLocalOperand(e:TypedExpr):Bool {
+						return switch (unwrapMetaParen(e).expr) {
+							case TLocal(v): !isCapturedCellLocal(v);
+							case TConst(TThis): true;
+							case _: false;
+						};
+					}
+					var lastCodeRunning = -1;
+					for (index in 0...parts.length)
+						if (mayRunCode(parts[index]))
+							lastCodeRunning = index;
+					var hoistBefore = 0;
+					for (index in 0...lastCodeRunning)
+						if (!isStringLiteralExpr(parts[index]) && !isPlainLocalOperand(parts[index]))
+							hoistBefore = lastCodeRunning;
+
+					var stmts:Array<RustStmt> = [];
 					var args:Array<RustExpr> = [ELitString(fmt)];
-					for (p in parts)
-						args.push(formatArg(p));
-					wrapRustStringExpr(EMacroCall("format", args));
+					for (index in 0...parts.length) {
+						var p = parts[index];
+						if (index < hoistBefore && !isStringLiteralExpr(p) && !isPlainLocalOperand(p)) {
+							// Bind the operand's value. A borrowed read (`&s.borrow().acc`) is copied so any lock guard
+							// ends with this statement; an owned value is bound as it is.
+							var name = "__hx_concat_" + index;
+							var arg = formatArg(p);
+							var value = switch (arg) {
+								case EUnary("&", inner): ECall(rustField(inner, "clone"), []);
+								case _: arg;
+							};
+							stmts.push(RLet(name, false, null, value));
+							args.push(EUnary("&", rustSingleExpr(name)));
+						} else {
+							args.push(formatArg(p));
+						}
+					}
+					var formatted = EMacroCall("format", args);
+					wrapRustStringExpr(stmts.length == 0 ? formatted : EBlock({stmts: stmts, tail: formatted}));
 				} else {
 					// Mixed numeric ops: Haxe freely mixes `Int` and `Float`.
 					// When the result is `Float`, coerce both sides to `f64` to satisfy Rust's typing.
