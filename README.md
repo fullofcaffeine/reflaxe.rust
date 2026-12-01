@@ -177,7 +177,7 @@ Limits of these numbers:
   the hot-loop result.
 
 Compile time: generating Rust for a large program (about 20,000 generated lines) went from several
-minutes to about 22 seconds on one machine. Hello world generates in under two seconds. `npm run
+minutes to about 19 seconds on one machine. Hello world generates in under two seconds. `npm run
 perf:compile-time` measures Haxe generation and Cargo build times; `npm run perf:compile-time:full`
 adds the large program and needs a sibling `codex-hxrust` checkout.
 
