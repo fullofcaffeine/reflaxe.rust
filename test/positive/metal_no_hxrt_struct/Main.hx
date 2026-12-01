@@ -21,6 +21,10 @@
 	public function scale(k:Float):Vec2 {
 		return new Vec2(x * k, y * k);
 	}
+
+	public function length():Float {
+		return Math.sqrt(x * x + y * y);
+	}
 }
 
 class Main {
@@ -33,7 +37,7 @@ class Main {
 		var trail = new rust.Vec<Vec2>();
 		trail.push(position);
 		trail.push(velocity);
-		if (copy != new Vec2(position.x, position.y) || trail.isEmpty()) {
+		if (copy != new Vec2(position.x, position.y) || trail.isEmpty() || Math.abs(position.length()) > 100.0) {
 			var impossible = position.x;
 			if (impossible == -1.0) {}
 		}
