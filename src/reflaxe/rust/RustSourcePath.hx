@@ -19,6 +19,13 @@ import haxe.io.Path;
 **/
 class RustSourcePath {
 	/**
+		Successful results of `requireRelativePath`, which depends only on its input. Every representation
+		origin checks its source file (about 160,000 calls for a 20,000-line crate, over a few hundred
+		files), so repeated files skip the checks and normalization. Failures are not cached: they throw.
+	**/
+	static final relativePathByInput:Map<String, String> = [];
+
+	/**
 		Returns one canonical report-safe relative path or fails immediately.
 
 		Why / What / How
@@ -27,6 +34,11 @@ class RustSourcePath {
 		  path, preventing diagnostics from becoming a second privacy leak.
 	**/
 	public static function requireRelativePath(value:String, label:String):String {
+		if (value != null) {
+			var known = relativePathByInput.get(value);
+			if (known != null)
+				return known;
+		}
 		if (value == null || value.length == 0)
 			throw '$label cannot be empty';
 		var slashed = value.split("\\").join("/");
@@ -38,6 +50,8 @@ class RustSourcePath {
 			if (segment.length == 0 || segment == "." || segment == "..")
 				throw '$label contains an unsafe path segment';
 		}
-		return Path.normalize(slashed).split("\\").join("/");
+		var normalized = Path.normalize(slashed).split("\\").join("/");
+		relativePathByInput.set(value, normalized);
+		return normalized;
 	}
 }

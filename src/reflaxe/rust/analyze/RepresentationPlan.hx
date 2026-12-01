@@ -535,6 +535,9 @@ class RustDecisionOrigin {
 		this.modulePath = modulePath;
 	}
 
+	/** Module paths already validated by `at`; validity depends only on the string. **/
+	static final validModulePaths:Map<String, Bool> = [];
+
 	/**
 		Builds one path-private, half-open source origin.
 
@@ -547,8 +550,11 @@ class RustDecisionOrigin {
 		var stableFile = RustSourcePath.requireRelativePath(sourceFile, "Representation source file");
 		if (startByte < 0 || endByte < startByte)
 			throw "Representation source origin requires a valid half-open byte range";
-		if (modulePath == null || !~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(modulePath))
-			throw 'Representation source origin has an invalid Haxe module path: $modulePath';
+		if (modulePath == null || !validModulePaths.exists(modulePath)) {
+			if (modulePath == null || !~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(modulePath))
+				throw 'Representation source origin has an invalid Haxe module path: $modulePath';
+			validModulePaths.set(modulePath, true);
+		}
 		return new RustDecisionOrigin(stableFile, startByte, endByte, modulePath);
 	}
 }

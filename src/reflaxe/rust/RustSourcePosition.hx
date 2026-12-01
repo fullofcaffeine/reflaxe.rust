@@ -434,8 +434,25 @@ class RustSourcePosition {
 		return StringTools.endsWith(path, "/") ? path : path + "/";
 	}
 
+	/**
+		Answers of `isSafeRelative`, which depends only on its input string. `reset()` deliberately leaves it
+		filled: unlike the path-fact caches, it has no working-directory or classpath dependence.
+	**/
+	static final safeRelativeByPath:Map<String, Bool> = [];
+
 	static function isSafeRelative(path:String):Bool {
-		if (path == null || path.length == 0 || Path.isAbsolute(path) || ~/^[A-Za-z]:/.match(path) || ~/[\x00-\x1f\x7f]/.match(path))
+		if (path == null)
+			return false;
+		var known = safeRelativeByPath.get(path);
+		if (known != null)
+			return known;
+		var safe = isSafeRelativeUncached(path);
+		safeRelativeByPath.set(path, safe);
+		return safe;
+	}
+
+	static function isSafeRelativeUncached(path:String):Bool {
+		if (path.length == 0 || Path.isAbsolute(path) || ~/^[A-Za-z]:/.match(path) || ~/[\x00-\x1f\x7f]/.match(path))
 			return false;
 		for (segment in path.split("/"))
 			if (segment.length == 0 || segment == "." || segment == "..")
