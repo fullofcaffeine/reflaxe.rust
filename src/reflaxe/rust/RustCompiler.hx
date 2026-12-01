@@ -10836,6 +10836,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							RSemi(compileExpr(e));
 					}
 				}
+			case TCall(callee, _) if (isMathStaticCallee(callee)):
+				// `f64` methods are `#[must_use]`; a discarded `Math` call keeps its evaluation, without a warning.
+				RLet("_", false, null, compileExpr(e));
 			case TCall(callee, [value]) if (isOwnedArrayPushCall(callee)):
 				// A discarded `push` on an owned local array (haxe_rust-wmo1) needs no new-length value.
 				var owner = ownedArrayPushOwner(callee);
@@ -11996,6 +11999,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			case _:
 				return null;
+		}
+	}
+
+	function isMathStaticCallee(callee:TypedExpr):Bool {
+		return switch (unwrapMetaParen(callee).expr) {
+			case TField(_, FStatic(clsRef, _)):
+				var cls = clsRef.get();
+				cls.pack.length == 0 && cls.name == "Math";
+			case _: false;
 		}
 	}
 
@@ -16188,6 +16200,72 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		});
 	}
 
+	/**
+		Lowers Haxe `Math.<name>` applied to already compiled `Float` arguments, or returns `null` for a name or
+		argument count it does not know (haxe_rust-hx8t).
+
+		Why / What / How
+		- `Math` is an extern class with no Rust module. Each static becomes the matching `f64` function called
+		  by path (`f64::sqrt(x)`), so a literal argument has a fixed type.
+		- `round` rounds halves up, toward positive infinity (`floor(x + 0.5)`), unlike Rust's `f64::round`;
+		  `round`, `floor`, and `ceil` return `Int`. `min` and `max` return NaN when either side is NaN, where
+		  Rust's ignore a NaN side. `random` uses the runtime's per-thread generator.
+		- Calls and function values (`var f = Math.sqrt`) share this lowering.
+	**/
+	function lowerMathCall(name:String, args:Array<RustExpr>):Null<RustExpr> {
+		function f64Call(method:String, arity:Int):Null<RustExpr> {
+			return args.length == arity ? ECall(rustRelativeExpr(["f64", method]), args) : null;
+		}
+		function roundHalfUp():RustExpr {
+			return ECall(rustRelativeExpr(["f64", "floor"]), [EBinary("+", args[0], ELitFloat(0.5))]);
+		}
+		return switch (name) {
+			case "isNaN": f64Call("is_nan", 1);
+			case "isFinite": f64Call("is_finite", 1);
+			case "ceil": args.length == 1 ? ECast(f64Call("ceil", 1), RI32) : null;
+			case "floor": args.length == 1 ? ECast(f64Call("floor", 1), RI32) : null;
+			case "round": args.length == 1 ? ECast(roundHalfUp(), RI32) : null;
+			case "abs" | "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp": f64Call(name, 1);
+			case "log": f64Call("ln", 1);
+			case "pow": f64Call("powf", 2);
+			case "atan2": f64Call("atan2", 2);
+			case "min" | "max" if (args.length == 2):
+				var left = rustSingleExpr("__hx_a");
+				var right = rustSingleExpr("__hx_b");
+				var anyNaN = EBinary("||", ECall(rustRelativeExpr(["f64", "is_nan"]), [left]), ECall(rustRelativeExpr(["f64", "is_nan"]), [right]));
+				EBlock({
+					stmts: [RLet("__hx_a", false, RF64, args[0]), RLet("__hx_b", false, RF64, args[1])],
+					tail: EIf(anyNaN, rustRelativeExpr(["f64", "NAN"]), ECall(rustRelativeExpr(["f64", name]), [left, right]))
+				});
+			case "random": args.length == 0 ? ECall(rustRelativeExpr(["hxrt", "math", "random"]), []) : null;
+			case _: null;
+		}
+	}
+
+	/**
+		A `Math` static method or `Std.random` used as a function value (`var f = Math.sqrt`) becomes a typed
+		closure over the same lowering as a call, since neither class has a Rust item to point at. Returns
+		`null` for any other field.
+	**/
+	function intrinsicStaticFunctionValue(cls:ClassType, cf:ClassField):Null<RustExpr> {
+		var isMath = cls.pack.length == 0 && cls.name == "Math";
+		var isStdRandom = cls.pack.length == 0 && cls.name == "Std" && cf.name == "random";
+		if (!isMath && !isStdRandom)
+			return null;
+		var parameterCount = switch (TypeTools.follow(cf.type)) {
+			case TFun(parameters, _): parameters.length;
+			case _: return null;
+		}
+		var names = [for (index in 0...parameterCount) "__hx_p" + index];
+		var parameterType = isStdRandom ? RI32 : RF64;
+		var body = isStdRandom
+			? ECall(rustRelativeExpr(["hxrt", "math", "random_int"]), [rustSingleExpr(names[0])])
+			: lowerMathCall(cf.name, [for (name in names) rustSingleExpr(name)]);
+		if (body == null)
+			return null;
+		return EClosure([for (name in names) RustClosureParameter.typedBinding(name, parameterType)], {stmts: [], tail: body}, true);
+	}
+
 	function compileCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
 		var dynamicStringCall = compileDynamicStringMethodCall(callExpr, args, fullExpr);
 		if (dynamicStringCall != null)
@@ -16661,6 +16739,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var field = fieldRef.get();
 				if (cls.pack.length == 0 && cls.name == "Std") {
 					switch (field.name) {
+						case "random": {
+								// Haxe `Std.random(max)`: an Int in [0, max), and 0 when max <= 1 (haxe_rust-ykmn).
+								if (args.length != 1)
+									return unsupported(fullExpr, "Std.random args");
+								var intType = Context.getType("Int");
+								return ECall(rustRelativeExpr(["hxrt", "math", "random_int"]),
+									[coerceExprToExpected(compileExprWithExpectedFunction(args[0], intType), args[0], intType)]);
+							}
 						case "int": {
 								// Haxe `Std.int` truncates toward zero (and returns 0 for NaN).
 								// Rust float-to-int casts do exactly that.
@@ -16988,29 +17074,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var cls = clsRef.get();
 				var field = fieldRef.get();
 				if (cls.pack.length == 0 && cls.name == "Math") {
-					switch (field.name) {
-						case "isNaN": {
-								if (args.length != 1)
-									return unsupported(fullExpr, "Math.isNaN args");
-								return ECall(rustField(compileExpr(args[0]), "is_nan"), []);
-							}
-						case "isFinite": {
-								if (args.length != 1)
-									return unsupported(fullExpr, "Math.isFinite args");
-								return ECall(rustField(compileExpr(args[0]), "is_finite"), []);
-							}
-						case "ceil": {
-								if (args.length != 1)
-									return unsupported(fullExpr, "Math.ceil args");
-								return ECall(rustField(compileExpr(args[0]), "ceil"), []);
-							}
-						case "floor": {
-								if (args.length != 1)
-									return unsupported(fullExpr, "Math.floor args");
-								return ECast(ECall(rustField(compileExpr(args[0]), "floor"), []), RI32);
-							}
-						case _:
-					}
+					// Every argument is converted to `Float` first, as Haxe does for an `Int` argument.
+					var floatType = Context.getType("Float");
+					var lowered = lowerMathCall(field.name, [
+						for (arg in args)
+							coerceExprToExpected(compileExprWithExpectedFunction(arg, floatType), arg, floatType)
+					]);
+					if (lowered != null)
+						return lowered;
 				}
 			case _:
 		}
@@ -18669,6 +18740,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					}
 
+					var intrinsicValue = intrinsicStaticFunctionValue(cls, cf);
+					if (intrinsicValue != null)
+						return intrinsicValue;
 					// Extern static access maps to a Rust path, optionally overridden via `@:native(...)`.
 					if (cls.isExtern) {
 						return EPath(rustExternFieldPath(cls, cf));

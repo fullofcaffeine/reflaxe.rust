@@ -28,6 +28,8 @@ pub mod io;
 pub mod iter;
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "core")]
+pub mod math;
 #[cfg(feature = "net")]
 pub mod net;
 #[cfg(feature = "core")]

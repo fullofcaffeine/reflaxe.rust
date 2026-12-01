@@ -333,7 +333,7 @@ impl Serializer {
                             __hx_dyn.downcast_ref::<f64>().unwrap().clone()
                         }
                     };
-                    if v_3.is_nan() {
+                    if f64::is_nan(v_3) {
                         crate::string_buf::StringBuf::add(
                             &*({
                                 let __b = __hx_this.borrow();
@@ -342,7 +342,7 @@ impl Serializer {
                             hxrt::dynamic::from(hxrt::string::HxString::from("k")),
                         );
                     } else {
-                        if !v_3.is_finite() {
+                        if !f64::is_finite(v_3) {
                             crate::string_buf::StringBuf::add(
                                 &*({
                                     let __b = __hx_this.borrow();
@@ -919,12 +919,12 @@ impl Serializer {
                                                                     let __b = __hx_this.borrow();
                                                                     __b.buf.clone()
                                                                 }),
-                                                                hxrt::dynamic::from(
-                                                                    ((v_4.borrow().length() * 8)
+                                                                hxrt::dynamic::from(f64::ceil(
+                                                                    (v_4.borrow().length() * 8)
                                                                         as f64
-                                                                        / 6 as f64)
-                                                                        .ceil(),
-                                                                ),
+                                                                        / 6 as f64,
+                                                                )
+                                                                    as i32),
                                                             );
                                                             crate::string_buf::StringBuf::add(
                                                                 &*({

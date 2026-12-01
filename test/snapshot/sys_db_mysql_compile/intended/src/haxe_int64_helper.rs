@@ -355,7 +355,7 @@ impl Int64Helper {
     }
 
     pub fn from_float(f: f64) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
-        if f.is_nan() || !f.is_finite() {
+        if f64::is_nan(f) || !f64::is_finite(f) {
             hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                 "Number is NaN or Infinite",
             )));

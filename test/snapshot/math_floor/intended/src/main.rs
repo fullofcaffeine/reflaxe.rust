@@ -23,10 +23,12 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let down: i32 =
-        hxrt::string::parse_float(hxrt::string::HxString::from("3.9").as_str()).floor() as i32;
-    let negative: i32 =
-        hxrt::string::parse_float(hxrt::string::HxString::from("-1.2").as_str()).floor() as i32;
+    let down: i32 = f64::floor(hxrt::string::parse_float(
+        hxrt::string::HxString::from("3.9").as_str(),
+    )) as i32;
+    let negative: i32 = f64::floor(hxrt::string::parse_float(
+        hxrt::string::HxString::from("-1.2").as_str(),
+    )) as i32;
     crate::sys::Sys::println(hxrt::dynamic::from(down));
     crate::sys::Sys::println(hxrt::dynamic::from(negative));
     crate::sys::Sys::println(hxrt::dynamic::from(down + negative));
