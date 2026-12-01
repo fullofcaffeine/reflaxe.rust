@@ -21,7 +21,7 @@ impl InheritedBase {
     }
 }
 
-pub trait InheritedBaseTrait: Send + Sync {
+pub trait InheritedBaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn hidden(&self) -> i32;
     fn untouched(&self) -> i32;
     fn __hx_type_id(&self) -> u32;
@@ -36,5 +36,11 @@ impl crate::accesscase_inherited_base::InheritedBaseTrait for crate::HxRefCell<I
     }
     fn __hx_type_id(&self) -> u32 {
         crate::accesscase_inherited_base::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for InheritedBase {
+    fn __hx_to_string(_this: &crate::HxRefCell<InheritedBase>) -> String {
+        String::from("accesscase.InheritedBase")
     }
 }

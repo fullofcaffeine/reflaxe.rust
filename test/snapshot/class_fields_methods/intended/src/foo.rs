@@ -33,3 +33,9 @@ impl Foo {
         }
     }
 }
+
+impl hxrt::dynamic::HxObject for Foo {
+    fn __hx_to_string(_this: &crate::HxRefCell<Foo>) -> String {
+        String::from("Foo")
+    }
+}

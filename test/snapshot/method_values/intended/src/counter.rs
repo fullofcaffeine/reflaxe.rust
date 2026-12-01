@@ -62,3 +62,9 @@ impl Counter {
         }
     }
 }
+
+impl hxrt::dynamic::HxObject for Counter {
+    fn __hx_to_string(_this: &crate::HxRefCell<Counter>) -> String {
+        String::from("Counter")
+    }
+}

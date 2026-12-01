@@ -37,7 +37,7 @@ impl GenericBase {
     }
 }
 
-pub trait GenericBaseTrait: Send + Sync {
+pub trait GenericBaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn differs<T: PartialEq>(&self, expected: T, actual: T) -> bool
     where
         Self: Sized;
@@ -66,5 +66,11 @@ impl crate::generic_base::GenericBaseTrait for crate::HxRefCell<GenericBase> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::generic_base::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for GenericBase {
+    fn __hx_to_string(_this: &crate::HxRefCell<GenericBase>) -> String {
+        String::from("GenericBase")
     }
 }

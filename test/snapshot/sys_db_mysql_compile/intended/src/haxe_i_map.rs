@@ -2,7 +2,9 @@
 
 // Haxe interface -> Rust trait
 
-pub trait IMap<K: Clone + Send + Sync, V: Clone + Send + Sync>: Send + Sync {
+pub trait IMap<K: Clone + Send + Sync, V: Clone + Send + Sync>:
+    Send + Sync + hxrt::dynamic::HxToString
+{
     fn get(&self, k: K) -> Option<V>;
     fn set(&self, k: K, v: V) -> ();
     fn exists(&self, k: K) -> bool;

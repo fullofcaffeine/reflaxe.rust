@@ -9552,6 +9552,17 @@
           "typeReferences": [
             "reflaxe.rust.analyze.ReflectionRegistryPlan.ReflectionRegistryPlanData"
           ]
+        },
+        {
+          "id": "function:runtimeName",
+          "kind": "function",
+          "name": "runtimeName",
+          "signature": "public static inline function runtimeName (pack : Array < String >, name : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -13470,6 +13481,17 @@
           "kind": "function",
           "name": "instanceToStringMethod",
           "signature": "public static function instanceToStringMethod (type : Type) : Null < {owner : ClassType, field : ClassField} >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:classToStringMethod",
+          "kind": "function",
+          "name": "classToStringMethod",
+          "signature": "public static function classToStringMethod (classType : Null < ClassType >) : Null < {owner : ClassType, field : ClassField} >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

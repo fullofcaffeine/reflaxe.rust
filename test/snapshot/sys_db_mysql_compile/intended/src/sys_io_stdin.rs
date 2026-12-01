@@ -407,3 +407,9 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<Stdin> {
         crate::sys_io_stdin::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for Stdin {
+    fn __hx_to_string(_this: &crate::HxRefCell<Stdin>) -> String {
+        String::from("sys.io.Stdin")
+    }
+}

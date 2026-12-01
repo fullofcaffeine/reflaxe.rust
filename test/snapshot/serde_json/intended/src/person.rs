@@ -17,3 +17,9 @@ impl Person {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for Person {
+    fn __hx_to_string(_this: &crate::HxRefCell<Person>) -> String {
+        String::from("Person")
+    }
+}

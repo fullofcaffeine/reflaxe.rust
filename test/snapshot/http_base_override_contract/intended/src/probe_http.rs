@@ -269,3 +269,9 @@ impl crate::haxe_http_http_base::HttpBaseTrait for crate::HxRefCell<ProbeHttp> {
         crate::probe_http::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for ProbeHttp {
+    fn __hx_to_string(_this: &crate::HxRefCell<ProbeHttp>) -> String {
+        String::from("ProbeHttp")
+    }
+}

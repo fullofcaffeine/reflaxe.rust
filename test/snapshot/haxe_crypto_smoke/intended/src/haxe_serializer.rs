@@ -1388,3 +1388,9 @@ impl Serializer {
         hxrt::string::HxString::from(crate::haxe_serializer::Serializer::to_string(&*s))
     }
 }
+
+impl hxrt::dynamic::HxObject for Serializer {
+    fn __hx_to_string(this: &crate::HxRefCell<Serializer>) -> String {
+        crate::haxe_serializer::Serializer::to_string(this).to_haxe_string()
+    }
+}

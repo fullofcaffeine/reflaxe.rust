@@ -16,7 +16,7 @@ impl Base {
     }
 }
 
-pub trait BaseTrait: Send + Sync {
+pub trait BaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn f(&self, x: i32) -> i32;
     fn __hx_type_id(&self) -> u32;
 }
@@ -27,5 +27,11 @@ impl crate::base::BaseTrait for crate::HxRefCell<Base> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::base::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Base {
+    fn __hx_to_string(_this: &crate::HxRefCell<Base>) -> String {
+        String::from("Base")
     }
 }

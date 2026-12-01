@@ -52,7 +52,7 @@ impl Exception {
     }
 }
 
-pub trait ExceptionTrait: Send + Sync {
+pub trait ExceptionTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_u1_message(&self) -> hxrt::string::HxString;
     fn __hx_set_u1_message(&self, v: hxrt::string::HxString);
     fn __hx_get_u1_previous(
@@ -105,5 +105,11 @@ impl crate::haxe_exception::ExceptionTrait for crate::HxRefCell<Exception> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_exception::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Exception {
+    fn __hx_to_string(this: &crate::HxRefCell<Exception>) -> String {
+        crate::haxe_exception::Exception::to_string(this).to_haxe_string()
     }
 }

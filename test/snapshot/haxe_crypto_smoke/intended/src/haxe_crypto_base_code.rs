@@ -106,3 +106,9 @@ impl BaseCode {
         out
     }
 }
+
+impl hxrt::dynamic::HxObject for BaseCode {
+    fn __hx_to_string(_this: &crate::HxRefCell<BaseCode>) -> String {
+        String::from("haxe.crypto.BaseCode")
+    }
+}

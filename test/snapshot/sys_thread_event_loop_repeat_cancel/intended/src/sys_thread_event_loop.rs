@@ -81,3 +81,9 @@ impl EventLoop {
         loop_
     }
 }
+
+impl hxrt::dynamic::HxObject for EventLoop {
+    fn __hx_to_string(_this: &crate::HxRefCell<EventLoop>) -> String {
+        String::from("sys.thread.EventLoop")
+    }
+}

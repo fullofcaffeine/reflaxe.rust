@@ -35,3 +35,9 @@ impl Sized {
         hxrt::string::HxString::from("sized")
     }
 }
+
+impl hxrt::dynamic::HxObject for Sized {
+    fn __hx_to_string(_this: &crate::HxRefCell<Sized>) -> String {
+        String::from("Sized")
+    }
+}

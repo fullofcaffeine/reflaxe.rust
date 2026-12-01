@@ -245,3 +245,9 @@ impl crate::sys_db_connection::Connection for crate::HxRefCell<MysqlConnection> 
         crate::sys_db_mysql_mysql_connection::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for MysqlConnection {
+    fn __hx_to_string(_this: &crate::HxRefCell<MysqlConnection>) -> String {
+        String::from("sys.db._Mysql.MysqlConnection")
+    }
+}

@@ -29,3 +29,9 @@ impl crate::pet::Pet for crate::HxRefCell<Dog> {
         crate::dog::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for Dog {
+    fn __hx_to_string(_this: &crate::HxRefCell<Dog>) -> String {
+        String::from("Dog")
+    }
+}

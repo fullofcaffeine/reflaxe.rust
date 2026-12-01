@@ -16,3 +16,9 @@ impl DebugNode {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for DebugNode {
+    fn __hx_to_string(_this: &crate::HxRefCell<DebugNode>) -> String {
+        String::from("DebugNode")
+    }
+}

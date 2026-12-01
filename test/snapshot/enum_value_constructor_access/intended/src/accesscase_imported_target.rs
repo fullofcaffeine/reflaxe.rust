@@ -20,3 +20,9 @@ impl ImportedTarget {
         9
     }
 }
+
+impl hxrt::dynamic::HxObject for ImportedTarget {
+    fn __hx_to_string(_this: &crate::HxRefCell<ImportedTarget>) -> String {
+        String::from("accesscase.ImportedTarget")
+    }
+}

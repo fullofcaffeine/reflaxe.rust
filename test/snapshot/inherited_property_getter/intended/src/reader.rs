@@ -21,3 +21,9 @@ impl Reader {
         .__hx_get_value()
     }
 }
+
+impl hxrt::dynamic::HxObject for Reader {
+    fn __hx_to_string(_this: &crate::HxRefCell<Reader>) -> String {
+        String::from("Reader")
+    }
+}

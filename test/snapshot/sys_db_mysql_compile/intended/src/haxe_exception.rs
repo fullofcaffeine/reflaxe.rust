@@ -110,3 +110,9 @@ impl Exception {
         value
     }
 }
+
+impl hxrt::dynamic::HxObject for Exception {
+    fn __hx_to_string(this: &crate::HxRefCell<Exception>) -> String {
+        crate::haxe_exception::Exception::to_string(this).to_haxe_string()
+    }
+}

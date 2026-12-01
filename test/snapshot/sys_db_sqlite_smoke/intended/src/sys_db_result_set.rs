@@ -2,7 +2,7 @@
 
 // Haxe interface -> Rust trait
 
-pub trait ResultSet: Send + Sync {
+pub trait ResultSet: Send + Sync + hxrt::dynamic::HxToString {
     fn get_length(&self) -> i32;
     fn get_nfields(&self) -> i32;
     fn next(&self) -> hxrt::dynamic::Dynamic;

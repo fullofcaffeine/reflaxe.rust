@@ -223,3 +223,9 @@ impl crate::sys_thread_i_thread_pool::IThreadPool for crate::HxRefCell<ElasticTh
         crate::sys_thread_elastic_thread_pool::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for ElasticThreadPool {
+    fn __hx_to_string(_this: &crate::HxRefCell<ElasticThreadPool>) -> String {
+        String::from("sys.thread.ElasticThreadPool")
+    }
+}

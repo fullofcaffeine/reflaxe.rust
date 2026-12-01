@@ -71,7 +71,11 @@ impl IntMapStorageTools {
     pub fn intMapDebugString<V: Clone + Send + Sync + 'static + std::fmt::Debug>(
         map: crate::HxRef<crate::haxe_ds_int_map::IntMap<V>>,
     ) -> String {
-        format!("{:?}", map.borrow().h)
+        {
+            // Copied out first: a value's formatting may use this map (haxe_rust-f3dc).
+            let snapshot = map.borrow().h.clone();
+            format!("{:?}", snapshot)
+        }
     }
 
     pub fn intMapClear<V: Clone + Send + Sync + 'static + std::fmt::Debug>(

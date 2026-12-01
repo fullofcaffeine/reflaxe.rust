@@ -114,3 +114,9 @@ impl crate::sys_db_result_set::ResultSet for crate::HxRefCell<SqliteResultSet> {
         crate::sys_db_sqlite_sqlite_result_set::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for SqliteResultSet {
+    fn __hx_to_string(_this: &crate::HxRefCell<SqliteResultSet>) -> String {
+        String::from("sys.db._Sqlite.SqliteResultSet")
+    }
+}

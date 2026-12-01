@@ -43,3 +43,9 @@ impl Copier {
         o
     }
 }
+
+impl hxrt::dynamic::HxObject for Copier {
+    fn __hx_to_string(_this: &crate::HxRefCell<Copier>) -> String {
+        String::from("Copier")
+    }
+}

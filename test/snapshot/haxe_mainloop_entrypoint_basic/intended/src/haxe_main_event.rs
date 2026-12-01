@@ -98,3 +98,9 @@ impl MainEvent {
         }
     }
 }
+
+impl hxrt::dynamic::HxObject for MainEvent {
+    fn __hx_to_string(_this: &crate::HxRefCell<MainEvent>) -> String {
+        String::from("haxe.MainEvent")
+    }
+}

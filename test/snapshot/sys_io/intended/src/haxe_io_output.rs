@@ -79,7 +79,7 @@ impl Output {
     }
 }
 
-pub trait OutputTrait: Send + Sync {
+pub trait OutputTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn write_byte(&self, _c: i32) -> ();
     fn write_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> i32;
     fn flush(&self) -> ();
@@ -114,5 +114,11 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Output> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_io_output::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Output {
+    fn __hx_to_string(_this: &crate::HxRefCell<Output>) -> String {
+        String::from("haxe.io.Output")
     }
 }

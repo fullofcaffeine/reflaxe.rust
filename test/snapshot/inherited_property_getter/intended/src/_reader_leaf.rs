@@ -37,3 +37,9 @@ impl crate::_reader_root::RootTrait for crate::HxRefCell<Leaf> {
         crate::_reader_leaf::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for Leaf {
+    fn __hx_to_string(_this: &crate::HxRefCell<Leaf>) -> String {
+        String::from("_Reader.Leaf")
+    }
+}

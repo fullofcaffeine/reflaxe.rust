@@ -635,7 +635,7 @@ class RepresentationTypeAnalyzer {
 		`Null<String>` result is excluded (its metal carrier is `Option<String>`).
 	**/
 	public static function isFormattingToString(field:ClassField):Bool {
-		if (field == null || field.name != "toString" || !field.kind.match(FMethod(_)))
+		if (field == null || field.name != "toString" || !field.kind.match(FMethod(_)) || field.params.length > 0)
 			return false;
 		return switch (TypeTools.follow(field.type)) {
 			case TFun([], result) if (!isNullWrapped(result)):
@@ -664,6 +664,15 @@ class RepresentationTypeAnalyzer {
 			case TInst(classRef, _): classRef.get();
 			case _: null;
 		};
+		return classToStringMethod(classType);
+	}
+
+	/**
+		The `toString():String` that Haxe's string conversion calls on an instance of `classType`: its
+		own or the nearest inherited one, or null when there is none (or the class is extern, a
+		`@:rustStruct`, or not an ordinary class). An interface counts only its own declaration.
+	**/
+	public static function classToStringMethod(classType:Null<ClassType>):Null<{owner:ClassType, field:ClassField}> {
 		if (classType == null || classType.isExtern || RustStructPolicy.isRustStruct(classType))
 			return null;
 		switch (classType.kind) {

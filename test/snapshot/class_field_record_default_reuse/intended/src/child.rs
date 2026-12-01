@@ -21,3 +21,9 @@ impl Child {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for Child {
+    fn __hx_to_string(_this: &crate::HxRefCell<Child>) -> String {
+        String::from("Child")
+    }
+}

@@ -16,3 +16,9 @@ impl ParentWithDefaultChild {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for ParentWithDefaultChild {
+    fn __hx_to_string(_this: &crate::HxRefCell<ParentWithDefaultChild>) -> String {
+        String::from("ParentWithDefaultChild")
+    }
+}

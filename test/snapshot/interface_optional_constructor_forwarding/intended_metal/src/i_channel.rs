@@ -2,7 +2,7 @@
 
 // Haxe interface -> Rust trait
 
-pub trait IChannel: Send + Sync {
+pub trait IChannel: Send + Sync + hxrt::dynamic::HxToString {
     fn label(&self) -> String;
     fn __hx_type_id(&self) -> u32;
 }

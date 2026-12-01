@@ -2,6 +2,8 @@
 
 // Haxe interface -> Rust trait
 
-pub trait IMap<K: Clone + Send + Sync, V: Clone + Send + Sync>: Send + Sync {
+pub trait IMap<K: Clone + Send + Sync, V: Clone + Send + Sync>:
+    Send + Sync + hxrt::dynamic::HxToString
+{
     fn __hx_type_id(&self) -> u32;
 }

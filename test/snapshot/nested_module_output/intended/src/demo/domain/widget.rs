@@ -26,3 +26,9 @@ impl Widget {
         };
     }
 }
+
+impl hxrt::dynamic::HxObject for Widget {
+    fn __hx_to_string(_this: &crate::HxRefCell<Widget>) -> String {
+        String::from("demo.domain.Widget")
+    }
+}

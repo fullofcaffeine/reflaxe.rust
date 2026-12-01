@@ -118,3 +118,9 @@ impl<T: Clone + Send + Sync + 'static + std::fmt::Debug> crate::haxe_i_map::IMap
         crate::haxe_ds_int_map::__HX_TYPE_ID
     }
 }
+
+impl<T: Clone + Send + Sync + 'static + std::fmt::Debug> hxrt::dynamic::HxObject for IntMap<T> {
+    fn __hx_to_string(this: &crate::HxRefCell<IntMap<T>>) -> String {
+        crate::haxe_ds_int_map::IntMap::to_string(this).to_haxe_string()
+    }
+}

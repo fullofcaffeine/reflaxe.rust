@@ -167,3 +167,13 @@ impl<
         crate::haxe_ds_enum_value_map::__HX_TYPE_ID
     }
 }
+
+impl<
+        K: Clone + Send + Sync + 'static + std::fmt::Debug,
+        V: Clone + Send + Sync + 'static + std::fmt::Debug,
+    > hxrt::dynamic::HxObject for EnumValueMap<K, V>
+{
+    fn __hx_to_string(this: &crate::HxRefCell<EnumValueMap<K, V>>) -> String {
+        crate::haxe_ds_enum_value_map::EnumValueMap::to_string(this).to_haxe_string()
+    }
+}

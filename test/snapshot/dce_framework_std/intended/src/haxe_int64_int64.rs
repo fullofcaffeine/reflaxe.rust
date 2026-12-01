@@ -17,3 +17,9 @@ impl Int64 {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for Int64 {
+    fn __hx_to_string(_this: &crate::HxRefCell<Int64>) -> String {
+        String::from("haxe._Int64.___Int64")
+    }
+}

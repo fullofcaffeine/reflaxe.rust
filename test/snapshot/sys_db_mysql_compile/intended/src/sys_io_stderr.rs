@@ -373,3 +373,9 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Stderr> {
         crate::sys_io_stderr::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for Stderr {
+    fn __hx_to_string(_this: &crate::HxRefCell<Stderr>) -> String {
+        String::from("sys.io.Stderr")
+    }
+}

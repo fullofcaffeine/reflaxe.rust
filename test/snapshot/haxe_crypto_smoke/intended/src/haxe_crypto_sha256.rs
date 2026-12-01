@@ -402,3 +402,9 @@ impl Sha256 {
         blks
     }
 }
+
+impl hxrt::dynamic::HxObject for Sha256 {
+    fn __hx_to_string(_this: &crate::HxRefCell<Sha256>) -> String {
+        String::from("haxe.crypto.Sha256")
+    }
+}

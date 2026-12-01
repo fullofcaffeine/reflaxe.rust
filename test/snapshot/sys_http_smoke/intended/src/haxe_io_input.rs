@@ -116,7 +116,7 @@ impl Input {
     }
 }
 
-pub trait InputTrait: Send + Sync {
+pub trait InputTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn read_byte(&self) -> i32;
     fn read_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> i32;
     fn read_full_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> ();
@@ -139,5 +139,11 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<Input> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_io_input::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Input {
+    fn __hx_to_string(_this: &crate::HxRefCell<Input>) -> String {
+        String::from("haxe.io.Input")
     }
 }

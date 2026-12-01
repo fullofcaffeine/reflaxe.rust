@@ -26,7 +26,7 @@ impl Base {
     }
 }
 
-pub trait BaseTrait: Send + Sync {
+pub trait BaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_ratio(&self) -> crate::ratio::Ratio;
     fn __hx_set_ratio(&self, v: crate::ratio::Ratio);
     fn describe(&self) -> hxrt::string::HxString;
@@ -45,5 +45,11 @@ impl crate::base::BaseTrait for crate::HxRefCell<Base> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::base::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Base {
+    fn __hx_to_string(_this: &crate::HxRefCell<Base>) -> String {
+        String::from("Base")
     }
 }

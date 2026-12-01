@@ -2,6 +2,6 @@
 
 // Haxe interface -> Rust trait
 
-pub trait IThreadPool: Send + Sync {
+pub trait IThreadPool: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }

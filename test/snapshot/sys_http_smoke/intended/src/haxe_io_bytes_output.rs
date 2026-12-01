@@ -133,3 +133,9 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<BytesOutput> {
         crate::haxe_io_bytes_output::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for BytesOutput {
+    fn __hx_to_string(_this: &crate::HxRefCell<BytesOutput>) -> String {
+        String::from("haxe.io.BytesOutput")
+    }
+}

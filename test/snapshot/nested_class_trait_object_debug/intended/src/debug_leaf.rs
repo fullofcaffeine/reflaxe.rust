@@ -14,3 +14,9 @@ impl DebugLeaf {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for DebugLeaf {
+    fn __hx_to_string(_this: &crate::HxRefCell<DebugLeaf>) -> String {
+        String::from("DebugLeaf")
+    }
+}

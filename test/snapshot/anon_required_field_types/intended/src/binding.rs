@@ -86,3 +86,9 @@ impl Binding {
         ));
     }
 }
+
+impl hxrt::dynamic::HxObject for Binding {
+    fn __hx_to_string(_this: &crate::HxRefCell<Binding>) -> String {
+        String::from("Binding")
+    }
+}

@@ -14,3 +14,9 @@ impl Payload {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for Payload {
+    fn __hx_to_string(_this: &crate::HxRefCell<Payload>) -> String {
+        String::from("Payload")
+    }
+}

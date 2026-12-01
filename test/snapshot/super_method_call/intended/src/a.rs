@@ -40,7 +40,7 @@ impl A {
     }
 }
 
-pub trait ATrait: Send + Sync {
+pub trait ATrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_u1_x(&self) -> i32;
     fn __hx_set_u1_x(&self, v: i32);
     fn get_x(&self) -> i32;
@@ -71,5 +71,11 @@ impl crate::a::ATrait for crate::HxRefCell<A> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::a::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for A {
+    fn __hx_to_string(_this: &crate::HxRefCell<A>) -> String {
+        String::from("A")
     }
 }

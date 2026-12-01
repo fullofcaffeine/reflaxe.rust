@@ -71,7 +71,11 @@ impl StringMapStorageTools {
     pub fn stringMapDebugString<V: Clone + Send + Sync + 'static + std::fmt::Debug>(
         map: crate::HxRef<crate::haxe_ds_string_map::StringMap<V>>,
     ) -> String {
-        format!("{:?}", map.borrow().h)
+        {
+            // Copied out first: a value's formatting may use this map (haxe_rust-f3dc).
+            let snapshot = map.borrow().h.clone();
+            format!("{:?}", snapshot)
+        }
     }
 
     pub fn stringMapClear<V: Clone + Send + Sync + 'static + std::fmt::Debug>(

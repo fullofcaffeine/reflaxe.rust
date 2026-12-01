@@ -175,3 +175,13 @@ impl<
         crate::haxe_ds_object_map::__HX_TYPE_ID
     }
 }
+
+impl<
+        K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug,
+        V: Clone + Send + Sync + 'static + std::fmt::Debug,
+    > hxrt::dynamic::HxObject for ObjectMap<K, V>
+{
+    fn __hx_to_string(this: &crate::HxRefCell<ObjectMap<K, V>>) -> String {
+        crate::haxe_ds_object_map::ObjectMap::to_string(this).to_haxe_string()
+    }
+}

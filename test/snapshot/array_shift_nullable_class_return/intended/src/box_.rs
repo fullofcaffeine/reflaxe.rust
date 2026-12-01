@@ -13,3 +13,9 @@ impl Box {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for Box {
+    fn __hx_to_string(_this: &crate::HxRefCell<Box>) -> String {
+        String::from("Box")
+    }
+}

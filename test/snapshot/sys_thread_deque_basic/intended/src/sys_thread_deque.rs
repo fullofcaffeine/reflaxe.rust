@@ -86,3 +86,9 @@ impl<T: Clone + Send + Sync> Deque<T> {
         v
     }
 }
+
+impl<T: Clone + Send + Sync> hxrt::dynamic::HxObject for Deque<T> {
+    fn __hx_to_string(_this: &crate::HxRefCell<Deque<T>>) -> String {
+        String::from("sys.thread.Deque")
+    }
+}

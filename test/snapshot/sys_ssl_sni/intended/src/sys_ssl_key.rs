@@ -24,3 +24,9 @@ impl Key {
         crate::sys_ssl_key::Key::new(h.clone())
     }
 }
+
+impl hxrt::dynamic::HxObject for Key {
+    fn __hx_to_string(_this: &crate::HxRefCell<Key>) -> String {
+        String::from("sys.ssl.Key")
+    }
+}

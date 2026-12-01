@@ -30,3 +30,9 @@ impl SetOnly {
         }) != other
     }
 }
+
+impl hxrt::dynamic::HxObject for SetOnly {
+    fn __hx_to_string(_this: &crate::HxRefCell<SetOnly>) -> String {
+        String::from("SetOnly")
+    }
+}

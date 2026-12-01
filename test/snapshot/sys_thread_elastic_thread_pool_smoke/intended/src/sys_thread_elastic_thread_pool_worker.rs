@@ -226,3 +226,9 @@ impl Worker {
         };
     }
 }
+
+impl hxrt::dynamic::HxObject for Worker {
+    fn __hx_to_string(_this: &crate::HxRefCell<Worker>) -> String {
+        String::from("sys.thread._ElasticThreadPool.Worker")
+    }
+}

@@ -86,6 +86,23 @@ impl Anon {
     }
 }
 
+/// `{a: 1}`, as Haxe prints an anonymous object.
+///
+/// The fields are copied out first, so a field's `toString` runs without this object's lock held.
+/// The order is the runtime map order (sorted by name); Haxe's interpreter keeps declaration order, so
+/// objects with several fields can print their fields in a different order.
+impl crate::dynamic::HxObject for Anon {
+    fn __hx_to_string(this: &crate::cell::HxCell<Self>) -> String {
+        let entries: Vec<(String, Dynamic)> = this
+            .borrow()
+            .fields
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        crate::dynamic::object_fields_to_haxe_string(entries)
+    }
+}
+
 #[inline]
 pub fn anon_get(obj: &HxRef<Anon>, key: &str) -> Dynamic {
     obj.borrow().get_dyn(key)

@@ -79,3 +79,9 @@ impl StringBuf {
         })
     }
 }
+
+impl hxrt::dynamic::HxObject for StringBuf {
+    fn __hx_to_string(this: &crate::HxRefCell<StringBuf>) -> String {
+        crate::string_buf::StringBuf::to_string(this).to_haxe_string()
+    }
+}

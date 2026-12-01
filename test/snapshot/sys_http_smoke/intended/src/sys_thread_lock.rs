@@ -40,3 +40,9 @@ impl Lock {
         .release();
     }
 }
+
+impl hxrt::dynamic::HxObject for Lock {
+    fn __hx_to_string(_this: &crate::HxRefCell<Lock>) -> String {
+        String::from("sys.thread.Lock")
+    }
+}

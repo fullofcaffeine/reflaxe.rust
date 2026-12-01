@@ -1687,3 +1687,9 @@ impl Unserializer {
         )
     }
 }
+
+impl hxrt::dynamic::HxObject for Unserializer {
+    fn __hx_to_string(_this: &crate::HxRefCell<Unserializer>) -> String {
+        String::from("haxe.Unserializer")
+    }
+}

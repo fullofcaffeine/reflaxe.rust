@@ -54,3 +54,9 @@ impl crate::generic_base::GenericBaseTrait for crate::HxRefCell<GenericChild> {
         crate::generic_child::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for GenericChild {
+    fn __hx_to_string(_this: &crate::HxRefCell<GenericChild>) -> String {
+        String::from("GenericChild")
+    }
+}

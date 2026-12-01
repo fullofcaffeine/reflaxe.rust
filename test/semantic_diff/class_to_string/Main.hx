@@ -5,8 +5,8 @@
 	Covered: a class with `toString`, a null instance, an inherited `toString`, an override reached through
 	a base-typed value, an interface-typed value, a generic class, `this` inside a method and inside its
 	inherited copies, `new C()` values, `haxe.Exception`, a private `toString` (own and inherited), and
-	nullable base-class and interface values. Printing through `Sys.println(obj)`, Dynamic values, and
-	arrays is haxe_rust-f3dc.
+	nullable base-class and interface values. Printing through `Sys.println(obj)` and Dynamic values is
+	covered by `dynamic_to_string`; typed arrays and enum values are still haxe_rust-f3dc.
 **/
 interface Named {
 	function toString():String;

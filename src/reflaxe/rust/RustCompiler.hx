@@ -4466,6 +4466,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				items.push(RImpl(emitInterfaceTraitImplementation(classType, effectiveFuncFields, ifaceType, ifaceTypeParams,
 					classGenericDecls)));
 			}
+
+			// How an instance prints once it is boxed into Dynamic (haxe_rust-f3dc).
+			if (!noHxrtEnabled() && classNeedsHxObjectImpl(classType))
+				items.push(RImpl(emitHxObjectImpl(classType, effectiveFuncFields)));
 		}
 
 		if (isMain) {
@@ -15564,12 +15568,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				? typeIdExprForClass(constructedClass) : runtimeDynamicBoundaryTypeIdExpr(rustSingleExpr("__hx_box"), valueType);
 			if (runtimeTypeId != null) {
 				var boxFn = rustDynamicBoxFunctionExpr(byRef, true);
+				var boxed = ECall(boxFn, [rustSingleExpr("__hx_box"), rustSingleExpr("__hx_box_type_id")]);
+				// A null `Null<Base>` or `Null<Iface>` value (`HxDynRef`) has no run-time class to ask for its id, so
+				// it becomes Dynamic null, as `(null : Dynamic)` does; asking threw Null Access (haxe_rust-f3dc).
+				if (rustTypeIsDynRefCarrier(toRustType(valueType, valueExpr.pos))) {
+					return EBlock({
+						stmts: [RLet("__hx_box", false, null, value)],
+						tail: EIf(ECall(rustField(rustSingleExpr("__hx_box"), "is_null"), []), rustDynamicNullExpr(), EBlock({
+							stmts: [RLet("__hx_box_type_id", false, null, runtimeTypeId)],
+							tail: boxed
+						}))
+					});
+				}
 				return EBlock({
 					stmts: [
 						RLet("__hx_box", false, null, value),
 						RLet("__hx_box_type_id", false, null, runtimeTypeId)
 					],
-					tail: ECall(boxFn, [rustSingleExpr("__hx_box"), rustSingleExpr("__hx_box_type_id")])
+					tail: boxed
 				});
 			}
 
@@ -20257,12 +20273,81 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return {parameters: parameters, callArguments: callArguments};
 	}
 
-	/** Returns the compiler-owned `Send + Sync` supertrait contract as typed bounds. */
+	/**
+		Returns the compiler-owned supertraits of every generated class trait and interface trait.
+
+		Why / What / How
+		- `Send + Sync` lets trait objects cross threads.
+		- With hxrt, `hxrt::dynamic::HxToString` lets a value typed as a base class or an interface
+		  (`Arc<dyn BaseTrait>`) print its run-time class's `toString` once it is boxed into Dynamic
+		  (haxe_rust-f3dc). Every type that implements a generated trait is a class cell
+		  `HxCell<C>`, which has `HxToString` through the `HxObject` impl from `emitHxObjectImpl`.
+	**/
 	function generatedTraitSupertraits():Array<RustGenericBound> {
-		return [
+		var bounds = [
 			GenericTraitBound(RustPath.single("Send")),
 			GenericTraitBound(RustPath.single("Sync"))
 		];
+		if (!noHxrtEnabled())
+			bounds.push(GenericTraitBound(rustRelativePath(["hxrt", "dynamic", "HxToString"])));
+		return bounds;
+	}
+
+	/**
+		Reports whether a class needs `hxrt::dynamic::HxObject`: it can have instances (an own or inherited
+		constructor) or it takes part in a generated trait (a superclass, subclasses, or interfaces), whose
+		`HxToString` supertrait the impl provides. A static-only class such as `Sys` gets none.
+	**/
+	function classNeedsHxObjectImpl(classType:ClassType):Bool {
+		if (classType.superClass != null || classType.interfaces.length > 0 || classHasSubclasses(classType))
+			return true;
+		return classType.constructor != null;
+	}
+
+	/**
+		Implements `hxrt::dynamic::HxObject` for one class, so a boxed instance prints Haxe's text.
+
+		Why
+		- A class instance that reaches the runtime as Dynamic (`Sys.println(obj)`, `Std.string(d)`,
+		  `"c:" + d`, an `Array<Dynamic>` element, an anonymous-object field) must print the result of
+		  its `toString`, or its class path when it has none. hxrt cannot call generated methods, so it
+		  printed a Rust type marker such as `<Dynamic:hxrt::cell::HxRef<...>>` (haxe_rust-f3dc).
+
+		What
+		- `impl hxrt::dynamic::HxObject for C { fn __hx_to_string(this: &crate::HxRefCell<C>) -> String }`.
+		- The body calls the class's own or inherited `toString` (`RepresentationTypeAnalyzer.classToStringMethod`)
+		  on the class's own emitted copy, as `classToStringExpr` does for `this`. Without one, it returns
+		  the dotted Haxe path (`Plain`, `pack.Thing`, `_Main.Hidden`), as Haxe prints such an instance.
+
+		How
+		- `Dynamic::from_ref_with_type_id` requires `HxToString`, which hxrt derives from this impl for
+		  `HxCell<C>` and `HxRef<C>`; `generatedTraitSupertraits` extends it to trait objects.
+		- A `toString` with no emitted body on this class (an abstract method) also gives the class path:
+		  such a class has no instances of its own, and each subclass gets its own impl.
+		- With `-dce full`, a `toString` reached only through Dynamic is removed, so the class path is
+		  printed (the JS target behaves the same way).
+	**/
+	function emitHxObjectImpl(classType:ClassType, funcFields:Array<ClassFuncData>):RustImpl {
+		var method = RepresentationTypeAnalyzer.classToStringMethod(classType);
+		var emitted:Null<ClassFuncData> = null;
+		if (method != null) {
+			for (f in funcFields)
+				if (!f.isStatic && f.expr != null && f.field.name == method.field.name)
+					emitted = f;
+		}
+		var thisName = emitted != null ? "this" : "_this";
+		var body = if (emitted != null) {
+			var call = ECall(rustGeneratedClassMemberExpr(classType, rustMethodName(classType, emitted.field)), [rustSingleExpr(thisName)]);
+			var returned = toRustType(Context.getType("String"), classType.pos);
+			rustTypeIsNullableStringCarrier(returned) ? ECall(rustField(call, "to_haxe_string"), []) : call;
+		} else {
+			ECall(rustRelativeExpr(["String", "from"]), [ELitString(ReflectionRegistryPlan.runtimeName(classType.pack, classType.name))]);
+		};
+		var toString = AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_to_string", false, RustGenericParameters.empty(), null,
+			[RustFunctionParameter.named(thisName, RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null))], RString,
+			RustWhereClause.empty(), {stmts: [], tail: body}));
+		return RustImpl.traitImplementation(rustGenericDeclsForClass(classType), rustRelativePath(["hxrt", "dynamic", "HxObject"]),
+			rustClassTypeInstType(classType), RustWhereClause.empty(), [toString]);
 	}
 
 	/**

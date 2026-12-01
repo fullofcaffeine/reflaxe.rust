@@ -302,7 +302,7 @@ impl HttpBase {
     }
 }
 
-pub trait HttpBaseTrait: Send + Sync {
+pub trait HttpBaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_url(&self) -> hxrt::string::HxString;
     fn __hx_set_url(&self, v: hxrt::string::HxString);
     fn __hx_get_response_bytes(&self) -> crate::HxRef<hxrt::bytes::Bytes>;
@@ -419,5 +419,11 @@ impl crate::haxe_http_http_base::HttpBaseTrait for crate::HxRefCell<HttpBase> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_http_http_base::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for HttpBase {
+    fn __hx_to_string(_this: &crate::HxRefCell<HttpBase>) -> String {
+        String::from("haxe.http.HttpBase")
     }
 }

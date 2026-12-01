@@ -28,3 +28,9 @@ impl crate::greeter::Greeter for crate::HxRefCell<PersonGreeter> {
         crate::person_greeter::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for PersonGreeter {
+    fn __hx_to_string(_this: &crate::HxRefCell<PersonGreeter>) -> String {
+        String::from("PersonGreeter")
+    }
+}

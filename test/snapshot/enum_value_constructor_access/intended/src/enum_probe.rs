@@ -53,3 +53,9 @@ impl EnumProbe {
         false
     }
 }
+
+impl hxrt::dynamic::HxObject for EnumProbe {
+    fn __hx_to_string(_this: &crate::HxRefCell<EnumProbe>) -> String {
+        String::from("EnumProbe")
+    }
+}

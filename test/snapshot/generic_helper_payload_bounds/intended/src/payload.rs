@@ -14,3 +14,9 @@ impl<T: Clone + Send + Sync> Payload<T> {
         return self_;
     }
 }
+
+impl<T: Clone + Send + Sync> hxrt::dynamic::HxObject for Payload<T> {
+    fn __hx_to_string(_this: &crate::HxRefCell<Payload<T>>) -> String {
+        String::from("Payload")
+    }
+}
