@@ -5519,6 +5519,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		What
 		- Produces `Type::member` for the main class and `crate::<modules>::Type::member` otherwise.
+		- The main class has no instances today (`new Main()` is rejected), so its `Type::member` branch is
+		  not reached; the main class's statics are crate-root items, reached through `crate::name` (see
+		  `staticVarHelperExpr` and the `FStatic` path).
 
 		How
 		- Reuses the same module-segment and type-name authorities as declaration emission.
@@ -5754,7 +5757,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Uses the canonical module-segment authority directly without rendering and reparsing it.
 	**/
 	function staticVarHelperExpr(owner:ClassType, helperName:String):RustExpr {
-		if (mainClassKey != null && classKey(owner) == mainClassKey)
+		// `isMainClass` resolves the main class on its own; `mainClassKey` is set only once the main
+		// class has been compiled, so a class compiled earlier would get a `crate::main::` path.
+		if (isMainClass(owner))
 			return rustCrateExpr([helperName]);
 		var names = rustModuleSegmentsForClass(owner);
 		names.push(helperName);
@@ -18608,8 +18613,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case _:
 					}
 
-					if (mainClassKey != null && currentClassKey != null && key == currentClassKey && key == mainClassKey) {
-						rustSingleExpr(rustMethodName(cls, cf));
+					if (isMainClass(cls)) {
+						// The main class's static methods are crate-root functions in `main.rs`: bare inside
+						// the main class, `crate::name` from every other module (child modules may use the
+						// crate root's private items).
+						currentClassKey != null && key == currentClassKey ? rustSingleExpr(rustMethodName(cls, cf)) : rustCrateExpr([rustMethodName(cls, cf)]);
 					} else {
 						rustGeneratedClassMemberExpr(cls, rustMethodName(cls, cf));
 					}

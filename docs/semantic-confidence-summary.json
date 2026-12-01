@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 54,
+    "portableSemanticDiffCases": 55,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 153,
     "bucketsByClass": {
@@ -85,6 +85,7 @@
       "iterator_helper_boundary",
       "json_stringify_replacer",
       "local_array_owned",
+      "main_class_statics",
       "map_key_value_iterator_manual",
       "null_string_concat",
       "nullable_array_literals",
