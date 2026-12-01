@@ -3,6 +3,39 @@
 pub const __HX_TYPE_ID: u32 = 0xad5d98ceu32;
 
 #[derive(Debug)]
-pub struct Exception {}
+pub struct Exception {
+    _message: String,
+    _previous: crate::HxRef<crate::haxe_exception::Exception>,
+    _native: hxrt::dynamic::Dynamic,
+    _stack: hxrt::array::Array<crate::haxe_stack_item::StackItem>,
+}
 
-impl Exception {}
+impl Exception {
+    pub fn new(
+        message: String,
+        previous: crate::HxRef<crate::haxe_exception::Exception>,
+        native: hxrt::dynamic::Dynamic,
+    ) -> crate::HxRef<crate::haxe_exception::Exception> {
+        let self_: crate::HxRef<crate::haxe_exception::Exception> = crate::HxRef::new(Exception {
+            _message: message,
+            _previous: previous,
+            _native: native,
+            _stack: hxrt::array::Array::<crate::haxe_stack_item::StackItem>::new(),
+        });
+        return self_;
+    }
+
+    pub(crate) fn caught(
+        value: hxrt::dynamic::Dynamic,
+    ) -> crate::HxRef<crate::haxe_exception::Exception> {
+        crate::haxe_exception::Exception::new(
+            if value.is_null() {
+                String::from("null")
+            } else {
+                value.to_haxe_string()
+            },
+            crate::HxRef::<crate::haxe_exception::Exception>::null(),
+            value.clone(),
+        )
+    }
+}

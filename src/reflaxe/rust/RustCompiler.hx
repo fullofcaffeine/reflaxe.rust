@@ -5962,6 +5962,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function needsCrateVisibility(cls:ClassType, cf:ClassField):Bool {
 		if (haxeCrateVisibleFieldKeys.exists(haxeCrateVisibleFieldKey(cls, cf)))
 			return true;
+		// Typed catch lowering calls the private `haxe.Exception.caught` from any module (haxe_rust-875u).
+		if (cf.name == "caught" && cls.pack.length == 1 && cls.pack[0] == "haxe" && cls.name == "Exception")
+			return true;
 		// String formatting calls a private `toString` from any module (haxe_rust-4uuz).
 		return RepresentationTypeAnalyzer.isFormattingToString(cf);
 	}
@@ -13499,6 +13502,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var c = catches[0];
 		var rest = catches.slice(1);
 
+		// `catch (e:haxe.Exception)` receives every thrown value (haxe_rust-875u).
+		if (isRootHaxeException(c.v.t))
+			return compileRootExceptionCatch(exVarName, c, rest, expectedReturn, compiledCatchBodies);
+
 		if (isDynamicType(c.v.t)) {
 			var body = compiledCatchBody(c.expr, expectedReturn, compiledCatchBodies);
 			var stmts = body.stmts.copy();
@@ -13544,6 +13551,78 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			{pat: PTupleStruct(RustPath.single("Ok"), [boxedPat]), expr: okExpr},
 			{pat: PTupleStruct(RustPath.single("Err"), [PBind(exVarName)]), expr: errExpr}
 		]);
+	}
+
+	/** Reports whether `type` is exactly `haxe.Exception`, the class whose catch receives every thrown value. **/
+	function isRootHaxeException(type:Type):Bool {
+		return switch (followType(type)) {
+			case TInst(clsRef, _):
+				var cls = clsRef.get();
+				cls.pack.length == 1 && cls.pack[0] == "haxe" && cls.name == "Exception";
+			case _: false;
+		};
+	}
+
+	/**
+		Lowers `catch (e:haxe.Exception)`, which Haxe defines to receive every thrown value (haxe_rust-875u).
+
+		Why / What / How
+		- A thrown value that is not an Exception arrives wrapped by `haxe.Exception.caught` (message
+		  `Std.string(value)`, value kept as `native`). The old lowering only downcast the payload and
+		  rethrew anything else, so `throw "x"` escaped the catch.
+		- `e` is bound once from one dispatch expression: the catch's own Rust type, then each concrete
+		  Exception class (upcast to the catch type), then `caught`. The body is emitted once.
+		- Catches after this one can never run, but they are still lowered (and discarded) so the decisions
+		  the representation analysis saved for them are consumed.
+	**/
+	function compileRootExceptionCatch(exVarName:String, c:{v:TVar, expr:TypedExpr}, rest:Array<{v:TVar, expr:TypedExpr}>,
+			expectedReturn:Type, compiledCatchBodies:ObjectMap<{}, RustBlock>):RustExpr {
+		for (unreachable in rest)
+			compiledCatchBody(unreachable.expr, expectedReturn, compiledCatchBodies);
+		var body = compiledCatchBody(c.expr, expectedReturn, compiledCatchBodies);
+		var stmts = body.stmts.copy();
+		if (!localIdUsedInExpr(c.v.id, c.expr)) {
+			stmts.unshift(RLet("_", false, null, rustSingleExpr(exVarName)));
+			return EBlock({stmts: stmts, tail: body.tail});
+		}
+		var exceptionClass = switch (followType(c.v.t)) {
+			case TInst(clsRef, _): clsRef.get();
+			case _: null;
+		};
+		var caught:Null<ClassField> = null;
+		for (field in exceptionClass.statics.get())
+			if (field.name == "caught")
+				caught = field;
+		if (caught == null) {
+			#if eval
+			Context.error("Internal compiler error: `haxe.Exception.caught` was not kept for a typed catch", c.expr.pos);
+			#end
+			return ECall(rustRelativeExpr(["hxrt", "exception", "rethrow"]), [rustSingleExpr(exVarName)]);
+		}
+		var rustTy = toRustType(c.v.t, c.expr.pos);
+		var value:RustExpr = ECall(rustGeneratedClassMemberExpr(exceptionClass, rustMethodName(exceptionClass, caught)), [rustSingleExpr(exVarName)]);
+		function tryDowncast(target:RustType, bound:RustExpr, otherwise:RustExpr):RustExpr {
+			return EMatch(ECall(rustGenericField(rustSingleExpr(exVarName), "downcast", [GenericType(target)]), []), [
+				{pat: PTupleStruct(RustPath.single("Ok"), [PBind("__hx_box")]), expr: bound},
+				{pat: PTupleStruct(RustPath.single("Err"), [PBind(exVarName)]), expr: otherwise}
+			]);
+		}
+		if (isInterfaceType(c.v.t) || isPolymorphicClassType(c.v.t)) {
+			var candidates = emittedCatchSubtypeCandidates(exceptionClass);
+			var index = candidates.length;
+			while (index > 0) {
+				index--;
+				var concreteRustTy = rustHxRefType(rustCrateNominalType(rustModuleSegmentsForClass(candidates[index]),
+					rustTypeNameForClass(candidates[index])));
+				if (!rustTypeIsHxRef(concreteRustTy))
+					continue;
+				value = tryDowncast(concreteRustTy, upcastConcreteClassRefExpr(EUnary("*", rustSingleExpr("__hx_box")), c.v.t, c.expr.pos), value);
+			}
+		}
+		value = tryDowncast(rustTy, EUnary("*", rustSingleExpr("__hx_box")), value);
+		var mutable = currentMutatedLocals != null && currentMutatedLocals.exists(c.v.id);
+		stmts.unshift(RLet(rustLocalDeclIdent(c.v), mutable, rustTy, value));
+		return EBlock({stmts: stmts, tail: body.tail});
 	}
 
 	/**
@@ -15441,7 +15520,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			} else {
 				isArrayType(valueType) || isRcBackedType(valueType);
 			};
-			var runtimeTypeId = runtimeDynamicBoundaryTypeIdExpr(rustSingleExpr("__hx_box"), valueType);
+			// A `new C()` value of a class with subclasses is a concrete `HxRef<C>`, not a trait object, so its id
+			// is C's constant; calling the trait method `__hx_type_id()` on it needs the trait in scope
+			// (`throw new haxe.Exception(...)` did not compile once Exception had a subclass; haxe_rust-875u).
+			var constructedClass:Null<ClassType> = isNewExpr(valueExpr) ? switch (followType(valueExpr.t)) {
+				case TInst(classRef, _): classRef.get();
+				case _: null;
+			} : null;
+			var runtimeTypeId = constructedClass != null && !constructedClass.isExtern && isPolymorphicClassType(valueExpr.t)
+				? typeIdExprForClass(constructedClass) : runtimeDynamicBoundaryTypeIdExpr(rustSingleExpr("__hx_box"), valueType);
 			if (runtimeTypeId != null) {
 				var boxFn = rustDynamicBoxFunctionExpr(byRef, true);
 				return EBlock({

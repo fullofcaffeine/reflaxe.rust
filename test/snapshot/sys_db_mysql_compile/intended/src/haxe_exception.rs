@@ -92,9 +92,15 @@ impl Exception {
         })
     }
 
-    fn caught(value: hxrt::dynamic::Dynamic) -> crate::HxRef<crate::haxe_exception::Exception> {
+    pub(crate) fn caught(
+        value: hxrt::dynamic::Dynamic,
+    ) -> crate::HxRef<crate::haxe_exception::Exception> {
         crate::haxe_exception::Exception::new(
-            hxrt::string::HxString::from("Exception"),
+            hxrt::string::HxString::from(if value.is_null() {
+                hxrt::string::HxString::from("null")
+            } else {
+                hxrt::string::HxString::from(value.to_haxe_string())
+            }),
             crate::HxRef::<crate::haxe_exception::Exception>::null(),
             value.clone(),
         )
