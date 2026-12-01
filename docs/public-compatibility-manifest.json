@@ -26009,6 +26009,40 @@
       ]
     },
     {
+      "name": "reflaxe.rust.RustContentDigest",
+      "source": "src/reflaxe/rust/RustContentDigest.hx",
+      "kind": "class",
+      "signature": "class RustContentDigest",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.io.Bytes"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding"
+      ],
+      "operations": [
+        {
+          "id": "function:sha256Hex",
+          "kind": "function",
+          "name": "sha256Hex",
+          "signature": "public static function sha256Hex (data : Bytes) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.RustDiagnostic",
       "source": "src/reflaxe/rust/RustDiagnostic.hx",
       "kind": "class",

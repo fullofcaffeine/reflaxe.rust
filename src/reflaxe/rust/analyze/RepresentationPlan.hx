@@ -760,9 +760,18 @@ class RustRepresentationDecision {
 		return bounds.copy();
 	}
 
+	/**
+		The unique, sortable identity of this decision. Every input is final, so the text is built once:
+		sorting a whole crate's decisions asks for it about twice per comparison (haxe_rust-sz3l).
+	**/
 	public function canonicalKey():String {
-		return subjectId + "\u0000" + origin.sourceFile + "\u0000" + origin.startByte + "\u0000" + origin.endByte + "\u0000" + boundary.id();
+		if (canonicalKeyText == null)
+			canonicalKeyText = subjectId + "\u0000" + origin.sourceFile + "\u0000" + origin.startByte + "\u0000" + origin.endByte + "\u0000"
+				+ boundary.id();
+		return canonicalKeyText;
 	}
+
+	var canonicalKeyText:Null<String> = null;
 }
 
 /**

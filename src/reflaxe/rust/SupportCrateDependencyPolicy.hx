@@ -8,7 +8,6 @@ import eval.luv.Result;
 import haxe.DynamicAccess;
 import haxe.Exception;
 import haxe.Json;
-import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -222,7 +221,7 @@ final class SupportCrateDependencyPolicy {
 			for (file in definition.files) {
 				var bytes = readRegularFile(Path.join([sourceRoot, file.path]), sourceRoot, MAX_FILE_BYTES,
 					"A governed support dependency file is unavailable or invalid.");
-				if (bytes.length != file.size || Sha256.make(bytes).toHex() != file.sha256)
+				if (bytes.length != file.size || RustContentDigest.sha256Hex(bytes) != file.sha256)
 					fail("A governed support dependency file differs from the package-owned policy.");
 				files.push(new SupportCrateGovernedFile(file.path, bytes, file.sha256));
 			}

@@ -2,7 +2,6 @@ package reflaxe.rust;
 
 import haxe.DynamicAccess;
 import haxe.Json;
-import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import haxe.macro.Context;
@@ -542,7 +541,7 @@ class RustSourceMap {
 			var mappings = [for (mapping in aggregated.mappings) resolveMapping(mapping, generatedIndex, state)];
 			mappings.sort(compareMappings);
 			mappings = deduplicateMappings(mappings);
-			var contentHash = Sha256.make(codeBytes).toHex();
+			var contentHash = RustContentDigest.sha256Hex(codeBytes);
 			var typedFile = new RustSourceMapFile(name, codeBytes.length, generatedIndex.lineCount, contentHash, mappings);
 			typedFiles.push(typedFile);
 			jsonFiles.push(encodeFile(typedFile));
@@ -602,7 +601,7 @@ class RustSourceMap {
 		if (selected == null)
 			return null;
 		var bytes = Bytes.ofString(generatedContent);
-		if (bytes.length != selected.byteLength || Sha256.make(bytes).toHex() != selected.contentHash)
+		if (bytes.length != selected.byteLength || RustContentDigest.sha256Hex(bytes) != selected.contentHash)
 			return null;
 		var generatedIndex = new RustSourceByteIndex(bytes);
 		if (!coordinatesMatchContent(selected, generatedIndex))
