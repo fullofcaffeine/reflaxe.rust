@@ -14760,6 +14760,28 @@
           "typeReferences": []
         },
         {
+          "id": "function:instanceMethodBodyFor",
+          "kind": "function",
+          "name": "instanceMethodBodyFor",
+          "signature": "public static function instanceMethodBodyFor (owner : ClassType, field : ClassField) : Null < TypedExprReplayFamily >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:instanceMethodBody",
+          "kind": "function",
+          "name": "instanceMethodBody",
+          "signature": "public static function instanceMethodBody (owner : ClassType, field : ClassField) : TypedExprReplayFamily",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:methodDefault",
           "kind": "function",
           "name": "methodDefault",

@@ -935,6 +935,11 @@ class RepresentationDecisionAnalyzer {
 						if (constructorKey != null && fieldKey(field) == constructorKey) {
 							var family = TypedExprReplayFamily.constructorBody(owner);
 							withReplayFamily(family, () -> scanExpr(modulePath, expression, method));
+						} else if (method && owner != null && !staticFieldKeys.exists(fieldKey(field))
+							&& TypedExprReplayFamily.instanceMethodBodyFor(owner, field) != null) {
+							// Every emitted copy of an instance method body replays these decisions.
+							var family = TypedExprReplayFamily.instanceMethodBodyFor(owner, field);
+							withReplayFamily(family, () -> scanExpr(modulePath, expression, method));
 						} else {
 							scanExpr(modulePath, expression, method);
 						}

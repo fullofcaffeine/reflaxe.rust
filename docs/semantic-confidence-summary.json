@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 58,
+    "portableSemanticDiffCases": 59,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 154,
     "bucketsByClass": {
@@ -78,6 +78,7 @@
       "generic_interface_specialization",
       "generic_nullable_string_return",
       "inherited_interface_self_coercion",
+      "inherited_method_bodies",
       "int64_parity",
       "int_overflow_wrapping",
       "int_shift_captured",

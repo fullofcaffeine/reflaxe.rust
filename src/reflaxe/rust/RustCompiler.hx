@@ -2010,6 +2010,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Restore the previous context after success or failure so nested defaults/static reads compose and
 		  one failed builder cannot leak replay permission into unrelated lowering.
 	**/
+	/**
+		Runs `build`, which compiles one emitted copy of an instance method body, under that body's replay
+		family (`TypedExprReplayFamily.instanceMethodBodyFor`), or directly when its decisions stay ordinary.
+	**/
+	function withInstanceMethodReplay<T>(owner:ClassType, field:ClassField, emissionId:String, build:() -> T):T {
+		var family = TypedExprReplayFamily.instanceMethodBodyFor(owner, field);
+		return family == null ? build() : withSavedCrossingReplay(family, emissionId, build);
+	}
+
 	function withSavedCrossingReplay<T>(family:TypedExprReplayFamily, emissionId:String, build:() -> T):T {
 		var previous = currentSavedCrossingReplay;
 		currentSavedCrossingReplay = RustSavedCrossingReplayContext.of(family, emissionId);
@@ -8077,14 +8086,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentMethodOwnerType = classType;
 		var prevField = currentMethodField;
 		currentMethodField = f.field;
-		withFunctionContext(f.expr, [for (a in f.args) a.getName()], f.ret, () -> {
+		withInstanceMethodReplay(classType, f.field, "instance-method-output:" + classKey(classType) + ":" + f.field.name,
+			() -> withFunctionContext(f.expr, [for (a in f.args) a.getName()], f.ret, () -> {
 			var prevThisIdent = currentThisIdent;
 			currentThisIdent = "self";
 			for (a in f.args)
 				args.push(RustFunctionParameter.named(rustArgIdent(a.getName()), toRustType(a.type, f.field.pos)));
 			body = compileFunctionBody(f.expr, f.ret, true, true);
 			currentThisIdent = prevThisIdent;
-		});
+		}));
 		currentMethodOwnerType = prevOwner;
 		currentMethodField = prevField;
 		// Accessors of a public property stay public, as for ordinary class methods.
@@ -8743,7 +8753,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentMethodOwnerType = methodOwner;
 		var prevField = currentMethodField;
 		currentMethodField = f.field;
-		withFunctionContext(f.expr, [for (a in f.args) a.getName()], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
+		// The same body is emitted in its own class, in each subclass that inherits it, and as a super thunk;
+		// each copy replays the decisions saved for the body (haxe_rust-tqub).
+		withInstanceMethodReplay(methodOwner, f.field, "instance-method-output:" + classKey(classType) + ":" + f.field.name,
+			() -> withFunctionContext(f.expr, [for (a in f.args) a.getName()], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
 			var prevThisIdent = currentThisIdent;
 			if (selfName == "self_")
 				currentThisIdent = "__hx_this";
@@ -8772,7 +8785,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			}
 			currentThisIdent = prevThisIdent;
-		}, isAsyncMethod);
+		}, isAsyncMethod));
 		currentMethodOwnerType = prevOwner;
 		currentMethodField = prevField;
 
@@ -8991,7 +9004,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentMethodOwnerType = owner;
 		var prevField = currentMethodField;
 		currentMethodField = cf;
-		withFunctionContext(bodyExpr, argNames, sig.ret, () -> {
+		withInstanceMethodReplay(owner, cf, "super-thunk-output:" + classKey(classType) + ":" + classKey(owner) + ":" + cf.name,
+			() -> withFunctionContext(bodyExpr, argNames, sig.ret, () -> {
 			var prevThisIdent = currentThisIdent;
 			if (selfName == "self_")
 				currentThisIdent = "__hx_this";
@@ -9001,7 +9015,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				body.stmts.unshift(RLet("__hx_this", false, thisTy, ECall(rustField(rustSingleExpr(selfName), "self_ref"), [])));
 			}
 			currentThisIdent = prevThisIdent;
-		});
+		}));
 		currentMethodOwnerType = prevOwner;
 		currentMethodField = prevField;
 
@@ -17882,8 +17896,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									return externCall;
 								}
 
-								// `this` inside concrete methods is always `&RefCell<Concrete>`; keep static dispatch.
-								if (!isThisExpr(obj) && (isInterfaceType(obj.t) || isPolymorphicClassType(obj.t))) {
+								// `this` inside concrete methods is always `&RefCell<Concrete>`; keep static dispatch. A `new C()`
+								// receiver is a concrete `HxRef<C>` too, not a trait object, so it also calls `C::method`.
+								if (!isThisExpr(obj) && !isNewExpr(obj) && (isInterfaceType(obj.t) || isPolymorphicClassType(obj.t))) {
 									// Interface/base-typed receiver: dynamic dispatch via trait method call.
 									var recv = compileExpr(obj);
 									var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (TypeTools.follow(cf.type)) {
