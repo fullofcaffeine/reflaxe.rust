@@ -55,9 +55,12 @@ impl Int64Impl {
             let r: crate::HxRef<hxrt::anon::Anon> =
                 crate::haxe_int64_int64_impl_::Int64Impl::div_mod(i.clone(), ten.clone());
             if (({
-                let __hx_recv = r
-                    .borrow()
-                    .get::<crate::HxRef<crate::haxe_int64_int64::Int64>>("modulus");
+                let __hx_recv = {
+                    let __hx_value = r
+                        .borrow()
+                        .get::<crate::HxRef<crate::haxe_int64_int64::Int64>>("modulus");
+                    __hx_value
+                };
                 let __b = __hx_recv.borrow();
                 __b.high.clone()
             }) as i32)
@@ -66,9 +69,12 @@ impl Int64Impl {
                 str = hxrt::string::HxString::from(format!(
                     "{}{}",
                     hxrt::dynamic::from({
-                        let x_2: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                            r.borrow()
+                        let x_2: crate::HxRef<crate::haxe_int64_int64::Int64> = {
+                            let __hx_value = r
+                                .borrow()
                                 .get::<crate::HxRef<crate::haxe_int64_int64::Int64>>("modulus");
+                            __hx_value
+                        };
                         let mut high: i32 = !({
                             let __b = x_2.borrow();
                             __b.high.clone()
@@ -91,9 +97,12 @@ impl Int64Impl {
                     &str
                 ));
                 i = {
-                    let x_3: crate::HxRef<crate::haxe_int64_int64::Int64> = r
-                        .borrow()
-                        .get::<crate::HxRef<crate::haxe_int64_int64::Int64>>("quotient");
+                    let x_3: crate::HxRef<crate::haxe_int64_int64::Int64> = {
+                        let __hx_value = r
+                            .borrow()
+                            .get::<crate::HxRef<crate::haxe_int64_int64::Int64>>("quotient");
+                        __hx_value
+                    };
                     let mut high_2: i32 = !({
                         let __b = x_3.borrow();
                         __b.high.clone()
@@ -117,18 +126,24 @@ impl Int64Impl {
                 str = hxrt::string::HxString::from(format!(
                     "{}{}",
                     hxrt::dynamic::from({
-                        let __hx_recv = r
-                            .borrow()
-                            .get::<crate::HxRef<crate::haxe_int64_int64::Int64>>("modulus");
+                        let __hx_recv = {
+                            let __hx_value = r
+                                .borrow()
+                                .get::<crate::HxRef<crate::haxe_int64_int64::Int64>>("modulus");
+                            __hx_value
+                        };
                         let __b = __hx_recv.borrow();
                         __b.low.clone()
                     })
                     .to_haxe_string(),
                     &str
                 ));
-                i = r
-                    .borrow()
-                    .get::<crate::HxRef<crate::haxe_int64_int64::Int64>>("quotient");
+                i = {
+                    let __hx_value = r
+                        .borrow()
+                        .get::<crate::HxRef<crate::haxe_int64_int64::Int64>>("quotient");
+                    __hx_value
+                };
             }
         }
         if neg {

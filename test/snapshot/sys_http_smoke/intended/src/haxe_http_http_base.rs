@@ -110,13 +110,15 @@ impl HttpBase {
                     std::mem::replace(&mut _g, __next)
                 };
                 if ({
-                    let __b = __hx_this.borrow();
-                    __b.params.clone()
-                })
-                .get_unchecked(i as usize)
-                .borrow()
-                .get::<hxrt::string::HxString>("name")
-                    == name
+                    let __hx_value = ({
+                        let __b = __hx_this.borrow();
+                        __b.params.clone()
+                    })
+                    .get_unchecked(i as usize)
+                    .borrow()
+                    .get::<hxrt::string::HxString>("name");
+                    __hx_value
+                }) == name
                 {
                     {
                         let __tmp = {

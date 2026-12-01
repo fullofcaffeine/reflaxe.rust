@@ -13,35 +13,51 @@ pub struct Binding {
 impl Binding {
     pub fn new(fields: crate::HxRef<hxrt::anon::Anon>) -> crate::HxRef<crate::binding::Binding> {
         let self_: crate::HxRef<crate::binding::Binding> = crate::HxRef::new(Binding {
-            enabled: fields.clone().borrow().get::<bool>("enabled"),
+            enabled: {
+                let __hx_value = fields.clone().borrow().get::<bool>("enabled");
+                __hx_value
+            },
             label: hxrt::string::HxString::null(),
             mode: hxrt::string::HxString::null(),
             function_number: 0,
         });
         {
-            let __tmp = if fields.borrow().get::<hxrt::string::HxString>("label")
-                == hxrt::string::HxString::null()
+            let __tmp = if ({
+                let __hx_value = fields.borrow().get::<hxrt::string::HxString>("label");
+                __hx_value
+            }) == hxrt::string::HxString::null()
             {
                 hxrt::string::HxString::from("")
             } else {
-                hxrt::string::HxString::from(fields.borrow().get::<hxrt::string::HxString>("label"))
+                hxrt::string::HxString::from({
+                    let __hx_value = fields.borrow().get::<hxrt::string::HxString>("label");
+                    __hx_value
+                })
             };
             self_.borrow_mut().label = hxrt::string::HxString::from(__tmp.clone());
             __tmp
         };
         {
-            let __tmp = if fields.borrow().get::<hxrt::string::HxString>("mode")
-                == hxrt::string::HxString::null()
+            let __tmp = if ({
+                let __hx_value = fields.borrow().get::<hxrt::string::HxString>("mode");
+                __hx_value
+            }) == hxrt::string::HxString::null()
             {
                 hxrt::string::HxString::from("stop")
             } else {
-                hxrt::string::HxString::from(fields.borrow().get::<hxrt::string::HxString>("mode"))
+                hxrt::string::HxString::from({
+                    let __hx_value = fields.borrow().get::<hxrt::string::HxString>("mode");
+                    __hx_value
+                })
             };
             self_.borrow_mut().mode = hxrt::string::HxString::from(__tmp.clone());
             __tmp
         };
         {
-            let __tmp = fields.borrow().get::<i32>("functionNumber");
+            let __tmp = {
+                let __hx_value = fields.borrow().get::<i32>("functionNumber");
+                __hx_value
+            };
             self_.borrow_mut().function_number = __tmp;
             __tmp
         };

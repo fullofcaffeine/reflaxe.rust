@@ -116,20 +116,26 @@ fn describe(p: crate::HxRef<hxrt::anon::Anon>) -> hxrt::string::HxString {
             hxrt::string::HxString::from("disabled-or-missing")
         },
     );
-    return hxrt::string::HxString::from(format!(
+    hxrt::string::HxString::from(format!(
         "{}{}{}{}{}",
-        p.borrow().get::<hxrt::string::HxString>("name"),
+        {
+            let __hx_value = p.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        },
         ":",
         &nick,
         ":",
         &active
-    ));
+    ))
 }
 
 fn main() {
     let missing: crate::HxRef<hxrt::anon::Anon> = make_missing();
     crate::sys::Sys::println({
-        let __hx_box_string = missing.borrow().get::<hxrt::string::HxString>("name");
+        let __hx_box_string = {
+            let __hx_value = missing.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        };
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {
@@ -168,7 +174,10 @@ fn main() {
     });
     let present: crate::HxRef<hxrt::anon::Anon> = make_present();
     crate::sys::Sys::println({
-        let __hx_box_string = present.borrow().get::<hxrt::string::HxString>("name");
+        let __hx_box_string = {
+            let __hx_value = present.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        };
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {
@@ -207,7 +216,10 @@ fn main() {
     });
     let explicit_null: crate::HxRef<hxrt::anon::Anon> = make_explicit_null();
     crate::sys::Sys::println({
-        let __hx_box_string = explicit_null.borrow().get::<hxrt::string::HxString>("name");
+        let __hx_box_string = {
+            let __hx_value = explicit_null.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        };
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {

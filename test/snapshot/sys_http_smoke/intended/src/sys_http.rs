@@ -332,10 +332,11 @@ impl Http {
                 __b.url.clone()
             }));
         if hxrt::string::len(
-            parsed
-                .borrow()
-                .get::<hxrt::string::HxString>("host")
-                .as_str(),
+            ({
+                let __hx_value = parsed.borrow().get::<hxrt::string::HxString>("host");
+                __hx_value
+            })
+            .as_str(),
         ) == 0
         {
             crate::sys_http::Http::on_error(
@@ -344,11 +345,18 @@ impl Http {
             );
             return;
         }
-        let host: hxrt::string::HxString =
-            hxrt::string::HxString::from(parsed.borrow().get::<hxrt::string::HxString>("host"));
-        let port: i32 = parsed.borrow().get::<i32>("port");
-        let mut request: hxrt::string::HxString =
-            hxrt::string::HxString::from(parsed.borrow().get::<hxrt::string::HxString>("path"));
+        let host: hxrt::string::HxString = hxrt::string::HxString::from({
+            let __hx_value = parsed.borrow().get::<hxrt::string::HxString>("host");
+            __hx_value
+        });
+        let port: i32 = {
+            let __hx_value = parsed.borrow().get::<i32>("port");
+            __hx_value
+        };
+        let mut request: hxrt::string::HxString = hxrt::string::HxString::from({
+            let __hx_value = parsed.borrow().get::<hxrt::string::HxString>("path");
+            __hx_value
+        });
         if hxrt::string::len(request.as_str()) == 0 {
             request = hxrt::string::HxString::from("/");
         }
@@ -537,11 +545,14 @@ impl Http {
                             hxrt::dynamic::from(
                                 hxrt::string::len(uri.as_str())
                                     + ({
-                                        let __b = __hx_this.borrow();
-                                        __b.file.clone()
+                                        let __hx_value = ({
+                                            let __b = __hx_this.borrow();
+                                            __b.file.clone()
+                                        })
+                                        .borrow()
+                                        .get::<i32>("size");
+                                        __hx_value
                                     })
-                                    .borrow()
-                                    .get::<i32>("size")
                                     + hxrt::string::len(boundary.as_str())
                                     + 6
                             )
@@ -577,7 +588,10 @@ impl Http {
             for h in _g1.iter_borrowed() {
                 crate::haxe_io_bytes_output::BytesOutput::write_string(
                     &*request_bytes,
-                    hxrt::string::HxString::from(h.borrow().get::<hxrt::string::HxString>("name")),
+                    hxrt::string::HxString::from({
+                        let __hx_value = h.borrow().get::<hxrt::string::HxString>("name");
+                        __hx_value
+                    }),
                     None,
                 );
                 crate::haxe_io_bytes_output::BytesOutput::write_string(
@@ -587,7 +601,10 @@ impl Http {
                 );
                 crate::haxe_io_bytes_output::BytesOutput::write_string(
                     &*request_bytes,
-                    hxrt::string::HxString::from(h.borrow().get::<hxrt::string::HxString>("value")),
+                    hxrt::string::HxString::from({
+                        let __hx_value = h.borrow().get::<hxrt::string::HxString>("value");
+                        __hx_value
+                    }),
                     None,
                 );
                 crate::haxe_io_bytes_output::BytesOutput::write_string(
@@ -655,7 +672,10 @@ impl Http {
                 &*__hx_this,
                 crate::sys_http::Http::create_socket(
                     &*__hx_this,
-                    parsed.borrow().get::<bool>("secure"),
+                    {
+                        let __hx_value = parsed.borrow().get::<bool>("secure");
+                        __hx_value
+                    },
                     hxrt::string::HxString::from(host.clone()),
                 ),
                 hxrt::string::HxString::from(host.clone()),
@@ -693,16 +713,21 @@ impl Http {
             };
             for p in _g1.iter_borrowed() {
                 encoded.push(hxrt::string::HxString::from({
-                    let __hx_concat_0 =
-                        crate::string_tools::StringTools::url_encode(hxrt::string::HxString::from(
-                            p.borrow().get::<hxrt::string::HxString>("name"),
-                        ));
+                    let __hx_concat_0 = crate::string_tools::StringTools::url_encode(
+                        hxrt::string::HxString::from({
+                            let __hx_value = p.borrow().get::<hxrt::string::HxString>("name");
+                            __hx_value
+                        }),
+                    );
                     format!(
                         "{}{}{}",
                         &__hx_concat_0,
                         "=",
                         crate::string_tools::StringTools::url_encode(hxrt::string::HxString::from(
-                            p.borrow().get::<hxrt::string::HxString>("value")
+                            {
+                                let __hx_value = p.borrow().get::<hxrt::string::HxString>("value");
+                                __hx_value
+                            }
                         ))
                     )
                 }));
@@ -747,7 +772,10 @@ impl Http {
                     )),
                 );
                 crate::string_buf::StringBuf::add(&*b, {
-                    let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("name");
+                    let __hx_box_string = {
+                        let __hx_value = p.borrow().get::<hxrt::string::HxString>("name");
+                        __hx_value
+                    };
                     if __hx_box_string.is_null() {
                         hxrt::dynamic::Dynamic::null()
                     } else {
@@ -763,7 +791,10 @@ impl Http {
                     hxrt::dynamic::from(hxrt::string::HxString::from("\r\n\r\n")),
                 );
                 crate::string_buf::StringBuf::add(&*b, {
-                    let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("value");
+                    let __hx_box_string = {
+                        let __hx_value = p.borrow().get::<hxrt::string::HxString>("value");
+                        __hx_value
+                    };
                     if __hx_box_string.is_null() {
                         hxrt::dynamic::Dynamic::null()
                     } else {
@@ -799,7 +830,10 @@ impl Http {
             )),
         );
         crate::string_buf::StringBuf::add(&*b, {
-            let __hx_box_string = upload.borrow().get::<hxrt::string::HxString>("param");
+            let __hx_box_string = {
+                let __hx_value = upload.borrow().get::<hxrt::string::HxString>("param");
+                __hx_value
+            };
             if __hx_box_string.is_null() {
                 hxrt::dynamic::Dynamic::null()
             } else {
@@ -811,7 +845,10 @@ impl Http {
             hxrt::dynamic::from(hxrt::string::HxString::from("\"; filename=\"")),
         );
         crate::string_buf::StringBuf::add(&*b, {
-            let __hx_box_string = upload.borrow().get::<hxrt::string::HxString>("filename");
+            let __hx_box_string = {
+                let __hx_value = upload.borrow().get::<hxrt::string::HxString>("filename");
+                __hx_value
+            };
             if __hx_box_string.is_null() {
                 hxrt::dynamic::Dynamic::null()
             } else {
@@ -831,7 +868,10 @@ impl Http {
             hxrt::dynamic::from(hxrt::string::HxString::from("Content-Type: ")),
         );
         crate::string_buf::StringBuf::add(&*b, {
-            let __hx_box_string = upload.borrow().get::<hxrt::string::HxString>("mimeType");
+            let __hx_box_string = {
+                let __hx_value = upload.borrow().get::<hxrt::string::HxString>("mimeType");
+                __hx_value
+            };
             if __hx_box_string.is_null() {
                 hxrt::dynamic::Dynamic::null()
             } else {
@@ -857,7 +897,11 @@ impl Http {
                 __b.headers.clone()
             };
             for h in _g1.iter_borrowed() {
-                if h.borrow().get::<hxrt::string::HxString>("name") == name {
+                if ({
+                    let __hx_value = h.borrow().get::<hxrt::string::HxString>("name");
+                    __hx_value
+                }) == name
+                {
                     return true;
                 }
             }
@@ -924,18 +968,26 @@ impl Http {
                 crate::sys_http::Http::write_body(&*__hx_this, request_bytes.clone(), sock.clone());
                 crate::sys_http::Http::write_multipart_tail(
                     &*__hx_this,
-                    ({
-                        let __b = __hx_this.borrow();
-                        __b.file.clone()
-                    })
-                    .borrow()
-                    .get::<crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>>("io"),
-                    ({
-                        let __b = __hx_this.borrow();
-                        __b.file.clone()
-                    })
-                    .borrow()
-                    .get::<i32>("size"),
+                    {
+                        let __hx_value = ({
+                            let __b = __hx_this.borrow();
+                            __b.file.clone()
+                        })
+                        .borrow()
+                        .get::<crate::HxRc<
+                            dyn crate::haxe_io_input::InputTrait + Send + Sync,
+                        >>("io");
+                        __hx_value
+                    },
+                    {
+                        let __hx_value = ({
+                            let __b = __hx_this.borrow();
+                            __b.file.clone()
+                        })
+                        .borrow()
+                        .get::<i32>("size");
+                        __hx_value
+                    },
                     hxrt::string::HxString::from(boundary),
                     sock.clone(),
                 );
@@ -1278,13 +1330,15 @@ impl Http {
                     std::mem::replace(&mut _g, __next)
                 };
                 if ({
-                    let __b = __hx_this.borrow();
-                    __b.params.clone()
-                })
-                .get_unchecked(i as usize)
-                .borrow()
-                .get::<hxrt::string::HxString>("name")
-                    == name
+                    let __hx_value = ({
+                        let __b = __hx_this.borrow();
+                        __b.params.clone()
+                    })
+                    .get_unchecked(i as usize)
+                    .borrow()
+                    .get::<hxrt::string::HxString>("name");
+                    __hx_value
+                }) == name
                 {
                     {
                         let __tmp = {

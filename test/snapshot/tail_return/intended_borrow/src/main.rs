@@ -71,7 +71,10 @@ fn borrowed_field(holder: crate::HxRef<crate::holder::Holder>) -> i32 {
 fn nested_borrowed_record(record: crate::HxRef<hxrt::anon::Anon>) -> i32 {
     {
         let offset: i32 = 1;
-        return record.borrow().get::<i32>("value") + offset;
+        ({
+            let __hx_value = record.borrow().get::<i32>("value");
+            __hx_value
+        }) + offset
     }
 }
 

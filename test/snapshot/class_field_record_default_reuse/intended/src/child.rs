@@ -10,10 +10,13 @@ pub struct Child {
 impl Child {
     pub fn new(fields: crate::HxRef<hxrt::anon::Anon>) -> crate::HxRef<crate::child::Child> {
         let self_: crate::HxRef<crate::child::Child> = crate::HxRef::new(Child {
-            name: fields
-                .clone()
-                .borrow()
-                .get::<hxrt::string::HxString>("name"),
+            name: {
+                let __hx_value = fields
+                    .clone()
+                    .borrow()
+                    .get::<hxrt::string::HxString>("name");
+                __hx_value
+            },
         });
         return self_;
     }

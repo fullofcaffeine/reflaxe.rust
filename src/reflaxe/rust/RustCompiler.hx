@@ -18903,8 +18903,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- For function-valued fields, a block binds both the read guard and cloned result. Returning the
 		  result from that block drops the guard before invocation, preventing callback-driven mutation of
 		  the same record from deadlocking on its own read lock.
-		- Ordinary required values retain the direct read shape; they do not execute user code after the
-		  typed clone and therefore need no additional scope.
+		- An ordinary required value is read in its own statement, `{ let __hx_value = o.borrow().get(..);
+		  __hx_value }`, so the read guard ends there. Read inline, the guard lived until the end of the
+		  enclosing statement, and `o.n + setN(o)` deadlocked when `setN` wrote `o` (haxe_rust-dxyc). The
+		  single statement needs no later pass, so it also works inside raw `__rust__` arguments.
 	**/
 	function compileAnonObjectBorrowedFieldRead(borrowed:RustExpr, cf:ClassField, pos:haxe.macro.Expr.Position):RustExpr {
 		var fieldType = toRustType(cf.type, pos);
@@ -18929,9 +18931,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				tail: value
 			});
 		}
-		if (!functionValued)
-			return dynamicField ? ECall(rustField(borrowed, "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(borrowed, "get", [GenericType(fieldType)]),
-				[ELitString(fieldName)]);
+		if (!functionValued) {
+			var plainRead = dynamicField ? ECall(rustField(borrowed, "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(borrowed, "get",
+				[GenericType(fieldType)]), [ELitString(fieldName)]);
+			return EBlock({
+				stmts: [RLet("__hx_value", false, null, plainRead)],
+				tail: rustSingleExpr("__hx_value")
+			});
+		}
 		return EBlock({
 			stmts: [RLet("__b", false, null, borrowed), RLet("__hx_value", false, null, value)],
 			tail: rustSingleExpr("__hx_value")

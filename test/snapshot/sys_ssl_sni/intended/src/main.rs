@@ -59,11 +59,12 @@ fn main() {
                 crate::sys_ssl_socket::Socket::listen(&*listener, 1);
                 crate::sys_thread_thread::Thread::send_message(
                     &*main_thread,
-                    hxrt::dynamic::from(
-                        crate::sys_ssl_socket::Socket::host(&*listener)
+                    hxrt::dynamic::from({
+                        let __hx_value = crate::sys_ssl_socket::Socket::host(&*listener)
                             .borrow()
-                            .get::<i32>("port"),
-                    ),
+                            .get::<i32>("port");
+                        __hx_value
+                    }),
                 );
                 let server: crate::HxRef<crate::sys_ssl_socket::Socket> =
                     crate::sys_ssl_socket::Socket::accept(&*listener);

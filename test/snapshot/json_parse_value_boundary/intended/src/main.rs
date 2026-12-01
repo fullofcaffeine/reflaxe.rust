@@ -29,8 +29,15 @@ fn find_field(
     name: hxrt::string::HxString,
 ) -> crate::haxe_json_value::Value {
     for entry in fields.iter_borrowed() {
-        if entry.borrow().get::<hxrt::string::HxString>("name") == name {
-            return entry.borrow().get::<crate::haxe_json_value::Value>("value");
+        if ({
+            let __hx_value = entry.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        }) == name
+        {
+            return {
+                let __hx_value = entry.borrow().get::<crate::haxe_json_value::Value>("value");
+                __hx_value
+            };
         }
     }
     hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(format!(

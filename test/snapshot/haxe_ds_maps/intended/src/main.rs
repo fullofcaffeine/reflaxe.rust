@@ -97,9 +97,16 @@ fn main() {
             "{}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
-                kv.borrow().get::<hxrt::string::HxString>("key"),
+                {
+                    let __hx_value = kv.borrow().get::<hxrt::string::HxString>("key");
+                    __hx_value
+                },
                 "=>",
-                hxrt::dynamic::from(kv.borrow().get::<i32>("value")).to_haxe_string()
+                hxrt::dynamic::from({
+                    let __hx_value = kv.borrow().get::<i32>("value");
+                    __hx_value
+                })
+                .to_haxe_string()
             )))
         );
     }
@@ -179,9 +186,17 @@ fn main() {
             "{}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
-                hxrt::dynamic::from(kv_2.borrow().get::<i32>("key")).to_haxe_string(),
+                hxrt::dynamic::from({
+                    let __hx_value = kv_2.borrow().get::<i32>("key");
+                    __hx_value
+                })
+                .to_haxe_string(),
                 "=>",
-                hxrt::dynamic::from(kv_2.borrow().get::<i32>("value")).to_haxe_string()
+                hxrt::dynamic::from({
+                    let __hx_value = kv_2.borrow().get::<i32>("value");
+                    __hx_value
+                })
+                .to_haxe_string()
             )))
         );
     }
@@ -241,8 +256,10 @@ fn main() {
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 {
-                    let __hx_to_string_recv =
-                        &kv_3.borrow().get::<crate::HxRef<crate::key::Key>>("key");
+                    let __hx_to_string_recv = &({
+                        let __hx_value = kv_3.borrow().get::<crate::HxRef<crate::key::Key>>("key");
+                        __hx_value
+                    });
                     if __hx_to_string_recv.is_null() {
                         String::from("null")
                     } else {
@@ -250,7 +267,11 @@ fn main() {
                     }
                 },
                 "=>",
-                hxrt::dynamic::from(kv_3.borrow().get::<i32>("value")).to_haxe_string()
+                hxrt::dynamic::from({
+                    let __hx_value = kv_3.borrow().get::<i32>("value");
+                    __hx_value
+                })
+                .to_haxe_string()
             )))
         );
     }
@@ -307,12 +328,19 @@ fn main() {
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 hxrt::dynamic::from_with_type_id(
-                    kv_4.borrow().get::<crate::e::E>("key"),
+                    {
+                        let __hx_value = kv_4.borrow().get::<crate::e::E>("key");
+                        __hx_value
+                    },
                     0x78d4635cu32
                 )
                 .to_haxe_string(),
                 "=>",
-                hxrt::dynamic::from(kv_4.borrow().get::<i32>("value")).to_haxe_string()
+                hxrt::dynamic::from({
+                    let __hx_value = kv_4.borrow().get::<i32>("value");
+                    __hx_value
+                })
+                .to_haxe_string()
             )))
         );
     }

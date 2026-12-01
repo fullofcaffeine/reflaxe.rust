@@ -142,9 +142,20 @@ fn main() {
     let r1: crate::HxRef<hxrt::anon::Anon> = decode_todo(rs.next());
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from({
         let __hx_concat_1 = hxrt::dynamic::from(rs.get_length()).to_haxe_string();
-        let __hx_concat_3 = hxrt::dynamic::from(r1.borrow().get::<i32>("id")).to_haxe_string();
-        let __hx_concat_5 = r1.borrow().get::<hxrt::string::HxString>("name");
-        let __hx_concat_7 = hxrt::dynamic::from(r1.borrow().get::<i32>("done")).to_haxe_string();
+        let __hx_concat_3 = hxrt::dynamic::from({
+            let __hx_value = r1.borrow().get::<i32>("id");
+            __hx_value
+        })
+        .to_haxe_string();
+        let __hx_concat_5 = {
+            let __hx_value = r1.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        };
+        let __hx_concat_7 = hxrt::dynamic::from({
+            let __hx_value = r1.borrow().get::<i32>("done");
+            __hx_value
+        })
+        .to_haxe_string();
         format!(
             "{}{}{}{}{}{}{}{}{}{}",
             "len1=",
@@ -162,9 +173,20 @@ fn main() {
     let r2: crate::HxRef<hxrt::anon::Anon> = decode_todo(rs.next());
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from({
         let __hx_concat_1 = hxrt::dynamic::from(rs.get_length()).to_haxe_string();
-        let __hx_concat_3 = hxrt::dynamic::from(r2.borrow().get::<i32>("id")).to_haxe_string();
-        let __hx_concat_5 = r2.borrow().get::<hxrt::string::HxString>("name");
-        let __hx_concat_7 = hxrt::dynamic::from(r2.borrow().get::<i32>("done")).to_haxe_string();
+        let __hx_concat_3 = hxrt::dynamic::from({
+            let __hx_value = r2.borrow().get::<i32>("id");
+            __hx_value
+        })
+        .to_haxe_string();
+        let __hx_concat_5 = {
+            let __hx_value = r2.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        };
+        let __hx_concat_7 = hxrt::dynamic::from({
+            let __hx_value = r2.borrow().get::<i32>("done");
+            __hx_value
+        })
+        .to_haxe_string();
         format!(
             "{}{}{}{}{}{}{}{}{}{}",
             "len2=",
