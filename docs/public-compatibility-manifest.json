@@ -13433,6 +13433,50 @@
           "typeReferences": []
         },
         {
+          "id": "function:toStringFormattedValue",
+          "kind": "function",
+          "name": "toStringFormattedValue",
+          "signature": "public static function toStringFormattedValue (argument : TypedExpr) : Null < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:formatsWithToString",
+          "kind": "function",
+          "name": "formatsWithToString",
+          "signature": "public static function formatsWithToString (value : TypedExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isFormattingToString",
+          "kind": "function",
+          "name": "isFormattingToString",
+          "signature": "public static function isFormattingToString (field : ClassField) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:instanceToStringMethod",
+          "kind": "function",
+          "name": "instanceToStringMethod",
+          "signature": "public static function instanceToStringMethod (type : Type) : Null < {owner : ClassType, field : ClassField} >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:tryDecideExprCrossing",
           "kind": "function",
           "name": "tryDecideExprCrossing",

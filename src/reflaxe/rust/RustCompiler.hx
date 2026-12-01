@@ -5960,7 +5960,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Returns whether one exact Haxe-private member is used across generated Rust modules. */
 	function needsCrateVisibility(cls:ClassType, cf:ClassField):Bool {
-		return haxeCrateVisibleFieldKeys.exists(haxeCrateVisibleFieldKey(cls, cf));
+		if (haxeCrateVisibleFieldKeys.exists(haxeCrateVisibleFieldKey(cls, cf)))
+			return true;
+		// String formatting calls a private `toString` from any module (haxe_rust-4uuz).
+		return RepresentationTypeAnalyzer.isFormattingToString(cf);
 	}
 
 	/**
@@ -13339,6 +13342,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- The returned Rust expression is the formatted String value, ready for `format!` or assignment.
 	**/
 	function stringifyThroughDynamic(compiled:RustExpr, source:TypedExpr):RustExpr {
+		var classToString = classToStringExpr(compiled, source);
+		if (classToString != null)
+			return classToString;
 		var structToString = rustStructToStringMethod(source.t);
 		if (structToString != null) {
 			// Haxe formats a class instance with its `toString`; a struct value calls it directly.
@@ -13349,6 +13355,63 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var dynamicValue = mapsToRustDynamic(source.t, source.pos) ? compiled : coerceExprToExpected(compiled, source, haxeDynamicBoundaryType());
 		return ECall(rustField(dynamicValue, "to_haxe_string"), []);
+	}
+
+	/**
+		Formats a class or interface value by calling its `toString`, as Haxe's string conversion does, or
+		returns `null` when the value has none (`RepresentationTypeAnalyzer.instanceToStringMethod`).
+
+		Why / What / How
+		- Formatting a class instance through Dynamic printed a Rust type marker (haxe_rust-4uuz).
+		- An interface value or an instance of a class with subclasses is a non-null trait object, so it
+		  calls the trait method. Any other class instance is a nullable `HxRef`: null formats as `null`,
+		  otherwise its own or inherited `toString` is called. The value is borrowed, never moved.
+		- Returns a Rust `String`, like `Dynamic::to_haxe_string()`.
+	**/
+	function classToStringExpr(compiled:RustExpr, source:TypedExpr):Null<RustExpr> {
+		if (!RepresentationTypeAnalyzer.formatsWithToString(source))
+			return null;
+		var method = RepresentationTypeAnalyzer.instanceToStringMethod(source.t);
+		var returned = toRustType(Context.getType("String"), source.pos);
+		function asRustString(call:RustExpr):RustExpr {
+			return rustTypeIsNullableStringCarrier(returned) ? ECall(rustField(call, "to_haxe_string"), []) : call;
+		}
+		// `this` is the concrete class being emitted (each inherited copy of a method has its own), so it
+		// calls that class's `toString`, as `this.toString()` does.
+		if (isThisExpr(unwrapMetaParen(source)) && currentClassType != null && !RustStructPolicy.isRustStruct(currentClassType)) {
+			return asRustString(ECall(rustGeneratedClassMemberExpr(currentClassType, rustMethodName(currentClassType, method.field)),
+				[EUnary("&", EUnary("*", compiled))]));
+		}
+		// A `new C()` value is a concrete `HxRef<C>` even when C has subclasses, so only other values of a
+		// polymorphic class or interface type are trait objects.
+		var followed = followType(source.t);
+		if ((isInterfaceType(followed) || isPolymorphicClassType(followed)) && !isNewExpr(source)) {
+			// A `Null<Base>` or `Null<Named>` value is a nullable `HxDynRef`: null formats as `null`.
+			if (rustTypeIsDynRefCarrier(toRustType(source.t, source.pos))) {
+				var nullableReceiver = "__hx_to_string_recv";
+				return EBlock({
+					stmts: [RLet(nullableReceiver, false, null, EUnary("&", compiled))],
+					tail: EIf(ECall(rustField(rustSingleExpr(nullableReceiver), "is_null"), []),
+						ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")]),
+						asRustString(ECall(rustField(rustSingleExpr(nullableReceiver), rustMethodName(method.owner, method.field)), [])))
+				});
+			}
+			return asRustString(ECall(rustField(compiled, rustMethodName(method.owner, method.field)), []));
+		}
+		var classType = switch (followed) {
+			case TInst(classRef, _): classRef.get();
+			case _: null;
+		};
+		if (classType == null)
+			return null;
+		var receiver = "__hx_to_string_recv";
+		var call = ECall(rustGeneratedClassMemberExpr(classType, rustMethodName(classType, method.field)),
+			[EUnary("&", EUnary("*", EUnary("*", rustSingleExpr(receiver))))]);
+		return EBlock({
+			stmts: [RLet(receiver, false, null, EUnary("&", compiled))],
+			tail: EIf(ECall(rustField(rustSingleExpr(receiver), "is_null"), []), ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")]),
+				asRustString(call))
+		});
 	}
 
 	/** The `toString():String` method of a `@:rustStruct` value type, or null when `type` is not one or has none. **/
@@ -16970,6 +17033,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									return unsupported(fullExpr, "Std.string args");
 								var value = args[0];
 								var ft = followType(value.t);
+								// A class or interface value formats with its own `toString`, past Haxe's implicit cast
+								// to Dynamic (haxe_rust-4uuz).
+								var formattedValue = RepresentationTypeAnalyzer.toStringFormattedValue(value);
+								if (formattedValue != null)
+									return wrapRustStringExpr(classToStringExpr(compileExpr(formattedValue), formattedValue));
 
 								if (isStringType(ft)) {
 									// Why: cloning HxString preserves its null sentinel, but Std.string
@@ -18643,6 +18711,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function compileTrace(value:TypedExpr):RustExpr {
 		// Haxe `trace` uses `Std.string(value)` semantics. Route through `hxrt::dynamic::Dynamic`
 		// so formatting matches `Std.string` and `Sys.println`.
+		// A class or interface value prints with its own `toString`, past Haxe's implicit cast to Dynamic.
+		var formattedValue = RepresentationTypeAnalyzer.toStringFormattedValue(value);
+		if (formattedValue != null)
+			return EMacroCall("println", [ELitString("{}"), classToStringExpr(compileExpr(formattedValue), formattedValue)]);
 		var compiled = compileExpr(value);
 		if (isDynamicType(followType(value.t))) {
 			// Typed AST may coerce trace args to Dynamic; print that value directly.

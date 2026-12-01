@@ -215,11 +215,14 @@ fn main() {
     for k_3 in crate::haxe_ds_object_map::ObjectMap::keys(&*om) {
         println!(
             "{}",
-            hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-                "{}{}",
-                "k=",
-                hxrt::dynamic::from_ref_with_type_id(k_3.clone(), 0x93403458u32).to_haxe_string()
-            )))
+            hxrt::dynamic::from(hxrt::string::HxString::from(format!("{}{}", "k=", {
+                let __hx_to_string_recv = &k_3;
+                if __hx_to_string_recv.is_null() {
+                    String::from("null")
+                } else {
+                    crate::key::Key::to_string(&**__hx_to_string_recv).to_haxe_string()
+                }
+            })))
         );
     }
     for v_3 in crate::haxe_ds_object_map::ObjectMap::iterator(&*om) {
@@ -237,11 +240,15 @@ fn main() {
             "{}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
-                hxrt::dynamic::from_ref_with_type_id(
-                    kv_3.borrow().get::<crate::HxRef<crate::key::Key>>("key"),
-                    0x93403458u32
-                )
-                .to_haxe_string(),
+                {
+                    let __hx_to_string_recv =
+                        &kv_3.borrow().get::<crate::HxRef<crate::key::Key>>("key");
+                    if __hx_to_string_recv.is_null() {
+                        String::from("null")
+                    } else {
+                        crate::key::Key::to_string(&**__hx_to_string_recv).to_haxe_string()
+                    }
+                },
                 "=>",
                 hxrt::dynamic::from(kv_3.borrow().get::<i32>("value")).to_haxe_string()
             )))

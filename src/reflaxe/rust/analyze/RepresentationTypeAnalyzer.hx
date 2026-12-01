@@ -584,6 +584,118 @@ class RepresentationTypeAnalyzer {
 	}
 
 	/**
+		Returns the `toString():String` method that Haxe's string conversion calls for a value of `type`, or
+		`null`.
+
+		Why / What / How
+		- Haxe's `Std.string`, string concatenation, and `trace` call an object's `toString`. Formatting a
+		  class instance through Dynamic printed a Rust type marker instead (haxe_rust-4uuz).
+		- Applies to ordinary (non-extern) classes, searching the class and its ancestors, and to interfaces
+		  that declare `toString` themselves. `@:rustStruct` values have their own rule.
+		- The representation analysis and Rust lowering both ask this, so a formatting site that calls
+		  `toString` directly never saves a Dynamic boxing decision that would go unused.
+		- `toStringFormattedValue` finds that value inside a `Std.string` or `trace` argument. Haxe types
+		  the argument as Dynamic through an implicit cast (and rewrites `"text" + obj` as
+		  `"text" + Std.string(obj)`), so it looks through metadata, parentheses, and implicit casts.
+	**/
+	public static function toStringFormattedValue(argument:TypedExpr):Null<TypedExpr> {
+		var current = argument;
+		while (current != null) {
+			switch (current.expr) {
+				case TMeta(_, inner) | TParenthesis(inner) | TCast(inner, null):
+					current = inner;
+				case _:
+					break;
+			}
+		}
+		return current != null && formatsWithToString(current) ? current : null;
+	}
+
+	/**
+		Reports whether string formatting of `value` calls its `toString` directly. An explicit cast
+		(`cast(k, Kid)`) is excluded: its Rust value can still be the parent's trait object.
+	**/
+	public static function formatsWithToString(value:TypedExpr):Bool {
+		var current = value;
+		while (current != null) {
+			switch (current.expr) {
+				case TMeta(_, inner) | TParenthesis(inner):
+					current = inner;
+				case TCast(_, _):
+					return false;
+				case _:
+					break;
+			}
+		}
+		return current != null && instanceToStringMethod(current.t) != null;
+	}
+
+	/**
+		Reports whether `field` is an instance `toString():String` that string formatting calls. A
+		`Null<String>` result is excluded (its metal carrier is `Option<String>`).
+	**/
+	public static function isFormattingToString(field:ClassField):Bool {
+		if (field == null || field.name != "toString" || !field.kind.match(FMethod(_)))
+			return false;
+		return switch (TypeTools.follow(field.type)) {
+			case TFun([], result) if (!isNullWrapped(result)):
+				switch (TypeTools.follow(result)) {
+					case TInst(stringRef, []): stringRef.get().name == "String" && stringRef.get().pack.length == 0;
+					case _: false;
+				}
+			case _: false;
+		};
+	}
+
+	static function isNullWrapped(type:Type):Bool {
+		return switch (type) {
+			case TAbstract(abstractRef, _): abstractRef.get().name == "Null" && abstractRef.get().pack.length == 0;
+			case TMono(ref): ref.get() != null && isNullWrapped(ref.get());
+			case TLazy(resolve): isNullWrapped(resolve());
+			case TType(_, _): isNullWrapped(TypeTools.follow(type, true));
+			case _: false;
+		};
+	}
+
+	public static function instanceToStringMethod(type:Type):Null<{owner:ClassType, field:ClassField}> {
+		if (type == null)
+			return null;
+		var classType = switch (TypeTools.follow(type)) {
+			case TInst(classRef, _): classRef.get();
+			case _: null;
+		};
+		if (classType == null || classType.isExtern || RustStructPolicy.isRustStruct(classType))
+			return null;
+		switch (classType.kind) {
+			case KNormal | KGenericInstance(_, _):
+			case _:
+				return null;
+		}
+		function declaredToString(owner:ClassType):Null<ClassField> {
+			for (field in owner.fields.get())
+				if (isFormattingToString(field))
+					return field;
+			return null;
+		}
+		// Only a `toString` declared on the interface itself: an inherited interface method is not
+		// callable on the generated trait.
+		if (classType.isInterface) {
+			var found = declaredToString(classType);
+			return found == null ? null : {owner: classType, field: found};
+		}
+		var current = classType;
+		while (current != null) {
+			if (current.isExtern)
+				return null;
+			var found = declaredToString(current);
+			if (found != null)
+				return {owner: current, field: found};
+			current = current.superClass == null ? null : current.superClass.t.get();
+		}
+		return null;
+	}
+
+	/**
 		Builds a crossing decision from an expression whose outer Haxe type may already be contextual.
 
 		Why / What / How

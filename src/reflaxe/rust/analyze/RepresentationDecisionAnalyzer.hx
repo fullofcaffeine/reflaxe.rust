@@ -702,6 +702,13 @@ class RepresentationDecisionAnalyzer {
 							var needsSavedCrossing = !stdIsOfTypeCall && !directReflectReceiver && !directReflectValue && (!stdStringCall
 								|| RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(argument.t, nullableStringCompat, classHasSubclasses))
 								&& !directReflectCompare;
+							// `Std.string(obj)` and `trace(obj)` call the value's `toString` directly, so the value is
+							// visited without its implicit cast to Dynamic and saves no boxing decision.
+							var formattedValue = (stdStringCall || traceCall) && index == 0 ? RepresentationTypeAnalyzer.toStringFormattedValue(argument) : null;
+							if (formattedValue != null) {
+								visit(formattedValue, false, false, true, expectedReturn);
+								continue;
+							}
 							if (index < expectedArguments.length && needsSavedCrossing)
 								addCrossing(modulePath, "call-argument-" + index + "-boundary", argument, expectedArguments[index], relatedModulePath);
 							// A direct argument is a materialized value even when its syntax is a control
@@ -843,13 +850,14 @@ class RepresentationDecisionAnalyzer {
 							for (value in values)
 								addCrossing(modulePath, "array-element-boundary", value, elementType);
 					case TBinop(OpAdd, left, right) if (isStringFamily(current.t) || isStringFamily(left.t) || isStringFamily(right.t)):
-						if (!isStringFamily(left.t))
+						// A side with `toString` is formatted by calling it, never through Dynamic.
+						if (!isStringFamily(left.t) && !RepresentationTypeAnalyzer.formatsWithToString(left))
 							addCrossing(modulePath, "string-concat-left-boundary", left, Context.getType("Dynamic"));
-						if (!isStringFamily(right.t))
+						if (!isStringFamily(right.t) && !RepresentationTypeAnalyzer.formatsWithToString(right))
 							addCrossing(modulePath, "string-concat-right-boundary", right, Context.getType("Dynamic"));
 					case TBinop(OpAssignOp(OpAdd), left, right)
 						if (isStringFamily(current.t) || isStringFamily(left.t) || isStringFamily(right.t)):
-						if (!isStringFamily(right.t))
+						if (!isStringFamily(right.t) && !RepresentationTypeAnalyzer.formatsWithToString(right))
 							addCrossing(modulePath, "string-append-boundary", right, Context.getType("Dynamic"));
 					case TReturn(value) if (value != null && expectedReturn != null):
 						addCrossing(modulePath, "return-boundary", value, expectedReturn);
