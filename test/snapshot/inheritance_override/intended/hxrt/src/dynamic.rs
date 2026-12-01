@@ -227,6 +227,9 @@ impl Dynamic {
         if let Some(v) = self.downcast_ref::<crate::array::Array<String>>() {
             return v.toString();
         }
+        if let Some(v) = self.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
+            return v.toString();
+        }
 
         if let Some(v) = self.downcast_ref::<crate::io::Error>() {
             return v.to_haxe_string();
@@ -465,7 +468,164 @@ pub fn field_get(obj: &Dynamic, key: &str) -> Dynamic {
     if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
         return crate::anon::anon_get(a, key);
     }
+    // `length` of a string or array held in `Dynamic` (for example a `Json.parse` result).
+    if key == "length" {
+        if let Some(s) = as_str(obj) {
+            return Dynamic::from(crate::string::len(s));
+        }
+        if let Some(n) = array_len(obj) {
+            return Dynamic::from(n);
+        }
+    }
     Dynamic::null()
+}
+
+/// The text of a `Dynamic` that holds a Haxe `String`: a native `String` (metal, `Json.parse`) or a
+/// non-null `HxString` (portable). `None` for any other payload, including null.
+pub fn as_str(value: &Dynamic) -> Option<&str> {
+    if let Some(s) = value.downcast_ref::<String>() {
+        return Some(s.as_str());
+    }
+    if let Some(s) = value.downcast_ref::<crate::string::HxString>() {
+        return s.as_deref();
+    }
+    None
+}
+
+/// The length of an array held in `Dynamic`, for the element types that can reach `Dynamic` without a
+/// class type: `Json.parse` arrays (`Dynamic` elements) and primitive or string arrays.
+fn array_len(value: &Dynamic) -> Option<i32> {
+    if let Some(a) = value.downcast_ref::<crate::array::Array<Dynamic>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<i32>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<f64>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<bool>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<String>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
+        return Some(a.len() as i32);
+    }
+    None
+}
+
+/// Calls a Haxe `String` instance method on the text of a `Dynamic` string receiver.
+///
+/// Why
+/// - `d.toUpperCase()` on a `Dynamic` that holds a string (for example a `Json.parse` field) is decided
+///   at run time: the compiler knows the method name but not the payload. Without this, the generic
+///   dynamic call found no function and threw `Null Access`.
+///
+/// What
+/// - Implements `toUpperCase`, `toLowerCase`, `toString`, `charAt`, `charCodeAt`, `indexOf`,
+///   `lastIndexOf`, `split`, `substr`, and `substring` with the same semantics as the typed lowering.
+///   String results are boxed as `S`, the profile's string type, and `split` boxes `Array<S>`, so a
+///   later typed cast finds the profile's representation. `charCodeAt` out of range gives `null`.
+/// - An `Int` argument accepts `Int` or `Float` (truncated); an optional argument that is missing or
+///   `null` counts as omitted. A wrong argument type, a wrong count, or an unknown name throws a
+///   catchable Haxe string.
+///
+/// How
+/// - The compiler calls this only for those ten method names, after it has checked with `as_str` that
+///   the receiver holds a string; every other receiver keeps the ordinary dynamic call.
+pub fn call_string_method<S>(s: &str, name: &str, args: &[Dynamic]) -> Dynamic
+where
+    S: From<String> + Clone + Send + Sync + 'static,
+{
+    fn fail<S: From<String> + Clone + Send + Sync + 'static>(message: String) -> ! {
+        crate::exception::throw(Dynamic::from(S::from(message)))
+    }
+    fn arity<S: From<String> + Clone + Send + Sync + 'static>(name: &str, args: &[Dynamic], min: usize, max: usize) {
+        if args.len() < min || args.len() > max {
+            fail::<S>(format!("String.{} expects {} to {} arguments, got {}", name, min, max, args.len()));
+        }
+    }
+    fn int_arg<S: From<String> + Clone + Send + Sync + 'static>(name: &str, args: &[Dynamic], index: usize) -> Option<i32> {
+        let value = args.get(index)?;
+        if value.is_null() {
+            return None;
+        }
+        if let Some(v) = value.downcast_ref::<i32>() {
+            return Some(*v);
+        }
+        if let Some(v) = value.downcast_ref::<Option<i32>>() {
+            return *v;
+        }
+        if let Some(v) = value.downcast_ref::<f64>() {
+            return Some(v.trunc() as i32);
+        }
+        fail::<S>(format!("String.{}: argument {} must be an Int", name, index + 1))
+    }
+    fn required_int<S: From<String> + Clone + Send + Sync + 'static>(name: &str, args: &[Dynamic], index: usize) -> i32 {
+        match int_arg::<S>(name, args, index) {
+            Some(v) => v,
+            None => fail::<S>(format!("String.{}: argument {} must be an Int", name, index + 1)),
+        }
+    }
+    fn str_arg<S: From<String> + Clone + Send + Sync + 'static>(name: &str, args: &[Dynamic], index: usize) -> String {
+        match args.get(index).and_then(as_str) {
+            Some(v) => v.to_string(),
+            None => fail::<S>(format!("String.{}: argument {} must be a String", name, index + 1)),
+        }
+    }
+    let text = |value: String| Dynamic::from(S::from(value));
+    match name {
+        "toUpperCase" => {
+            arity::<S>(name, args, 0, 0);
+            text(s.to_uppercase())
+        }
+        "toLowerCase" => {
+            arity::<S>(name, args, 0, 0);
+            text(crate::string::to_lower_case(s))
+        }
+        "toString" => {
+            arity::<S>(name, args, 0, 0);
+            text(s.to_string())
+        }
+        "charAt" => {
+            arity::<S>(name, args, 1, 1);
+            text(crate::string::char_at(s, required_int::<S>(name, args, 0)))
+        }
+        "charCodeAt" => {
+            arity::<S>(name, args, 1, 1);
+            match crate::string::char_code_at(s, required_int::<S>(name, args, 0)) {
+                Some(code) => Dynamic::from(code),
+                None => Dynamic::null(),
+            }
+        }
+        "indexOf" => {
+            arity::<S>(name, args, 1, 2);
+            let sub = str_arg::<S>(name, args, 0);
+            Dynamic::from(crate::string::index_of(s, &sub, int_arg::<S>(name, args, 1)))
+        }
+        "lastIndexOf" => {
+            arity::<S>(name, args, 1, 2);
+            let sub = str_arg::<S>(name, args, 0);
+            Dynamic::from(crate::string::last_index_of(s, &sub, int_arg::<S>(name, args, 1)))
+        }
+        "split" => {
+            arity::<S>(name, args, 1, 1);
+            let delim = str_arg::<S>(name, args, 0);
+            let parts: Vec<S> = crate::string::split(s, &delim).to_vec().into_iter().map(S::from).collect();
+            Dynamic::from_ref(crate::array::Array::<S>::from_vec(parts))
+        }
+        "substr" => {
+            arity::<S>(name, args, 1, 2);
+            text(crate::string::substr(s, required_int::<S>(name, args, 0), int_arg::<S>(name, args, 1)))
+        }
+        "substring" => {
+            arity::<S>(name, args, 1, 2);
+            text(crate::string::substring(s, required_int::<S>(name, args, 0), int_arg::<S>(name, args, 1)))
+        }
+        _ => fail::<S>(format!("String has no method {}", name)),
+    }
 }
 
 /// Check whether a dynamic field exists on a `Dynamic` receiver.
@@ -582,6 +742,10 @@ pub fn index_get_i32(obj: &Dynamic, index: i32) -> Dynamic {
     if let Some(a) = obj.downcast_ref::<crate::array::Array<String>>() {
         return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
     }
+    // Portable `split` results reached through `Dynamic` (haxe_rust-i39e).
+    if let Some(a) = obj.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
+        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
+    }
 
     Dynamic::null()
 }
@@ -597,24 +761,7 @@ pub fn index_get_str(obj: &Dynamic, key: &str) -> Dynamic {
         return Dynamic::null();
     }
 
-    if key == "length" {
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<Dynamic>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<i32>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<f64>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<bool>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<String>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-    }
-
+    // `field_get` answers `length` for strings and arrays.
     field_get(obj, key)
 }
 
@@ -639,7 +786,7 @@ mod tests {
     use crate::cell::HxRef;
 
     use super::Dynamic;
-    use super::{eq, index_get_i32};
+    use super::{as_str, call_string_method, eq, field_get, index_get_i32};
 
     #[test]
     fn downcast_and_to_haxe_string_work() {
@@ -724,6 +871,47 @@ mod tests {
         let d1 = Dynamic::from_ref(o.clone());
         let d2 = Dynamic::from_ref(o);
         assert!(eq(&d1, &d2));
+    }
+
+    fn text_of(value: &Dynamic) -> String {
+        as_str(value).expect("a string result").to_string()
+    }
+
+    #[test]
+    fn string_methods_on_dynamic_strings_match_haxe() {
+        use crate::string::HxString;
+        for receiver in [Dynamic::from(String::from("a,bA")), Dynamic::from(HxString::from("a,bA"))] {
+            let s = as_str(&receiver).expect("both carriers expose their text");
+            assert_eq!(field_get(&receiver, "length").downcast_ref::<i32>().copied(), Some(4));
+            assert_eq!(text_of(&call_string_method::<HxString>(s, "toUpperCase", &[])), "A,BA");
+            assert_eq!(text_of(&call_string_method::<String>(s, "toLowerCase", &[])), "a,ba");
+            assert_eq!(text_of(&call_string_method::<String>(s, "toString", &[])), "a,bA");
+            assert_eq!(text_of(&call_string_method::<String>(s, "charAt", &[Dynamic::from(1i32)])), ",");
+            // A Float index is truncated, as on Haxe's interpreter.
+            assert_eq!(text_of(&call_string_method::<String>(s, "charAt", &[Dynamic::from(2.9f64)])), "b");
+            let code = call_string_method::<String>(s, "charCodeAt", &[Dynamic::from(1i32)]);
+            assert_eq!(code.downcast_ref::<i32>().copied(), Some(44));
+            assert!(call_string_method::<String>(s, "charCodeAt", &[Dynamic::from(9i32)]).is_null());
+            let found = call_string_method::<String>(s, "indexOf", &[Dynamic::from(String::from("b"))]);
+            assert_eq!(found.downcast_ref::<i32>().copied(), Some(2));
+            // A null optional argument counts as omitted.
+            let last = call_string_method::<String>(s, "lastIndexOf", &[Dynamic::from(HxString::from("a")), Dynamic::null()]);
+            assert_eq!(last.downcast_ref::<i32>().copied(), Some(0));
+            assert_eq!(text_of(&call_string_method::<String>(s, "substr", &[Dynamic::from(1i32), Dynamic::null()])), ",bA");
+            assert_eq!(text_of(&call_string_method::<String>(s, "substring", &[Dynamic::from(3i32), Dynamic::from(1i32)])), ",b");
+            let parts = call_string_method::<HxString>(s, "split", &[Dynamic::from(String::from(","))]);
+            assert!(parts.downcast_ref::<Array<HxString>>().is_some(), "split boxes the profile's string array");
+            assert_eq!(field_get(&parts, "length").downcast_ref::<i32>().copied(), Some(2));
+        }
+        assert!(as_str(&Dynamic::from(HxString::null())).is_none());
+        assert!(as_str(&Dynamic::from(3i32)).is_none());
+    }
+
+    #[test]
+    fn string_method_with_a_wrong_argument_throws_a_haxe_string() {
+        let thrown = crate::exception::catch_unwind(|| call_string_method::<String>("abc", "charAt", &[Dynamic::from(String::from("x"))]));
+        let error = thrown.expect_err("a String argument in an Int slot throws");
+        assert!(error.to_haxe_string().contains("must be an Int"));
     }
 
     #[test]

@@ -110,6 +110,8 @@ import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingRepl
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray;
 import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
+import reflaxe.rust.analyze.DynamicBuiltinMethodPolicy;
+import reflaxe.rust.analyze.TypedCallableTarget;
 import reflaxe.rust.analyze.NativeSurfaceUsageAnalyzer;
 import reflaxe.rust.analyze.NativeSurfaceUsageAnalyzer.TypedNativeImportHit;
 import reflaxe.rust.analyze.SurfaceContractRegistry;
@@ -16111,7 +16113,85 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return inferAppliedTypeArguments(field.params, field.type, appliedType);
 	}
 
+	/**
+		Lowers `d.method(args)` on a `Dynamic` receiver when `method` is a String method name, or returns `null`.
+
+		Why
+		- The receiver's payload is known only at run time. When it holds a string (for example a
+		  `Json.parse` field), the generic dynamic call found no function and threw `Null Access`
+		  (haxe_rust-i39e).
+
+		What
+		- Evaluates the receiver once and throws `Null Access` when it is null (before the arguments, as
+		  Haxe does), then evaluates each argument once, left to right.
+		- If the receiver holds a string, calls `hxrt::dynamic::call_string_method::<S>` with the arguments
+		  boxed to `Dynamic` (`S` is the profile's string type). Otherwise it makes the ordinary dynamic
+		  call: a stored function with the call site's argument types, or a "call on non-function" throw.
+
+		How
+		- Applies to exactly the callees `DynamicBuiltinMethodPolicy` names; the representation analysis
+		  saved one Dynamic boxing decision per argument for the same callees, consumed here.
+	**/
+	function compileDynamicStringMethodCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):Null<RustExpr> {
+		var target = TypedCallableTarget.transparent(callExpr);
+		var receiver:Null<TypedExpr> = null;
+		var methodName:Null<String> = null;
+		switch (target.expr) {
+			case TField(obj, FDynamic(name)) if (DynamicBuiltinMethodPolicy.isStringMethod(name)):
+				receiver = obj;
+				methodName = name;
+			case _:
+				return null;
+		}
+		function throwMsg(msg:String):RustExpr {
+			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("dynamic-call-error", msg)]);
+		}
+		var argNames = [for (index in 0...args.length) "__hx_a" + index];
+		var argStmts:Array<RustStmt> = [
+			for (index in 0...args.length)
+				RLet(argNames[index], false, null, maybeCloneForReuseValue(compileExpr(args[index]), args[index]))
+		];
+		var boxedArgs = [
+			for (index in 0...args.length)
+				coerceExprToExpected(rustSingleExpr(argNames[index]), args[index], haxeDynamicBoundaryType(), false)
+		];
+		var stringType:RustType = useNullableStringRepresentation() ? rustRelativeType(["hxrt", "string", "HxString"]) : RString;
+		var stringCall = ECall(rustRelativeExpr(["hxrt", "dynamic", "call_string_method"], [GenericType(stringType)]),
+			[rustSingleExpr("__hx_s"), ELitString(methodName), EUnary("&", EMacroCall("vec", boxedArgs))]);
+
+		// The ordinary dynamic call, with the same argument temporaries.
+		var fnTraitType = rustFunctionTraitObjectType([for (arg in args) toRustType(arg.t, fullExpr.pos)],
+			TypeHelper.isVoid(fullExpr.t) ? null : toRustType(fullExpr.t, fullExpr.pos));
+		var down = ECall(rustGenericField(rustSingleExpr("__hx_dyn"), "downcast_ref", [GenericType(rustDynRefType(fnTraitType))]), []);
+		var functionCall = ECall(ECall(rustField(ECall(rustField(rustSingleExpr("__hx_f"), "unwrap"), []), "clone"), []),
+			[for (name in argNames) rustSingleExpr(name)]);
+		var fallback = EBlock({
+			stmts: [
+				RLet("__hx_dyn", false, null, ECall(rustRelativeExpr(["hxrt", "dynamic", "field_get"]), [EUnary("&", rustSingleExpr("__hx_recv")), ELitString(methodName)])),
+				RLet("__hx_f", false, null, down)
+			],
+			// A missing field keeps the generic dynamic call's "Null Access".
+			tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), throwMsg("Null Access"),
+				EIf(ECall(rustField(rustSingleExpr("__hx_f"), "is_some"), []), functionCall,
+					throwMsg(dynamicBoundaryTypeName() + " call on non-function value")))
+		});
+		var dispatch = EMatch(ECall(rustRelativeExpr(["hxrt", "dynamic", "as_str"]), [EUnary("&", rustSingleExpr("__hx_recv"))]), [
+			{pat: PTupleStruct(rustRelativePath(["Some"]), [PBind("__hx_s")]), expr: stringCall},
+			{pat: PWildcard, expr: fallback}
+		]);
+		return EBlock({
+			stmts: [RLet("__hx_recv", false, null, maybeCloneForReuseValue(compileExpr(receiver), receiver))],
+			tail: EIf(ECall(rustField(rustSingleExpr("__hx_recv"), "is_null"), []), throwMsg("Null Access"), EBlock({
+				stmts: argStmts,
+				tail: dispatch
+			}))
+		});
+	}
+
 	function compileCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
+		var dynamicStringCall = compileDynamicStringMethodCall(callExpr, args, fullExpr);
+		if (dynamicStringCall != null)
+			return dynamicStringCall;
 		function compilePositionalArgsFor(params:Null<Array<{name:String, t:Type, opt:Bool}>>):Array<RustExpr> {
 			var out:Array<RustExpr> = [];
 			var effectiveParams = params;

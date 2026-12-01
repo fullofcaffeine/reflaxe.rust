@@ -8233,6 +8233,31 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.DynamicBuiltinMethodPolicy",
+      "source": "src/reflaxe/rust/analyze/DynamicBuiltinMethodPolicy.hx",
+      "kind": "class",
+      "signature": "class DynamicBuiltinMethodPolicy",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:isStringMethod",
+          "kind": "function",
+          "name": "isStringMethod",
+          "signature": "public static function isStringMethod (name : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.HaxeSourceSpelling",
       "source": "src/reflaxe/rust/analyze/HaxeSourceSpelling.hx",
       "kind": "class",

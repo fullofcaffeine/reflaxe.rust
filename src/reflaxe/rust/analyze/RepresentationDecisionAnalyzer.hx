@@ -10,6 +10,7 @@ import reflaxe.rust.RustDiagnostic;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
 import reflaxe.rust.RustSourcePosition;
 import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
+import reflaxe.rust.analyze.DynamicBuiltinMethodPolicy;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
 import reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact;
@@ -705,6 +706,15 @@ class RepresentationDecisionAnalyzer {
 							// expression such as `if` or `switch`. Its resulting type may be Dynamic even
 							// though every branch has a more concrete type.
 							visit(argument, false, false, true, expectedReturn);
+						}
+						// `d.method(args)` on a Dynamic receiver with a String method name: lowering boxes each
+						// argument to Dynamic for the run-time String dispatcher (DynamicBuiltinMethodPolicy).
+						switch (callableTarget.expr) {
+							case TField(_, FDynamic(dynamicName)) if (DynamicBuiltinMethodPolicy.isStringMethod(dynamicName)):
+								for (index in 0...arguments.length)
+									addCrossing(modulePath, "dynamic-string-method-argument-" + index + "-boundary", arguments[index],
+										Context.getType("Dynamic"), relatedModulePath); // dynamic-usage-guard: allow the boundary type of a Dynamic String method argument
+							case _:
 						}
 						var slotCount = superConstructorOwner != null ? superConstructorArguments.length : expectedArguments.length;
 						for (index in arguments.length...slotCount) {

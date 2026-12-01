@@ -299,6 +299,18 @@ pub fn substr(s: &str, pos: i32, length: Option<i32>) -> String {
     s.get(start_b..end_b).unwrap_or("").to_string()
 }
 
+/// Haxe-like `substring(start, ?end)` on Unicode scalar indices: negative positions become 0, both are
+/// clamped to the length, and they are swapped when `start > end`.
+pub fn substring(s: &str, start: i32, end: Option<i32>) -> String {
+    let total = len(s);
+    let mut from = start.max(0).min(total);
+    let mut to = end.unwrap_or(total).max(0).min(total);
+    if from > to {
+        std::mem::swap(&mut from, &mut to);
+    }
+    substr(s, from, Some(to - from))
+}
+
 #[inline]
 pub fn to_lower_case(s: &str) -> String {
     s.to_lowercase()
