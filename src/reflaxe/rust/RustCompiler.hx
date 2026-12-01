@@ -17143,6 +17143,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									var structToString = rustStructToStringMethod(value.t);
 									return ECall(rustGeneratedClassMemberExpr(structToString.owner,
 										rustMethodName(structToString.owner, structToString.field)), [compileExpr(value)]);
+								} else if (isCopyType(ft) && nullOptionInnerType(value.t, value.pos) != null) {
+									// A nullable scalar (`Null<Bool>`, an optional field) is an `Option`: null formats as
+									// `null`, a value as itself.
+									return wrapRustStringExpr(EMatch(compileExpr(value), [
+										{
+											pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_scalar")]),
+											expr: ECall(rustField(rustSingleExpr("__hx_scalar"), "to_string"), [])
+										},
+										{pat: PPath(RustPath.single("None")), expr: ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")])}
+									]));
 								} else if (isCopyType(ft)) {
 									return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_string"), []));
 								} else if (!RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(value.t, useNullableStringRepresentation(), classHasSubclasses)) {
@@ -21103,6 +21113,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							stmts.push(RLet("__tmp", false, null, rhsExpr));
 
 							var rhsVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+							// An optional field is stored and read back as its `Option<T>` carrier, so a non-null value
+							// is stored as `Some(value)`; stored bare, the next read panicked (haxe_rust-4mxz).
+							var optionalInner = isOptionalAnonField(cf) ? nullOptionInnerType(cf.type, rightOperand.pos) : null;
+							if (optionalInner != null && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)
+								&& !mapsToRustDynamic(rightOperand.t, rightOperand.pos))
+								rhsVal = ECall(rustSingleExpr("Some"), [coerceExprToExpected(rhsVal, rightOperand, optionalInner)]);
 							var assigned = coerceExprToExpected(rhsVal, rightOperand, haxeDynamicBoundaryType(), false,
 								preserveAnonymousStorageCarrier(cf.type, rightOperand.pos));
 
