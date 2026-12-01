@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 57,
+    "portableSemanticDiffCases": 58,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 154,
     "bucketsByClass": {
@@ -65,6 +65,7 @@
       "closure_capture_mutation",
       "closure_return_shared",
       "closure_return_this_nested",
+      "constructor_super_order",
       "copy_assignment_value",
       "default_arguments",
       "dynamic_access_iterator_boundary",

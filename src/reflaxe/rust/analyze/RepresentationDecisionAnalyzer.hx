@@ -619,7 +619,9 @@ class RepresentationDecisionAnalyzer {
 						// remain call syntax rather than stored function values. Visit the structural target itself
 						// with suppression so recursive traversal cannot re-materialize the wrapped constructor.
 						visit(directCallableTarget ? callableTarget : callTarget, false, directCallableTarget, false, expectedReturn);
-						var expectedArguments = functionArgumentTypes(callTarget.t);
+						// `super` is typed as the parent class, not a function: its arguments take the parent
+						// constructor's parameter types.
+						var expectedArguments = superConstructorOwner != null ? superConstructorArguments : functionArgumentTypes(callTarget.t);
 						var defaultExpressions:Array<Null<TypedExpr>> = [];
 						if (declaredCallOwner != null && declaredCallField != null) {
 							switch (declaredCallField.kind) {

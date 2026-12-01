@@ -334,6 +334,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// When inlining constructor `super(...)` bodies, we need to substitute base-ctor parameter locals.
 	// Map is keyed by Haxe local name and returns a Rust expression to use in place of that local.
 	var inlineLocalSubstitutions:Null<Map<String, RustExpr>> = null;
+
+	/**
+		Lowers a `super(...)` call met while a constructor body compiles, or is `null` outside one.
+
+		Haxe places a class's field initializers before its `super(...)` call, so the call is often not the
+		constructor's first statement. `compileCall` uses this to inline the parent constructor chain at the
+		call's position, in Haxe's evaluation order (haxe_rust-nq94).
+	**/
+	var constructorSuperCallLowering:Null<(callArgs:Array<TypedExpr>) -> RustExpr> = null;
 	var currentMutatedLocals:Null<Map<Int, Bool>> = null;
 	// Rust function parameters are immutable by default; when Haxe assigns to an argument
 	// (e.g. `s = ...` inside a helper), we shadow the parameter with `let mut s = s;`.
@@ -7832,10 +7841,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		Compiles constructor `owner`'s default `def` for parameter `index` at a `super(...)` call inside an
 		inlined constructor chain, under the default's replay family (the analysis saves it at that call).
+		`site` names the `super(...)` call when one constructor inlines the chain more than once.
 	**/
-	function compileConstructorDefault(owner:ClassType, index:Int, def:TypedExpr, paramType:Type, pos:haxe.macro.Expr.Position):RustExpr {
+	function compileConstructorDefault(owner:ClassType, index:Int, def:TypedExpr, paramType:Type, pos:haxe.macro.Expr.Position,
+			site:String):RustExpr {
 		return withSavedCrossingReplay(TypedExprReplayFamily.constructorDefault(owner, index),
-			savedCrossingEmissionId("constructor-default-super-" + index, pos), () -> {
+			savedCrossingEmissionId("constructor-default-super-" + index + site, pos), () -> {
 				var value = compileExprWithExpectedFunction(def, paramType);
 				return coerceArgForParam(value, def, paramType);
 			});
@@ -8497,15 +8508,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					};
 				}
 
-				function compilePositionalArgsFor(owner:ClassType, params:Array<{name:String, t:Type, opt:Bool}>,
-						args:Array<TypedExpr>):Array<{param:{name:String, t:Type, opt:Bool}, rust:RustExpr, typed:Null<TypedExpr>}> {
+				function compilePositionalArgsFor(owner:ClassType, params:Array<{name:String, t:Type, opt:Bool}>, args:Array<TypedExpr>,
+						site:String):Array<{param:{name:String, t:Type, opt:Bool}, rust:RustExpr, typed:Null<TypedExpr>}> {
 					var out:Array<{param:{name:String, t:Type, opt:Bool}, rust:RustExpr, typed:Null<TypedExpr>}> = [];
 					for (i in 0...params.length) {
 						var p = params[i];
 						var slotDefault = p.opt ? constructorDefaultExpr(owner, i) : null;
 						if (i < args.length && slotDefault != null && TypedExprEmissionPolicy.slotTakesDefault(args[i], slotDefault)) {
 							// `super(null, ...)` or a skipped optional argument takes the parent's default.
-							out.push({param: p, rust: compileConstructorDefault(owner, i, slotDefault, p.t, f.field.pos), typed: null});
+							out.push({param: p, rust: compileConstructorDefault(owner, i, slotDefault, p.t, f.field.pos, site), typed: null});
 						} else if (i < args.length) {
 							var a = args[i];
 							var compiled = compileExpr(a);
@@ -8530,7 +8541,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							// The parent constructor's declared default, as `new Parent()` would pass it
 							// (haxe_rust-dp9c); otherwise the parameter's null value.
 							var omittedDefault = TypedExprEmissionPolicy.slotTakesDefault(null, slotDefault) ? compileConstructorDefault(owner, i, slotDefault, p.t,
-								f.field.pos) : null;
+								f.field.pos, site) : null;
 							out.push({param: p, rust: omittedDefault != null ? omittedDefault : nullFillExprForType(p.t, f.field.pos), typed: null});
 						} else {
 							// Typechecker should prevent this; keep a deterministic fallback.
@@ -8544,7 +8555,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					return out;
 				}
 
-				function emitCtorChainInit(cls:ClassType, callArgs:Array<TypedExpr>, depth:Int):Void {
+				// Runs `emit`, which appends constructor statements, and returns what it appended as one block.
+				function collectStatements(emit:() -> Void):RustExpr {
+					var outer = stmts;
+					stmts = [];
+					emit();
+					var emitted = stmts;
+					stmts = outer;
+					return EBlock({stmts: emitted, tail: null});
+				}
+
+				// Each `super(...)` call that is not a constructor's first statement inlines the parent chain at its
+				// own position. Two such calls (in the branches of an `if`) inline the same parent bodies twice, so
+				// each gets its own `site`, and the saved Dynamic decisions replay once per site.
+				var lateSuperSites = 0;
+
+				function emitCtorChainInit(cls:ClassType, callArgs:Array<TypedExpr>, depth:Int, site:String):Void {
 					if (cls == null)
 						return;
 					var ctorExpr = ctorBodyFor(cls);
@@ -8554,7 +8580,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					currentMethodOwnerType = cls;
 
 					var params = ctorParamsFor(cls);
-					var compiledArgs = compilePositionalArgsFor(cls, params, callArgs);
+					var compiledArgs = compilePositionalArgsFor(cls, params, callArgs, site);
 
 					// Evaluate super-call args once, in order, into temps.
 					var subst:Map<String, RustExpr> = new Map();
@@ -8602,26 +8628,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								Context.error("super() call found, but class has no superclass", ctorExpr.pos);
 								#end
 							} else {
-								emitCtorChainInit(base, superArgs, depth + 1);
+								emitCtorChainInit(base, superArgs, depth + 1, site);
 							}
 						}
 
+						// A `super(...)` call after this parent's own field initializers inlines the next parent here.
+						var grandparent = cls.superClass != null ? cls.superClass.t.get() : null;
+						var outerSuperLowering = constructorSuperCallLowering;
+						constructorSuperCallLowering = callArgs -> {
+							var lateSite = site + ":late-super-" + (lateSuperSites++);
+							collectStatements(() -> emitCtorChainInit(grandparent, callArgs, depth + 1, lateSite));
+						};
 						if (remaining != null) {
 							var bodyExpr:TypedExpr = {expr: TBlock(remaining), pos: ctorExpr.pos, t: ctorExpr.t};
-							var block = withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(cls), "constructor-output:" + classKey(classType),
+							var block = withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(cls), "constructor-output:" + classKey(classType) + site,
 								() -> compileVoidBody(bodyExpr));
 							for (s in block.stmts)
 								stmts.push(s);
 							if (block.tail != null)
 								stmts.push(RSemi(block.tail));
 						} else {
-							var block = withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(cls), "constructor-output:" + classKey(classType),
+							var block = withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(cls), "constructor-output:" + classKey(classType) + site,
 								() -> compileVoidBody(ctorExpr));
 							for (s in block.stmts)
 								stmts.push(s);
 							if (block.tail != null)
 								stmts.push(RSemi(block.tail));
 						}
+						constructorSuperCallLowering = outerSuperLowering;
 						return null;
 					});
 					currentMethodOwnerType = previousMethodOwner;
@@ -8646,7 +8680,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							Context.error("super() call found, but class has no superclass", exprsForBody[0].pos);
 							#end
 						} else {
-							emitCtorChainInit(base, superArgs, 0);
+							emitCtorChainInit(base, superArgs, 0, "");
 						}
 						exprsForBody = exprsForBody.slice(1);
 					}
@@ -8656,7 +8690,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					bodyExpr = {expr: TBlock(exprsForBody), pos: f.expr.pos, t: f.expr.t};
 				}
 
+				var parent = classType.superClass != null ? classType.superClass.t.get() : null;
+				var outerSuperLowering = constructorSuperCallLowering;
+				constructorSuperCallLowering = callArgs -> {
+					var lateSite = ":late-super-" + (lateSuperSites++);
+					collectStatements(() -> emitCtorChainInit(parent, callArgs, 0, lateSite));
+				};
 				var bodyBlock = compileFunctionBody(bodyExpr, f.ret, true);
+				constructorSuperCallLowering = outerSuperLowering;
 				for (s in bodyBlock.stmts)
 					stmts.push(s);
 				if (bodyBlock.tail != null)
@@ -16621,13 +16662,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 		}
 
-		// Special-case: super(...) in constructors.
-		// Current behavior: support `super()` as a no-op (base init semantics will be expanded later).
+		// `super(...)` inside a constructor inlines the parent constructor chain at this position. A leading
+		// call is inlined by `compileConstructor` before the body and never reaches this point.
 		switch (callExpr.expr) {
 			case TConst(TSuper):
-				if (args.length > 0)
-					return unsupported(fullExpr, "super(args)");
-				return EBlock({stmts: [], tail: null});
+				if (constructorSuperCallLowering == null)
+					return unsupported(fullExpr, "super(...) outside a constructor body");
+				return constructorSuperCallLowering(args);
 			case _:
 		}
 
