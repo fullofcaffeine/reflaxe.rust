@@ -213,7 +213,6 @@ impl Unserializer {
         if s {
             {
                 k = k * -1;
-                k
             };
         }
         k
@@ -1286,7 +1285,6 @@ impl Unserializer {
                         let __rhs = len;
                         let __tmp = __current + __rhs;
                         self_.borrow_mut().pos = __tmp;
-                        __tmp
                     };
                     ({
                         let __b = __hx_this.borrow();
@@ -1441,7 +1439,6 @@ impl Unserializer {
                             let __rhs = 19;
                             let __tmp = __current + __rhs;
                             self_.borrow_mut().pos = __tmp;
-                            __tmp
                         };
                     } else {
                         d = crate::date::Date::from_time(
@@ -1601,7 +1598,6 @@ impl Unserializer {
                         let __rhs = len_2;
                         let __tmp = __current + __rhs;
                         self_.borrow_mut().pos = __tmp;
-                        __tmp
                     };
                     s_4 =
                         hxrt::string::HxString::from(crate::string_tools::StringTools::url_decode(

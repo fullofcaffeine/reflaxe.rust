@@ -56,7 +56,6 @@ fn comprehension_and_loop() -> i32 {
     for square in squares.iter().copied() {
         {
             total = total + square;
-            total
         };
     }
     total
@@ -89,11 +88,9 @@ fn push_while_iterating() -> i32 {
             let value: i32 = values[_g as usize];
             {
                 _g = _g + 1;
-                _g
             };
             {
                 seen = seen + value;
-                seen
             };
             if (values.len() as i32) < 4 {
                 values.push(value * 10);
@@ -114,7 +111,6 @@ fn sum(values: hxrt::array::Array<i32>) -> i32 {
     for value in values.iter_borrowed() {
         {
             total = total + value;
-            total
         };
     }
     total
@@ -152,7 +148,6 @@ fn escapes_by_compound_assignment() -> i32 {
     let mut values_0: i32 = 1;
     {
         values_0 = values_0 + 1;
-        values_0
     };
     values_0
 }

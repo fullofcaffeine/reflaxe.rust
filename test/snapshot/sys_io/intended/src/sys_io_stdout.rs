@@ -50,11 +50,9 @@ impl Stdout {
             let k: i32 = crate::sys_io_stdout::Stdout::write_bytes(&*__hx_this, s.clone(), p, l);
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }

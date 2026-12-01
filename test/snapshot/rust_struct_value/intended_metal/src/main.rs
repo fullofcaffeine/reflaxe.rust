@@ -70,7 +70,6 @@ fn count_tree(tree: crate::HxRef<hxrt::anon::Anon>) -> i32 {
         for child in _g1.iter_borrowed() {
             {
                 count = count + count_tree(child.clone());
-                count
             };
         }
     }

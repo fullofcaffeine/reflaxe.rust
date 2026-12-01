@@ -124,11 +124,9 @@ impl Input {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -150,11 +148,9 @@ impl Input {
             }
             {
                 p = p + k;
-                p
             };
             {
                 remaining = remaining - k;
-                remaining
             };
         }
         s

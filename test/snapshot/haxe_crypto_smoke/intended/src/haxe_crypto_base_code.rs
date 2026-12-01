@@ -71,11 +71,9 @@ impl BaseCode {
             while curbits < nbits {
                 {
                     curbits = curbits + 8;
-                    curbits
                 };
                 {
                     buf = buf << 8;
-                    buf
                 };
                 {
                     buf = buf
@@ -83,12 +81,10 @@ impl BaseCode {
                             let __next = pin + 1;
                             std::mem::replace(&mut pin, __next)
                         });
-                    buf
                 };
             }
             {
                 curbits = curbits - nbits;
-                curbits
             };
             out.borrow_mut().set(
                 {

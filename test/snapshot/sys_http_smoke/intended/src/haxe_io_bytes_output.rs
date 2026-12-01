@@ -80,11 +80,9 @@ impl BytesOutput {
                 crate::haxe_io_bytes_output::BytesOutput::write_bytes(&*__hx_this, s.clone(), p, l);
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }

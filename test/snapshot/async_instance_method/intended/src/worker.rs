@@ -35,7 +35,6 @@ impl Worker {
                 let __rhs = 1;
                 let __tmp = __current + __rhs;
                 __hx_this.borrow_mut().base = __tmp;
-                __tmp
             };
             hxrt::async_::sleep_ms(1).await;
             {

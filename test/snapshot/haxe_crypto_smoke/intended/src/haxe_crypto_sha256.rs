@@ -106,7 +106,6 @@ impl Sha256 {
             let __rhs = 128 << ((24 - l % 32) & 31);
             let __tmp = __current | __rhs;
             __hx_arr.set(__hx_idx, __tmp);
-            __tmp
         };
         {
             let __tmp = l;
@@ -316,7 +315,6 @@ impl Sha256 {
             };
             {
                 i = i + 16;
-                i
             };
         }
         hash
@@ -383,7 +381,6 @@ impl Sha256 {
                     let __rhs = s_2.borrow().get(i_2) << ((24 - ((i_2 & 3) << 3)) & 31);
                     let __tmp = __current | __rhs;
                     __hx_arr.set(__hx_idx, __tmp);
-                    __tmp
                 };
             }
         }
@@ -396,7 +393,6 @@ impl Sha256 {
             let __rhs = 128 << ((24 - ((i_3 & 3) << 3)) & 31);
             let __tmp = __current | __rhs;
             __hx_arr.set(__hx_idx, __tmp);
-            __tmp
         };
         {
             let __tmp = s_2.borrow().length() * 8;

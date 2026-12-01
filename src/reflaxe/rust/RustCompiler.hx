@@ -10900,6 +10900,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TCall(callee, _) if (isMathStaticCallee(callee)):
 				// `f64` methods are `#[must_use]`; a discarded `Math` call keeps its evaluation, without a warning.
 				RLet("_", false, null, compileExpr(e));
+			case TBinop(OpAssignOp(op), _, _) if (op != OpAdd || !isStringType(followType(e.t))):
+				// A discarded compound assignment needs only the write; a cell-backed local's update block ends with
+				// the new value (`*__b`), which Rust would report as unused (haxe_rust-42go).
+				RSemi(withoutUnusedValueTail(compileExpr(e)));
+			case TUnop(OpIncrement | OpDecrement, _, _):
+				RSemi(withoutUnusedValueTail(compileExpr(e)));
 			case TCall(callee, [value]) if (isOwnedArrayPushCall(callee)):
 				// A discarded `push` on an owned local array (haxe_rust-wmo1) needs no new-length value.
 				var owner = ownedArrayPushOwner(callee);
@@ -10918,19 +10924,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					switch (unwrapMetaParen(lhs).expr) {
 						case TArray(arrayExpr, indexExpr):
 							RExpr(compileArrayElementAssignOp(OpAdd, "+", lhs, arrayExpr, indexExpr, rhs, e, false), false);
-						case TLocal(_): {
+						case TLocal(localVar): {
 								var lhsExpr = compileExpr(lhs);
 								var rhsIsString = isStringType(followType(rhs.t));
 								var rhsExpr = rhsIsString ? maybeCloneForReuseValue(compileExpr(rhs), rhs) : compileExpr(rhs);
 								var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), rhs);
+								var appended = wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), lhsExpr, rhsStr]));
+								var localName = rustLocalRefIdent(localVar);
 
-								RExpr(EBlock({
-									stmts: [
-										RLet("__tmp", false, null, rhsExpr),
-										RSemi(EAssign(lhsExpr, wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), lhsExpr, rhsStr]))))
-									],
-									tail: null
-								}), false);
+								// A local shared with a closure lives in a cell: its read is `x.borrow().clone()`, which is
+								// not assignable. Read the current value first (Haxe reads the left side before the right
+								// side runs, and the right side may append to the same local), build the new value, then
+								// write through the cell (haxe_rust-42go).
+								var stmts:Array<RustStmt> = [];
+								if (isCapturedCellLocal(localVar) || isCapturedCellLocalName(localName)) {
+									stmts.push(RLet("__current", false, null, lhsExpr));
+									stmts.push(RLet("__tmp", false, null, rhsExpr));
+									stmts.push(RLet("__hx_appended", false, null,
+										wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), EUnary("&", rustSingleExpr("__current")), rhsStr]))));
+									stmts.push(RSemi(EAssign(EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow_mut"), [])), rustSingleExpr("__hx_appended"))));
+								} else {
+									stmts.push(RLet("__tmp", false, null, rhsExpr));
+									stmts.push(RSemi(EAssign(lhsExpr, appended)));
+								}
+								RExpr(EBlock({stmts: stmts, tail: null}), false);
 							}
 						case _:
 							RSemi(compileExpr(e));
@@ -12061,6 +12078,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 				return null;
 		}
+	}
+
+	/**
+		Drops the trailing value of an update block compiled for statement position, when that value is only a
+		read (`*__b`, `__old`): the write is already done, and an unused trailing read is a Rust warning.
+	**/
+	function withoutUnusedValueTail(expr:RustExpr):RustExpr {
+		return switch (expr) {
+			case EOrigin(origin, inner): EOrigin(origin, withoutUnusedValueTail(inner));
+			case EBlock(block) if (block.tail != null):
+				switch (block.tail) {
+					case EPath(_) | EUnary("*", EPath(_)): EBlock({stmts: block.stmts, tail: null});
+					case _: expr;
+				}
+			case _: expr;
+		};
 	}
 
 	function isMathStaticCallee(callee:TypedExpr):Bool {
@@ -20885,6 +20918,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Compiles the right side of a compound assignment `target op= value`. Haxe widens an `Int` value when
+		the target is a `Float` (`f *= 2`), so it is cast to `f64`; Rust has no implicit numeric conversion
+		(haxe_rust-5k9e). A nullable `Null<Int>` value is an `Option` and is left to its own conversion.
+	**/
+	function compileCompoundAssignRhs(target:TypedExpr, value:TypedExpr):RustExpr {
+		var compiled = compileExpr(value);
+		var widens = TypeHelper.isFloat(followType(target.t)) && TypeHelper.isInt(followType(value.t)) && !isNullType(value.t);
+		return widens ? ECast(compiled, RF64) : compiled;
+	}
+
+	/**
 		Lowers a compound update of one typed Haxe array element.
 
 		Why
@@ -20924,7 +20968,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		];
 
 		var rhsIsString = isStringType(followType(rhsExpr.t));
-		var compiledRhs = stringy && rhsIsString ? maybeCloneForReuseValue(compileExpr(rhsExpr), rhsExpr) : compileExpr(rhsExpr);
+		var compiledRhs = stringy && rhsIsString ? maybeCloneForReuseValue(compileExpr(rhsExpr), rhsExpr) : compileCompoundAssignRhs(element, rhsExpr);
 		stmts.push(RLet(rhsName, false, null, compiledRhs));
 
 		var updated:RustExpr;
@@ -21797,19 +21841,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var rhsIsString = isStringType(followType(rightOperand.t));
 								if (cellBackedLocal) {
 									if (stringy) {
-										var rhsExpr = !rhsIsString ? compileExpr(rightOperand) : maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
+										var rhsExpr = !rhsIsString ? compileCompoundAssignRhs(leftOperand, rightOperand) : maybeCloneForReuseValue(compileCompoundAssignRhs(leftOperand, rightOperand), rightOperand);
 										var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), rightOperand);
+										// Read the current value before the right side runs: it may append to the same
+										// local (haxe_rust-42go).
+										var currentRead = ECall(rustField(ECall(rustField(rustSingleExpr(localName), "borrow"), []), "clone"), []);
 										return EBlock({
 											stmts: [
+												RLet("__current", false, null, currentRead),
 												RLet("__tmp", false, null, rhsExpr),
 												RLet("__b", true, null, ECall(rustField(rustSingleExpr(localName), "borrow_mut"), [])),
 												RSemi(EAssign(EUnary("*", rustSingleExpr("__b")),
-													wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), EUnary("*", rustSingleExpr("__b")), rhsStr]))))
+													wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), EUnary("&", rustSingleExpr("__current")), rhsStr]))))
 											],
 											tail: ECall(rustField(EUnary("*", rustSingleExpr("__b")), "clone"), [])
 										});
 									}
-									var rhs = compileExpr(rightOperand);
+									var rhs = compileCompoundAssignRhs(leftOperand, rightOperand);
 									return EBlock({
 										stmts: [
 											// Snapshot before RHS mutation; the read guard ends at this statement.
@@ -21823,7 +21871,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								}
 								var lhs = compileExpr(leftOperand);
 								if (stringy) {
-									var rhsExpr = !rhsIsString ? compileExpr(rightOperand) : maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
+									var rhsExpr = !rhsIsString ? compileCompoundAssignRhs(leftOperand, rightOperand) : maybeCloneForReuseValue(compileCompoundAssignRhs(leftOperand, rightOperand), rightOperand);
 									var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), rightOperand);
 									EBlock({
 										stmts: [
@@ -21833,7 +21881,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										tail: ECall(rustField(lhs, "clone"), [])
 									});
 								} else {
-									var rhs = compileExpr(rightOperand);
+									var rhs = compileCompoundAssignRhs(leftOperand, rightOperand);
 									EBlock({
 										stmts: [RSemi(EAssign(lhs, numericBinaryValue(inner, opStr, lhs, rhs)))],
 										tail: lhs
@@ -21868,7 +21916,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var getter = staticVarHelperExpr(owner, rustStaticVarHelperName("__hx_static_get", rustName));
 								var setter = staticVarHelperExpr(owner, rustStaticVarHelperName("__hx_static_set", rustName));
 								var rhsIsString = isStringType(followType(rightOperand.t));
-								var rhsExpr = stringy && !rhsIsString ? compileExpr(rightOperand) : maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
+								var rhsExpr = stringy && !rhsIsString ? compileCompoundAssignRhs(leftOperand, rightOperand) : maybeCloneForReuseValue(compileCompoundAssignRhs(leftOperand, rightOperand), rightOperand);
 								var stmts:Array<RustStmt> = [
 									RLet("__current", false, null, ECall(getter, [])),
 									RLet("__rhs", false, null, rhsExpr)
@@ -22024,7 +22072,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											var borrowStringAfterRhs = stringy && read != AccCall && !polymorphicField && rhsIsTriviallyEffectFree(rightOperand);
 
 											var rhsIsString = isStringType(followType(rightOperand.t));
-											var rhsExpr = stringy && rhsIsString ? maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand) : compileExpr(rightOperand);
+											var rhsExpr = stringy && rhsIsString ? maybeCloneForReuseValue(compileCompoundAssignRhs(leftOperand, rightOperand), rightOperand) : compileCompoundAssignRhs(leftOperand, rightOperand);
 											if (borrowStringAfterRhs) {
 												stmts.push(RLet(rhsName, false, null, rhsExpr));
 												var borrowedUpdate = EBlock({
@@ -22107,7 +22155,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var borrowRead = ECall(rustField(rustSingleExpr(recvName), "borrow"), []);
 								var read = ECall(rustGenericField(borrowRead, "get", [GenericType(fieldType)]), [ELitString(fieldName)]);
 								stmts.push(RLet("__current", false, null, read));
-								stmts.push(RLet(rhsName, false, null, compileExpr(rightOperand)));
+								stmts.push(RLet(rhsName, false, null, compileCompoundAssignRhs(leftOperand, rightOperand)));
 								stmts.push(RLet(tmpName, false, null, numericBinaryValue(inner, opStr, rustSingleExpr("__current"), rustSingleExpr(rhsName))));
 
 								var borrowWrite = ECall(rustField(rustSingleExpr(recvName), "borrow_mut"), []);

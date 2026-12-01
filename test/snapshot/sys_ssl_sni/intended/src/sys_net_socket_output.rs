@@ -69,11 +69,9 @@ impl SocketOutput {
             );
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }

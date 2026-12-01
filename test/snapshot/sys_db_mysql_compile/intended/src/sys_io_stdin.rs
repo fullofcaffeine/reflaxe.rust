@@ -118,11 +118,9 @@ impl Stdin {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -144,11 +142,9 @@ impl Stdin {
             }
             {
                 p = p + k;
-                p
             };
             {
                 remaining = remaining - k;
-                remaining
             };
         }
         s

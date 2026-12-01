@@ -105,7 +105,6 @@ impl StaticBytesInput {
             let __rhs = count;
             let __tmp = __current + __rhs;
             self_.borrow_mut().position = __tmp;
-            __tmp
         };
         count
     }
@@ -135,11 +134,9 @@ impl StaticBytesInput {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }

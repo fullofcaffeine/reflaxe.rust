@@ -66,11 +66,9 @@ impl Input {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }

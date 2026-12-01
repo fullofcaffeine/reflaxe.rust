@@ -31,7 +31,6 @@ fn main() {
             let x: i32 = xs[_g as usize];
             {
                 _g = _g + 1;
-                _g
             };
             sum = sum + x;
             if x == 2 {

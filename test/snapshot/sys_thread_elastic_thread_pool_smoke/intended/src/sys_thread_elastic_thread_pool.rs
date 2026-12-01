@@ -210,7 +210,6 @@ impl ElasticThreadPool {
                 }) {
                     {
                         result = result + 1;
-                        result
                     };
                 }
             }

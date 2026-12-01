@@ -1059,7 +1059,6 @@ impl Http {
             sock.__hx_get_output().write_full_bytes(buf.clone(), 0, len);
             {
                 remaining = remaining - len;
-                remaining
             };
         }
         sock.__hx_get_output()
@@ -1231,7 +1230,6 @@ impl Http {
                         api.write_bytes(buf.clone(), 0, len_2);
                         {
                             remaining = remaining - len_2;
-                            remaining
                         };
                     }
                 }) {

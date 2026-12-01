@@ -101,7 +101,6 @@ fn main() {
                                 ))),
                             }
                         });
-                    score
                 };
                 {
                     score = score
@@ -111,7 +110,6 @@ fn main() {
                                 "Null Access",
                             ))),
                         });
-                    score
                 };
                 {
                     score = score
@@ -130,7 +128,6 @@ fn main() {
                                 ))),
                             }
                         });
-                    score
                 };
                 {
                     score = score
@@ -140,7 +137,6 @@ fn main() {
                                 "Null Access",
                             ))),
                         });
-                    score
                 };
                 let branch: crate::_main_borrow_branch::BorrowBranch = if score == 6 {
                     crate::_main_borrow_branch::BorrowBranch::First
@@ -169,7 +165,6 @@ fn main() {
                                 }
                             }
                         });
-                    score
                 };
                 {
                     score = score
@@ -179,7 +174,6 @@ fn main() {
                                 "Null Access",
                             ))),
                         });
-                    score
                 };
                 let diverging_branch: crate::_main_borrow_branch::BorrowBranch = if score > 0 {
                     crate::_main_borrow_branch::BorrowBranch::First
@@ -205,7 +199,6 @@ fn main() {
                                 )))
                             }
                         });
-                    score
                 };
                 {
                     score = score
@@ -215,7 +208,6 @@ fn main() {
                                 "Null Access",
                             ))),
                         });
-                    score
                 };
                 let diverging_bool: bool = score > 0;
                 {
@@ -234,7 +226,6 @@ fn main() {
                                 "bool branch stopped",
                             )));
                         });
-                    score
                 };
                 {
                     score = score
@@ -244,7 +235,6 @@ fn main() {
                                 "Null Access",
                             ))),
                         });
-                    score
                 };
                 {
                     score = score
@@ -257,7 +247,6 @@ fn main() {
                                 ))),
                             }
                         });
-                    score
                 };
                 {
                     score = score
@@ -267,7 +256,6 @@ fn main() {
                                 "Null Access",
                             ))),
                         });
-                    score
                 };
                 {
                     score = score
@@ -286,7 +274,6 @@ fn main() {
                                 ))),
                             }
                         });
-                    score
                 };
             }
             score
@@ -340,7 +327,6 @@ fn main() {
                                     )),
                                 }
                             });
-                        score_2
                     };
                     {
                         score_2 = score_2
@@ -350,7 +336,6 @@ fn main() {
                                     "Null Access",
                                 ))),
                             });
-                        score_2
                     };
                     {
                         score_2 = score_2
@@ -369,7 +354,6 @@ fn main() {
                                     )),
                                 }
                             });
-                        score_2
                     };
                     {
                         score_2 = score_2
@@ -379,7 +363,6 @@ fn main() {
                                     "Null Access",
                                 ))),
                             });
-                        score_2
                     };
                     let branch_2: crate::_main_borrow_branch::BorrowBranch = if score_2 == 24 {
                         crate::_main_borrow_branch::BorrowBranch::First
@@ -408,7 +391,6 @@ fn main() {
                                     }
                                 }
                             });
-                        score_2
                     };
                     {
                         score_2 = score_2
@@ -418,7 +400,6 @@ fn main() {
                                     "Null Access",
                                 ))),
                             });
-                        score_2
                     };
                     let diverging_branch_2: crate::_main_borrow_branch::BorrowBranch =
                         if score_2 > 0 {
@@ -445,7 +426,6 @@ fn main() {
                                     )))
                                 }
                             });
-                        score_2
                     };
                     {
                         score_2 = score_2
@@ -455,7 +435,6 @@ fn main() {
                                     "Null Access",
                                 ))),
                             });
-                        score_2
                     };
                     let diverging_bool_2: bool = score_2 > 0;
                     {
@@ -474,7 +453,6 @@ fn main() {
                                     "bool branch stopped",
                                 )));
                             });
-                        score_2
                     };
                     {
                         score_2 = score_2
@@ -484,7 +462,6 @@ fn main() {
                                     "Null Access",
                                 ))),
                             });
-                        score_2
                     };
                     {
                         score_2 = score_2
@@ -497,7 +474,6 @@ fn main() {
                                     )),
                                 }
                             });
-                        score_2
                     };
                     {
                         score_2 = score_2
@@ -507,7 +483,6 @@ fn main() {
                                     "Null Access",
                                 ))),
                             });
-                        score_2
                     };
                     {
                         score_2 = score_2
@@ -526,7 +501,6 @@ fn main() {
                                     )),
                                 }
                             });
-                        score_2
                     };
                 }
                 score_2

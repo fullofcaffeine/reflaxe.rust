@@ -51,11 +51,9 @@ impl Output {
             let k: i32 = crate::haxe_io_output::Output::write_bytes(&*__hx_this, s.clone(), p, l);
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }

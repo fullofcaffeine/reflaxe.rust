@@ -31,7 +31,6 @@ fn main() {
         let __rhs = 5;
         let __tmp = __current + __rhs;
         __hx_arr.set(__hx_idx, __tmp);
-        __tmp
     };
     println!("{}", {
         let __hx_box_string =
@@ -49,7 +48,6 @@ fn main() {
         let __rhs = 3;
         let __tmp = __current * __rhs;
         __hx_arr.set(__hx_idx, __tmp);
-        __tmp
     };
     println!("{}", {
         let __hx_box_string =
@@ -68,7 +66,6 @@ fn main() {
         let __rhs = 2.5;
         let __tmp = __current * __rhs;
         __hx_arr.set(__hx_idx, __tmp);
-        __tmp
     };
     println!("{}", {
         let __hx_box_string =

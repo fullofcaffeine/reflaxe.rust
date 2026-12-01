@@ -208,7 +208,6 @@ impl MainLoop {
             }
             {
                 insize = insize * 2;
-                insize
             };
         }
         {

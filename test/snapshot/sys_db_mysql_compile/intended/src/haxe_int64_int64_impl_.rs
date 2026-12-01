@@ -577,7 +577,6 @@ impl Int64Impl {
                 let mut b_3: i32 = 1;
                 {
                     b_3 = b_3 & 63;
-                    b_3
                 };
                 if b_3 == 0 {
                     let high_5: i32 = {
@@ -627,7 +626,6 @@ impl Int64Impl {
                 let mut b_4: i32 = 1;
                 {
                     b_4 = b_4 & 63;
-                    b_4
                 };
                 if b_4 == 0 {
                     let high_8: i32 = {
@@ -783,7 +781,6 @@ impl Int64Impl {
                 let mut b_10: i32 = 1;
                 {
                     b_10 = b_10 & 63;
-                    b_10
                 };
                 if b_10 == 0 {
                     let high_13: i32 = {
@@ -835,7 +832,6 @@ impl Int64Impl {
                 let mut b_11: i32 = 1;
                 {
                     b_11 = b_11 & 63;
-                    b_11
                 };
                 if b_11 == 0 {
                     let high_15: i32 = {
@@ -1388,22 +1384,18 @@ impl Int64Impl {
         let mut high: i32 = p11 + (p01 as u32 >> 16) as i32 + (p10 as u32 >> 16) as i32;
         {
             p01 = p01 << 16;
-            p01
         };
         {
             low = low + p01;
-            low
         };
         if crate::int32_tools::Int32Tools::ucompare(low, p01) < 0 {
             high = high + 1;
         }
         {
             p10 = p10 << 16;
-            p10
         };
         {
             low = low + p10;
-            low
         };
         if crate::int32_tools::Int32Tools::ucompare(low, p10) < 0 {
             high = high + 1;
@@ -1471,22 +1463,18 @@ impl Int64Impl {
             let mut high: i32 = p11 + (p01 as u32 >> 16) as i32 + (p10 as u32 >> 16) as i32;
             {
                 p01 = p01 << 16;
-                p01
             };
             {
                 low = low + p01;
-                low
             };
             if crate::int32_tools::Int32Tools::ucompare(low, p01) < 0 {
                 high = high + 1;
             }
             {
                 p10 = p10 << 16;
-                p10
             };
             {
                 low = low + p10;
-                low
             };
             if crate::int32_tools::Int32Tools::ucompare(low, p10) < 0 {
                 high = high + 1;
@@ -2469,7 +2457,6 @@ impl Int64Impl {
         let mut b = b;
         {
             b = b & 63;
-            b
         };
         if b == 0 {
             let high: i32 = {
@@ -2523,7 +2510,6 @@ impl Int64Impl {
         let mut b = b;
         {
             b = b & 63;
-            b
         };
         if b == 0 {
             let high: i32 = {
@@ -2581,7 +2567,6 @@ impl Int64Impl {
         let mut b = b;
         {
             b = b & 63;
-            b
         };
         if b == 0 {
             let high: i32 = {

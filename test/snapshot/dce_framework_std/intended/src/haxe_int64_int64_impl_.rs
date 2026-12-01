@@ -349,7 +349,6 @@ impl Int64Impl {
                 let mut b_3: i32 = 1;
                 {
                     b_3 = b_3 & 63;
-                    b_3
                 };
                 if b_3 == 0 {
                     let high_5: i32 = {
@@ -399,7 +398,6 @@ impl Int64Impl {
                 let mut b_4: i32 = 1;
                 {
                     b_4 = b_4 & 63;
-                    b_4
                 };
                 if b_4 == 0 {
                     let high_8: i32 = {
@@ -555,7 +553,6 @@ impl Int64Impl {
                 let mut b_10: i32 = 1;
                 {
                     b_10 = b_10 & 63;
-                    b_10
                 };
                 if b_10 == 0 {
                     let high_13: i32 = {
@@ -607,7 +604,6 @@ impl Int64Impl {
                 let mut b_11: i32 = 1;
                 {
                     b_11 = b_11 & 63;
-                    b_11
                 };
                 if b_11 == 0 {
                     let high_15: i32 = {

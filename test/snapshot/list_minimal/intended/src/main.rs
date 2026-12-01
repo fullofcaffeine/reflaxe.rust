@@ -33,7 +33,6 @@ fn main() {
     for x in crate::haxe_ds_list::List::iterator(&*l) {
         {
             sum = sum + x;
-            sum
         };
     }
     crate::sys::Sys::println(hxrt::dynamic::from({
