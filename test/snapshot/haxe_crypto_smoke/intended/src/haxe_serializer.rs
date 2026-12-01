@@ -330,7 +330,10 @@ impl Serializer {
                         if __hx_dyn.is_null() {
                             hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
                         } else {
-                            __hx_dyn.downcast_ref::<f64>().unwrap().clone()
+                            match __hx_dyn.downcast_ref::<i32>() {
+                                Some(__hx_int) => *__hx_int as f64,
+                                _ => __hx_dyn.downcast_ref::<f64>().unwrap().clone(),
+                            }
                         }
                     };
                     if f64::is_nan(v_3) {

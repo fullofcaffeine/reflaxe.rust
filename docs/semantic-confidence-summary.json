@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 59,
+    "portableSemanticDiffCases": 60,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 154,
     "bucketsByClass": {
@@ -69,6 +69,7 @@
       "copy_assignment_value",
       "default_arguments",
       "dynamic_access_iterator_boundary",
+      "dynamic_number_conversions",
       "dynamic_string_members",
       "exception_dynamic_payload",
       "exceptions_typed_dynamic",

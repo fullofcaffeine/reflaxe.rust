@@ -13118,9 +13118,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								ECall(rustGenericField(rustSingleExpr("__hx_dyn"), "downcast_ref", [GenericType(optionRust)]), [])));
 							var hasOpt = ECall(rustField(rustSingleExpr("__hx_opt"), "is_some"), []);
 							var thenExpr = ECall(rustField(ECall(rustField(rustSingleExpr("__hx_opt"), "unwrap"), []), "clone"), []);
-							var downInner = ECall(rustGenericField(rustSingleExpr("__hx_dyn"), "downcast_ref", [GenericType(innerRust)]), []);
-							var innerRef = ECall(rustField(downInner, "unwrap"), []);
-							var elseExpr = ECall(rustSingleExpr("Some"), [ECall(rustField(innerRef, "clone"), [])]);
+							var elseExpr = ECall(rustSingleExpr("Some"), [dynamicDowncastCloneExpr("__hx_dyn", innerRust)]);
 							return EBlock({stmts: stmts, tail: EIf(isNull, rustSingleExpr("None"), EIf(hasOpt, thenExpr, elseExpr))});
 						}
 
@@ -13167,8 +13165,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						// Casting to `Dynamic` must box the value (our `Dynamic` is a runtime wrapper).
 						coerceExprToExpected(inner, e1, haxeDynamicBoundaryType());
 					} else if (fromIsDyn && !toIsDyn) {
-						// Casting from `Dynamic` to a concrete type: downcast through the runtime wrapper.
-						dynamicToConcrete(inner, e.t, e.pos);
+						// Casting from `Dynamic` to a concrete type: downcast through the runtime wrapper. The
+						// Dynamic value is cloned when it is used again later.
+						dynamicToConcrete(maybeCloneForReuseValue(inner, e1), e.t, e.pos);
 					} else if (isNullOptionType(e1.t, e1.pos) && isNullOptionType(e.t, e.pos)) {
 						// `Option<T>` -> `Option<T>`: no-op.
 						inner;
@@ -13678,7 +13677,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function dynamicDowncastCloneExpr(dynamicVarName:String, type:RustType):RustExpr {
 		var downcastRef = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(type)]), []);
 		var unwrapCall = ECall(rustField(downcastRef, "unwrap"), []);
-		return ECall(rustField(unwrapCall, "clone"), []);
+		var payload = ECall(rustField(unwrapCall, "clone"), []);
+		if (type != RF64)
+			return payload;
+		// Haxe converts an `Int` to `Float`, and a Dynamic number may hold either (a `Json.parse` integer is
+		// an `i32`). The target type fixes the conversion at compile time (haxe_rust-oqom).
+		var intRef = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(RI32)]), []);
+		return EMatch(intRef, [
+			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_int")]), expr: ECast(EUnary("*", rustSingleExpr("__hx_int")), RF64)},
+			{pat: PWildcard, expr: payload}
+		]);
 	}
 
 	/**
@@ -14913,6 +14921,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Reports whether `value` is a non-null-typed Dynamic value bound for a `Null<T>` (`Option<T>`)
+		destination whose `T` is not Dynamic. Such a value may still be null at run time, so it converts to
+		`None` or `Some(T)` instead of `Some` of a conversion that throws Null Access on null
+		(haxe_rust-oqom, haxe_rust-bfbp). Arguments, field assignments, and other conversions all ask this.
+	**/
+	function isDynamicToNullOption(value:TypedExpr, nullableType:Type):Bool {
+		// `Null<Dynamic>` has the same Rust representation as `Dynamic`, so it converts the same way.
+		if (value == null || nullableType == null || isNullConstExpr(value) || !mapsToRustDynamic(value.t, value.pos))
+			return false;
+		var inner = nullOptionInnerType(nullableType, value.pos);
+		return inner != null && !mapsToRustDynamic(inner, value.pos);
+	}
+
+	/**
 		Converts one compiled value to the Rust representation required by its typed Haxe destination.
 
 		Why / What / How
@@ -14978,6 +15000,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (expectedNullInner != null) {
 			var innerType:Type = expectedNullInner;
 
+			// A Dynamic value may be null at run time: null becomes `None` instead of a Null Access
+			// (haxe_rust-oqom, haxe_rust-bfbp). The value is cloned when it is used again later.
+			if (isDynamicToNullOption(valueExpr, expected)) {
+				var nullableName = "__hx_nullable_dyn";
+				var someValue = coerceExprToExpected(rustSingleExpr(nullableName), valueExpr, innerType);
+				return EBlock({
+					stmts: [RLet(nullableName, false, null, maybeCloneForReuseValue(compiled, valueExpr))],
+					tail: EIf(ECall(rustField(rustSingleExpr(nullableName), "is_null"), []), rustSingleExpr("None"),
+						ECall(rustSingleExpr("Some"), [someValue]))
+				});
+			}
 			if (!isNullType(valueExpr.t) && !isNullConstExpr(valueExpr)) {
 				var innerCoerced = coerceExprToExpected(compiled, valueExpr, innerType);
 				return ECall(rustSingleExpr("Some"), [innerCoerced]);
@@ -17133,7 +17166,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var floatType = Context.getType("Float");
 					var lowered = lowerMathCall(field.name, [
 						for (arg in args)
-							coerceExprToExpected(compileExprWithExpectedFunction(arg, floatType), arg, floatType)
+							coerceExprToExpected(maybeCloneForReuseValue(compileExprWithExpectedFunction(arg, floatType), arg), arg, floatType)
 					]);
 					if (lowered != null)
 						return lowered;
@@ -17412,16 +17445,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										ECall(rustGenericField(rustSingleExpr(dynVar), "downcast_ref", [GenericType(optionRust)]), [])));
 										var hasOpt = ECall(rustField(rustSingleExpr(optTry), "is_some"), []);
 										var thenExpr = ECall(rustField(ECall(rustField(rustSingleExpr(optTry), "unwrap"), []), "clone"), []);
-									var innerExpr = ECall(rustField(ECall(rustGenericField(rustSingleExpr(dynVar), "downcast_ref",
-										[GenericType(innerRust)]), []), "unwrap"), []);
-										var elseExpr = ECall(rustSingleExpr("Some"), [ECall(rustField(innerExpr, "clone"), [])]);
+										var elseExpr = ECall(rustSingleExpr("Some"), [dynamicDowncastCloneExpr(dynVar, innerRust)]);
 										return EBlock({stmts: stmts, tail: EIf(hasOpt, thenExpr, elseExpr)});
 									}
 
-								var targetRust = toRustType(target, pos);
-								var down = ECall(rustGenericField(rustSingleExpr(dynVar), "downcast_ref", [GenericType(targetRust)]), []);
-									var unwrapped = ECall(rustField(down, "unwrap"), []);
-									return ECall(rustField(unwrapped, "clone"), []);
+								return dynamicDowncastCloneExpr(dynVar, toRustType(target, pos));
 								}
 
 								// Class instance field assignment.
@@ -18263,6 +18291,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// `Null<T>` (Option<T>) parameters accept either `null` (`None`) or a plain `T` (wrapped into `Some`).
 		var nullInner = nullOptionInnerType(paramType, argExpr.pos);
 		if (nullInner != null) {
+			if (isDynamicToNullOption(argExpr, paramType))
+				return wrapBorrowIfNeeded(coerceExprToExpected(compiled, argExpr, paramType), rustParamTy, argExpr);
 			if (!isNullType(argExpr.t) && !isNullConstExpr(argExpr)) {
 				var innerCoerced = coerceArgForParam(compiled, argExpr, nullInner);
 				return wrapBorrowIfNeeded(ECall(rustSingleExpr("Some"), [innerCoerced]), rustParamTy, argExpr);
@@ -19250,7 +19280,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		var fieldIsNullOpt = isNullOptionType(cf.type, cf.pos);
 		var fieldIsOptionWrapped = shouldOptionWrapStructFieldType(cf.type);
-		var rhsIsNullish = isNullType(rhs.t) || isNullConstExpr(rhs);
+		// A Dynamic (or `Null<Dynamic>`) right-hand side converts straight to the field's `Option<T>`
+		// (null becomes `None`).
+		var rhsDynamicToNullable = fieldIsNullOpt && isDynamicToNullOption(rhs, cf.type);
+		var rhsIsNullish = !rhsDynamicToNullable && (isNullType(rhs.t) || isNullConstExpr(rhs));
 
 		if (isSuperExpr(obj)) {
 			// `super.field = rhs` assigns into the inherited struct field on the current receiver.
@@ -19266,7 +19299,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var rhsVal:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 			if (!rhsIsNullish) {
 				var coerceExpected:Type = cf.type;
-				if (fieldIsNullOpt) {
+				if (fieldIsNullOpt && !rhsDynamicToNullable) {
 					var inner = nullOptionInnerType(cf.type, rhs.pos);
 					if (inner != null)
 						coerceExpected = inner;
@@ -19274,7 +19307,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
 			}
 			var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? rustSingleExpr("None") : ECall(rustSingleExpr("Some"),
-				[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
+				[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
 			stmts.push(RSemi(EAssign(access, assigned)));
 
 			return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
@@ -19291,7 +19324,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var rhsVal:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 			if (!rhsIsNullish) {
 				var coerceExpected:Type = cf.type;
-				if (fieldIsNullOpt) {
+				if (fieldIsNullOpt && !rhsDynamicToNullable) {
 					var inner = nullOptionInnerType(cf.type, rhs.pos);
 					if (inner != null)
 						coerceExpected = inner;
@@ -19300,7 +19333,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			// Note: setters expose the *surface* type, not the storage type. Storage-level
 			// `Option<...>` wrapping (for trait objects) is handled inside the setter impl.
-			var assigned = (fieldIsNullOpt && !rhsIsNullish) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal;
+			var assigned = (fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal;
 			stmts.push(RSemi(ECall(rustField(compileExpr(obj), rustSetterName(owner, cf)), [assigned])));
 
 			return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
@@ -19320,7 +19353,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var rhsVal:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 		if (!rhsIsNullish) {
 			var coerceExpected:Type = cf.type;
-			if (fieldIsNullOpt) {
+			if (fieldIsNullOpt && !rhsDynamicToNullable) {
 				var inner = nullOptionInnerType(cf.type, rhs.pos);
 				if (inner != null)
 					coerceExpected = inner;
@@ -19328,7 +19361,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
 		}
 		var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? rustSingleExpr("None") : ECall(rustSingleExpr("Some"),
-			[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
+			[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
 		stmts.push(RSemi(EAssign(access, assigned)));
 
 		return EBlock({
@@ -20778,9 +20811,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					stmts.push(RLet("__tmp", false, null, compileExpr(rightOperand)));
 					var rhsVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 					var innerType = nullOptionInnerType(leftOperand.t, rightOperand.pos);
+					// A Dynamic right-hand side converts straight to `Option<T>`: null becomes `None`.
+					var dynamicToNullable = isDynamicToNullOption(rightOperand, leftOperand.t);
 					if (innerType != null)
-						rhsVal = coerceExprToExpected(rhsVal, rightOperand, innerType);
-					var wrapped = ECall(rustSingleExpr("Some"), [rhsVal]);
+						rhsVal = coerceExprToExpected(rhsVal, rightOperand, dynamicToNullable ? leftOperand.t : innerType);
+					var wrapped = dynamicToNullable ? rhsVal : ECall(rustSingleExpr("Some"), [rhsVal]);
 					if (cellBackedLocal) {
 						var cellWrite = EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow_mut"), []));
 						stmts.push(RSemi(EAssign(cellWrite, wrapped)));
@@ -20842,9 +20877,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 							var rhsVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 							var innerType = nullOptionInnerType(leftOperand.t, rightOperand.pos);
+							// A Dynamic right-hand side converts straight to `Option<T>`: null becomes `None`.
+							var dynamicToNullable = isDynamicToNullOption(rightOperand, leftOperand.t);
 							if (innerType != null)
-								rhsVal = coerceExprToExpected(rhsVal, rightOperand, innerType);
-							var wrapped = ECall(rustSingleExpr("Some"), [rhsVal]);
+								rhsVal = coerceExprToExpected(rhsVal, rightOperand, dynamicToNullable ? leftOperand.t : innerType);
+							var wrapped = dynamicToNullable ? rhsVal : ECall(rustSingleExpr("Some"), [rhsVal]);
 							if (cellBackedLocal) {
 								var cellWrite = EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow_mut"), []));
 								stmts.push(RSemi(EAssign(cellWrite, wrapped)));
