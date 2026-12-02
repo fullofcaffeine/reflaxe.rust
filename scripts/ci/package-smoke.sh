@@ -116,6 +116,10 @@ class Main {
       throw new haxe.Exception("package smoke");
     } catch (e:haxe.Exception) {
       trace(e.message);
+      // Call CallStack.exceptionToString so dead-code elimination keeps it: assert_emitted_std_modules
+      // checks that its generated signature keeps the typed haxe.Exception parameter.
+      var details = @:privateAccess haxe.CallStack.exceptionToString(e);
+      trace(details.length > 0);
     }
     Sys.println("package smoke");
     trace(list.length);

@@ -120,6 +120,7 @@ function main() {
     'enumValue|enum_value|owned_value|not_admitted|clone_when_needed|haxe_enum_value|',
     'nativeOwned|native_owned|owned_value|not_admitted|move_once|rust_owned_surface|',
     'sharedIdentity|class_reference|shared_identity|intrinsic|clone_when_needed|haxe_class_identity|object_identity,reference_mutation',
+    'valueStruct|value_struct|copy_value|not_admitted|copy|haxe_value_struct|',
     'polymorphic|polymorphic_reference|shared_trait_object|intrinsic|clone_when_needed|haxe_polymorphic_identity|object_identity,reference_mutation',
     'borrowed|borrowed_ref|borrowed_token|not_admitted|borrow|rust_borrow_surface|',
     'nullableBorrowed|borrowed_ref|borrowed_token|outer_option|borrow|rust_borrow_surface|',

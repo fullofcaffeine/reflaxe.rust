@@ -29,7 +29,8 @@ reference handles are not tracing-collected; see
 In generated Rust:
 
 - array literals (`[...]`) are emitted as `hxrt::array::Array::from_vec(vec![...])`
-- index reads use `get_unchecked(...)` (or `get(...)` when typed as `Null<T>`)
+- index reads use `get_unchecked(...)` (or `get(...)` when typed as `Null<T>`); local arrays that
+  never get a second name are a plain `Vec<T>` instead (see below)
 - index writes use `set(...)`
 - `arr.length` lowers to `arr.len() as i32`
 - common methods are implemented on the runtime type and called directly:
@@ -52,6 +53,46 @@ Some methods impose Rust trait bounds on `T`:
     calls to the `*Ref` variants which use runtime-handle identity instead
 - `resize` requires `T: Default` (for `Array<Null<T>>` this maps nicely to `None`)
 - `join` requires `T: ToString`
+
+## Local arrays stored as a plain `Vec`
+
+A local array that never gets a second name does not need shared storage. The compiler stores it as a
+plain Rust `Vec<T>` (no `Arc`, no lock), in every profile (haxe_rust-wmo1).
+
+It applies when all of the following hold:
+
+- The local is declared with exactly `Array<T>`, and neither the array nor `T` is `Null<...>`.
+- It is created in the function by an array literal, `new Array()`, or a `[for ...]` comprehension.
+- Every use of it, in the function that declares it, is an index read, an index assignment
+  (`a[i] = x`), a `length` read, `push(x)`, or a `for (x in a)` loop.
+
+Any other use keeps the shared runtime array, because it could let a second name observe the array:
+
+- `var b = a`, reassigning `a`, or storing it in a field;
+- passing it to a function (including `using` extensions and inlined helpers that keep it), returning
+  or throwing it, or putting it in another value;
+- reading or writing it inside a nested function (closure);
+- comparing it (`==`), casting it, or converting it to a string;
+- any other method, `a.length = n`, `a[i] += x`, and `a[i]++`.
+
+In generated Rust, `a[i]` becomes `a[i as usize]` (cloned for non-`Copy` elements, as before), a write
+keeps the runtime array's rules (growing at the end, filling any gap with the element's fill value),
+`a.length` becomes `a.len() as i32`, and a loop whose body does not touch the array becomes
+`for x in a.iter().copied()` (`.cloned()` for non-`Copy` elements). Results are the same as with the
+shared array. The particles benchmark (10,000 2D vectors, 1,000 steps) went from 24 times slower than
+idiomatic Rust to the same speed.
+
+Current limits (the array then stays shared, which is always correct):
+
+- Only method and constructor bodies are analyzed, not `static var` initializers.
+- When Haxe produces the same declaration twice in one program (a constant-range loop it unrolls, or
+  nested inlining), the copies cannot be told apart, so none of them qualifies.
+- With `-D rust_no_hxrt`, a function that uses such an array is still reported as needing the runtime
+  array; the runtime-requirement report does not yet subtract these arrays.
+
+The decision is made on the complete function body and saved in the representation plan
+(`owned_local_array`); lowering stops with an internal compiler error if it meets an owned array in a
+use the analysis did not admit. Code: `analyze/LocalArrayOwnershipAnalyzer.hx`.
 
 ## Borrowing as slices (metal profile)
 

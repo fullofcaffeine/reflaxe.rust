@@ -16,35 +16,6 @@ impl EventLoop {
         return self_;
     }
 
-    pub fn repeat(
-        self_: &crate::HxRefCell<EventLoop>,
-        event: crate::HxDynRef<dyn Fn() + Send + Sync>,
-        interval_ms: i32,
-    ) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        let id: i32 = hxrt::thread::event_loop_repeat(
-            {
-                let __b = __hx_this.borrow();
-                __b._thread_id
-            },
-            event.clone(),
-            interval_ms,
-        );
-        id as i32
-    }
-
-    pub fn cancel(self_: &crate::HxRefCell<EventLoop>, event_handler: i32) {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        let id: i32 = event_handler as i32;
-        hxrt::thread::event_loop_cancel(
-            {
-                let __b = __hx_this.borrow();
-                __b._thread_id
-            },
-            id,
-        );
-    }
-
     pub fn promise(self_: &crate::HxRefCell<EventLoop>) {
         let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
         hxrt::thread::event_loop_promise({
@@ -102,25 +73,6 @@ impl EventLoop {
                 }
             }
         }
-    }
-
-    pub fn wait(self_: &crate::HxRefCell<EventLoop>, timeout: Option<f64>) -> bool {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        hxrt::thread::event_loop_wait(
-            {
-                let __b = __hx_this.borrow();
-                __b._thread_id
-            },
-            timeout,
-        )
-    }
-
-    pub fn loop_(self_: &crate::HxRefCell<EventLoop>) {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        hxrt::thread::event_loop_loop({
-            let __b = __hx_this.borrow();
-            __b._thread_id
-        });
     }
 
     pub(crate) fn _from_thread_id(

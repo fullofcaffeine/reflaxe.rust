@@ -7,3 +7,7 @@ resolver = "3"
 
 [dependencies]
 hxrt = { path = "./hxrt", default-features = false, features = ["core", "io"] }
+
+[profile.dev]
+# Haxe Int arithmetic wraps on overflow; release builds already do, so debug builds match them.
+overflow-checks = false

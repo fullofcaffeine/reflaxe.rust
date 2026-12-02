@@ -16,7 +16,10 @@ package rust.tui;
 	- Use these tokens in `UiNode` widgets that accept a `style`.
 	- If you need a new style, add a new token and update the Rust mapping in
 	  `std/rust/tui/native/tui_demo.rs`.
+	- `@:keep`: the native helper `rust/tui/native/tui_demo.rs` imports this enum directly, and Haxe's
+	  dead-code elimination cannot see that Rust reference, so the enum stays whenever its module loads.
 **/
+@:keep
 enum StyleToken {
 	Normal;
 	Muted;

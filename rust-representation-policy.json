@@ -28,7 +28,8 @@
         { "name": "SourceIterator", "id": "iterator", "meaning": "the Haxe method-shaped iterator protocol" },
         { "name": "SourcePortableFacade", "id": "portable_facade", "meaning": "a portable facade with an admitted native Rust representation" },
         { "name": "SourceCoreHandle", "id": "core_handle", "meaning": "a compiler-known Class or Enum numeric handle" },
-        { "name": "SourceBytesReference", "id": "bytes_reference", "meaning": "a shared haxe.io.Bytes reference" }
+        { "name": "SourceBytesReference", "id": "bytes_reference", "meaning": "a shared haxe.io.Bytes reference" },
+        { "name": "SourceValueStruct", "id": "value_struct", "meaning": "an immutable @:rustStruct final class value with no observable identity" }
       ]
     },
     {
@@ -105,6 +106,7 @@
         { "name": "RepresentationDynamicPayload", "id": "dynamic_payload", "meaning": "the hxrt Dynamic carrier" },
         { "name": "RepresentationRuntimeString", "id": "runtime_string", "meaning": "the nullable Haxe-compatible runtime string carrier" },
         { "name": "RepresentationRuntimeArray", "id": "runtime_array", "meaning": "the Haxe-compatible shared runtime array carrier" },
+        { "name": "RepresentationOwnedLocalArray", "id": "owned_local_array", "meaning": "a local Haxe Array that never gets a second name, stored as a plain Rust Vec" },
         { "name": "RepresentationRuntimeAnonymousObject", "id": "runtime_anonymous_object", "meaning": "the shared runtime anonymous-object carrier" },
         { "name": "RepresentationSharedFunction", "id": "shared_function", "meaning": "the shared Haxe function-value carrier" },
         { "name": "RepresentationRuntimeIterator", "id": "runtime_iterator", "meaning": "the Haxe iterator adapter carrier" }
@@ -157,12 +159,14 @@
         { "name": "ReasonHaxeDynamicPayload", "id": "haxe_dynamic_payload", "meaning": "Dynamic semantics require the runtime payload carrier" },
         { "name": "ReasonHaxeStringContract", "id": "haxe_string_contract", "meaning": "the selected Haxe string contract determines owned or runtime storage" },
         { "name": "ReasonHaxeArrayContract", "id": "haxe_array_contract", "meaning": "Haxe Array aliases require shared runtime storage" },
+        { "name": "ReasonUnaliasedLocalArray", "id": "unaliased_local_array", "meaning": "a locally created Haxe Array that is never aliased, passed, captured, or returned needs no shared storage" },
         { "name": "ReasonHaxeAnonymousObject", "id": "haxe_anonymous_object", "meaning": "anonymous-object fields require runtime object storage" },
         { "name": "ReasonHaxeFunctionValue", "id": "haxe_function_value", "meaning": "Haxe function values are reusable shared callable handles" },
         { "name": "ReasonHaxeIteratorContract", "id": "haxe_iterator_contract", "meaning": "the Haxe iterator protocol uses the runtime iterator adapter" },
         { "name": "ReasonAdmittedPortableFacade", "id": "admitted_portable_facade", "meaning": "a per-surface contract admits the native representation" },
         { "name": "ReasonHaxeCoreHandle", "id": "haxe_core_handle", "meaning": "Class and Enum values use compiler-known numeric handles" },
-        { "name": "ReasonHaxeBytesIdentity", "id": "haxe_bytes_identity", "meaning": "haxe.io.Bytes preserves shared identity and mutation" }
+        { "name": "ReasonHaxeBytesIdentity", "id": "haxe_bytes_identity", "meaning": "haxe.io.Bytes preserves shared identity and mutation" },
+        { "name": "ReasonHaxeValueStruct", "id": "haxe_value_struct", "meaning": "an immutable @:rustStruct class maps to a plain Rust Copy struct" }
       ]
     },
     {

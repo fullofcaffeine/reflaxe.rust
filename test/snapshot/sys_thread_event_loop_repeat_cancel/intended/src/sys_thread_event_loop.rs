@@ -45,42 +45,6 @@ impl EventLoop {
         );
     }
 
-    pub fn promise(self_: &crate::HxRefCell<EventLoop>) {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        hxrt::thread::event_loop_promise({
-            let __b = __hx_this.borrow();
-            __b._thread_id
-        });
-    }
-
-    pub fn run(
-        self_: &crate::HxRefCell<EventLoop>,
-        event: crate::HxDynRef<dyn Fn() + Send + Sync>,
-    ) {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        hxrt::thread::event_loop_run(
-            {
-                let __b = __hx_this.borrow();
-                __b._thread_id
-            },
-            event.clone(),
-        );
-    }
-
-    pub fn run_promised(
-        self_: &crate::HxRefCell<EventLoop>,
-        event: crate::HxDynRef<dyn Fn() + Send + Sync>,
-    ) {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        hxrt::thread::event_loop_run_promised(
-            {
-                let __b = __hx_this.borrow();
-                __b._thread_id
-            },
-            event.clone(),
-        );
-    }
-
     pub fn progress(
         self_: &crate::HxRefCell<EventLoop>,
     ) -> crate::sys_thread_next_event_time::NextEventTime {
@@ -102,25 +66,6 @@ impl EventLoop {
                 }
             }
         }
-    }
-
-    pub fn wait(self_: &crate::HxRefCell<EventLoop>, timeout: Option<f64>) -> bool {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        hxrt::thread::event_loop_wait(
-            {
-                let __b = __hx_this.borrow();
-                __b._thread_id
-            },
-            timeout,
-        )
-    }
-
-    pub fn loop_(self_: &crate::HxRefCell<EventLoop>) {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
-        hxrt::thread::event_loop_loop({
-            let __b = __hx_this.borrow();
-            __b._thread_id
-        });
     }
 
     pub(crate) fn _from_thread_id(

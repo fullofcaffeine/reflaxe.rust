@@ -714,7 +714,7 @@
 			]
 		},
 		{
-			"module": "rust._internal.MapStorageTools",
+			"module": "rust._internal.StringMapStorageTools",
 			"score": 100,
 			"metalReady": true,
 			"blockers": [

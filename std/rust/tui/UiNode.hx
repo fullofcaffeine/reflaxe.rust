@@ -21,7 +21,10 @@ package rust.tui;
 	- Avoid direct recursion like `UiNode(Block(child:UiNode))`: that would be an infinitely-sized
 	  Rust type. We represent nesting using `Array<UiNode>` so Rust stores children in heap-backed
 	  vectors.
+	- `@:keep`: the native helper `rust/tui/native/tui_demo.rs` imports this enum directly, and Haxe's
+	  dead-code elimination cannot see that Rust reference, so the enum stays whenever its module loads.
 **/
+@:keep
 enum UiNode {
 	/** Render nothing. **/
 	Empty;

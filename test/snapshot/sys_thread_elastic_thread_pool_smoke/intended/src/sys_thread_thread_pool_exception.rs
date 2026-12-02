@@ -52,55 +52,6 @@ impl ThreadPoolException {
         return self_;
     }
 
-    pub fn get_message(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
-            self_.self_ref();
-        hxrt::string::HxString::from({
-            let __b = __hx_this.borrow();
-            __b._message.clone()
-        })
-    }
-
-    pub fn get_stack(
-        self_: &crate::HxRefCell<ThreadPoolException>,
-    ) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
-            self_.self_ref();
-        {
-            let __b = __hx_this.borrow();
-            __b._stack.clone()
-        }
-    }
-
-    pub fn get_previous(
-        self_: &crate::HxRefCell<ThreadPoolException>,
-    ) -> crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> {
-        let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
-            self_.self_ref();
-        {
-            let __b = __hx_this.borrow();
-            __b._previous.clone()
-        }
-    }
-
-    pub fn get_native(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::dynamic::Dynamic {
-        let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
-            self_.self_ref();
-        {
-            let __b = __hx_this.borrow();
-            __b._native.clone()
-        }
-    }
-
-    fn unwrap(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::dynamic::Dynamic {
-        let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
-            self_.self_ref();
-        {
-            let __b = __hx_this.borrow();
-            __b._native.clone()
-        }
-    }
-
     pub fn to_string(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
             self_.self_ref();
@@ -108,21 +59,6 @@ impl ThreadPoolException {
             let __b = __hx_this.borrow();
             __b._message.clone()
         })
-    }
-
-    pub fn details(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
-            self_.self_ref();
-        hxrt::string::HxString::from(format!(
-            "{}{}{}",
-            "Exception: ",
-            crate::sys_thread_thread_pool_exception::ThreadPoolException::to_string(&*__hx_this),
-            crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
-                crate::sys_thread_thread_pool_exception::ThreadPoolException::get_stack(
-                    &*__hx_this
-                )
-            )
-        ))
     }
 }
 
@@ -156,28 +92,8 @@ impl crate::haxe_exception::ExceptionTrait for crate::HxRefCell<ThreadPoolExcept
     fn __hx_set_u1_stack(&self, v: hxrt::array::Array<crate::haxe_stack_item::StackItem>) {
         self.borrow_mut()._stack = v;
     }
-    fn details(&self) -> hxrt::string::HxString {
-        ThreadPoolException::details(self)
-    }
-    fn get_message(&self) -> hxrt::string::HxString {
-        ThreadPoolException::get_message(self)
-    }
-    fn get_native(&self) -> hxrt::dynamic::Dynamic {
-        ThreadPoolException::get_native(self)
-    }
-    fn get_previous(
-        &self,
-    ) -> crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> {
-        ThreadPoolException::get_previous(self)
-    }
-    fn get_stack(&self) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        ThreadPoolException::get_stack(self)
-    }
     fn to_string(&self) -> hxrt::string::HxString {
         ThreadPoolException::to_string(self)
-    }
-    fn unwrap(&self) -> hxrt::dynamic::Dynamic {
-        ThreadPoolException::unwrap(self)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_thread_thread_pool_exception::__HX_TYPE_ID

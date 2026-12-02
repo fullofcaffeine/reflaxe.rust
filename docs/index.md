@@ -45,6 +45,7 @@ the latest immutable GitHub Release for the exact current version.
 - [Testing strategy and product-surface scorecards](testing-surface-scorecards.md): independent claim boundaries, R0-R5 feedback rings, executable example tiers, and a real red-to-green representation workflow.
 - [Portable near-native guidance](portable-near-native-guidance.md): when portable can lower to native Rust representations/cost, when `metal` is still the right contract, and where `reflaxe.std` fits.
 - [Portable vs metal authoring](portable-vs-metal-authoring.md): concise source-style guidance for performance-oriented users choosing between portable and metal.
+- [Value structs (`@:rustStruct`)](value-structs.md): immutable final classes compiled to plain Rust `Copy` structs, and the operations they reject.
 - [Consumer runtime benchmark corpus](consumer-runtime-benchmark-corpus.md): product-neutral benchmark candidates for DTO/codecs, JSON/schema validation, process/tool shims, state transitions, async/runtime surfaces, and no-runtime lower-bound signals.
 - [Ongoing quality milestones](milestones-oo5.md): closed `oo5` quality baseline, closed continuation evidence, and fresh-issue guidance for future compiler hygiene, Rust-first runtime/stdlib parity, and CI security guardrail work.
 - [Metal haxified Rust roadmap](metal-haxified-rust-roadmap.md): compiler/API plan for making `metal` a Rust-native authoring surface through Haxe constructs, typed metadata/macros, and constrained DSLs.

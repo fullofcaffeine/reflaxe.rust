@@ -574,6 +574,16 @@ Agent policy:
   (`HxRef<T> = Arc<HxCell<T>>` with `RwLock` interior mutability); this representation is not public API:
   - concrete calls use `Class::method(&obj, ...)` where methods take `&HxCell<Class>`
   - polymorphic base/interface calls use trait objects (`HxDynRef<dyn ...>`) and `obj.method(...)` dispatch
+  - exception: an immutable `@:rustStruct` final class (`analyze/RustStructPolicy.isRustStruct`) is a plain
+    `#[derive(Clone, Copy, Debug)]` struct with `self`-by-value methods, called as `Class::method(value, ...)`
+    (see `docs/value-structs.md`). `analyze/RustStructValidator` rejects every operation that could observe
+    copying (`==`, null, Dynamic/generic storage, reflection, late field writes) before lowering, and
+    `RepresentationDecisionAnalyzer.rejectStructDynamicCrossing` rejects every recorded Dynamic crossing
+    of a struct value. Shape predicates that bypass the representation plan (`isHxRefValueType`,
+    `isCopyType`'s fallback, `canUseNullClassReferenceDefault`, field-read clones) exclude struct classes.
+    The reference-type constructors (`rustHxRefType`, `rustRcType`, `rustRefCellType`) fail closed with an
+    internal compiler error when handed a struct type, so a new reference-shaped path cannot silently
+    wrap a struct; placeholders for struct fields use the generated side-effect-free `__hx_zeroed()`.
 - For field assignment on `HxRef` (`obj.field = rhs`), evaluate `rhs` first, then take `borrow_mut()` (otherwise `RefCell` will panic at runtime when `rhs` reads other fields).
 - For void Haxe functions, don’t emit a tail expression just because the last expression has a non-void type (e.g. `OpAssign` is typed as the RHS); pass the expected return type into block compilation to decide whether a tail is allowed.
 - Escape hatch policy: **apps/examples should not use `__rust__` directly**. Put injections behind Haxe APIs in `std/` and keep examples “pure”.
@@ -673,6 +683,24 @@ Agent policy:
 - Constructors: lift leading `this.field = <arg>` assignments into the struct literal to avoid requiring `T: Default` for generic fields (and to reduce borrow-mut noise).
 - Haxe desugaring/inlining introduces `_g*` temporaries; for `Array<T>` (a shared `hxrt::array::Array<T>` handle backed by Rust `Vec<T>` storage), avoid accidental moves by cloning `_g* = <local array>` initializers/assignments.
 - Use `Context.getAllModuleTypes()` (not `Context.getTypes()`) to enumerate generated module types for dependency closure / RTTI maps.
+- Dead-code elimination and emission gotcha: the framework's own std classes and enums load from an
+  ordinary classpath, so Haxe's default `-dce std` would keep all of them with every field (a one-line
+  program used to emit ~6,000 lines). `RustCompiler.markFrameworkStdForDce` adds `@:dce` to every
+  declaration under the library `std/` root in `onAfterTyping` (before elimination). Reflaxe compiles
+  the after-typing list, which still contains removed declarations, so `RustCompiler.filterTypes` keeps
+  only what the post-elimination `Context.getAllModuleTypes()` lists (`DceLiveness.keptModuleTypes`),
+  the same source as the crate-root `mod` items. `@:rustExtraSrc` helpers and `@:rustCargo`
+  dependencies follow `DceLiveness.isLiveOwner` instead (externs stay listed even when unused): live
+  means not eligible, marked `:used`, or carrying `@:keep` in source, recorded before elimination
+  because Haxe adds `:keep` to classes it removed and never marks kept externs `:used`. A helper that
+  imports another helper (`crate::<module>`) pulls it in, so split helpers per owner (as the map storage
+  helpers are) and let imports express helper-to-helper needs. The closure matches the plain text
+  `crate::<module>`: name a sibling helper as `use crate::<module>::Item;` (a grouped
+  `use crate::{a, b}` import is not seen), and do not mention another helper's module path in a comment
+  unless the helper really needs it. A declaration that only a native helper
+  references must carry `@:keep` with the reason in its HaxeDoc (as the `rust.tui` enums do).
+  `scripts/ci/check-declared-rust-modules.js` runs for every snapshot crate and the native TCP/UDP
+  metal fixtures, because Cargo ignores undeclared `.rs` files.
 - Stdlib emission model (important for “full stdlib parity” work):
   - Parity scope rule: “100% stdlib parity” refers to upstream cross-target std APIs (`Std`, `haxe.*`, `sys.*`, etc.).
     Target-specific namespaces (`cpp.*`, `js.*`, `lua.*`, `php.*`, `python.*`, `hl.*`, `neko.*`, and backend-native `rust.*`) are out of parity scope.
@@ -936,7 +964,7 @@ Agent policy:
   - `guard:stdlib-candidates` (parity-gap check; weekly + main CI upload `portable-stdlib-candidates` artifact)
   - `guard:stdlib-candidate-gap` (weekly hard budget check; keep default budget at 0 unless an approved transition explicitly sets an override)
   - `scripts/ci/package-smoke.sh` validates the packaged artifact via isolated local `haxelib` install + Rust build (including symlink-cwd alias regression).
-  - `scripts/ci/perf-hxrt-overhead.sh` benchmarks HXRT overhead (`hello`/`array`/`hot_loop`/`hot_loop_inproc`/`hot_loop_no_hxrt` vs pure Rust baselines + chat profile spread) and emits soft-budget warnings + artifacts.
+  - `scripts/ci/perf-hxrt-overhead.sh` benchmarks HXRT overhead (`hello`/`array`/`hot_loop`/`hot_loop_inproc`/`hot_loop_no_hxrt`/`bytes`/`json`/`json_schema_validate`/`int64`/`particles` vs pure Rust baselines + chat profile spread) and emits soft-budget warnings + artifacts.
   - `scripts/ci/template-smoke.sh` scaffolds `templates/basic` via `scripts/dev/new-project.sh` and executes the full task-HXML matrix (`compile.build`, `compile`, `compile.run`, `compile.release`, `compile.release.run`).
   - CI shell-tooling compatibility: scripts must not hard-require `rg`; always keep a `grep`/`find` fallback.
     - Fallback test knob: set `REFLAXE_NO_RG=1` to force non-`rg` paths during local validation.

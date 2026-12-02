@@ -6,16 +6,8 @@ pub const __HX_TYPE_ID: u32 = 0x5c58bfdau32;
 pub struct SliceTools {}
 
 impl SliceTools {
-    pub fn from_vec<T>(v: &Vec<T>) -> &[T] {
-        v
-    }
-
     pub fn len<T>(s: &[T]) -> i32 {
         crate::slice_tools::SliceTools::len(s)
-    }
-
-    pub fn get<T>(s: &[T], index: i32) -> Option<&T> {
-        crate::slice_tools::SliceTools::get(s, index)
     }
 
     pub fn to_array<T: Clone>(s: &[T]) -> hxrt::array::Array<T> {

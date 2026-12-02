@@ -18,7 +18,7 @@
 - nullable strings: `yes`
 - portable native import strict: `no`
 - portable native imports detected: `no`
-- used module count: `34`
+- used module count: `26`
 
 ## Native Import Hits
 - none

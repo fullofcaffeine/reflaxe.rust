@@ -13,6 +13,11 @@ function requireFragment(fragment, label) {
   }
 }
 
+requireFragment('unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR',
+  'clearing hook repository variables before test suites create scratch repositories')
+if (hook.indexOf('unset GIT_DIR') > hook.indexOf('run test:')) {
+  throw new Error('pre-commit hook must clear hook repository variables before running any test suite')
+}
 requireFragment('test/semantic_diff', 'portable semantic-fixture trigger')
 requireFragment('test/semantic_diff_lanes', 'lane semantic-fixture trigger')
 requireFragment('test/snapshot', 'snapshot-fixture trigger')

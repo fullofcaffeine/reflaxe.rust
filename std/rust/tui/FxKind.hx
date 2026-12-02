@@ -20,7 +20,10 @@ package rust.tui;
 	How
 	- Effects are resolved in the Rust renderer (`std/rust/tui/native/tui_demo.rs`).
 	- App code controls animation by incrementing a `phase` value (typically on `Event.Tick`).
+	- `@:keep`: the native helper `rust/tui/native/tui_demo.rs` imports this enum directly, and Haxe's
+	  dead-code elimination cannot see that Rust reference, so the enum stays whenever its module loads.
 **/
+@:keep
 enum FxKind {
 	None;
 	Marquee;

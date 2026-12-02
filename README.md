@@ -57,6 +57,9 @@ Review the exact evidence, exclusions, and blocking Beads in the [generated arch
   reflection, exceptions, Haxe object identity, anonymous structural records, nullable compatibility,
   or platform abstractions. Type/metadata facts the compiler already knows, such as optional fields,
   literal defaults, and static access paths, should stay in lowering instead of becoming runtime APIs.
+- Haxe's dead-code elimination also prunes the framework's own standard library, so a program emits
+  only the modules it reaches (hello world: two Rust modules instead of about thirty). See the
+  [FAQ](docs/faq.md#why-does-my-generated-crate-leave-out-standard-library-code-i-did-not-use).
 - Reflection support is intentionally narrow and typed where possible; for example,
   `Reflect.compare` over typed `Int`, `Float`, and `String` lowers to direct Rust comparisons.
 - Common String methods lower to Rust-owned string helpers instead of phantom Rust methods; for

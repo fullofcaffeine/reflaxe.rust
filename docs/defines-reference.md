@@ -162,7 +162,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
 - `rust_cargo_offline`
 - `rust_cargo_quiet`
 - `rust_cargo_toml=<path>`
-  - Override full generated `Cargo.toml` template.
+  - Override full generated `Cargo.toml` template. Keep `[profile.dev] overflow-checks = false`
+    in it: Haxe `Int` arithmetic wraps, and Rust debug builds otherwise panic on overflow.
 - `rust_cargo_deps_file=<path>`
   - Append dependency lines under `[dependencies]` from file.
 - `rust_cargo_deps=<toml-lines>`
@@ -205,6 +206,12 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   - portable defaults to `rust_string_nullable`.
   - metal defaults to non-null string mode.
 - `target.name` is read internally by compiler macros; users typically do not set it directly.
+- The library's `haxe_libraries/reflaxe.rust.hxml` and the packaged `extraParams.hxml` set Reflaxe's
+  `reflaxe.disallow_build_cache_check`. Through the Haxe compile server (`haxe --wait` / `--connect`), each
+  request then generates Rust for every type instead of only the types Haxe re-typed, which broke this
+  target's crate-wide output. Do not remove it. A project that keeps its own copy of
+  `reflaxe.rust.hxml` should copy the define too; without it the compiler still turns the partial rebuild
+  off, but Reflaxe adds a build macro to every class.
 
 ## Related docs
 

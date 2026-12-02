@@ -44,18 +44,56 @@ class RustExtraSrcRegistry {
 		collect(Context.getAllModuleTypes());
 	}
 
+	/**
+		Collects the helper files the generated crate needs.
+
+		Why / What / How
+		- A helper belongs to its owner. When dead-code elimination removed the owning class or enum, its
+		  helper is not needed and may reference declarations that are no longer emitted, so only owners
+		  that `DceLiveness.isLiveOwner` accepts contribute helpers. Typedef and abstract owners are not
+		  tracked by Haxe's marks and always contribute.
+		- A live helper may import another helper (for example the TCP and UDP helpers import the socket
+		  address and error helpers) whose own owner is not otherwise used. Every helper an included helper
+		  names as `crate::<module>` is therefore included too, repeated until nothing new is reached.
+	**/
 	public static function collect(types:Array<ModuleType>):Void {
+		var live:Array<RustExtraSrcFile> = [];
+		var dormant:Array<RustExtraSrcFile> = [];
 		for (t in types) {
-			switch (t) {
-				case TClassDecl(clsRef):
-					scanMeta(clsRef.get().meta);
-				case TEnumDecl(enRef):
-					scanMeta(enRef.get().meta);
-				case TTypeDecl(tdRef):
-					scanMeta(tdRef.get().meta);
-				case TAbstract(abRef):
-					scanMeta(abRef.get().meta);
+			var start = files.length;
+			var ownerTracked = switch (t) {
+				case TClassDecl(ref):
+					scanMeta(ref.get().meta);
+					true;
+				case TEnumDecl(ref):
+					scanMeta(ref.get().meta);
+					true;
+				case TTypeDecl(ref):
+					scanMeta(ref.get().meta);
+					false;
+				case TAbstract(ref):
+					scanMeta(ref.get().meta);
+					false;
 			}
+			var added = files.splice(start, files.length - start);
+			if (!ownerTracked || reflaxe.rust.analyze.DceLiveness.isLiveOwner(t))
+				live = live.concat(added);
+			else
+				dormant = dormant.concat(added);
+		}
+
+		var included:Map<String, Bool> = [];
+		var queue = live;
+		while (queue.length > 0) {
+			var file = queue.shift();
+			if (included.exists(file.fullPath))
+				continue;
+			included.set(file.fullPath, true);
+			files.push(file);
+			var text = sys.io.File.getContent(file.fullPath);
+			for (candidate in dormant)
+				if (!included.exists(candidate.fullPath) && new EReg("\\bcrate::" + candidate.module + "\\b", "").match(text))
+					queue.push(candidate);
 		}
 	}
 

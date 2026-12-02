@@ -44,7 +44,7 @@ This benchmark keeps that cost visible over time so regressions are noticed earl
 
 ## Cases and measurements
 
-The script benchmarks ten cases:
+The script benchmarks eleven cases:
 
 1. `hello`:
    - `examples/hello` across `portable`, `metal`
@@ -80,7 +80,24 @@ The script benchmarks ten cases:
    - `test/perf/int64` across `portable`, `metal`
    - hand-written pure Rust `i64` arithmetic/bitops baseline
    - used to track `haxe.Int64` abstraction overhead
-10. `chat`:
+10. `particles`:
+   - `test/perf/particles` across `portable`, `metal`: 10,000 particles advance 1,000 steps with an
+     immutable 2D vector (`pos = pos.add(vel.scale(dt))`), then write the truncated coordinate sum as
+     four bytes
+   - two Haxe lanes per profile: the vector as a `@:rustStruct` value struct (`particles_haxe_*`), and
+     the same program as an ordinary class with reference semantics (`particles_class_haxe_*`, built
+     with `-D particles_reference_class`)
+   - two hand-written Rust references: idiomatic Rust (a `Copy` struct in a `Vec`, the fastest version
+     we could write by hand), compared with the value-struct lane; and a fair object model (every
+     vector a separate `Rc<RefCell<..>>` allocation, reference semantics written by hand), compared
+     with the ordinary-class lane
+   - timing covers the whole process, so process startup is a visible share of the idiomatic lane
+     (a few milliseconds of about seven); its ratio understates the kernel-only gap
+   - every lane must print the checksum an analytic oracle predicts
+     (`test/scripts/perf-particles-observability.test.js`)
+   - report-only (`particles_overhead`, `particlesRcModelRatios`); it never fails a gate, and
+     `--update-baseline` only records a baseline for its warnings
+11. `chat`:
    - `examples/chat_loopback` via `compile.<profile>.ci.hxml` (headless deterministic mode)
    - cross-profile spread only (no pure Rust chat baseline)
 
@@ -141,6 +158,7 @@ Runtime measurement protocol is fixed so pass/fail decisions are explainable and
   - `HXRT_PERF_BYTES_INPROC_RUNS`
   - `HXRT_PERF_JSON_INPROC_RUNS` (used by both `json` and `json_schema_validate`)
   - `HXRT_PERF_INT64_INPROC_RUNS`
+  - `HXRT_PERF_PARTICLES_INPROC_RUNS`
   - `HXRT_PERF_CHAT_ITERS`
 
 Default process-batch sample counts are intentionally uneven:
@@ -151,6 +169,8 @@ Default process-batch sample counts are intentionally uneven:
   are short enough that `20` samples produced noisy portable/metal conclusions.
 - `int64` stays at `20` samples because each run is already long enough to be stable, and raising
   the sample count mostly burns CI time without improving decision quality.
+- `particles` uses `15` samples for every lane. The ordinary-class lane takes about one second per run,
+  so more samples would add minutes to the PR job.
 
 Artifacts include protocol + runtime stats used in decisions:
 
@@ -427,6 +447,31 @@ Regenerate baseline file:
 ```bash
 npm run test:perf:hxrt:update-baseline
 ```
+
+Compile-time report (haxe_rust-jdio; report only, no thresholds):
+
+```bash
+npm run perf:compile-time        # hello and the particles benchmark, about a minute
+npm run perf:compile-time:full   # also ../codex-hxrust's app-protocol harness, about 25 minutes
+```
+
+For each target it reports the median and median absolute deviation of Haxe cold generation, Haxe
+generation through a warm compile server after an edit, the first Cargo debug build, and the
+incremental Cargo build after an edit, plus the generated Rust line count. The codex target is the
+app-protocol harness (about 20,000 lines of generated Rust) with codex's `rust_nested_modules`; codex
+itself runs `cargo check` where this report runs `cargo build`.
+
+- Both edits are best cases: a comment appended to the main Haxe module, and a comment appended to the
+  generated `main.rs`.
+- Through the compile server, each request still generates Rust for the whole program (the library sets
+  `-D reflaxe.disallow_build_cache_check`). The server saves only Haxe's parsing and typing, so the warm
+  number stays close to the cold one when generation dominates.
+- Haxe timings include the lix `haxe` shim's startup.
+- Every run uses a private temporary copy with this checkout's lix scope, and Haxe runs from the copy's
+  root like a real project. The compile server it starts is always stopped, also on Ctrl-C.
+- Options: `--targets a,b|all`, `--samples N` (default 5 per target, 3 for codex), `--cargo-samples N`
+  (default 3), and `--out-dir D` (default `.cache/compile-time`). Output: `report.{json,md}`.
+- Machine load changes wall-clock numbers, so compare runs from the same machine and state.
 
 Baseline file:
 

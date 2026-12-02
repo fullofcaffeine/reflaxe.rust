@@ -16,24 +16,4 @@ impl Host {
         });
         return self_;
     }
-
-    pub fn to_string(self_: &crate::HxRefCell<Host>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_net_host::Host> = self_.self_ref();
-        hxrt::string::HxString::from(crate::socket_native::host_to_string({
-            let __b = __hx_this.borrow();
-            __b.ip
-        }))
-    }
-
-    pub fn reverse(self_: &crate::HxRefCell<Host>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_net_host::Host> = self_.self_ref();
-        hxrt::string::HxString::from(crate::socket_native::host_reverse({
-            let __b = __hx_this.borrow();
-            __b.ip
-        }))
-    }
-
-    pub fn localhost() -> hxrt::string::HxString {
-        hxrt::string::HxString::from(crate::socket_native::host_local())
-    }
 }

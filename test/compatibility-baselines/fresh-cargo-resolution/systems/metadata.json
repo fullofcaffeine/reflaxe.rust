@@ -17,22 +17,6 @@
     "root": "hx_app@0.0.1:path",
     "nodes": [
       {
-        "id": "android_system_properties@0.1.6:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [],
-        "dependencies": [
-          {
-            "name": "libc",
-            "package": "libc@0.2.191:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
         "id": "asn1-rs-derive@0.5.1:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": [
@@ -240,19 +224,12 @@
         ]
       },
       {
-        "id": "bumpalo@3.20.3:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "default"
-        ],
-        "dependencies": []
-      },
-      {
-        "id": "cc@1.11.0:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "cc@1.12.0:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": [
           {
             "name": "find_msvc_tools",
-            "package": "find-msvc-tools@0.1.15:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "find-msvc-tools@0.1.16:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -276,75 +253,6 @@
         "id": "cfg-if@1.0.5:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": []
-      },
-      {
-        "id": "chrono@0.4.45:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "alloc",
-          "clock",
-          "default",
-          "iana-time-zone",
-          "js-sys",
-          "now",
-          "oldtime",
-          "std",
-          "wasm-bindgen",
-          "wasmbind",
-          "winapi",
-          "windows-link"
-        ],
-        "dependencies": [
-          {
-            "name": "iana_time_zone",
-            "package": "iana-time-zone@0.1.65:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(unix)"
-              }
-            ]
-          },
-          {
-            "name": "js_sys",
-            "package": "js-sys@0.3.107:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(all(target_arch = \"wasm32\", not(any(target_os = \"emscripten\", target_os = \"wasi\"))))"
-              }
-            ]
-          },
-          {
-            "name": "num_traits",
-            "package": "num-traits@0.2.19:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "wasm_bindgen",
-            "package": "wasm-bindgen@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(all(target_arch = \"wasm32\", not(any(target_os = \"emscripten\", target_os = \"wasi\"))))"
-              }
-            ]
-          },
-          {
-            "name": "windows_link",
-            "package": "windows-link@0.2.1:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(windows)"
-              }
-            ]
-          }
-        ]
       },
       {
         "id": "core-foundation-sys@0.8.7:registry+https://github.com/rust-lang/crates.io-index",
@@ -587,7 +495,7 @@
           },
           {
             "name": "syn",
-            "package": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "syn@3.0.10:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -644,75 +552,9 @@
         ]
       },
       {
-        "id": "find-msvc-tools@0.1.15:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "find-msvc-tools@0.1.16:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": []
-      },
-      {
-        "id": "futures-core@0.3.34:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "alloc",
-          "std"
-        ],
-        "dependencies": []
-      },
-      {
-        "id": "futures-task@0.3.34:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "alloc",
-          "std"
-        ],
-        "dependencies": []
-      },
-      {
-        "id": "futures-util@0.3.34:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "alloc",
-          "slab",
-          "std"
-        ],
-        "dependencies": [
-          {
-            "name": "futures_core",
-            "package": "futures-core@0.3.34:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "futures_task",
-            "package": "futures-task@0.3.34:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "pin_project_lite",
-            "package": "pin-project-lite@0.2.17:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "slab",
-            "package": "slab@0.4.12:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
       },
       {
         "id": "generic-array@0.14.7:registry+https://github.com/rust-lang/crates.io-index",
@@ -836,23 +678,12 @@
         "id": "hxrt@0.0.1:path",
         "enabledFeatures": [
           "core",
-          "date",
           "io",
           "net",
           "ssl",
           "thread"
         ],
         "dependencies": [
-          {
-            "name": "chrono",
-            "package": "chrono@0.4.45:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
           {
             "name": "dns_lookup",
             "package": "dns-lookup@2.1.1:registry+https://github.com/rust-lang/crates.io-index",
@@ -965,7 +796,7 @@
           },
           {
             "name": "rustls_pki_types",
-            "package": "rustls-pki-types@1.15.1:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "rustls-pki-types@1.16.0:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1026,140 +857,6 @@
           {
             "name": "x509_parser",
             "package": "x509-parser@0.16.0:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "iana-time-zone-haiku@0.1.2:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [],
-        "dependencies": [
-          {
-            "name": "cc",
-            "package": "cc@1.11.0:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "build",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "iana-time-zone@0.1.65:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "fallback"
-        ],
-        "dependencies": [
-          {
-            "name": "android_system_properties",
-            "package": "android_system_properties@0.1.6:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(target_os = \"android\")"
-              }
-            ]
-          },
-          {
-            "name": "core_foundation_sys",
-            "package": "core-foundation-sys@0.8.7:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(target_vendor = \"apple\")"
-              }
-            ]
-          },
-          {
-            "name": "iana_time_zone_haiku",
-            "package": "iana-time-zone-haiku@0.1.2:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(target_os = \"haiku\")"
-              }
-            ]
-          },
-          {
-            "name": "js_sys",
-            "package": "js-sys@0.3.107:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))"
-              }
-            ]
-          },
-          {
-            "name": "log",
-            "package": "log@0.4.35:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))"
-              }
-            ]
-          },
-          {
-            "name": "wasm_bindgen",
-            "package": "wasm-bindgen@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))"
-              }
-            ]
-          },
-          {
-            "name": "windows_core",
-            "package": "windows-core@0.62.2:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": "cfg(target_os = \"windows\")"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "js-sys@0.3.107:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "default",
-          "std",
-          "unsafe-eval"
-        ],
-        "dependencies": [
-          {
-            "name": "cfg_if",
-            "package": "cfg-if@1.0.5:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "futures_util",
-            "package": "futures-util@0.3.34:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "wasm_bindgen",
-            "package": "wasm-bindgen@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1504,7 +1201,7 @@
           },
           {
             "name": "smallvec",
-            "package": "smallvec@1.16.4:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "smallvec@1.16.6:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1552,11 +1249,6 @@
             ]
           }
         ]
-      },
-      {
-        "id": "pin-project-lite@0.2.17:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [],
-        "dependencies": []
       },
       {
         "id": "powerfmt@0.2.1:registry+https://github.com/rust-lang/crates.io-index",
@@ -1630,7 +1322,7 @@
         "dependencies": [
           {
             "name": "cc",
-            "package": "cc@1.11.0:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "cc@1.12.0:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "build",
@@ -1745,7 +1437,7 @@
           },
           {
             "name": "pki_types",
-            "package": "rustls-pki-types@1.15.1:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "rustls-pki-types@1.16.0:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1794,7 +1486,7 @@
         "dependencies": [
           {
             "name": "pki_types",
-            "package": "rustls-pki-types@1.15.1:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "rustls-pki-types@1.16.0:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1805,7 +1497,7 @@
         ]
       },
       {
-        "id": "rustls-pki-types@1.15.1:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "rustls-pki-types@1.16.0:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [
           "alloc",
           "default",
@@ -1814,7 +1506,7 @@
         "dependencies": [
           {
             "name": "zeroize",
-            "package": "zeroize@1.9.1:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "zeroize@1.9.2:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1825,7 +1517,7 @@
         ]
       },
       {
-        "id": "rustls-webpki@0.103.16:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "rustls-webpki@0.103.17:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [
           "alloc",
           "ring",
@@ -1834,7 +1526,7 @@
         "dependencies": [
           {
             "name": "pki_types",
-            "package": "rustls-pki-types@1.15.1:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "rustls-pki-types@1.16.0:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1884,7 +1576,7 @@
           },
           {
             "name": "pki_types",
-            "package": "rustls-pki-types@1.15.1:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "rustls-pki-types@1.16.0:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1914,7 +1606,7 @@
           },
           {
             "name": "webpki",
-            "package": "rustls-webpki@0.103.16:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "rustls-webpki@0.103.17:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1924,7 +1616,7 @@
           },
           {
             "name": "zeroize",
-            "package": "zeroize@1.9.1:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "zeroize@1.9.2:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -1933,11 +1625,6 @@
             ]
           }
         ]
-      },
-      {
-        "id": "rustversion@1.0.23:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [],
-        "dependencies": []
       },
       {
         "id": "schannel@0.1.30:registry+https://github.com/rust-lang/crates.io-index",
@@ -2120,7 +1807,7 @@
           },
           {
             "name": "syn",
-            "package": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "syn@3.0.10:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -2217,14 +1904,7 @@
         "dependencies": []
       },
       {
-        "id": "slab@0.4.12:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "std"
-        ],
-        "dependencies": []
-      },
-      {
-        "id": "smallvec@1.16.4:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "smallvec@1.16.6:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": []
       },
@@ -2332,18 +2012,14 @@
         ]
       },
       {
-        "id": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "syn@3.0.10:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [
           "clone-impls",
           "default",
           "derive",
-          "extra-traits",
-          "full",
           "parsing",
           "printing",
-          "proc-macro",
-          "visit",
-          "visit-mut"
+          "proc-macro"
         ],
         "dependencies": [
           {
@@ -2605,159 +2281,12 @@
         "dependencies": []
       },
       {
-        "id": "wasm-bindgen-macro-support@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [],
-        "dependencies": [
-          {
-            "name": "bumpalo",
-            "package": "bumpalo@3.20.3:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "proc_macro2",
-            "package": "proc-macro2@1.0.107:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "quote",
-            "package": "quote@1.0.47:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "syn",
-            "package": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "wasm_bindgen_shared",
-            "package": "wasm-bindgen-shared@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "wasm-bindgen-macro@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [],
-        "dependencies": [
-          {
-            "name": "quote",
-            "package": "quote@1.0.47:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "wasm_bindgen_macro_support",
-            "package": "wasm-bindgen-macro-support@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "wasm-bindgen-shared@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [],
-        "dependencies": [
-          {
-            "name": "unicode_ident",
-            "package": "unicode-ident@1.0.27:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "wasm-bindgen@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "default",
-          "std"
-        ],
-        "dependencies": [
-          {
-            "name": "cfg_if",
-            "package": "cfg-if@1.0.5:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "rustversion_compat",
-            "package": "rustversion@1.0.23:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "build",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "wasm_bindgen_macro",
-            "package": "wasm-bindgen-macro@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "wasm_bindgen_shared",
-            "package": "wasm-bindgen-shared@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
         "id": "webpki-roots@0.26.11:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": [
           {
             "name": "parent",
-            "package": "webpki-roots@1.0.11:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "webpki-roots@1.0.12:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -2768,143 +2297,12 @@
         ]
       },
       {
-        "id": "webpki-roots@1.0.11:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "webpki-roots@1.0.12:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": [
           {
             "name": "pki_types",
-            "package": "rustls-pki-types@1.15.1:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "windows-core@0.62.2:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "default",
-          "std"
-        ],
-        "dependencies": [
-          {
-            "name": "windows_implement",
-            "package": "windows-implement@0.60.2:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "windows_interface",
-            "package": "windows-interface@0.59.3:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "windows_link",
-            "package": "windows-link@0.2.1:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "windows_result",
-            "package": "windows-result@0.4.1:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "windows_strings",
-            "package": "windows-strings@0.5.1:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "windows-implement@0.60.2:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [],
-        "dependencies": [
-          {
-            "name": "proc_macro2",
-            "package": "proc-macro2@1.0.107:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "quote",
-            "package": "quote@1.0.47:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "syn",
-            "package": "syn@2.0.119:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "windows-interface@0.59.3:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [],
-        "dependencies": [
-          {
-            "name": "proc_macro2",
-            "package": "proc-macro2@1.0.107:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "quote",
-            "package": "quote@1.0.47:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          },
-          {
-            "name": "syn",
-            "package": "syn@2.0.119:registry+https://github.com/rust-lang/crates.io-index",
+            "package": "rustls-pki-types@1.16.0:registry+https://github.com/rust-lang/crates.io-index",
             "kinds": [
               {
                 "kind": "normal",
@@ -2918,42 +2316,6 @@
         "id": "windows-link@0.2.1:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [],
         "dependencies": []
-      },
-      {
-        "id": "windows-result@0.4.1:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "std"
-        ],
-        "dependencies": [
-          {
-            "name": "windows_link",
-            "package": "windows-link@0.2.1:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "windows-strings@0.5.1:registry+https://github.com/rust-lang/crates.io-index",
-        "enabledFeatures": [
-          "std"
-        ],
-        "dependencies": [
-          {
-            "name": "windows_link",
-            "package": "windows-link@0.2.1:registry+https://github.com/rust-lang/crates.io-index",
-            "kinds": [
-              {
-                "kind": "normal",
-                "target": null
-              }
-            ]
-          }
-        ]
       },
       {
         "id": "windows-sys@0.48.0:registry+https://github.com/rust-lang/crates.io-index",
@@ -3536,7 +2898,7 @@
         ]
       },
       {
-        "id": "zeroize@1.9.1:registry+https://github.com/rust-lang/crates.io-index",
+        "id": "zeroize@1.9.2:registry+https://github.com/rust-lang/crates.io-index",
         "enabledFeatures": [
           "alloc",
           "default"
@@ -3546,27 +2908,6 @@
     ]
   },
   "packages": [
-    {
-      "id": "android_system_properties@0.1.6:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "android_system_properties",
-      "version": "0.1.6",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": null,
-      "enabledFeatures": [],
-      "dependencies": [
-        {
-          "name": "libc",
-          "rename": null,
-          "requirement": "^0.2.126",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
     {
       "id": "asn1-rs-derive@0.5.1:registry+https://github.com/rust-lang/crates.io-index",
       "name": "asn1-rs-derive",
@@ -4070,133 +3411,9 @@
       ]
     },
     {
-      "id": "bumpalo@3.20.3:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "bumpalo",
-      "version": "3.20.3",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.71.1",
-      "enabledFeatures": [
-        "default"
-      ],
-      "dependencies": [
-        {
-          "name": "allocator-api2",
-          "rename": null,
-          "requirement": "^0.2.8",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "blink-alloc",
-          "rename": null,
-          "requirement": "=0.4.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "criterion",
-          "rename": null,
-          "requirement": "^0.3.6",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "quickcheck",
-          "rename": null,
-          "requirement": "=1.0.3",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "rand",
-          "rename": null,
-          "requirement": "^0.8.5",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "rayon",
-          "rename": null,
-          "requirement": "=1.10.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "rayon-core",
-          "rename": null,
-          "requirement": "=1.12.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "serde",
-          "rename": null,
-          "requirement": "^1.0.171",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "serde",
-          "rename": null,
-          "requirement": "^1.0.197",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [
-            "derive"
-          ],
-          "target": null
-        },
-        {
-          "name": "serde_json",
-          "rename": null,
-          "requirement": "^1.0.115",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "cc@1.11.0:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "cc@1.12.0:registry+https://github.com/rust-lang/crates.io-index",
       "name": "cc",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.65.0",
       "enabledFeatures": [],
@@ -4204,7 +3421,7 @@
         {
           "name": "find-msvc-tools",
           "rename": null,
-          "requirement": "^0.1.15",
+          "requirement": "^0.1.16",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "kind": "normal",
           "optional": false,
@@ -4276,209 +3493,6 @@
           "usesDefaultFeatures": true,
           "features": [],
           "target": null
-        }
-      ]
-    },
-    {
-      "id": "chrono@0.4.45:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "chrono",
-      "version": "0.4.45",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.62.0",
-      "enabledFeatures": [
-        "alloc",
-        "clock",
-        "default",
-        "iana-time-zone",
-        "js-sys",
-        "now",
-        "oldtime",
-        "std",
-        "wasm-bindgen",
-        "wasmbind",
-        "winapi",
-        "windows-link"
-      ],
-      "dependencies": [
-        {
-          "name": "arbitrary",
-          "rename": null,
-          "requirement": "^1.0.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [
-            "derive"
-          ],
-          "target": null
-        },
-        {
-          "name": "bincode",
-          "rename": null,
-          "requirement": "^1.3.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "defmt",
-          "rename": null,
-          "requirement": "^1.0.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "iana-time-zone",
-          "rename": null,
-          "requirement": "^0.1.45",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [
-            "fallback"
-          ],
-          "target": "cfg(unix)"
-        },
-        {
-          "name": "js-sys",
-          "rename": null,
-          "requirement": "^0.3",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(all(target_arch = \"wasm32\", not(any(target_os = \"emscripten\", target_os = \"wasi\"))))"
-        },
-        {
-          "name": "num-traits",
-          "rename": null,
-          "requirement": "^0.2",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "pure-rust-locales",
-          "rename": null,
-          "requirement": "^0.8.2",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "rkyv",
-          "rename": null,
-          "requirement": "^0.7.43",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "serde",
-          "rename": null,
-          "requirement": "^1.0.99",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "serde_derive",
-          "rename": null,
-          "requirement": "^1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "serde_json",
-          "rename": null,
-          "requirement": "^1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "similar-asserts",
-          "rename": null,
-          "requirement": "^2.0.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "wasm-bindgen",
-          "rename": null,
-          "requirement": "^0.2",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(all(target_arch = \"wasm32\", not(any(target_os = \"emscripten\", target_os = \"wasi\"))))"
-        },
-        {
-          "name": "wasm-bindgen-test",
-          "rename": null,
-          "requirement": "^0.3",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(all(target_arch = \"wasm32\", not(any(target_os = \"emscripten\", target_os = \"wasi\"))))"
-        },
-        {
-          "name": "windows-bindgen",
-          "rename": null,
-          "requirement": "^0.66",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "windows-link",
-          "rename": null,
-          "requirement": "^0.2",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(windows)"
         }
       ]
     },
@@ -5186,245 +4200,13 @@
       ]
     },
     {
-      "id": "find-msvc-tools@0.1.15:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "find-msvc-tools@0.1.16:registry+https://github.com/rust-lang/crates.io-index",
       "name": "find-msvc-tools",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.65.0",
       "enabledFeatures": [],
       "dependencies": []
-    },
-    {
-      "id": "futures-core@0.3.34:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "futures-core",
-      "version": "0.3.34",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.36.0",
-      "enabledFeatures": [
-        "alloc",
-        "std"
-      ],
-      "dependencies": [
-        {
-          "name": "portable-atomic",
-          "rename": null,
-          "requirement": "^1.3",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [
-            "require-cas"
-          ],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "futures-task@0.3.34:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "futures-task",
-      "version": "0.3.34",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.71.0",
-      "enabledFeatures": [
-        "alloc",
-        "std"
-      ],
-      "dependencies": []
-    },
-    {
-      "id": "futures-util@0.3.34:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "futures-util",
-      "version": "0.3.34",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.71.0",
-      "enabledFeatures": [
-        "alloc",
-        "slab",
-        "std"
-      ],
-      "dependencies": [
-        {
-          "name": "futures",
-          "rename": "futures_01",
-          "requirement": "^0.1.25",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "futures-channel",
-          "rename": null,
-          "requirement": "^0.3.34",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [
-            "std"
-          ],
-          "target": null
-        },
-        {
-          "name": "futures-core",
-          "rename": null,
-          "requirement": "^0.3.34",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "futures-io",
-          "rename": null,
-          "requirement": "^0.3.34",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [
-            "std"
-          ],
-          "target": null
-        },
-        {
-          "name": "futures-macro",
-          "rename": null,
-          "requirement": "=0.3.34",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "futures-sink",
-          "rename": null,
-          "requirement": "^0.3.34",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "futures-task",
-          "rename": null,
-          "requirement": "^0.3.34",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "libc",
-          "rename": null,
-          "requirement": "^0.2.26",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "memchr",
-          "rename": null,
-          "requirement": "^2.2",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "pin-project-lite",
-          "rename": null,
-          "requirement": "^0.2.6",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "portable-atomic",
-          "rename": "portable_atomic_crate",
-          "requirement": "^1.13.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "portable-atomic-util",
-          "rename": null,
-          "requirement": "^0.2.7",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "slab",
-          "rename": null,
-          "requirement": "^0.4.7",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "spin",
-          "rename": null,
-          "requirement": "^0.12.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "tokio",
-          "rename": null,
-          "requirement": "^0.1.11",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "tokio-io",
-          "rename": null,
-          "requirement": "^0.1.9",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
     },
     {
       "id": "generic-array@0.14.7:registry+https://github.com/rust-lang/crates.io-index",
@@ -5698,7 +4480,6 @@
           "usesDefaultFeatures": false,
           "features": [
             "core",
-            "date",
             "io",
             "net",
             "ssl",
@@ -5716,7 +4497,6 @@
       "rustVersion": "1.96.0",
       "enabledFeatures": [
         "core",
-        "date",
         "io",
         "net",
         "ssl",
@@ -6010,253 +4790,6 @@
           "kind": "normal",
           "optional": true,
           "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "iana-time-zone-haiku@0.1.2:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "iana-time-zone-haiku",
-      "version": "0.1.2",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": null,
-      "enabledFeatures": [],
-      "dependencies": [
-        {
-          "name": "cc",
-          "rename": null,
-          "requirement": "^1.0.79",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "build",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "iana-time-zone@0.1.65:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "iana-time-zone",
-      "version": "0.1.65",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.62.0",
-      "enabledFeatures": [
-        "fallback"
-      ],
-      "dependencies": [
-        {
-          "name": "android_system_properties",
-          "rename": null,
-          "requirement": "^0.1.5",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_os = \"android\")"
-        },
-        {
-          "name": "chrono-tz",
-          "rename": null,
-          "requirement": "^0.10.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "core-foundation-sys",
-          "rename": null,
-          "requirement": "^0.8.6",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_vendor = \"apple\")"
-        },
-        {
-          "name": "getrandom",
-          "rename": null,
-          "requirement": "^0.2.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [
-            "js"
-          ],
-          "target": "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))"
-        },
-        {
-          "name": "getrandom",
-          "rename": null,
-          "requirement": "^0.2.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "iana-time-zone-haiku",
-          "rename": null,
-          "requirement": "^0.1.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_os = \"haiku\")"
-        },
-        {
-          "name": "js-sys",
-          "rename": null,
-          "requirement": "^0.3.66",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))"
-        },
-        {
-          "name": "log",
-          "rename": null,
-          "requirement": "^0.4.14",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))"
-        },
-        {
-          "name": "wasm-bindgen",
-          "rename": null,
-          "requirement": "^0.2.89",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))"
-        },
-        {
-          "name": "wasm-bindgen-test",
-          "rename": null,
-          "requirement": "^0.3.46",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))"
-        },
-        {
-          "name": "windows-core",
-          "rename": null,
-          "requirement": ">=0.56, <=0.62",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_os = \"windows\")"
-        }
-      ]
-    },
-    {
-      "id": "js-sys@0.3.107:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "js-sys",
-      "version": "0.3.107",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.81.0",
-      "enabledFeatures": [
-        "default",
-        "std",
-        "unsafe-eval"
-      ],
-      "dependencies": [
-        {
-          "name": "cfg-if",
-          "rename": null,
-          "requirement": "^1.0.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "futures-channel",
-          "rename": null,
-          "requirement": "^0.3",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_arch = \"wasm32\")"
-        },
-        {
-          "name": "futures-core",
-          "rename": null,
-          "requirement": "^0.3.8",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "futures-lite",
-          "rename": null,
-          "requirement": "^2",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": "cfg(target_arch = \"wasm32\")"
-        },
-        {
-          "name": "futures-util",
-          "rename": null,
-          "requirement": "^0.3.31",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "half",
-          "rename": null,
-          "requirement": "^2",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_arch = \"wasm32\")"
-        },
-        {
-          "name": "wasm-bindgen",
-          "rename": null,
-          "requirement": "=0.2.130",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
           "features": [],
           "target": null
         }
@@ -7232,38 +5765,6 @@
       ]
     },
     {
-      "id": "pin-project-lite@0.2.17:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "pin-project-lite",
-      "version": "0.2.17",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.37.0",
-      "enabledFeatures": [],
-      "dependencies": [
-        {
-          "name": "rustversion",
-          "rename": null,
-          "requirement": "^1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "static_assertions",
-          "rename": null,
-          "requirement": "^1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
       "id": "powerfmt@0.2.1:registry+https://github.com/rust-lang/crates.io-index",
       "name": "powerfmt",
       "version": "0.2.1",
@@ -7835,9 +6336,9 @@
       ]
     },
     {
-      "id": "rustls-pki-types@1.15.1:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "rustls-pki-types@1.16.0:registry+https://github.com/rust-lang/crates.io-index",
       "name": "rustls-pki-types",
-      "version": "1.15.1",
+      "version": "1.16.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.60.0",
       "enabledFeatures": [
@@ -7893,9 +6394,9 @@
       ]
     },
     {
-      "id": "rustls-webpki@0.103.16:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "rustls-webpki@0.103.17:registry+https://github.com/rust-lang/crates.io-index",
       "name": "rustls-webpki",
-      "version": "0.103.16",
+      "version": "0.103.17",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.71.0",
       "enabledFeatures": [
@@ -8355,29 +6856,6 @@
           "optional": true,
           "usesDefaultFeatures": true,
           "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "rustversion@1.0.23:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "rustversion",
-      "version": "1.0.23",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.31.0",
-      "enabledFeatures": [],
-      "dependencies": [
-        {
-          "name": "trybuild",
-          "rename": null,
-          "requirement": "^1.0.49",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [
-            "diff"
-          ],
           "target": null
         }
       ]
@@ -8933,58 +7411,9 @@
       "dependencies": []
     },
     {
-      "id": "slab@0.4.12:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "slab",
-      "version": "0.4.12",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.51.0",
-      "enabledFeatures": [
-        "std"
-      ],
-      "dependencies": [
-        {
-          "name": "serde",
-          "rename": null,
-          "requirement": "^1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [
-            "derive"
-          ],
-          "target": null
-        },
-        {
-          "name": "serde",
-          "rename": null,
-          "requirement": "^1.0.95",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": false,
-          "features": [
-            "alloc"
-          ],
-          "target": null
-        },
-        {
-          "name": "serde_test",
-          "rename": null,
-          "requirement": "^1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "smallvec@1.16.4:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "smallvec@1.16.6:registry+https://github.com/rust-lang/crates.io-index",
       "name": "smallvec",
-      "version": "1.16.4",
+      "version": "1.16.6",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": null,
       "enabledFeatures": [],
@@ -9342,22 +7771,18 @@
       ]
     },
     {
-      "id": "syn@3.0.9:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "syn@3.0.10:registry+https://github.com/rust-lang/crates.io-index",
       "name": "syn",
-      "version": "3.0.9",
+      "version": "3.0.10",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.71.0",
       "enabledFeatures": [
         "clone-impls",
         "default",
         "derive",
-        "extra-traits",
-        "full",
         "parsing",
         "printing",
-        "proc-macro",
-        "visit",
-        "visit-mut"
+        "proc-macro"
       ],
       "dependencies": [
         {
@@ -10195,278 +8620,6 @@
       ]
     },
     {
-      "id": "wasm-bindgen-macro-support@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "wasm-bindgen-macro-support",
-      "version": "0.2.130",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.81.0",
-      "enabledFeatures": [],
-      "dependencies": [
-        {
-          "name": "bumpalo",
-          "rename": null,
-          "requirement": "^3.0.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "proc-macro2",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "quote",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "syn",
-          "rename": null,
-          "requirement": "^3.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [
-            "extra-traits",
-            "full",
-            "visit",
-            "visit-mut"
-          ],
-          "target": null
-        },
-        {
-          "name": "wasm-bindgen-shared",
-          "rename": null,
-          "requirement": "=0.2.130",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "wasm-bindgen-macro@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "wasm-bindgen-macro",
-      "version": "0.2.130",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.81.0",
-      "enabledFeatures": [],
-      "dependencies": [
-        {
-          "name": "quote",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "trybuild",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "wasm-bindgen-macro-support",
-          "rename": null,
-          "requirement": "=0.2.130",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "wasm-bindgen-shared@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "wasm-bindgen-shared",
-      "version": "0.2.130",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.81.0",
-      "enabledFeatures": [],
-      "dependencies": [
-        {
-          "name": "unicode-ident",
-          "rename": null,
-          "requirement": "^1.0.5",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "wasm-bindgen@0.2.130:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "wasm-bindgen",
-      "version": "0.2.130",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.81.0",
-      "enabledFeatures": [
-        "default",
-        "std"
-      ],
-      "dependencies": [
-        {
-          "name": "cfg-if",
-          "rename": null,
-          "requirement": "^1.0.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "paste",
-          "rename": null,
-          "requirement": "^1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_arch = \"wasm32\")"
-        },
-        {
-          "name": "paste",
-          "rename": null,
-          "requirement": "^1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_arch = \"wasm64\")"
-        },
-        {
-          "name": "rustversion",
-          "rename": "rustversion-compat",
-          "requirement": "^1.0.6",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "build",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "serde",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "serde_derive",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_arch = \"wasm32\")"
-        },
-        {
-          "name": "serde_derive",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": "cfg(target_arch = \"wasm64\")"
-        },
-        {
-          "name": "serde_json",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": true,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "tokio",
-          "rename": null,
-          "requirement": "^1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "dev",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [
-            "rt",
-            "sync",
-            "time"
-          ],
-          "target": "cfg(all(target_os = \"emscripten\", wasm_bindgen_unstable_tokio))"
-        },
-        {
-          "name": "wasm-bindgen-macro",
-          "rename": null,
-          "requirement": "=0.2.130",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "wasm-bindgen-shared",
-          "rename": null,
-          "requirement": "=0.2.130",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": true,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
       "id": "webpki-roots@0.26.11:registry+https://github.com/rust-lang/crates.io-index",
       "name": "webpki-roots",
       "version": "0.26.11",
@@ -10603,9 +8756,9 @@
       ]
     },
     {
-      "id": "webpki-roots@1.0.11:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "webpki-roots@1.0.12:registry+https://github.com/rust-lang/crates.io-index",
       "name": "webpki-roots",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.71.0",
       "enabledFeatures": [],
@@ -10728,172 +8881,6 @@
       ]
     },
     {
-      "id": "windows-core@0.62.2:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "windows-core",
-      "version": "0.62.2",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.82.0",
-      "enabledFeatures": [
-        "default",
-        "std"
-      ],
-      "dependencies": [
-        {
-          "name": "windows-implement",
-          "rename": null,
-          "requirement": "^0.60.2",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "windows-interface",
-          "rename": null,
-          "requirement": "^0.59.3",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "windows-link",
-          "rename": null,
-          "requirement": "^0.2.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "windows-result",
-          "rename": null,
-          "requirement": "^0.4.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "windows-strings",
-          "rename": null,
-          "requirement": "^0.5.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "windows-implement@0.60.2:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "windows-implement",
-      "version": "0.60.2",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.74.0",
-      "enabledFeatures": [],
-      "dependencies": [
-        {
-          "name": "proc-macro2",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "quote",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "syn",
-          "rename": null,
-          "requirement": "^2.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [
-            "clone-impls",
-            "full",
-            "parsing",
-            "printing",
-            "proc-macro"
-          ],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "windows-interface@0.59.3:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "windows-interface",
-      "version": "0.59.3",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.74.0",
-      "enabledFeatures": [],
-      "dependencies": [
-        {
-          "name": "proc-macro2",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "quote",
-          "rename": null,
-          "requirement": "^1.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        },
-        {
-          "name": "syn",
-          "rename": null,
-          "requirement": "^2.0",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [
-            "clone-impls",
-            "full",
-            "parsing",
-            "printing",
-            "proc-macro"
-          ],
-          "target": null
-        }
-      ]
-    },
-    {
       "id": "windows-link@0.2.1:registry+https://github.com/rust-lang/crates.io-index",
       "name": "windows-link",
       "version": "0.2.1",
@@ -10901,52 +8888,6 @@
       "rustVersion": "1.71.0",
       "enabledFeatures": [],
       "dependencies": []
-    },
-    {
-      "id": "windows-result@0.4.1:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "windows-result",
-      "version": "0.4.1",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.82.0",
-      "enabledFeatures": [
-        "std"
-      ],
-      "dependencies": [
-        {
-          "name": "windows-link",
-          "rename": null,
-          "requirement": "^0.2.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        }
-      ]
-    },
-    {
-      "id": "windows-strings@0.5.1:registry+https://github.com/rust-lang/crates.io-index",
-      "name": "windows-strings",
-      "version": "0.5.1",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "rustVersion": "1.82.0",
-      "enabledFeatures": [
-        "std"
-      ],
-      "dependencies": [
-        {
-          "name": "windows-link",
-          "rename": null,
-          "requirement": "^0.2.1",
-          "source": "registry+https://github.com/rust-lang/crates.io-index",
-          "kind": "normal",
-          "optional": false,
-          "usesDefaultFeatures": false,
-          "features": [],
-          "target": null
-        }
-      ]
     },
     {
       "id": "windows-sys@0.48.0:registry+https://github.com/rust-lang/crates.io-index",
@@ -11711,9 +9652,9 @@
       ]
     },
     {
-      "id": "zeroize@1.9.1:registry+https://github.com/rust-lang/crates.io-index",
+      "id": "zeroize@1.9.2:registry+https://github.com/rust-lang/crates.io-index",
       "name": "zeroize",
-      "version": "1.9.1",
+      "version": "1.9.2",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "rustVersion": "1.85.0",
       "enabledFeatures": [
@@ -11721,6 +9662,17 @@
         "default"
       ],
       "dependencies": [
+        {
+          "name": "criterion",
+          "rename": null,
+          "requirement": "^0.7",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "kind": "dev",
+          "optional": false,
+          "usesDefaultFeatures": true,
+          "features": [],
+          "target": "cfg(any(unix, windows))"
+        },
         {
           "name": "serde",
           "rename": null,

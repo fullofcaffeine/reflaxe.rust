@@ -22,14 +22,6 @@ pub const __HX_TYPE_ID: u32 = 0xefcba29eu32;
 pub struct MainLoop {}
 
 impl MainLoop {
-    pub fn get_thread_count() -> i32 {
-        crate::haxe_entry_point::__hx_static_get_thread_count()
-    }
-
-    fn stamp() -> f64 {
-        crate::sys::Sys::time()
-    }
-
     pub fn has_events() -> bool {
         let mut p: crate::HxRef<crate::haxe_main_event::MainEvent> =
             crate::haxe_main_loop::__hx_static_get_pending();
@@ -54,40 +46,6 @@ impl MainLoop {
 
     pub fn run_in_main_thread(f: crate::HxDynRef<dyn Fn() + Send + Sync>) {
         crate::haxe_entry_point::EntryPoint::run_in_main_thread(f.clone());
-    }
-
-    pub fn add(
-        f: crate::HxDynRef<dyn Fn() + Send + Sync>,
-        priority: i32,
-    ) -> crate::HxRef<crate::haxe_main_event::MainEvent> {
-        if f.is_null() {
-            hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
-                "Event function is null",
-            )));
-        }
-        let e: crate::HxRef<crate::haxe_main_event::MainEvent> =
-            crate::haxe_main_event::MainEvent::new(f.clone(), priority);
-        let head: crate::HxRef<crate::haxe_main_event::MainEvent> =
-            crate::haxe_main_loop::__hx_static_get_pending();
-        if !head.is_null() {
-            {
-                let __tmp = e.clone();
-                head.borrow_mut().prev = __tmp.clone();
-                __tmp
-            };
-        }
-        {
-            let __tmp = head;
-            e.borrow_mut().next = __tmp.clone();
-            __tmp
-        };
-        {
-            let __tmp = e.clone();
-            crate::haxe_main_loop::__hx_static_set_pending(__tmp.clone());
-            __tmp
-        };
-        crate::haxe_entry_point::EntryPoint::wakeup();
-        e
     }
 
     fn sort_events() {

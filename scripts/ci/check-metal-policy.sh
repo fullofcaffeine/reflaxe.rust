@@ -99,6 +99,22 @@ run_negative_case() {
 	finish_policy_case "$failure_label" "$case_start"
 }
 
+# Prove that a codegen-only fixture is a complete crate: every emitted module file is declared and every
+# `use crate::...` resolves. Shape checks alone grep text and would miss a helper whose own helper
+# dependencies were not copied (the native TCP/UDP helpers import the socket address/error helpers).
+assert_generated_crate_compiles() {
+	local out_dir="$1"
+	local failure_label="$2"
+	if ! node "$root_dir/scripts/ci/check-declared-rust-modules.js" "$out_dir"; then
+		echo "[metal-policy] error: undeclared or missing Rust module files for ${failure_label}."
+		exit 1
+	fi
+	if ! (cd "$out_dir" && CARGO_TARGET_DIR="$root_dir/.cache/metal-policy-target" cargo check -q --offline); then
+		echo "[metal-policy] error: generated crate does not compile for ${failure_label}."
+		exit 1
+	fi
+}
+
 run_positive_compile_case() {
 	local fixture_rel="$1"
 	local success_label="$2"
@@ -160,7 +176,7 @@ run_main_scaffolding_retention_case() {
 }
 
 run_internal_helper_boundary_cases() {
-	run_negative_case "test/negative/internal_rust_helper_import" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `rust\._internal\.MapStorageTools`' \
+	run_negative_case "test/negative/internal_rust_helper_import" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `rust\._internal\.StringMapStorageTools`' \
 		'internal Rust helper import rejection' '^Main\.hx:'
 	run_negative_case "test/negative/internal_hxrt_helper_import" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `hxrt\.sys\.NativeSys`' \
 		'internal hxrt helper import rejection' '^Main\.hx:'
@@ -1642,6 +1658,7 @@ run_native_tcp_output_shape_case() {
 		echo "[metal-policy] error: missing native_tcp_tools.rs for ${failure_label}."
 		exit 1
 	fi
+	assert_generated_crate_compiles "$out_dir" "$failure_label"
 	if match_regex 'hxrt[[:space:]]*=' "$out_dir/Cargo.toml"; then
 		echo "[metal-policy] error: native TCP no-hxrt fixture emitted hxrt dependency for ${failure_label}."
 		sed "s|$root_dir|.|g" "$out_dir/Cargo.toml"
@@ -1761,6 +1778,7 @@ run_native_udp_output_shape_case() {
 		echo "[metal-policy] error: missing native_udp_tools.rs for ${failure_label}."
 		exit 1
 	fi
+	assert_generated_crate_compiles "$out_dir" "$failure_label"
 	if match_regex 'hxrt[[:space:]]*=' "$out_dir/Cargo.toml"; then
 		echo "[metal-policy] error: native UDP no-hxrt fixture emitted hxrt dependency for ${failure_label}."
 		sed "s|$root_dir|.|g" "$out_dir/Cargo.toml"
@@ -2184,6 +2202,52 @@ run_tcp_bytes_output_shape_case() {
 
 	rm -f "$log_file" "$run_log"
 	rm -rf "$out_dir"
+	finish_policy_case "$failure_label" "$case_start"
+}
+
+# An immutable @:rustStruct program under metal + rust_no_hxrt (haxe_rust-s67v): plain Copy structs with
+# by-value receivers, derived PartialEq equality, and no runtime crate, reference cell, or borrow.
+run_rust_struct_no_hxrt_case() {
+	local fixture_rel="$1"
+	local failure_label="$2"
+	local case_start="$SECONDS"
+	local fixture_dir="$root_dir/$fixture_rel"
+	local out_dir="$fixture_dir/out_rust_struct"
+	local log_file="$fixture_dir/.compile_rust_struct.log"
+	echo "[metal-policy] case: ${failure_label}"
+
+	rm -rf "$out_dir"
+	rm -f "$log_file"
+	set +e
+	(cd "$fixture_dir" && haxe compile.hxml -D rust_output=out_rust_struct) >"$log_file" 2>&1
+	local status=$?
+	set -e
+	if [[ "$status" -ne 0 ]]; then
+		echo "[metal-policy] error: expected compile success for ${failure_label}."
+		sed "s|$root_dir|.|g" "$log_file"
+		exit 1
+	fi
+	if match_regex 'hxrt[[:space:]]*=' "$out_dir/Cargo.toml" || [[ -d "$out_dir/hxrt" ]]; then
+		echo "[metal-policy] error: struct no-hxrt fixture depends on the runtime crate for ${failure_label}."
+		exit 1
+	fi
+	# The crate root keeps its unused `type HxRef<T> = ...` aliases (metal prunes them only when every
+	# other module is known not to need them); what must never appear is a reference shape applied to a
+	# generated type, a runtime path, a borrow, or a runtime type id.
+	if tree_code_match_regex 'hxrt::|HxCell|HxRef<crate::|HxRefCell<crate::|borrow\(|borrow_mut\(|__HX_TYPE_ID' "$out_dir/src" \
+		|| tree_code_match_regex 'HxRef|HxRefCell' "$out_dir/src/vec2.rs"; then
+		echo "[metal-policy] error: struct fixture emitted a runtime, reference-cell, or borrow path for ${failure_label}."
+		exit 1
+	fi
+	if ! match_regex '^#\[derive\(Clone, Copy, Debug, PartialEq\)\]$' "$out_dir/src/vec2.rs" \
+		|| ! match_regex 'pub fn add\(self, o: crate::vec2::Vec2\) -> crate::vec2::Vec2' "$out_dir/src/vec2.rs"; then
+		echo "[metal-policy] error: struct fixture did not emit a Copy struct with by-value receivers for ${failure_label}."
+		sed "s|$root_dir|.|g" "$out_dir/src/vec2.rs"
+		exit 1
+	fi
+	assert_generated_crate_compiles "$out_dir" "$failure_label"
+	rm -rf "$out_dir"
+	rm -f "$log_file"
 	finish_policy_case "$failure_label" "$case_start"
 }
 
@@ -3299,6 +3363,112 @@ run_negative_case "test/negative/metal_mut_slice_nested_overlap" 'Rust borrow re
 run_negative_case "test/negative/metal_mut_region_sibling_overlap" 'Rust borrow region violation: overlapping mutable borrow of `values` through `slice` \(rust\.MutSlice<T>\) while `outer` is still active\.' \
 	'typed borrow region rejects sibling mutable helper under active mutable borrow' \
 	'^Main\.hx:[0-9]+: lines [0-9]+-[0-9]+ : \[HXRS-BORROW-REGION\] Rust borrow region violation:'
+# @:rustStruct (haxe_rust-s67v): declaration and use rules that keep copying a struct value unobservable.
+run_negative_case "test/negative/rust_struct_derive_arity" '`@:rustDerive` takes one parameter' \
+	'@:rustDerive on a struct takes one parameter' \
+	'^Main\.hx:1: characters 14-26 : \[HXRS-METADATA-ARITY\] '
+run_negative_case "test/negative/rust_struct_derive_prerequisite" '`@:rustDerive\("Eq"\)` on `Cell` also needs `PartialEq`' \
+	'@:rustDerive Eq on a struct needs PartialEq' \
+	'^Main\.hx:1: characters 14-26 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_placement_enum" '`@:rustStruct` applies only to a `final class`' \
+	'@:rustStruct on an enum is a placement error' \
+	'^Main\.hx:1: characters 1-13 : \[HXRS-METADATA-PLACEMENT\] '
+run_negative_case "test/negative/rust_struct_shape_ctor_reads_this" 'a `@:rustStruct` constructor cannot read `this` before the value exists' \
+	'@:rustStruct constructor cannot read this' \
+	'^Main\.hx:7: characters 12-22 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_shape_derive_eq_float" '`@:rustDerive\("Eq"\)` is impossible for `Vec2`' \
+	'@:rustStruct rejects Eq on a Float field' \
+	'^Main\.hx:1: characters 14-26 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_shape_extends" '`@:rustStruct` class `Vec2` cannot extend another class' \
+	'@:rustStruct rejects extends' \
+	'^Main\.hx:5: lines 5-12 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_shape_field_type" 'field `text` of `@:rustStruct` class `Label` must be Int, Float, Bool, or another `@:rustStruct` class \(got `String`\)' \
+	'@:rustStruct rejects non-value field types' \
+	'^Main\.hx:2: characters 2-27 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_shape_implements" '`@:rustStruct` class `Vec2` cannot implement interfaces in this version' \
+	'@:rustStruct rejects implements' \
+	'^Main\.hx:5: lines 5-15 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_shape_mutable_field" 'field `x` of `@:rustStruct` class `Vec2` must be a plain `final` field \(or a `\(get, never\)` property\)' \
+	'@:rustStruct rejects mutable fields' \
+	'^Main\.hx:2: characters 2-21 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_shape_not_final" '`@:rustStruct` class `Vec2` must be declared `final class`' \
+	'@:rustStruct requires a final class' \
+	'^Main\.hx:1: lines 1-7 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_to_string_with_parameter" '`Std\.string` on a `@:rustStruct` value needs a `toString\(\):String` method on the struct' \
+	'@:rustStruct string conversion needs toString():String' \
+	'^Main\.hx:15: characters 25-36 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_abstract_over_struct" 'an abstract over a `@:rustStruct` class is not supported in this version' \
+	'@:rustStruct rejects abstracts over a struct' \
+	'^Main\.hx:23: characters 11-29 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_any" 'a `@:rustStruct` value cannot be stored as `Any`' \
+	'@:rustStruct rejects flow into Any' \
+	'^Main\.hx:19: characters 22-23 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_array_identity" '`Array\.indexOf` compares elements by identity, which a `@:rustStruct` value does not have' \
+	'@:rustStruct rejects Array identity search in portable' \
+	'^Main\.hx:16: characters 15-32 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_array_pop" 'local `last` cannot have type `Null<Vec2>`' \
+	'@:rustStruct rejects nullable Array.pop results' \
+	'^Main\.hx:16: characters 3-27 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_captured_parameter" 'a `@:rustStruct` local captured by a closure cannot be reassigned' \
+	'@:rustStruct rejects reassigning a captured parameter' \
+	'^Main\.hx:17: characters 2-14 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_captured_reassign" 'a `@:rustStruct` local captured by a closure cannot be reassigned' \
+	'@:rustStruct rejects reassigning a captured local' \
+	'^Main\.hx:17: characters 3-14 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_dynamic" 'a `@:rustStruct` value cannot be stored as `Dynamic`' \
+	'@:rustStruct rejects flow into Dynamic' \
+	'^Main\.hx:15: characters 19-20 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_dynamic_branch_result" 'a `@:rustStruct` value cannot be stored as `Dynamic`' \
+	'@:rustStruct rejects Dynamic through a branch result' \
+	'^Main\.hx:20: characters 33-41 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_dynamic_constructor_argument" 'a `@:rustStruct` value cannot be stored as `Dynamic`' \
+	'@:rustStruct rejects a Dynamic constructor argument' \
+	'^Main\.hx:27: characters 26-27 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_dynamic_to_struct" 'a `Dynamic` value cannot become a `@:rustStruct` value' \
+	'@:rustStruct rejects Dynamic becoming a struct' \
+	'^Main\.hx:16: characters 9-14 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_enum_payload" 'enum constructor `Shape\.Dot` cannot carry a `@:rustStruct` value in this version' \
+	'@:rustStruct rejects enum payloads' \
+	'^Main\.hx:12: characters 2-15 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_equality" '`==` and `!=` compare Haxe class instances by identity, which a `@:rustStruct` value does not have' \
+	'@:rustStruct rejects identity equality in portable' \
+	'^Main\.hx:15: characters 15-21 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_equality_metal_without_derive" '`==` on a `@:rustStruct` value needs `@:rustDerive\("PartialEq"\)` \(metal compares struct values field by field\)' \
+	'@:rustStruct equality in metal needs PartialEq' \
+	'^Main\.hx:15: characters 15-21 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_generic_function" 'a `@:rustStruct` value cannot be passed to the generic function `Main_Fields_\.same` in this version \(generic code may compare or box it\)' \
+	'@:rustStruct rejects user generic functions' \
+	'^Main\.hx:19: characters 15-25 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_map_value" 'local `named` cannot use `Vec2` as a type argument' \
+	'@:rustStruct rejects Map type arguments' \
+	'^Main\.hx:15: characters 3-39 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_null" 'local `c` cannot have type `Null<Vec2>`' \
+	'@:rustStruct rejects Null<Struct>' \
+	'^Main\.hx:15: characters 3-27 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_owner_early_return" '`Body`'"'"'s constructor can return before it assigns its `@:rustStruct` field\(s\)' \
+	'@:rustStruct owner fields must be assigned before an early return' \
+	'^Main\.hx:15: lines 15-16 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_owner_field_late" 'field `pos` holds a `@:rustStruct` value, so `Body`'"'"'s constructor must assign it before any other use of `this` \(a struct has no null value\)' \
+	'@:rustStruct owner fields must be assigned first' \
+	'^Main\.hx:12: characters 2-22 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_owner_without_constructor" 'field `pos` holds a `@:rustStruct` value, so `Base` needs a constructor that assigns it \(a struct has no null value\)' \
+	'@:rustStruct owner fields need a constructor' \
+	'^Main\.hx:16: characters 2-22 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_reflect_field" 'a `@:rustStruct` value \(`Vec2`\) cannot be stored as Dynamic' \
+	'@:rustStruct rejects reflection boxing a struct field' \
+	'^Main\.hx:26: characters 15-41 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_string_without_to_string" '`Std\.string` on a `@:rustStruct` value needs a `toString\(\):String` method on the struct' \
+	'@:rustStruct string conversion needs toString' \
+	'^Main\.hx:15: characters 25-26 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_throw" 'a `@:rustStruct` value cannot be thrown' \
+	'@:rustStruct rejects throw' \
+	'^Main\.hx:16: characters 4-9 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_trace" '`trace` stores its argument as Dynamic, which a `@:rustStruct` value cannot be' \
+	'@:rustStruct rejects trace of a struct value' \
+	'^Main\.hx:15: characters 9-10 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_type_test" '`Std\.isOfType` tests the runtime class of a value, which a `@:rustStruct` value does not carry' \
+	'@:rustStruct rejects Std.isOfType' \
+	'^Main\.hx:15: characters 15-36 : \[HXRS-RUST-STRUCT-USE\] '
 run_warning_case "test/negative/metal_dynamic_access" "compile.fallback.hxml" '\[HXRS-PROFILE-CONTRACT-WARNING\] metal profile forbids haxe\.DynamicAccess runtime map semantics' \
 	'1' 'haxe.DynamicAccess warning in explicit metal fallback mode'
 run_warning_case "test/snapshot/metal_typed_injection" "compile.hxml" '^Main\.hx:(6|7): (characters [0-9]+-[0-9]+|lines [0-9]+-[0-9]+) : Warning : metal raw expr \[Main\] \[source-owned:target-code-injection\]' \
@@ -3497,6 +3667,8 @@ run_tcp_bytes_output_shape_case "test/positive/metal_no_hxrt_tcp_bytes" "compile
 	'rust.net.TcpStream byte streams emit direct std::net no-hxrt output'
 run_socket_addr_output_shape_case "test/positive/metal_no_hxrt_socket_addr" "compile.hxml" \
 	'rust.net.SocketAddr emits direct std::net no-hxrt output'
+run_rust_struct_no_hxrt_case "test/positive/metal_no_hxrt_struct" \
+	'@:rustStruct emits plain Copy structs with no runtime crate under metal + rust_no_hxrt'
 run_current_process_binary_io_case "test/positive/metal_no_hxrt_current_process" "compile.hxml" \
 	'rust.process.CurrentProcess emits safe direct binary standard IO'
 run_current_process_error_only_case "test/positive/metal_no_hxrt_current_process_error_only" "compile.hxml" \

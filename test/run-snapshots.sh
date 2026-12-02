@@ -234,6 +234,12 @@ for case_dir in "$SNAP_DIR"/*; do
       continue
     fi
 
+    # Cargo ignores undeclared `.rs` files, so check that emitted module files and `mod` items agree.
+    if [[ -f "$out_dir/Cargo.toml" && -d "$out_dir/src" ]] && ! node "$ROOT_DIR/scripts/ci/check-declared-rust-modules.js" "$out_dir"; then
+      echo "  undeclared or missing Rust module files: $out_dir" >&2
+      fail=1
+    fi
+
     if [[ -f "$out_dir/Cargo.toml" ]]; then
       if ! run_timed_step "cargo fmt: $case_name/$out_base" \
         bash -c 'cd "$1" && CARGO_TARGET_DIR="$2" cargo fmt >/dev/null' _ "$out_dir" "$case_target_dir"; then

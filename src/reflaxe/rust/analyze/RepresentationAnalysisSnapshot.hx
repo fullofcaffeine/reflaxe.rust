@@ -3,6 +3,7 @@ package reflaxe.rust.analyze;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
 import reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision;
+import reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind;
 import reflaxe.rust.analyze.TypedExprReplayFamily;
@@ -472,22 +473,70 @@ class RustRuntimeRequirementCoverage {
 	- Construction defensively copies and sorts every array, rejects duplicate keys, and validates the
 	  saved-action sequence. Consumers receive copies so no later phase can rewrite the saved answer.
 **/
+/**
+	One local array that lowering stores as a plain Rust `Vec` (haxe_rust-wmo1).
+
+	Why / What / How
+	- `LocalArrayOwnershipAnalyzer` proves, on the complete typed body, that the local never gets a second
+	  name. Lowering sees one declaration at a time and cannot repeat that proof, so the answer is saved
+	  here with the planner's decision and looked up by the declaration's exact source site and name.
+	- `mutated` says whether the binding needs `let mut`; `movedOut` marks a comprehension temporary whose
+	  only other use is being moved out as its block's last value.
+**/
+class RustSavedOwnedLocalArray {
+	public final key:String;
+	public final origin:RustDecisionOrigin;
+	public final localName:String;
+	public final decision:RustRepresentationDecision;
+	public final mutated:Bool;
+	public final movedOut:Bool;
+
+	private function new(key:String, origin:RustDecisionOrigin, localName:String, decision:RustRepresentationDecision, mutated:Bool,
+			movedOut:Bool) {
+		this.key = key;
+		this.origin = origin;
+		this.localName = localName;
+		this.decision = decision;
+		this.mutated = mutated;
+		this.movedOut = movedOut;
+	}
+
+	public static function of(origin:RustDecisionOrigin, localName:String, decision:RustRepresentationDecision, mutated:Bool,
+			movedOut:Bool):RustSavedOwnedLocalArray {
+		if (origin == null || localName == null || localName.length == 0 || decision == null)
+			throw "A saved owned local array requires an origin, a local name, and a decision";
+		if (decision.representation != RustRepresentationKind.RepresentationOwnedLocalArray)
+			throw "A saved owned local array requires the owned_local_array representation";
+		return new RustSavedOwnedLocalArray(keyFor(origin, localName), origin, localName, decision, mutated, movedOut);
+	}
+
+	/** The lookup key shared by analysis and lowering: declaration file, byte range, and local name. **/
+	public static function keyFor(origin:RustDecisionOrigin, localName:String):String {
+		return origin.sourceFile + ":" + origin.startByte + "-" + origin.endByte + ":" + localName;
+	}
+}
+
 class RustRepresentationAnalysisSnapshot {
 	final savedDecisions:Array<RustRepresentationDecision>;
 	final savedCrossings:Array<RustSavedRepresentationCrossing>;
 	final savedCoverage:Array<RustRuntimeRequirementCoverage>;
+	final savedOwnedLocalArrays:Array<RustSavedOwnedLocalArray>;
 
 	private function new(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
-			coverage:Array<RustRuntimeRequirementCoverage>) {
+			coverage:Array<RustRuntimeRequirementCoverage>, ownedLocalArrays:Array<RustSavedOwnedLocalArray>) {
 		this.savedDecisions = decisions;
 		this.savedCrossings = crossings;
 		this.savedCoverage = coverage;
+		this.savedOwnedLocalArrays = ownedLocalArrays;
 	}
 
 	public static function of(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
-			coverage:Array<RustRuntimeRequirementCoverage>):RustRepresentationAnalysisSnapshot {
+			coverage:Array<RustRuntimeRequirementCoverage>, ?ownedLocalArrays:Array<RustSavedOwnedLocalArray>):RustRepresentationAnalysisSnapshot {
 		if (decisions == null || crossings == null || coverage == null)
 			throw "Representation analysis snapshot arrays cannot be null";
+		var ownedCopy = ownedLocalArrays == null ? [] : ownedLocalArrays.copy();
+		ownedCopy.sort((left, right) -> compare(left.key, right.key));
+		requireUnique([for (value in ownedCopy) value.key], "saved owned local array");
 		var decisionCopy = decisions.copy();
 		var crossingCopy = crossings.copy();
 		var coverageCopy = coverage.copy();
@@ -497,8 +546,11 @@ class RustRepresentationAnalysisSnapshot {
 		requireUnique([for (value in crossingCopy) value.key], "saved Dynamic crossing");
 		requireUnique([for (value in coverageCopy) value.canonicalKey()], "runtime module coverage");
 		RustSavedCrossingTracker.of(crossingCopy);
-		return new RustRepresentationAnalysisSnapshot(decisionCopy, crossingCopy, coverageCopy);
+		return new RustRepresentationAnalysisSnapshot(decisionCopy, crossingCopy, coverageCopy, ownedCopy);
 	}
+
+	public inline function ownedLocalArrays():Array<RustSavedOwnedLocalArray>
+		return savedOwnedLocalArrays.copy();
 
 	public inline function decisions():Array<RustRepresentationDecision>
 		return savedDecisions.copy();

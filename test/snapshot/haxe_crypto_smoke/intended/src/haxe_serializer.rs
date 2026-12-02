@@ -1370,18 +1370,9 @@ impl Serializer {
                     }
                 }
                 _ => {
-                    hxrt::exception::throw({
-                        let __hx_box_string = hxrt::string::HxString::from(format!(
-                            "{}{}",
-                            "Cannot serialize ",
-                            v.to_haxe_string()
-                        ));
-                        if __hx_box_string.is_null() {
-                            hxrt::dynamic::Dynamic::null()
-                        } else {
-                            hxrt::dynamic::from(__hx_box_string)
-                        }
-                    });
+                    hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
+                        format!("{}{}", "Cannot serialize ", v.to_haxe_string()),
+                    )));
                 }
             }
         }

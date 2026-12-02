@@ -5,7 +5,6 @@ pub const __HX_TYPE_ID: u32 = 0x3cbd411eu32;
 pub struct Socket {
     pub input: Option<crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>>,
     pub output: Option<crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>>,
-    pub custom: hxrt::dynamic::Dynamic,
     handle: crate::HxRef<hxrt::net::SocketHandle>,
 }
 
@@ -14,7 +13,6 @@ impl Socket {
         let self_: crate::HxRef<crate::sys_net_socket::Socket> = crate::HxRef::new(Socket {
             input: None,
             output: None,
-            custom: hxrt::dynamic::Dynamic::null(),
             handle: Default::default(),
         });
         let h: crate::HxRef<hxrt::net::SocketHandle> = crate::socket_native::new_tcp();
@@ -56,28 +54,6 @@ impl Socket {
         );
     }
 
-    pub fn read(self_: &crate::HxRefCell<Socket>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
-        return hxrt::string::HxString::from(
-            ({
-                let __b = __hx_this.borrow();
-                __b.input.as_ref().unwrap().clone()
-            })
-            .read_all(None)
-            .borrow()
-            .to_string(),
-        );
-    }
-
-    pub fn write(self_: &crate::HxRefCell<Socket>, content: hxrt::string::HxString) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
-        ({
-            let __b = __hx_this.borrow();
-            __b.output.as_ref().unwrap().clone()
-        })
-        .write_string(hxrt::string::HxString::from(content), None);
-    }
-
     pub fn connect(
         self_: &crate::HxRefCell<Socket>,
         host: crate::HxRef<crate::sys_net_host::Host>,
@@ -108,18 +84,6 @@ impl Socket {
         );
     }
 
-    pub fn shutdown(self_: &crate::HxRefCell<Socket>, read: bool, write: bool) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
-        crate::socket_native::shutdown(
-            &({
-                let __b = __hx_this.borrow();
-                __b.handle.clone()
-            }),
-            read,
-            write,
-        );
-    }
-
     pub fn bind(
         self_: &crate::HxRefCell<Socket>,
         host: crate::HxRef<crate::sys_net_host::Host>,
@@ -137,86 +101,6 @@ impl Socket {
             },
             port,
         );
-    }
-
-    pub fn accept(
-        self_: &crate::HxRefCell<Socket>,
-    ) -> crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
-        let h: crate::HxRef<hxrt::net::SocketHandle> = crate::socket_native::accept(
-            &({
-                let __b = __hx_this.borrow();
-                __b.handle.clone()
-            }),
-        );
-        let s: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> = {
-            let __tmp = crate::sys_net_socket::Socket::new();
-            let __up: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
-            __up
-        };
-        {
-            let __tmp = h.clone();
-            s.__hx_set_handle(__tmp.clone());
-            __tmp
-        };
-        {
-            let __tmp = crate::sys_net_socket_input::SocketInput::new(h.clone());
-            s.__hx_set_input({
-                let __tmp = __tmp.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
-                    __tmp.as_arc_opt().unwrap().clone();
-                __up
-            });
-            __tmp
-        };
-        {
-            let __tmp = crate::sys_net_socket_output::SocketOutput::new(h.clone());
-            s.__hx_set_output({
-                let __tmp = __tmp.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
-                    __tmp.as_arc_opt().unwrap().clone();
-                __up
-            });
-            __tmp
-        };
-        s
-    }
-
-    pub fn peer(self_: &crate::HxRefCell<Socket>) -> crate::HxRef<hxrt::anon::Anon> {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
-        let host: crate::HxRef<crate::sys_net_host::Host> =
-            crate::sys_net_host::Host::new(hxrt::string::HxString::from("127.0.0.1"));
-        {
-            let __tmp = crate::socket_native::peer_ip(
-                &({
-                    let __b = __hx_this.borrow();
-                    __b.handle.clone()
-                }),
-            );
-            host.borrow_mut().ip = __tmp;
-            __tmp
-        };
-        {
-            let __o = crate::HxRef::new(hxrt::anon::Anon::new());
-            {
-                let mut __b = __o.borrow_mut();
-                __b.set_dyn(
-                    "host",
-                    hxrt::dynamic::from_ref_with_type_id(host, 0x285d6471u32),
-                );
-                __b.set_dyn(
-                    "port",
-                    hxrt::dynamic::from(crate::socket_native::peer_port(
-                        &({
-                            let __b = __hx_this.borrow();
-                            __b.handle.clone()
-                        }),
-                    )),
-                );
-            };
-            __o
-        }
     }
 
     pub fn host(self_: &crate::HxRefCell<Socket>) -> crate::HxRef<hxrt::anon::Anon> {
@@ -254,154 +138,6 @@ impl Socket {
             __o
         }
     }
-
-    pub fn set_timeout(self_: &crate::HxRefCell<Socket>, timeout: f64) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
-        crate::socket_native::set_timeout(
-            &({
-                let __b = __hx_this.borrow();
-                __b.handle.clone()
-            }),
-            timeout,
-        );
-    }
-
-    pub fn wait_for_read(self_: &crate::HxRefCell<Socket>) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
-        crate::socket_native::wait_for_read(
-            &({
-                let __b = __hx_this.borrow();
-                __b.handle.clone()
-            }),
-        );
-    }
-
-    pub fn set_blocking(self_: &crate::HxRefCell<Socket>, b: bool) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
-        crate::socket_native::set_blocking(
-            &({
-                let __b = __hx_this.borrow();
-                __b.handle.clone()
-            }),
-            b,
-        );
-    }
-
-    pub fn set_fast_send(self_: &crate::HxRefCell<Socket>, b: bool) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
-        crate::socket_native::set_fast_send(
-            &({
-                let __b = __hx_this.borrow();
-                __b.handle.clone()
-            }),
-            b,
-        );
-    }
-
-    pub fn select(
-        read: hxrt::array::Array<crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>>,
-        write: hxrt::array::Array<
-            crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
-        >,
-        others: hxrt::array::Array<
-            crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
-        >,
-        timeout: Option<f64>,
-    ) -> crate::HxRef<hxrt::anon::Anon> {
-        let rh: hxrt::array::Array<crate::HxRef<hxrt::net::SocketHandle>> = {
-            let _g: hxrt::array::Array<crate::HxRef<hxrt::net::SocketHandle>> =
-                hxrt::array::Array::<crate::HxRef<hxrt::net::SocketHandle>>::new();
-            for s in read.iter_borrowed() {
-                _g.push(s.__hx_get_handle());
-            }
-            _g
-        };
-        let wh: hxrt::array::Array<crate::HxRef<hxrt::net::SocketHandle>> = {
-            let _g_2: hxrt::array::Array<crate::HxRef<hxrt::net::SocketHandle>> =
-                hxrt::array::Array::<crate::HxRef<hxrt::net::SocketHandle>>::new();
-            for s_2 in write.iter_borrowed() {
-                _g_2.push(s_2.__hx_get_handle());
-            }
-            _g_2
-        };
-        let oh: hxrt::array::Array<crate::HxRef<hxrt::net::SocketHandle>> = {
-            let _g_3: hxrt::array::Array<crate::HxRef<hxrt::net::SocketHandle>> =
-                hxrt::array::Array::<crate::HxRef<hxrt::net::SocketHandle>>::new();
-            for s_3 in others.iter_borrowed() {
-                _g_3.push(s_3.__hx_get_handle());
-            }
-            _g_3
-        };
-        let idx_groups: hxrt::array::Array<hxrt::array::Array<i32>> =
-            crate::socket_native::select_groups(&rh, &wh, &oh, timeout);
-        let pick: crate::HxDynRef<
-            dyn Fn(
-                    hxrt::array::Array<
-                        crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
-                    >,
-                    hxrt::array::Array<i32>,
-                ) -> hxrt::array::Array<
-                    crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
-                > + Send
-                + Sync,
-        > = {
-            let __rc: crate::HxRc<
-                dyn Fn(
-                        hxrt::array::Array<
-                            crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
-                        >,
-                        hxrt::array::Array<i32>,
-                    ) -> hxrt::array::Array<
-                        crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
-                    > + Send
-                    + Sync,
-            > = crate::HxRc::new(
-                move |src: hxrt::array::Array<
-                    crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
-                >,
-                      idx: hxrt::array::Array<i32>| {
-                    let out: hxrt::array::Array<
-                        crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
-                    > = hxrt::array::Array::<
-                        crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
-                    >::new();
-                    for i in idx.iter_borrowed() {
-                        out.push(src.get_unchecked(i as usize));
-                    }
-                    return out;
-                },
-            );
-            crate::HxDynRef::new(__rc)
-        };
-        {
-            let __o = crate::HxRef::new(hxrt::anon::Anon::new());
-            {
-                let mut __b = __o.borrow_mut();
-                __b.set_dyn(
-                    "read",
-                    hxrt::dynamic::from_ref(pick(
-                        read.clone(),
-                        idx_groups.get_unchecked(0 as usize),
-                    )),
-                );
-                __b.set_dyn(
-                    "write",
-                    hxrt::dynamic::from_ref(pick(
-                        write.clone(),
-                        idx_groups.get_unchecked(1 as usize),
-                    )),
-                );
-                __b.set_dyn(
-                    "others",
-                    hxrt::dynamic::from_ref(pick(
-                        others.clone(),
-                        idx_groups.get_unchecked(2 as usize),
-                    )),
-                );
-            };
-            __o
-        }
-    }
 }
 
 pub trait SocketTrait: Send + Sync {
@@ -409,24 +145,13 @@ pub trait SocketTrait: Send + Sync {
     fn __hx_set_input(&self, v: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>);
     fn __hx_get_output(&self) -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>;
     fn __hx_set_output(&self, v: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>);
-    fn __hx_get_custom(&self) -> hxrt::dynamic::Dynamic;
-    fn __hx_set_custom(&self, v: hxrt::dynamic::Dynamic);
     fn __hx_get_handle(&self) -> crate::HxRef<hxrt::net::SocketHandle>;
     fn __hx_set_handle(&self, v: crate::HxRef<hxrt::net::SocketHandle>);
     fn close(&self) -> ();
-    fn read(&self) -> hxrt::string::HxString;
-    fn write(&self, content: hxrt::string::HxString) -> ();
     fn connect(&self, host: crate::HxRef<crate::sys_net_host::Host>, port: i32) -> ();
     fn listen(&self, connections: i32) -> ();
-    fn shutdown(&self, read: bool, write: bool) -> ();
     fn bind(&self, host: crate::HxRef<crate::sys_net_host::Host>, port: i32) -> ();
-    fn accept(&self) -> crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>;
-    fn peer(&self) -> crate::HxRef<hxrt::anon::Anon>;
     fn host(&self) -> crate::HxRef<hxrt::anon::Anon>;
-    fn set_timeout(&self, timeout: f64) -> ();
-    fn wait_for_read(&self) -> ();
-    fn set_blocking(&self, b: bool) -> ();
-    fn set_fast_send(&self, b: bool) -> ();
     fn __hx_type_id(&self) -> u32;
 }
 
@@ -446,12 +171,6 @@ impl crate::sys_net_socket::SocketTrait for crate::HxRefCell<Socket> {
     ) {
         self.borrow_mut().output = Some(v);
     }
-    fn __hx_get_custom(&self) -> hxrt::dynamic::Dynamic {
-        self.borrow().custom.clone()
-    }
-    fn __hx_set_custom(&self, v: hxrt::dynamic::Dynamic) {
-        self.borrow_mut().custom = v;
-    }
     fn __hx_get_handle(&self) -> crate::HxRef<hxrt::net::SocketHandle> {
         self.borrow().handle.clone()
     }
@@ -461,44 +180,17 @@ impl crate::sys_net_socket::SocketTrait for crate::HxRefCell<Socket> {
     fn close(&self) -> () {
         Socket::close(self)
     }
-    fn read(&self) -> hxrt::string::HxString {
-        Socket::read(self)
-    }
-    fn write(&self, content: hxrt::string::HxString) -> () {
-        Socket::write(self, content)
-    }
     fn connect(&self, host: crate::HxRef<crate::sys_net_host::Host>, port: i32) -> () {
         Socket::connect(self, host, port)
     }
     fn listen(&self, connections: i32) -> () {
         Socket::listen(self, connections)
     }
-    fn shutdown(&self, read: bool, write: bool) -> () {
-        Socket::shutdown(self, read, write)
-    }
     fn bind(&self, host: crate::HxRef<crate::sys_net_host::Host>, port: i32) -> () {
         Socket::bind(self, host, port)
     }
-    fn accept(&self) -> crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> {
-        Socket::accept(self)
-    }
-    fn peer(&self) -> crate::HxRef<hxrt::anon::Anon> {
-        Socket::peer(self)
-    }
     fn host(&self) -> crate::HxRef<hxrt::anon::Anon> {
         Socket::host(self)
-    }
-    fn set_timeout(&self, timeout: f64) -> () {
-        Socket::set_timeout(self, timeout)
-    }
-    fn wait_for_read(&self) -> () {
-        Socket::wait_for_read(self)
-    }
-    fn set_blocking(&self, b: bool) -> () {
-        Socket::set_blocking(self, b)
-    }
-    fn set_fast_send(&self, b: bool) -> () {
-        Socket::set_fast_send(self, b)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_net_socket::__HX_TYPE_ID

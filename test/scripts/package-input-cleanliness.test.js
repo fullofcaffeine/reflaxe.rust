@@ -36,11 +36,9 @@ function main() {
 			`${relative} must run package construction from the materialized commit`
 		)
 	}
-	const completeIndex = execFileSync('git', ['ls-files', '--stage', '-z'], {
-		cwd: repoRoot,
-		maxBuffer: 8 * 1024 * 1024
-	})
-	assert(completeIndex.length > 1024 * 1024, 'the real-repository regression must exceed Node\'s default buffer')
+	// The real index no longer has to exceed Node's 1 MiB default buffer (it shrank when dead-code
+	// elimination removed thousands of golden files); the generated 18,000-entry index below keeps
+	// the over-1-MiB ENOBUFS regression covered.
 	assert.doesNotThrow(
 		() => assertPackageInputsTracked(repoRoot),
 		'the release-input guard must process the complete reviewed repository without ENOBUFS'

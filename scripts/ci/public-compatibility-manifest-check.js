@@ -63,6 +63,7 @@ const metadataPolicies = {
   rustNativeWrapper: ['reserved compiler marker; application use rejected', 'absent'],
   rustRepresentation: ['reserved compiler marker; application use rejected', 'absent'],
   rustReturn: ['compiler-recognized marker; no arguments', 'absent'],
+  rustStruct: ['marker on a final class with only final Int, Float, Bool, or struct fields; no arguments', 'absent'],
   rustSupportCrate: ['exact five-field object on an extern class; supported hosts admit and publish the closed source bundle, unsupported hosts fail closed, and every other typed placement is rejected', 'absent'],
   rustTest: ['marker, constant test name, or documented object form with serial defaulting to true', 'absent']
 }
@@ -146,6 +147,10 @@ function discoverHaxeTypes() {
   return discoverHaxeSurface().map(({ name, source }) => ({ name, source }))
 }
 
+// Defines owned by the Haxe compiler itself (set with its own flags, for example `-dce`). The
+// compiler reads them to follow Haxe's behavior, but they are not part of reflaxe.rust's define surface.
+const haxeCompilerOwnedDefines = new Set(['target.name', 'dce'])
+
 function discoverDefines() {
   const names = new Set()
   const definedCall = /Context\.defined(?:Value)?\(\s*["']([A-Za-z0-9_.-]+)["']/g
@@ -155,7 +160,7 @@ function discoverDefines() {
     const source = fs.readFileSync(file, 'utf8')
     let match = null
     while ((match = definedCall.exec(source)) != null) {
-      if (match[1] !== 'target.name') names.add(match[1])
+      if (!haxeCompilerOwnedDefines.has(match[1])) names.add(match[1])
     }
     while ((match = indirectDefineCall.exec(source)) != null) names.add(match[1])
   }

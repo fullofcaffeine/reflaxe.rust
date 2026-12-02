@@ -152,6 +152,7 @@ if [[ "$clean_cache" -eq 1 ]]; then
     -o -name 'perf-hxrt' \
     -o -name 'fresh-cargo-resolution' \
     -o -name 'portable-native-import-diagnostics' \
+    -o -name 'metal-policy-target' \
   \) -print0 2>/dev/null || true)
 
   for path in \

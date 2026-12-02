@@ -14,6 +14,9 @@ In watch mode, the script starts its own Haxe compile server (`haxe --wait`) and
 
 - First compile: warms up the compile server cache.
 - Next compiles: usually faster because Haxe can reuse typed/incremental state.
+- Every compile still generates Rust for the whole program. The server saves Haxe's parsing and typing,
+  not Rust generation: this target writes crate-wide files (the crate root and `Cargo.toml`), so the
+  library sets `-D reflaxe.disallow_build_cache_check` to turn off Reflaxe's partial server rebuild.
 - When you stop the watcher: it stops the owned compile server automatically.
 
 `--once` does a direct compile by default (no server), which is useful for one-off checks.

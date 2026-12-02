@@ -20,7 +20,10 @@ package rust.tui;
 	- `rust.tui.Tui.pollEvent(...)` maps to `rust.tui.TuiDemo.pollEvent(...)` which returns an
 	  `Event` value directly from native Rust.
 	- In headless mode, the backend returns `Quit` so applications don't spin forever in CI.
+	- `@:keep`: the native helper `rust/tui/native/tui_demo.rs` imports this enum directly, and Haxe's
+	  dead-code elimination cannot see that Rust reference, so the enum stays whenever its module loads.
 **/
+@:keep
 enum Event {
 	None;
 	Quit;

@@ -77,12 +77,33 @@ run_stage() {
   shift || true
   local start="$SECONDS"
   echo "[harness] ${stage}"
-  local status=0
-  if "$@"; then
-    status=0
-  else
-    status=$?
+  # Run the stage in a subshell outside any conditional context, with errexit on. Bash ignores
+  # `set -e` inside a function called as an `if`, `||`, or `&&` operand, so a stage function such as
+  # run_examples_ci_matrix would otherwise continue past a failed build and report only the status
+  # of its last command. Stages share state only through files, so the subshell loses nothing.
+  # A subshell cannot restore errexit when run_stage itself (or a caller such as a run_*_group
+  # function) is a conditional operand, so detect that context and stop the whole harness.
+  local errexit_probe=0
+  set +e
+  (
+    set -e
+    false
+    exit 97
+  )
+  errexit_probe=$?
+  set -e
+  if [[ "$errexit_probe" -eq 97 ]]; then
+    echo "[harness] ERROR: stage '${stage}' runs where Bash ignores set -e (an if, ||, or && operand); call run_stage and the run_*_group functions as plain statements" >&2
+    exit 2
   fi
+  local status=0
+  set +e
+  (
+    set -e
+    "$@"
+  )
+  status=$?
+  set -e
   local elapsed=$((SECONDS - start))
   record_stage_timing "$stage" "$elapsed"
   return "$status"
@@ -434,6 +455,8 @@ run_conformance_group() {
   intermediate_cleanup "thread-event-loop-lifecycle"
 
   run_stage "semantic command timeout ownership" npm run test:semantic-command-timeout
+
+  run_stage "compile server rebuild contract" npm run test:compile-server
 
   run_stage "semantic diff (portable)" python3 test/run-semantic-diff.py
   intermediate_cleanup "semantic-diff"

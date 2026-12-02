@@ -9,3 +9,7 @@ resolver = "3"
 hxrt = { path = "./hxrt", default-features = false, features = ["core"] }
 crossterm = { package = "crossterm", version = "0.27" }
 ratatui = { package = "ratatui", version = "0.26" }
+
+[profile.dev]
+# Haxe Int arithmetic wraps on overflow; release builds already do, so debug builds match them.
+overflow-checks = false

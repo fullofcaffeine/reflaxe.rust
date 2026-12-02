@@ -103,7 +103,8 @@
             "iterator",
             "portable_facade",
             "core_handle",
-            "bytes_reference"
+            "bytes_reference",
+            "value_struct"
           ]
         },
         "identity": {
@@ -159,6 +160,7 @@
             "dynamic_payload",
             "runtime_string",
             "runtime_array",
+            "owned_local_array",
             "runtime_anonymous_object",
             "shared_function",
             "runtime_iterator"
@@ -199,12 +201,14 @@
             "haxe_dynamic_payload",
             "haxe_string_contract",
             "haxe_array_contract",
+            "unaliased_local_array",
             "haxe_anonymous_object",
             "haxe_function_value",
             "haxe_iterator_contract",
             "admitted_portable_facade",
             "haxe_core_handle",
-            "haxe_bytes_identity"
+            "haxe_bytes_identity",
+            "haxe_value_struct"
           ]
         },
         "runtimeRequirements": {

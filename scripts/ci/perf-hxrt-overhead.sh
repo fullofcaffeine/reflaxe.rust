@@ -31,6 +31,7 @@ Environment:
   HXRT_PERF_BYTES_INPROC_RUNS Process-batch sample count for bytes microbench binaries (default: 60)
   HXRT_PERF_JSON_INPROC_RUNS Process-batch sample count for json and json_schema_validate binaries (default: 60)
   HXRT_PERF_INT64_INPROC_RUNS Process-batch sample count for int64 microbench binaries (default: 20)
+  HXRT_PERF_PARTICLES_INPROC_RUNS Process-batch sample count for particles binaries (default: 15)
   HXRT_PERF_CHAT_ITERS      Startup loop count for chat headless case (default: 40)
   HXRT_PERF_PORTABLE_METAL_ARRAY_MAX
                             Runtime ratio budget for portable-vs-metal array convergence (default: 1.08)
@@ -706,6 +707,129 @@ fn main() {
 }
 EOF
 }
+# Particles (haxe_rust-jdio): 10,000 2D particles advanced 1,000 steps with value-returning vector
+# methods. Two handwritten references bracket the Haxe @:rustStruct lanes: idiomatic Rust (a Copy
+# struct in a Vec, the speed of light) and a fair object model (every vector a separate
+# Rc<RefCell<..>> allocation, what reference semantics cost when written by hand). Both write the
+# same four-byte checksum as test/perf/particles; perf-particles-observability.test.js checks it
+# against an analytic oracle.
+write_pure_particles_crate() {
+  local crate_dir="$1"
+  mkdir -p "$crate_dir/src"
+  cat > "$crate_dir/Cargo.toml" <<'EOF'
+[package]
+name = "pure_particles"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+EOF
+  cat > "$crate_dir/src/main.rs" <<'EOF'
+use std::hint::black_box;
+use std::io::Write;
+
+#[derive(Clone, Copy)]
+struct Vec2 {
+    x: f64,
+    y: f64,
+}
+
+impl Vec2 {
+    fn add(self, o: Vec2) -> Vec2 {
+        Vec2 { x: self.x + o.x, y: self.y + o.y }
+    }
+
+    fn scale(self, k: f64) -> Vec2 {
+        Vec2 { x: self.x * k, y: self.y * k }
+    }
+}
+
+fn main() {
+    let count = black_box(10_000i32);
+    let steps = black_box(1_000i32);
+    let dt = black_box(0.01f64);
+    let mut pos: Vec<Vec2> = (0..count).map(|i| Vec2 { x: i as f64 * 0.5, y: i as f64 * 0.25 }).collect();
+    let vel: Vec<Vec2> = (0..count)
+        .map(|i| Vec2 { x: 1.0 + (i % 7) as f64 * 0.01, y: 0.5 - (i % 5) as f64 * 0.01 })
+        .collect();
+    for _ in 0..steps {
+        for i in 0..count as usize {
+            pos[i] = pos[i].add(vel[i].scale(dt));
+        }
+    }
+    let mut sum = 0.0f64;
+    for p in &pos {
+        sum += p.x + p.y;
+    }
+    let checksum = sum as i32;
+    std::io::stdout().write_all(&checksum.to_le_bytes()).expect("write checksum");
+}
+EOF
+}
+
+write_pure_particles_rc_crate() {
+  local crate_dir="$1"
+  mkdir -p "$crate_dir/src"
+  cat > "$crate_dir/Cargo.toml" <<'EOF'
+[package]
+name = "pure_particles_rc"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+EOF
+  cat > "$crate_dir/src/main.rs" <<'EOF'
+use std::cell::RefCell;
+use std::hint::black_box;
+use std::io::Write;
+use std::rc::Rc;
+
+struct Vec2 {
+    x: f64,
+    y: f64,
+}
+
+type Vec2Ref = Rc<RefCell<Vec2>>;
+
+fn vec2(x: f64, y: f64) -> Vec2Ref {
+    Rc::new(RefCell::new(Vec2 { x, y }))
+}
+
+fn add(a: &Vec2Ref, b: &Vec2Ref) -> Vec2Ref {
+    let (a, b) = (a.borrow(), b.borrow());
+    vec2(a.x + b.x, a.y + b.y)
+}
+
+fn scale(a: &Vec2Ref, k: f64) -> Vec2Ref {
+    let a = a.borrow();
+    vec2(a.x * k, a.y * k)
+}
+
+fn main() {
+    let count = black_box(10_000i32);
+    let steps = black_box(1_000i32);
+    let dt = black_box(0.01f64);
+    let mut pos: Vec<Vec2Ref> = (0..count).map(|i| vec2(i as f64 * 0.5, i as f64 * 0.25)).collect();
+    let vel: Vec<Vec2Ref> = (0..count)
+        .map(|i| vec2(1.0 + (i % 7) as f64 * 0.01, 0.5 - (i % 5) as f64 * 0.01))
+        .collect();
+    for _ in 0..steps {
+        for i in 0..count as usize {
+            let next = add(&pos[i], &scale(&vel[i], dt));
+            pos[i] = next;
+        }
+    }
+    let mut sum = 0.0f64;
+    for p in &pos {
+        let p = p.borrow();
+        sum += p.x + p.y;
+    }
+    let checksum = sum as i32;
+    std::io::stdout().write_all(&checksum.to_le_bytes()).expect("write checksum");
+}
+EOF
+}
+
 update_baseline=0
 keep_work=0
 gate_mode="${HXRT_PERF_GATE_MODE:-soft}"
@@ -760,6 +884,7 @@ hot_loop_no_hxrt_inproc_runs="${HXRT_PERF_HOT_LOOP_NO_HXRT_INPROC_RUNS:-20}"
 bytes_inproc_runs="${HXRT_PERF_BYTES_INPROC_RUNS:-60}"
 json_inproc_runs="${HXRT_PERF_JSON_INPROC_RUNS:-60}"
 int64_inproc_runs="${HXRT_PERF_INT64_INPROC_RUNS:-20}"
+particles_inproc_runs="${HXRT_PERF_PARTICLES_INPROC_RUNS:-15}"
 chat_iters="${HXRT_PERF_CHAT_ITERS:-40}"
 pr_size_fail_pct="${HXRT_PERF_PR_SIZE_FAIL_PCT:-20}"
 pr_runtime_fail_pct="${HXRT_PERF_PR_RUNTIME_FAIL_PCT:-25}"
@@ -877,6 +1002,10 @@ record_metric_inproc() {
     hot_loop_inproc|hot_loop_no_hxrt)
       # Independent summation oracle: perf-hot-loop-observability.test.js.
       expected_stdout_hex="c10a3700"
+      ;;
+    particles)
+      # Analytic oracle (truncated coordinate sum 37,647,249): perf-particles-observability.test.js.
+      expected_stdout_hex="91733e02"
       ;;
   esac
 
@@ -1201,6 +1330,53 @@ CARGO_TARGET_DIR="$int64_pure_target" "$cargo_bin" build --manifest-path "$int64
 record_metric_inproc "int64_pure_rust" "int64" "pure" "pure_rust" \
   "$int64_pure_target/release/pure_int64" "$int64_inproc_runs" "$int64_pure_dir/inproc.out"
 
+# Two Haxe lanes per profile: the `@:rustStruct` value struct (particles_haxe_*) and the same program as an
+# ordinary class with reference semantics (particles_class_haxe_*, `-D particles_reference_class`).
+for profile in "${profiles[@]}"; do
+  for variant in struct class; do
+    log "particles case ($profile, $variant)"
+    case_dir="$work_dir/particles/$variant/$profile"
+    out_dir="$case_dir/out"
+    target_dir="$case_dir/target"
+    mkdir -p "$case_dir"
+    # Expanded with ${array[@]+...} below: Bash 3.2 (macOS /bin/bash) rejects an empty array under set -u.
+    variant_defines=()
+    metric_id="particles_haxe_${profile}"
+    if [[ "$variant" == "class" ]]; then
+      variant_defines=(-D particles_reference_class)
+      metric_id="particles_class_haxe_${profile}"
+    fi
+    if [[ "$profile" == "metal" ]]; then
+      variant_defines+=(-D rust_metal_allow_fallback)
+    fi
+    "$haxe_bin" -cp "$root_dir/test/perf/particles" -lib reflaxe.rust \
+      -D "reflaxe_rust_profile=$profile" \
+      ${variant_defines[@]+"${variant_defines[@]}"} \
+      -D "rust_output=$out_dir" \
+      -D rust_no_build \
+      -main Main >/dev/null
+    CARGO_TARGET_DIR="$target_dir" "$cargo_bin" build --manifest-path "$out_dir/Cargo.toml" --release -q
+    package_name="$(extract_package_name "$out_dir/Cargo.toml")"
+    [[ -n "$package_name" ]] || fail "unable to parse package name in $(display_path "$out_dir/Cargo.toml")"
+    record_metric_inproc "$metric_id" "particles" "$profile" "haxe" \
+      "$target_dir/release/$package_name" "$particles_inproc_runs" "$case_dir/inproc.out"
+  done
+done
+
+log "particles pure rust baselines (idiomatic Copy struct, Rc object model)"
+particles_pure_dir="$work_dir/particles/pure"
+particles_pure_target="$particles_pure_dir/target"
+write_pure_particles_crate "$particles_pure_dir"
+CARGO_TARGET_DIR="$particles_pure_target" "$cargo_bin" build --manifest-path "$particles_pure_dir/Cargo.toml" --release -q
+record_metric_inproc "particles_pure_rust" "particles" "pure" "pure_rust" \
+  "$particles_pure_target/release/pure_particles" "$particles_inproc_runs" "$particles_pure_dir/inproc.out"
+particles_rc_dir="$work_dir/particles/pure_rc"
+particles_rc_target="$particles_rc_dir/target"
+write_pure_particles_rc_crate "$particles_rc_dir"
+CARGO_TARGET_DIR="$particles_rc_target" "$cargo_bin" build --manifest-path "$particles_rc_dir/Cargo.toml" --release -q
+record_metric_inproc "particles_pure_rust_rc" "particles" "pure_rc" "pure_rust" \
+  "$particles_rc_target/release/pure_particles_rc" "$particles_inproc_runs" "$particles_rc_dir/inproc.out"
+
 for profile in "${profiles[@]}"; do
   log "chat case ($profile)"
   case_dir="$work_dir/chat/$profile"
@@ -1262,6 +1438,7 @@ HXRT_PERF_HOT_LOOP_NO_HXRT_INPROC_RUNS="$hot_loop_no_hxrt_inproc_runs" \
 HXRT_PERF_BYTES_INPROC_RUNS="$bytes_inproc_runs" \
 HXRT_PERF_JSON_INPROC_RUNS="$json_inproc_runs" \
 HXRT_PERF_INT64_INPROC_RUNS="$int64_inproc_runs" \
+HXRT_PERF_PARTICLES_INPROC_RUNS="$particles_inproc_runs" \
 HXRT_PERF_CHAT_ITERS="$chat_iters" \
 HXRT_PERF_HAXE_VERSION="$haxe_version" \
 HXRT_PERF_RUSTC_VERSION="$rustc_version" \
@@ -1303,6 +1480,7 @@ const hotLoopNoHxrtInprocRuns = Number(process.env.HXRT_PERF_HOT_LOOP_NO_HXRT_IN
 const bytesInprocRuns = Number(process.env.HXRT_PERF_BYTES_INPROC_RUNS || "60");
 const jsonInprocRuns = Number(process.env.HXRT_PERF_JSON_INPROC_RUNS || "60");
 const int64InprocRuns = Number(process.env.HXRT_PERF_INT64_INPROC_RUNS || "20");
+const particlesInprocRuns = Number(process.env.HXRT_PERF_PARTICLES_INPROC_RUNS || "15");
 const chatIters = Number(process.env.HXRT_PERF_CHAT_ITERS || "40");
 const portableMetalArrayMax = Number(process.env.HXRT_PERF_PORTABLE_METAL_ARRAY_MAX || "1.08");
 const portableMetalHotLoopInprocMax = Number(process.env.HXRT_PERF_PORTABLE_METAL_HOT_LOOP_INPROC_MAX || "1.05");
@@ -1389,6 +1567,18 @@ const bytesOverheadRatios = buildCaseOverhead("bytes");
 const jsonOverheadRatios = buildCaseOverhead("json");
 const jsonSchemaValidateOverheadRatios = buildCaseOverhead("json_schema_validate");
 const int64OverheadRatios = buildCaseOverhead("int64");
+// Particles compare the `@:rustStruct` lane with idiomatic Rust Copy structs (buildCaseOverhead), and the
+// ordinary-class lane (reference semantics) with a fair handwritten Rc<RefCell> object model.
+const particlesOverheadRatios = buildCaseOverhead("particles");
+const particlesPureRc = requireMetric("particles_pure_rust_rc");
+const particlesRcModelRatios = Object.fromEntries(profiles.map((profile) => {
+  const metric = requireMetric(`particles_class_haxe_${profile}`);
+  return [profile, {
+    binaryRatio: ratio(metric.binary_bytes, particlesPureRc.binary_bytes),
+    strippedRatio: ratio(metric.stripped_bytes, particlesPureRc.stripped_bytes),
+    runtimeRatio: ratio(metric.runtime_metric_ms, particlesPureRc.runtime_metric_ms),
+  }];
+}));
 
 const chatMetrics = Object.fromEntries(
   profiles.map((profile) => [profile, requireMetric(`chat_haxe_${profile}`)])
@@ -1449,6 +1639,14 @@ const runtimeStats = {
     portable: metricRuntimeStats("int64_haxe_portable"),
     metal: metricRuntimeStats("int64_haxe_metal"),
     pure: metricRuntimeStats("int64_pure_rust"),
+  },
+  particles: {
+    portable: metricRuntimeStats("particles_haxe_portable"),
+    metal: metricRuntimeStats("particles_haxe_metal"),
+    pure: metricRuntimeStats("particles_pure_rust"),
+    classPortable: metricRuntimeStats("particles_class_haxe_portable"),
+    classMetal: metricRuntimeStats("particles_class_haxe_metal"),
+    pureRc: metricRuntimeStats("particles_pure_rust_rc"),
   },
 };
 
@@ -1528,6 +1726,7 @@ const current = {
     json: jsonInprocRuns,
     json_schema_validate: jsonInprocRuns,
     int64: int64InprocRuns,
+    particles: particlesInprocRuns,
     chat: chatIters,
   },
   runtimeStats,
@@ -1542,6 +1741,8 @@ const current = {
     jsonOverheadRatios,
     jsonSchemaValidateOverheadRatios,
     int64OverheadRatios,
+    particlesOverheadRatios,
+    particlesRcModelRatios,
     chatRelativeToMin,
     portableVsMetalConvergence,
   },
@@ -1711,6 +1912,10 @@ if (!updateBaseline) {
     compareGroup("int64_overhead", current.derived.int64OverheadRatios, baselineDerived.int64OverheadRatios, {
       includeRuntime: true,
       runtimeProfiles: ["metal"],
+    });
+    // Particles (haxe_rust-jdio) are report-only until a reviewed baseline exists: warnings, never a gate.
+    compareOptionalBaselineGroup("particles_overhead", current.derived.particlesOverheadRatios, baselineDerived.particlesOverheadRatios, {
+      includeRuntime: true,
     });
     compareGroup("chat_relative", current.derived.chatRelativeToMin, baselineDerived.chatRelativeToMin, { includeRuntime: true });
 
@@ -1960,6 +2165,8 @@ summaryLines.push(ratioTable("Bytes Overhead (x vs pure Rust bytes microbench th
 summaryLines.push(ratioTable("JSON Overhead (x vs pure Rust json microbench throughput)", current.derived.jsonOverheadRatios));
 summaryLines.push(ratioTable("JSON Schema Validate Overhead (x vs pure Rust parseValue/schema-validation throughput)", current.derived.jsonSchemaValidateOverheadRatios));
 summaryLines.push(ratioTable("Int64 Overhead (x vs pure Rust int64 microbench throughput)", current.derived.int64OverheadRatios));
+summaryLines.push(ratioTable("Particles @:rustStruct Overhead (x vs idiomatic Rust Copy structs; report-only)", current.derived.particlesOverheadRatios));
+summaryLines.push(ratioTable("Particles ordinary class vs handwritten Rc<RefCell> object model (report-only)", current.derived.particlesRcModelRatios));
 summaryLines.push(ratioTable("Chat Profile Spread (x vs fastest/smallest chat profile in this run; startup-weighted)", current.derived.chatRelativeToMin));
 
 summaryLines.push("### Process-Batch Runtime Stats (median/MAD)");
@@ -1980,6 +2187,12 @@ summaryLines.push(`- json_schema_validate pure: mean=${current.runtimeStats.json
 summaryLines.push(`- int64 portable: mean=${current.runtimeStats.int64.portable.meanMs.toFixed(3)}ms, median=${current.runtimeStats.int64.portable.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.int64.portable.madMs.toFixed(3)}ms, n=${current.runtimeStats.int64.portable.iterations}`);
 summaryLines.push(`- int64 metal: mean=${current.runtimeStats.int64.metal.meanMs.toFixed(3)}ms, median=${current.runtimeStats.int64.metal.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.int64.metal.madMs.toFixed(3)}ms, n=${current.runtimeStats.int64.metal.iterations}`);
 summaryLines.push(`- int64 pure: mean=${current.runtimeStats.int64.pure.meanMs.toFixed(3)}ms, median=${current.runtimeStats.int64.pure.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.int64.pure.madMs.toFixed(3)}ms, n=${current.runtimeStats.int64.pure.iterations}`);
+summaryLines.push(`- particles portable: mean=${current.runtimeStats.particles.portable.meanMs.toFixed(3)}ms, median=${current.runtimeStats.particles.portable.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.particles.portable.madMs.toFixed(3)}ms, n=${current.runtimeStats.particles.portable.iterations}`);
+summaryLines.push(`- particles metal: mean=${current.runtimeStats.particles.metal.meanMs.toFixed(3)}ms, median=${current.runtimeStats.particles.metal.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.particles.metal.madMs.toFixed(3)}ms, n=${current.runtimeStats.particles.metal.iterations}`);
+summaryLines.push(`- particles pure: mean=${current.runtimeStats.particles.pure.meanMs.toFixed(3)}ms, median=${current.runtimeStats.particles.pure.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.particles.pure.madMs.toFixed(3)}ms, n=${current.runtimeStats.particles.pure.iterations}`);
+summaryLines.push(`- particles class portable: mean=${current.runtimeStats.particles.classPortable.meanMs.toFixed(3)}ms, median=${current.runtimeStats.particles.classPortable.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.particles.classPortable.madMs.toFixed(3)}ms, n=${current.runtimeStats.particles.classPortable.iterations}`);
+summaryLines.push(`- particles class metal: mean=${current.runtimeStats.particles.classMetal.meanMs.toFixed(3)}ms, median=${current.runtimeStats.particles.classMetal.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.particles.classMetal.madMs.toFixed(3)}ms, n=${current.runtimeStats.particles.classMetal.iterations}`);
+summaryLines.push(`- particles pure Rc model: mean=${current.runtimeStats.particles.pureRc.meanMs.toFixed(3)}ms, median=${current.runtimeStats.particles.pureRc.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.particles.pureRc.madMs.toFixed(3)}ms, n=${current.runtimeStats.particles.pureRc.iterations}`);
 summaryLines.push("");
 
 summaryLines.push("### Portable vs Metal Convergence");

@@ -91,7 +91,7 @@ exact admitted surface.
 | `generated-package` | `stable-candidate` | `candidate` | `active` | Published Haxelib-shaped package and installed-package workflow. |
 | `generated-private` | `excluded-internal` | `internal` | `active` | Generated helper/wrapper details not admitted as consumer API. |
 
-Inventory: 467 shipped Haxe types, 2363 public operations, 19 metadata names, 58 defines, 4 JSON reports, 6 generated-artifact contracts, and 38 validated evidence records.
+Inventory: 479 shipped Haxe types, 2405 public operations, 20 metadata names, 58 defines, 4 JSON reports, 6 generated-artifact contracts, and 38 validated evidence records.
 <!-- END GENERATED PUBLIC COMPATIBILITY SUMMARY -->
 
 The guard enumerates no-package overrides, primary and secondary module types, direct `std/**`
@@ -135,7 +135,7 @@ owning API and payload bounds in [the HxRef lifecycle contract](hxref-lifecycle.
 `rust.adapters.ReflaxeStdAdapters` remain experimental. Compiler-owned `@:rustTest` is a separate
 stable metadata candidate. Marker-only `@:rustImpl("Trait")` is qualified to local emitted types;
 body-string and object/`forType` forms remain experimental raw authority. `@:rustDerive`,
-`@:rustMutating`, and `@:rustReturn` are experimental. `rust.metal.Prelude` is a qualified stable
+`@:rustMutating`, `@:rustReturn`, and `@:rustStruct` are experimental. `rust.metal.Prelude` is a qualified stable
 import hub. `@:rustMetal` is the canonical stable metadata candidate. `@:haxeMetal` remains a
 deprecated stable-candidate compatibility alias; if the alias is admitted into major 1, it cannot
 be removed before major 2.

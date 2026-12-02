@@ -7,18 +7,7 @@ pub trait Connection: Send + Sync {
         &self,
         s: hxrt::string::HxString,
     ) -> crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync>;
-    fn close(&self) -> ();
-    fn escape(&self, s: hxrt::string::HxString) -> hxrt::string::HxString;
     fn quote(&self, s: hxrt::string::HxString) -> hxrt::string::HxString;
-    fn add_value(
-        &self,
-        s: crate::HxRef<crate::string_buf::StringBuf>,
-        v: hxrt::dynamic::Dynamic,
-    ) -> ();
-    fn last_insert_id(&self) -> i32;
     fn db_name(&self) -> hxrt::string::HxString;
-    fn start_transaction(&self) -> ();
-    fn commit(&self) -> ();
-    fn rollback(&self) -> ();
     fn __hx_type_id(&self) -> u32;
 }
