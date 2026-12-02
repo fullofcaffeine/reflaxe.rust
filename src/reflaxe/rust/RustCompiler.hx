@@ -1394,6 +1394,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		super();
 		RustSourcePosition.reset();
 		DceLiveness.reset();
+		RepresentationTypeAnalyzer.resetCaches();
+		RepresentationDecisionAnalyzer.resetCaches();
 		Context.onAfterTyping(moduleTypes -> {
 			if (moduleTypes == null)
 				return;
@@ -1988,12 +1990,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var info = Context.getPosInfos(pos);
 		if (info == null || info.file == null || info.file.length == 0 || info.min < 0 || info.max < info.min)
 			return null;
+		// One resolution per range and class for this compilation (haxe_rust-sz3l): about 117,000 requests in
+		// a large program cover about 16,000 ranges. The class is part of the key because it is the module
+		// fallback for files outside the provenance index; the cache is cleared whenever that index changes.
+		var key = info.file + "|" + info.min + "|" + info.max + "|" + (currentClassType == null ? "" : currentClassType.module + "." + currentClassType.name);
+		if (representationOriginsByRange.exists(key))
+			return representationOriginsByRange.get(key);
+		var origin = resolveRepresentationOrigin(info);
+		representationOriginsByRange.set(key, origin);
+		return origin;
+	}
 
+	/** `representationOriginAt` results; cleared with the source provenance index. */
+	var representationOriginsByRange:Map<String, Null<RustDecisionOrigin>> = [];
+
+	static final MODULE_PATH_SHAPE = ~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+
+	function resolveRepresentationOrigin(info:{file:String, min:Int, max:Int}):Null<RustDecisionOrigin> {
 		var full = canonicalizePosFile(info.file);
 		var modulePath = sourceModuleByCanonicalFile.get(full);
 		if ((modulePath == null || modulePath.length == 0) && currentClassType != null)
 			modulePath = modulePathForClass(currentClassType);
-		if (modulePath == null || !~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(modulePath))
+		if (modulePath == null || !MODULE_PATH_SHAPE.match(modulePath))
 			modulePath = "CompilerGenerated";
 
 		var stableFile = RustSourcePosition.stableSourcePath(info.file, modulePath);
@@ -2226,6 +2244,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function buildSourceProvenanceIndex():Void {
 		sourceModuleByCanonicalFile = [];
+		representationOriginsByRange = [];
 		frameworkStdSourceFiles = [];
 
 		for (moduleType in Context.getAllModuleTypes()) {
@@ -2379,8 +2398,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedNoHxrtOperationsByIdentity = [];
 		cachedMainClass = null;
 		cachedMainClassResolved = false;
-		// Reset cached class hierarchy info per compilation.
+		// Reset cached class hierarchy info per compilation, and the type classifications that used it.
 		classHasSubclass = null;
+		RepresentationTypeAnalyzer.resetCaches();
 		programHasRustStructs = false;
 		rustStructTypeKeys = null;
 		frameworkStdDir = null;
@@ -2389,6 +2409,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		frameworkRuntimeDir = null;
 		userProjectSourceRoots = [];
 		sourceModuleByCanonicalFile = [];
+		representationOriginsByRange = [];
 		frameworkStdSourceFiles = [];
 		warnedUnresolvedMonomorphPos = [];
 		rustTestSpecs = [];

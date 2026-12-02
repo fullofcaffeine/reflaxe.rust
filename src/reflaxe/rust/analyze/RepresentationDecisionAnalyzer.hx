@@ -1197,6 +1197,24 @@ class RepresentationDecisionAnalyzer {
 		var info = Context.getPosInfos(pos);
 		if (info == null || info.file == null || info.file.length == 0 || info.min < 0 || info.max < info.min)
 			return null;
+		// Source files do not change during one compilation, so a range resolves once (haxe_rust-sz3l).
+		var key = info.file + "|" + info.min + "|" + info.max + "|" + modulePath;
+		if (originsByRange.exists(key))
+			return originsByRange.get(key);
+		var origin = resolveOrigin(modulePath, info);
+		originsByRange.set(key, origin);
+		return origin;
+	}
+
+	/** `originAt` results for one compilation; cleared by `resetCaches`. */
+	static var originsByRange:Map<String, Null<RustDecisionOrigin>> = [];
+
+	/** Clears per-compilation caches; the compiler calls it at the start of each compilation. */
+	public static function resetCaches():Void {
+		originsByRange = [];
+	}
+
+	static function resolveOrigin(modulePath:String, info:{file:String, min:Int, max:Int}):Null<RustDecisionOrigin> {
 		var stableFile = RustSourcePosition.stableSourcePath(info.file, modulePath);
 		if (stableFile == null)
 			return null;

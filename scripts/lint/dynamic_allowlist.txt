@@ -60,12 +60,12 @@ src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:899
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:918
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:153
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:164
-src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:301
-src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:327
-src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:332
+src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:310
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:336
-src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:338
-src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:920
+src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:341
+src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:345
+src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:347
+src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:988
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:118
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:149
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153

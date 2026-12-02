@@ -11001,6 +11001,17 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin"
           ]
+        },
+        {
+          "id": "function:resetCaches",
+          "kind": "function",
+          "name": "resetCaches",
+          "signature": "public static function resetCaches () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -13554,6 +13565,17 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind"
           ]
+        },
+        {
+          "id": "function:resetCaches",
+          "kind": "function",
+          "name": "resetCaches",
+          "signature": "public static function resetCaches () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
