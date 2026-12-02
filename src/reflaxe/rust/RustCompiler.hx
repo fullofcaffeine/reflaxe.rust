@@ -18343,11 +18343,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case FMethod(_): {
 								// Extern instances compile as direct Rust method calls: `recv.method(args...)`.
 								if (isExternInstanceType(obj.t)) {
-									var recv = compileExpr(obj);
 									var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (TypeTools.follow(cf.type)) {
 										case TFun(params, _): params;
 										case _: null;
 									};
+									var cellReceiver = capturedCellMutatingReceiver(obj, cf);
+									if (cellReceiver != null) {
+										var cellReturn:Null<Type> = switch (TypeTools.follow(cf.type)) {
+											case TFun(_, r): r;
+											case _: null;
+										};
+										var cellCall = compileCapturedCellMutatingCall(cellReceiver, rustExternInstanceMember(cf), compilePositionalArgsFor(paramDefs),
+											cellReturn == null || TypeHelper.isVoid(cellReturn));
+										// The same result conversions as an ordinary extern call below.
+										cellCall = coerceGenericNullReturnToExplicitNull(cellCall, cellReturn, owner, obj.t);
+										return coerceOptionDynamicReturn(cellCall, cellReturn, owner, obj.t);
+									}
+									var recv = compileExpr(obj);
 									var rustMember = rustExternInstanceMember(cf);
 									// Haxe object arrays require identity-based search semantics.
 									if (isArrayType(obj.t) && rustMember.isPlain()) {
@@ -18911,6 +18923,48 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		compiled = coerceExprToExpected(compiled, argExpr, paramType);
 		return wrapBorrowIfNeeded(compiled, rustParamTy, argExpr);
+	}
+
+	/**
+		The Rust name of `obj` when it is a captured local in a shared cell and `cf` is a native method
+		marked `@:rustMutating` (it takes `&mut self`), else `null` (haxe_rust-1yo9).
+	**/
+	function capturedCellMutatingReceiver(obj:TypedExpr, cf:ClassField):Null<String> {
+		if (cf == null || !(cf.meta.has(":rustMutating") || cf.meta.has("rustMutating")))
+			return null;
+		return switch (unwrapMetaParen(obj).expr) {
+			case TLocal(v):
+				var name = rustLocalRefIdent(v);
+				isCapturedCellLocal(v) || isCapturedCellLocalName(name) ? name : null;
+			case _: null;
+		};
+	}
+
+	/**
+		Calls a native `&mut self` method on a captured local's shared cell so the change reaches the cell
+		(haxe_rust-1yo9): `{ let __hx_arg0 = a; v.borrow_mut().push(__hx_arg0); }`.
+
+		Why / How
+		- Through the owned read (`v.get_value().push(a)`) the call would mutate a copy and lose the change.
+		- The arguments are evaluated first, into `let`s, because an argument may read the same variable
+		  and must not wait for the write guard. A value result is bound with `let`, so the guard ends
+		  with that statement and a later read of the variable in the same expression does not block.
+	**/
+	function compileCapturedCellMutatingCall(name:String, member:RustMember, args:Array<RustExpr>, voidReturn:Bool):RustExpr {
+		var stmts:Array<RustStmt> = [];
+		var argPaths:Array<RustExpr> = [];
+		for (i in 0...args.length) {
+			var argName = "__hx_arg" + i;
+			stmts.push(RLet(argName, false, null, args[i]));
+			argPaths.push(rustSingleExpr(argName));
+		}
+		var call = ECall(EField(ECall(rustField(rustSingleExpr(name), "borrow_mut"), []), member), argPaths);
+		if (voidReturn) {
+			stmts.push(RSemi(call));
+			return EBlock({stmts: stmts, tail: null});
+		}
+		stmts.push(RLet("__hx_result", false, null, call));
+		return EBlock({stmts: stmts, tail: rustSingleExpr("__hx_result")});
 	}
 
 	/**
