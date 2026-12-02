@@ -346,6 +346,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// (e.g. `s = ...` inside a helper), we shadow the parameter with `let mut s = s;`.
 	// This stores the Rust argument idents (already snake_cased/uniqued).
 	var currentMutatedArgs:Null<Array<String>> = null;
+	/** Parameters stored in a shared cell because a closure captures them; see `collectCapturedCellArgRustNames`. */
+	var currentCapturedCellArgs:Array<String> = [];
+	/** Set once a constructor has created the cells of `currentCapturedCellArgs` ahead of its body. */
+	var currentCapturedCellArgsCreated = false;
 	var currentLocalReadCounts:Null<Map<Int, Int>> = null;
 
 	/** Locals that are the direct target of a plain assignment somewhere in the current function. **/
@@ -8149,7 +8153,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Same saved-decision replay family as ordinary constructors, so Dynamic crossings inside the body
 		// (a validating `throw "..."`, `Sys.println`) consume the decisions early analysis saved.
 		withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(classType), "constructor-output:" + classKey(classType),
-			() -> withFunctionContext(f.expr, [for (a in f.args) a.getName()], f.ret, () -> {
+			() -> withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], f.ret, () -> {
 				for (a in f.args)
 					args.push({name: rustArgIdent(a.getName()), ty: toRustType(a.type, f.field.pos)});
 				var previous = currentRustStructCtorFieldLocals;
@@ -8187,7 +8191,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var prevField = currentMethodField;
 		currentMethodField = f.field;
 		withInstanceMethodReplay(classType, f.field, "instance-method-output:" + classKey(classType) + ":" + f.field.name,
-			() -> withFunctionContext(f.expr, [for (a in f.args) a.getName()], f.ret, () -> {
+			() -> withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], f.ret, () -> {
 			var prevThisIdent = currentThisIdent;
 			currentThisIdent = "self";
 			for (a in f.args)
@@ -8251,13 +8255,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 
 			withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(classType), "constructor-output:" + classKey(classType),
-				() -> withFunctionContext(ctxExpr, [for (a in f.args) a.getName()], f.ret, () -> {
+				() -> withFunctionContextFor(ctxExpr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], f.ret, () -> {
 				for (a in f.args) {
 					args.push({
 						name: rustArgIdent(a.getName()),
 						ty: toRustType(a.type, f.field.pos)
 					});
 				}
+				// A captured parameter's cell must exist before lifted field initializers and `super(...)`
+				// arguments read it (haxe_rust-oq8a); the body's entry prefix then skips it.
+				for (stmt in capturedCellArgPrefix())
+					stmts.push(stmt);
+				currentCapturedCellArgsCreated = true;
 
 				// Best-effort: if the constructor starts with `this.field = <arg>` assignments, move those
 				// into the Rust struct literal so we don't require `Default` for generic fields.
@@ -8858,7 +8867,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// The same body is emitted in its own class, in each subclass that inherits it, and as a super thunk;
 		// each copy replays the decisions saved for the body (haxe_rust-tqub).
 		withInstanceMethodReplay(methodOwner, f.field, "instance-method-output:" + classKey(classType) + ":" + f.field.name,
-			() -> withFunctionContext(f.expr, [for (a in f.args) a.getName()], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
+			() -> withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
 			var prevThisIdent = currentThisIdent;
 			if (selfName == "self_")
 				currentThisIdent = "__hx_this";
@@ -9021,7 +9030,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var prevField = currentMethodField;
 		currentMethodField = f.field;
-		withFunctionContext(f.expr, [for (a in f.args) a.getName()], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
+		withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
 			for (a in f.args) {
 				args.push({
 					name: rustArgIdent(a.getName()),
@@ -9846,10 +9855,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		//
 		// Keep the signature stable (no `mut` in params) and shadow mutated args in the body:
 		// `let mut s = s;`
-		if (includeArgRebinds && currentMutatedArgs != null && currentMutatedArgs.length > 0) {
+		var cellArgs = includeArgRebinds ? currentCapturedCellArgs : [];
+		if (includeArgRebinds && (cellArgs.length > 0 || currentMutatedArgs != null && currentMutatedArgs.length > 0)) {
 			var prefix:Array<RustStmt> = [];
-			for (a in currentMutatedArgs) {
-				if (a == null || a.length == 0)
+			// A parameter a closure captures and something reassigns moves into a shared cell, as captured
+			// mutated locals do (haxe_rust-oq8a).
+			if (!currentCapturedCellArgsCreated)
+				prefix = prefix.concat(capturedCellArgPrefix());
+			for (a in (currentMutatedArgs == null ? [] : currentMutatedArgs)) {
+				if (a == null || a.length == 0 || cellArgs.indexOf(a) >= 0)
 					continue;
 				if (a == "_" || a == "self_" || a == "_self_")
 					continue;
@@ -11112,6 +11126,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function withFunctionContext<T>(bodyExpr:TypedExpr, argNames:Array<String>, expectedReturn:Null<Type>, fn:() -> T, isAsync:Bool = false):T {
+		return withFunctionContextFor(bodyExpr, argNames, null, expectedReturn, fn, isAsync);
+	}
+
+	/**
+		`withFunctionContext` with the function's parameter variables (`argVars[i]` for `argNames[i]`), so
+		parameters that a closure captures and something reassigns get a shared cell (haxe_rust-oq8a).
+	**/
+	function withFunctionContextFor<T>(bodyExpr:TypedExpr, argNames:Array<String>, argVars:Null<Array<Null<TVar>>>, expectedReturn:Null<Type>,
+			fn:() -> T, isAsync:Bool = false):T {
 		var prevMutated = currentMutatedLocals;
 		var prevReadCounts = currentLocalReadCounts;
 		var prevAssigned = currentAssignedLocals;
@@ -11127,6 +11150,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var prevEnumParamBinds = currentEnumParamBinds;
 		var prevReturn = currentFunctionReturn;
 		var prevMutatedArgs = currentMutatedArgs;
+		var prevCapturedCellArgs = currentCapturedCellArgs;
+		var prevCapturedCellArgsCreated = currentCapturedCellArgsCreated;
 		var prevIsAsync = currentFunctionIsAsync;
 		var prevFunctionContext = currentFunctionContext;
 		var prevRuntimeLoopDepth = currentRuntimeLoopDepth;
@@ -11138,7 +11163,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentLocalRemainingReads = copyIntMap(currentLocalReadCounts);
 		currentThisReadCount = collectThisReadCount(bodyExpr);
 		currentThisRemainingReads = currentThisReadCount;
-		var capturedInThisFn = collectCapturedMutatedLocals(bodyExpr);
+		var capturedInThisFn = collectCapturedMutatedLocals(bodyExpr, argVars);
 		var mergedCaptured:Map<Int, Bool> = [];
 		if (prevCapturedCellLocals != null) {
 			for (id in prevCapturedCellLocals.keys())
@@ -11198,6 +11223,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			currentArgNames.set(n, rust);
 		}
 		currentMutatedArgs = collectMutatedArgRustNames(bodyExpr, argNames);
+		currentCapturedCellArgs = collectCapturedCellArgRustNames(argNames, argVars);
+		currentCapturedCellArgsCreated = false;
 		var localNameCount = currentLocalNames == null ? 0 : [for (_ in currentLocalNames.keys()) 1].length;
 		var readCountEntries = currentLocalReadCounts == null ? 0 : [for (_ in currentLocalReadCounts.keys()) 1].length;
 		currentFunctionContext = new RustFuncContext("anonymous", isAsync, currentMutatedArgs.copy(), localNameCount, readCountEntries);
@@ -11219,6 +11246,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentEnumParamBinds = prevEnumParamBinds;
 		currentFunctionReturn = prevReturn;
 		currentMutatedArgs = prevMutatedArgs;
+		currentCapturedCellArgs = prevCapturedCellArgs;
+		currentCapturedCellArgsCreated = prevCapturedCellArgsCreated;
 		currentFunctionIsAsync = prevIsAsync;
 		currentFunctionContext = prevFunctionContext;
 		currentRuntimeLoopDepth = prevRuntimeLoopDepth;
@@ -11301,21 +11330,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return withFunctionContext(e, argNames, Context.getType("Void"), () -> compileVoidBody(e));
 	}
 
-	function collectMutatedArgRustNames(root:TypedExpr, argNames:Array<String>):Array<String> {
-		if (argNames == null || argNames.length == 0)
-			return [];
-
-		var argSet:Map<String, Bool> = [];
-		for (n in argNames)
-			argSet.set(n, true);
-
-		// Haxe allows locals to shadow argument names (and the compiler will often introduce locals
-		// like `this1` inside inlined abstract helpers). When that happens, a name-based scan would
-		// incorrectly treat assignments to the shadowing local as "argument mutation", forcing
-		// `let mut arg = arg;` prefixes and triggering `unused_mut` under `#![deny(warnings)]`.
-		//
-		// Track ids for locals declared in the body (including nested function args) and only
-		// treat mutations as "argument mutations" when the assigned TVar is not declared locally.
+	/**
+		Ids of every local a body declares itself: `var`, `for`, and `catch` variables and the arguments of
+		nested functions. A `TLocal` whose id is not here belongs to an enclosing scope, such as a
+		parameter of the function the body belongs to.
+	**/
+	function declaredLocalIds(root:TypedExpr):Map<Int, Bool> {
 		var declaredIds:Map<Int, Bool> = [];
 		function collectDeclaredIds(e:TypedExpr):Void {
 			var u = unwrapMetaParen(e);
@@ -11362,6 +11382,54 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 		collectDeclaredIds(root);
+		return declaredIds;
+	}
+
+	/**
+		Rust names of the parameters that a closure captures and that are reassigned somewhere
+		(haxe_rust-oq8a), from the function's parameter variables. Like captured mutated locals, such a
+		parameter lives in a shared cell, created at function entry (`let n = HxRef::new(n);`), so the
+		closure and the function see one value.
+	**/
+	function collectCapturedCellArgRustNames(argNames:Array<String>, argVars:Null<Array<Null<TVar>>>):Array<String> {
+		if (argVars == null || argNames == null || currentCapturedCellLocals == null)
+			return [];
+		var names:Array<String> = [];
+		for (i in 0...argVars.length) {
+			var v = argVars[i];
+			if (v == null || i >= argNames.length || !currentCapturedCellLocals.exists(v.id))
+				continue;
+			var rustName = currentArgNames.get(argNames[i]);
+			if (rustName != null && names.indexOf(rustName) < 0)
+				names.push(rustName);
+		}
+		return names;
+	}
+
+	/** `let n = HxRef::new(n);` for each parameter in `currentCapturedCellArgs`. **/
+	function capturedCellArgPrefix():Array<RustStmt> {
+		return [
+			for (a in currentCapturedCellArgs)
+				RLet(a, false, null, ECall(rustCrateExpr(["HxRef", "new"]), [rustSingleExpr(a)]))
+		];
+	}
+
+	function collectMutatedArgRustNames(root:TypedExpr, argNames:Array<String>):Array<String> {
+		if (argNames == null || argNames.length == 0)
+			return [];
+
+		var argSet:Map<String, Bool> = [];
+		for (n in argNames)
+			argSet.set(n, true);
+
+		// Haxe allows locals to shadow argument names (and the compiler will often introduce locals
+		// like `this1` inside inlined abstract helpers). When that happens, a name-based scan would
+		// incorrectly treat assignments to the shadowing local as "argument mutation", forcing
+		// `let mut arg = arg;` prefixes and triggering `unused_mut` under `#![deny(warnings)]`.
+		//
+		// Track ids for locals declared in the body (including nested function args) and only
+		// treat mutations as "argument mutations" when the assigned TVar is not declared locally.
+		var declaredIds = declaredLocalIds(root);
 
 		var mutated:Map<String, Bool> = [];
 
@@ -11893,7 +11961,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Marked locals are lowered through shared-cell storage (`crate::HxRef<T>`) so outer code and
 		  closures see the same value.
 	**/
-	function collectCapturedMutatedLocals(root:TypedExpr):Map<Int, Bool> {
+	function collectCapturedMutatedLocals(root:TypedExpr, ?paramVars:Array<Null<TVar>>):Map<Int, Bool> {
 		var mutated = collectMutatedLocals(root);
 		var captured:Map<Int, Bool> = [];
 		var scopeStack:Array<Map<Int, Bool>> = [[]];
@@ -11912,6 +11980,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return;
 			scopeStack[scopeStack.length - 1].set(v.id, true);
 		}
+
+		// The function's own parameters are declared in its outermost scope, like its locals, so a
+		// parameter that a closure captures and something reassigns gets a shared cell (haxe_rust-oq8a).
+		if (paramVars != null)
+			for (v in paramVars)
+				declareLocal(v);
 
 		function findDeclScope(localId:Int):Int {
 			var idx = scopeStack.length - 1;
@@ -13244,7 +13318,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var argParts:Array<RustClosureParameter> = [];
 					var body:RustBlock = {stmts: [], tail: null};
 
-					withFunctionContext(fn.expr, baseArgNames, closureReturnType, () -> {
+					withFunctionContextFor(fn.expr, baseArgNames, [for (a in fn.args) a.v], closureReturnType, () -> {
 						for (i in 0...fn.args.length) {
 							var a = fn.args[i];
 							var baseName = baseArgNames[i];
