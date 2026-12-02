@@ -1407,7 +1407,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (moduleType in moduleTypes) {
 				var identity = moduleType.getUniqueId();
 				typedModuleSnapshotByIdentity.set(identity, moduleType);
-				typedNoHxrtOperationsByIdentity.set(identity, NoHxrtEligibilityAnalyzer.captureOperationEntries([moduleType]));
+				// Only the no-hxrt check reads these operations (haxe_rust-sz3l). `Context.defined` rather
+				// than `compileFlag`, whose per-compilation cache must not be filled during typing.
+				if (Context.defined("rust_no_hxrt"))
+					typedNoHxrtOperationsByIdentity.set(identity, NoHxrtEligibilityAnalyzer.captureOperationEntries([moduleType]));
 				try {
 					var plan = SupportCrateRequestPlanner.build([moduleType], Context.definedValue("rust_target"));
 					supportCratePlanByIdentity.set(identity, plan);
