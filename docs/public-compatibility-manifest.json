@@ -8493,23 +8493,26 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
-        "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership"
+        "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership",
+        "reflaxe.rust.analyze.RustStructMutation"
       ],
       "transitiveTypeReferences": [
-        "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership"
+        "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership",
+        "reflaxe.rust.analyze.RustStructMutation"
       ],
       "operations": [
         {
           "id": "function:analyze",
           "kind": "function",
           "name": "analyze",
-          "signature": "public static function analyze (body : TypedExpr) : LocalArrayOwnership",
+          "signature": "public static function analyze (body : TypedExpr, ?mutation : RustStructMutation) : LocalArrayOwnership",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
-            "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership"
+            "reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer.LocalArrayOwnership",
+            "reflaxe.rust.analyze.RustStructMutation"
           ]
         },
         {
@@ -13992,6 +13995,108 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RustRawInjectionAuthorityAnalyzer.RustRawInjectionAuthorityDeclaration"
           ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RustStructMutation",
+      "source": "src/reflaxe/rust/analyze/RustStructMutation.hx",
+      "kind": "class",
+      "signature": "class RustStructMutation",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new ()",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isMutating",
+          "kind": "function",
+          "name": "isMutating",
+          "signature": "public function isMutating (classType : Null < ClassType >, name : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:mutatingMethods",
+          "kind": "function",
+          "name": "mutatingMethods",
+          "signature": "public function mutatingMethods (classType : ClassType) : Map < String, Bool >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:placeRoot",
+          "kind": "function",
+          "name": "placeRoot",
+          "signature": "public static function placeRoot (e : TypedExpr) : TypedExpr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isStructFieldAccess",
+          "kind": "function",
+          "name": "isStructFieldAccess",
+          "signature": "public static function isStructFieldAccess (e : TypedExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isSideEffectFree",
+          "kind": "function",
+          "name": "isSideEffectFree",
+          "signature": "public static function isSideEffectFree (e : TypedExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:withoutFieldHolders",
+          "kind": "function",
+          "name": "withoutFieldHolders",
+          "signature": "public static function withoutFieldHolders (statements : Array < TypedExpr >) : Array < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isFieldHolderDeclaration",
+          "kind": "function",
+          "name": "isFieldHolderDeclaration",
+          "signature": "public static function isFieldHolderDeclaration (e : TypedExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },

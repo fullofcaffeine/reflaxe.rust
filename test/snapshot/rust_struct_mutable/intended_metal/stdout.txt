@@ -1,0 +1,7 @@
+local (22, 16) len2=740
+particle pos=(0, -1) vel=(-1, -2) steps=13
+array first=(2.75, 0) steps=4 sum=(20, 2.625)
+holders p=(3, 2) ps1=(1, 5)/1 ps0vel=(0, 11) v=(2, 4) i=1
+copy a=(1, 1) b=(99, 1)
+element ps0=(1, 1) first=(50, 1)
+stored ps0=(50, 1)

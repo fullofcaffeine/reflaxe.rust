@@ -3388,9 +3388,57 @@ run_negative_case "test/negative/rust_struct_shape_field_type" 'field `text` of 
 run_negative_case "test/negative/rust_struct_shape_implements" '`@:rustStruct` class `Vec2` cannot implement interfaces in this version' \
 	'@:rustStruct rejects implements' \
 	'^Main\.hx:5: lines 5-15 : \[HXRS-RUST-STRUCT-SHAPE\] '
-run_negative_case "test/negative/rust_struct_shape_mutable_field" 'field `x` of `@:rustStruct` class `Vec2` must be a plain `final` field \(or a `\(get, never\)` property\)' \
-	'@:rustStruct rejects mutable fields' \
+run_negative_case "test/negative/rust_struct_shape_mutable_field" 'field `x` of `@:rustStruct` class `Vec2` is mutable: a mutable struct field follows Rust value semantics \(each copy changes on its own\), so it needs the metal profile' \
+	'portable @:rustStruct rejects mutable fields' \
 	'^Main\.hx:2: characters 2-21 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_shared_array" 'only an element of a local array that stays a plain `Vec` can be changed in place' \
+	'metal @:rustStruct rejects in-place writes to a shared array element' \
+	'^Main\.hx:24: characters 3-14 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_object_field" 'a `@:rustStruct` field of a class instance cannot be changed in place in this version' \
+	'metal @:rustStruct rejects in-place writes through a class instance field' \
+	'^Main\.hx:27: characters 3-19 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_parameter" '`@:rustStruct` parameter `p` cannot be changed: the caller passed a copy' \
+	'metal @:rustStruct rejects writes to a struct parameter' \
+	'^Main\.hx:18: characters 3-11 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_loop_variable" 'loop variable `p` is a copy of the array element, so changing it would change nothing' \
+	'metal @:rustStruct rejects writes to a for-loop variable' \
+	'^Main\.hx:20: characters 4-16 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_temporary" 'this `@:rustStruct` value is a temporary copy, so changing it would change nothing' \
+	'metal @:rustStruct rejects writes to a temporary' \
+	'^Main\.hx:22: characters 3-15 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_captured" 'a `@:rustStruct` local captured by a closure cannot be changed: the closure holds a copy' \
+	'metal @:rustStruct rejects changing a captured struct local' \
+	'^Main\.hx:20: characters 3-10 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_method_reference" 'mutating method `scaleBy` of a `@:rustStruct` value cannot be used as a function value' \
+	'metal @:rustStruct rejects references to mutating methods' \
+	'^Main\.hx:19: characters 15-24 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_static_field" 'a static `@:rustStruct` field cannot be changed in place in this version' \
+	'metal @:rustStruct rejects in-place writes to a static struct field' \
+	'^Main\.hx:20: characters 3-15 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_shape_inline_mutating" 'mutating method `bump` of `@:rustStruct` class `Counter` cannot be `inline`' \
+	'metal @:rustStruct rejects inline mutating methods' \
+	'^Main\.hx:8: lines 8-10 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_shape_mutating_assertion" 'method `read` of `@:rustStruct` class `Counter` is marked `@:rustMutating` but never changes a field of `this`' \
+	'metal @:rustStruct checks the @:rustMutating assertion' \
+	'^Main\.hx:8: characters 2-16 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_shape_mutating_to_string" 'method `toString` of `@:rustStruct` class `Counter` cannot change a field: string conversion works on a copy' \
+	'metal @:rustStruct rejects a mutating toString' \
+	'^Main\.hx:8: lines 8-11 : \[HXRS-RUST-STRUCT-SHAPE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_closure_reads_this" 'a closure in mutating method `bumpTwice` of a `@:rustStruct` value cannot read `this`' \
+	'metal @:rustStruct rejects closures reading this in mutating methods' \
+	'^Main\.hx:9: characters 20-21 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_catch" 'a `@:rustStruct` local declared outside a `catch` block cannot be changed inside it in this version' \
+	'@:rustStruct rejects changing an outer struct local inside catch' \
+	'^Main\.hx:21: characters 4-11 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_key_value_loop" 'loop variable `c` is a copy of the array element, so changing it would change nothing' \
+	'metal @:rustStruct rejects writes to a key-value loop variable' \
+	'^Main\.hx:13: characters 4-7 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_catch_read" 'a `@:rustStruct` local that this function changes cannot be read inside a `catch` block in this version' \
+	'@:rustStruct rejects reading a changed struct local inside catch' \
+	'^Main\.hx:16: characters 16-17 : \[HXRS-RUST-STRUCT-USE\] '
+run_negative_case "test/negative/rust_struct_use_mutable_update_index" 'the array index of an in-place update must be a local, a constant, or arithmetic on them' \
+	'metal @:rustStruct requires a local or constant index for in-place updates' \
+	'^Main\.hx:14: characters 6-10 : \[HXRS-RUST-STRUCT-USE\] '
 run_negative_case "test/negative/rust_struct_shape_not_final" '`@:rustStruct` class `Vec2` must be declared `final class`' \
 	'@:rustStruct requires a final class' \
 	'^Main\.hx:1: lines 1-7 : \[HXRS-RUST-STRUCT-SHAPE\] '

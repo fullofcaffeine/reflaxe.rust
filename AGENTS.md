@@ -574,10 +574,15 @@ Agent policy:
   (`HxRef<T> = Arc<HxCell<T>>` with `RwLock` interior mutability); this representation is not public API:
   - concrete calls use `Class::method(&obj, ...)` where methods take `&HxCell<Class>`
   - polymorphic base/interface calls use trait objects (`HxDynRef<dyn ...>`) and `obj.method(...)` dispatch
-  - exception: an immutable `@:rustStruct` final class (`analyze/RustStructPolicy.isRustStruct`) is a plain
+  - exception: a `@:rustStruct` final class (`analyze/RustStructPolicy.isRustStruct`) is a plain
     `#[derive(Clone, Copy, Debug)]` struct with `self`-by-value methods, called as `Class::method(value, ...)`
-    (see `docs/value-structs.md`). `analyze/RustStructValidator` rejects every operation that could observe
-    copying (`==`, null, Dynamic/generic storage, reflection, late field writes) before lowering, and
+    (see `docs/value-structs.md`). In metal it may have `var` fields: a method that changes a field takes
+    `&mut self` (`analyze/RustStructMutation` decides which), and every write target and `&mut` receiver
+    comes from `RustCompiler.compileStructPlace`, which fails closed, because rustc silently accepts a
+    write to a temporary copy. Haxe's typer rewrites `p.pos.x += v` into a copy (`var fh = p.pos;`);
+    `RustStructMutation.withoutFieldHolders` undoes that for every consumer, and lowering stops on a
+    leftover holder. `analyze/RustStructValidator` rejects every operation that could observe
+    copying (`==`, null, Dynamic/generic storage, reflection, writes outside the admitted places) before lowering, and
     `RepresentationDecisionAnalyzer.rejectStructDynamicCrossing` rejects every recorded Dynamic crossing
     of a struct value. Shape predicates that bypass the representation plan (`isHxRefValueType`,
     `isCopyType`'s fallback, `canUseNullClassReferenceDefault`, field-read clones) exclude struct classes.

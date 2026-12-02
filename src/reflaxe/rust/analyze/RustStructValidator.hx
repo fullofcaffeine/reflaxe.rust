@@ -56,6 +56,10 @@ typedef RustStructViolation = {
 	  or type tests, no `throw`/`catch`, no field writes after construction, no captured-and-reassigned
 	  locals or parameters, string conversion only through the struct's own `toString():String`, and
 	  struct fields of ordinary classes assigned before any other use of `this`.
+	- Metal mutable structs (haxe_rust-pfb4): a field write or mutating call must change `this`, a local,
+	  or an element of an owned local `Vec` (`checkWritablePlace`); parameters, loop variables, shared
+	  arrays, class-instance and static fields, temporaries, captured locals, references to mutating
+	  methods, and `inline` mutating methods are rejected, and `@:rustMutating` must match the inference.
 
 	How
 	- `validate` checks declarations, then every signature, then every body, and returns the first
@@ -69,11 +73,23 @@ class RustStructValidator {
 	static final derivePrerequisites = ["PartialOrd" => ["PartialEq"], "Eq" => ["PartialEq"], "Ord" => ["PartialOrd", "Eq"]];
 	static final arrayIdentityMethods = ["indexOf", "lastIndexOf", "contains", "remove"];
 	static final unsupportedClassMeta = [":rustImpl", ":native", ":rustNativeWrapper"];
-	static final unsupportedMethodMeta = [":rustMutating", "rustMutating", ":async", ":rustAsync"];
+	static final unsupportedMethodMeta = [":async", ":rustAsync"];
+	static final mutatingMeta = [":rustMutating", "rustMutating"];
 
 	final metal:Bool;
 	final reportAt:Position->Bool;
+	final mutation = new RustStructMutation();
 	var violation:Null<RustStructViolation> = null;
+
+	/** Locals that are function parameters or `for` loop variables, seen so far in the walk. **/
+	final parameterIds:Map<Int, Bool> = [];
+	final loopVariableIds:Map<Int, Bool> = [];
+
+	/** Local arrays of the function being checked that stay a plain `Vec` (`LocalArrayOwnershipAnalyzer`). **/
+	var ownedArrayIds:Map<Int, Bool> = [];
+
+	/** The body of the member function being checked, for rules that need the whole function. **/
+	var currentFunctionBody:Null<TypedExpr> = null;
 
 	function new(metal:Bool, reportAt:Position->Bool) {
 		this.metal = metal;
@@ -167,8 +183,12 @@ class RustStructValidator {
 							return shape('property `${field.name}` $computedError', field.pos);
 						continue;
 					}
-					if (!field.isFinal || !read.match(AccNormal) || !write.match(AccCtor))
-						return shape('field `${field.name}` of `@:rustStruct` class `$name` must be a plain `final` field (or a `(get, never)` property): struct values are immutable',
+					if (!field.isFinal && !metal)
+						return shape('field `${field.name}` of `@:rustStruct` class `$name` is mutable: a mutable struct field follows Rust value semantics (each copy changes on its own), so it needs the metal profile',
+							field.pos);
+					var plainField = read.match(AccNormal) && (field.isFinal ? write.match(AccCtor) : write.match(AccNormal));
+					if (!plainField)
+						return shape(metal ? 'field `${field.name}` of `@:rustStruct` class `$name` must be a plain `final` or `var` field (or a `(get, never)` property)' : 'field `${field.name}` of `@:rustStruct` class `$name` must be a plain `final` field (or a `(get, never)` property): struct values are immutable',
 							field.pos);
 					var fieldError = structFieldTypeError(field.type, [classTypeKey(classType) => true]);
 					if (fieldError != null)
@@ -177,8 +197,21 @@ class RustStructValidator {
 					if (kind.match(MethDynamic))
 						return shape('`@:rustStruct` class `$name` cannot have dynamic methods', field.pos);
 					for (entry in field.meta.get())
-						if (unsupportedMethodMeta.indexOf(entry.name) >= 0)
+						if (unsupportedMethodMeta.indexOf(entry.name) >= 0 || !metal && mutatingMeta.indexOf(entry.name) >= 0)
 							return shape('`@${entry.name}` is not supported on a `@:rustStruct` method in this version', entry.pos);
+					if (metal) {
+						var mutating = mutation.isMutating(classType, field.name);
+						for (entry in field.meta.get())
+							if (mutatingMeta.indexOf(entry.name) >= 0 && !mutating)
+								return shape('method `${field.name}` of `@:rustStruct` class `$name` is marked `@${entry.name}` but never changes a field of `this`',
+									entry.pos);
+						if (mutating && kind.match(MethInline))
+							return shape('mutating method `${field.name}` of `@:rustStruct` class `$name` cannot be `inline`: Haxe would inline it on a copy of the receiver, so the change would be lost',
+								field.pos);
+						if (mutating && field.name == "toString")
+							return shape('method `toString` of `@:rustStruct` class `$name` cannot change a field: string conversion works on a copy',
+								field.pos);
+					}
 			}
 		}
 		checkDerives(classType);
@@ -361,11 +394,153 @@ class RustStructValidator {
 					checkFlow(expr, field.type);
 					checkUses(expr, field.type);
 				case FMethod(_):
+					if (metal && RustStructPolicy.isRustStruct(classType) && mutation.isMutating(classType, field.name)) {
+						var closureRead = closureReadingThis(expr);
+						if (closureRead != null)
+							return use('a closure in mutating method `${field.name}` of a `@:rustStruct` value cannot read `this`: it holds a copy that later changes do not reach; copy the fields it needs into locals first',
+								closureRead);
+					}
 					checkFunction(expr);
 			}
 			if (violation != null)
 				return;
 		}
+	}
+
+	/**
+		The position of the first read in `body` (a `catch` block) of a struct local declared outside it
+		that the current function changes anywhere (reassignment, field write, or mutating call). Lowering
+		would have to share that local with the `catch` through a runtime cell, which a struct does not have.
+	**/
+	function changedStructLocalRead(body:TypedExpr):Null<Position> {
+		if (currentFunctionBody == null)
+			return null;
+		var changed:Map<Int, Bool> = [];
+		function markRoot(target:TypedExpr):Void {
+			switch (RustStructMutation.placeRoot(target).expr) {
+				case TLocal(v) if (RustStructPolicy.isRustStructType(v.t)):
+					changed.set(v.id, true);
+				case _:
+			}
+		}
+		function scanChanges(e:TypedExpr):Void {
+			switch (e.expr) {
+				case TBinop(OpAssign | OpAssignOp(_), target, _):
+					if (isStructFieldAccess(target) || unwrap(target).expr.match(TLocal(_)))
+						markRoot(target);
+				case TUnop(OpIncrement | OpDecrement, _, target) if (isStructFieldAccess(target)):
+					markRoot(target);
+				case TCall(callee, _):
+					switch (unwrap(callee).expr) {
+						case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
+							markRoot(receiver);
+						case _:
+					}
+				case TBlock(statements):
+					for (statement in RustStructMutation.withoutFieldHolders(statements))
+						scanChanges(statement);
+					return;
+				case _:
+			}
+			TypedExprTools.iter(e, scanChanges);
+		}
+		scanChanges(currentFunctionBody);
+		var declaredInside:Map<Int, Bool> = [];
+		var found:Null<Position> = null;
+		function scanReads(e:TypedExpr):Void {
+			if (found != null)
+				return;
+			switch (e.expr) {
+				case TVar(v, _):
+					declaredInside.set(v.id, true);
+				case TLocal(v) if (changed.exists(v.id) && !declaredInside.exists(v.id)):
+					found = e.pos;
+					return;
+				case _:
+			}
+			TypedExprTools.iter(e, scanReads);
+		}
+		scanReads(body);
+		return found;
+	}
+
+	/**
+		The position of the first write in `body` (a `catch` block) that changes a struct local declared
+		outside it: a reassignment, a field write, or a mutating method call. Lowering would have to share
+		that local through a runtime cell, which a struct does not have.
+	**/
+	function outerStructLocalChange(body:TypedExpr):Null<Position> {
+		var declaredInside:Map<Int, Bool> = [];
+		var found:Null<Position> = null;
+		function changes(target:TypedExpr, pos:Position):Void {
+			if (found != null)
+				return;
+			switch (RustStructMutation.placeRoot(target).expr) {
+				case TLocal(v) if (RustStructPolicy.isRustStructType(v.t) && !declaredInside.exists(v.id)):
+					found = pos;
+				case _:
+			}
+		}
+		function scan(e:TypedExpr):Void {
+			if (found != null)
+				return;
+			switch (e.expr) {
+				case TVar(v, _):
+					declaredInside.set(v.id, true);
+				case TBinop(OpAssign | OpAssignOp(_), target, _):
+					if (isStructFieldAccess(target) || RustStructPolicy.isRustStructType(unwrap(target).t) && unwrap(target).expr.match(TLocal(_)))
+						changes(target, e.pos);
+				case TUnop(OpIncrement | OpDecrement, _, target) if (isStructFieldAccess(target)):
+					changes(target, e.pos);
+				case TCall(callee, _):
+					switch (unwrap(callee).expr) {
+						case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
+							changes(receiver, e.pos);
+						case _:
+					}
+				case TBlock(statements):
+					for (statement in RustStructMutation.withoutFieldHolders(statements))
+						scan(statement);
+					return;
+				case _:
+			}
+			TypedExprTools.iter(e, scan);
+		}
+		scan(body);
+		return found;
+	}
+
+	/**
+		The position of the first nested function in `body` that reads `this` (directly or through the
+		`var _gthis = this` alias Haxe introduces for closures), or null.
+	**/
+	static function closureReadingThis(body:TypedExpr):Null<Position> {
+		var thisAliases:Map<Int, Bool> = [];
+		var found:Null<Position> = null;
+		function scan(e:TypedExpr, insideClosure:Bool):Void {
+			if (found != null)
+				return;
+			switch (e.expr) {
+				case TVar(v, init) if (init != null && unwrap(init).expr.match(TConst(TThis))):
+					thisAliases.set(v.id, true);
+				case TConst(TThis) if (insideClosure):
+					found = e.pos;
+					return;
+				case TLocal(v) if (insideClosure && thisAliases.exists(v.id)):
+					found = e.pos;
+					return;
+				case TFunction(fn) if (!insideClosure):
+					scan(fn.expr, true);
+					return;
+				case _:
+			}
+			TypedExprTools.iter(e, child -> scan(child, insideClosure));
+		}
+		switch (body.expr) {
+			case TFunction(fn): scan(fn.expr, false);
+			case _: scan(body, false);
+		}
+		return found;
 	}
 
 	/**
@@ -379,6 +554,7 @@ class RustStructValidator {
 			return;
 		switch (ctorExpr.expr) {
 			case TFunction(fn):
+				enterFunction(fn);
 				checkCapturedReassignments(fn.expr, [for (arg in fn.args) arg.v]);
 				var statements = switch (fn.expr.expr) {
 					case TBlock(exprs): exprs;
@@ -397,12 +573,23 @@ class RustStructValidator {
 	function checkFunction(expr:TypedExpr):Void {
 		switch (expr.expr) {
 			case TFunction(fn):
+				enterFunction(fn);
 				checkCapturedReassignments(fn.expr, [for (arg in fn.args) arg.v]);
 				if (violation == null)
 					checkUses(fn.expr, fn.t);
 			case _:
+				ownedArrayIds = LocalArrayOwnershipAnalyzer.analyze(expr, mutation).owned;
 				checkUses(expr, null);
 		}
+	}
+
+	/** Records `fn`'s parameters and the local arrays of its body that stay a plain `Vec`. **/
+	function enterFunction(fn:TFunc):Void {
+		currentFunctionBody = fn.expr;
+		for (arg in fn.args)
+			parameterIds.set(arg.v.id, true);
+		if (metal && fn.expr != null)
+			ownedArrayIds = LocalArrayOwnershipAnalyzer.analyze(fn.expr, mutation).owned;
 	}
 
 	/** Walks one expression; `returnType` is the enclosing function's return type for `return` checks. **/
@@ -433,11 +620,27 @@ class RustStructValidator {
 						return use('`==` on a `@:rustStruct` value needs `@:rustDerive("PartialEq")` (metal compares struct values field by field)',
 							e.pos);
 				case TBinop(OpAssign | OpAssignOp(_), lhs, rhs):
-					if (isStructFieldAccess(lhs))
-						return use('a `@:rustStruct` field cannot be assigned after construction: struct values are immutable', e.pos);
+					if (isStructFieldAccess(lhs)) {
+						if (!metal)
+							return use('a `@:rustStruct` field cannot be assigned after construction: struct values are immutable', e.pos);
+						checkWritablePlace(lhs, e.pos);
+						if (violation == null && e.expr.match(TBinop(OpAssignOp(_), _, _)))
+							checkRepeatablePlace(lhs, e.pos);
+						if (violation != null)
+							return;
+					}
 					checkFlow(rhs, lhs.t);
 				case TUnop(OpIncrement | OpDecrement, _, target) if (isStructFieldAccess(target)):
-					return use('a `@:rustStruct` field cannot be modified after construction: struct values are immutable', e.pos);
+					if (!metal)
+						return use('a `@:rustStruct` field cannot be modified after construction: struct values are immutable', e.pos);
+					checkWritablePlace(target, e.pos);
+					if (violation == null)
+						checkRepeatablePlace(target, e.pos);
+					if (violation != null)
+						return;
+				case TField(_, FClosure(owner, fieldRef)) if (owner != null && mutation.isMutating(owner.c.get(), fieldRef.get().name)):
+					return use('mutating method `${fieldRef.get().name}` of a `@:rustStruct` value cannot be used as a function value: calling it later would change a copy',
+						e.pos);
 				case TBinop(OpAdd, left, right) if (isStringType(e.t)):
 					for (operand in [left, right])
 						if (RustStructPolicy.isRustStructType(operand.t) && !hasToString(operand.t))
@@ -448,6 +651,8 @@ class RustStructValidator {
 						return use('local `${v.name}` $localError', e.pos);
 					if (init != null)
 						checkFlow(init, v.t);
+					if (init != null && metal && isGeneratedLoopElement(v, init))
+						loopVariableIds.set(v.id, true);
 				case TReturn(value) if (value != null && returnType != null):
 					checkFlow(value, returnType);
 				case TThrow(value) if (RustStructPolicy.mentionsStructValue(value.t)):
@@ -456,6 +661,16 @@ class RustStructValidator {
 					for (c in catches)
 						if (RustStructPolicy.mentionsStructValue(c.v.t))
 							return use('a `@:rustStruct` type cannot be caught: catching tests the runtime type of a Dynamic value', e.pos); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+					for (c in catches) {
+						var changedInCatch = outerStructLocalChange(c.expr);
+						if (changedInCatch != null)
+							return use('a `@:rustStruct` local declared outside a `catch` block cannot be changed inside it in this version; store the new value after the `try` statement instead',
+								changedInCatch);
+						var readInCatch = changedStructLocalRead(c.expr);
+						if (readInCatch != null)
+							return use('a `@:rustStruct` local that this function changes cannot be read inside a `catch` block in this version; copy the value into a local before the `try` statement',
+								readInCatch);
+					}
 				case TCast(value, _) if (isAbstractOverStruct(e.t) || isAbstractOverStruct(value.t)):
 					return use('an abstract over a `@:rustStruct` class is not supported in this version', e.pos);
 				case TCast(value, _) if (RustStructPolicy.mentionsStructValue(value.t) || RustStructPolicy.mentionsStructValue(e.t)):
@@ -480,7 +695,9 @@ class RustStructValidator {
 					}
 				case TCall(callee, args):
 					checkCall(e, callee, args);
-				case TBlock(statements):
+				case TBlock(written):
+					// Haxe's field holders (`var fh = p.pos; fh.x += v;`) are checked as the update they stand for.
+					var statements = metal ? RustStructMutation.withoutFieldHolders(written) : written;
 					// Every statement's result is discarded except the last one of a block used as a value.
 					for (i in 0...statements.length)
 						visit(statements[i], returnType, statement || i < statements.length - 1);
@@ -490,10 +707,14 @@ class RustStructValidator {
 					visit(inner, returnType, statement);
 					return;
 				case TWhile(condition, body, _):
+					var loopVariable = desugaredArrayLoopVariable(body);
+					if (loopVariable != null)
+						loopVariableIds.set(loopVariable.id, true);
 					visit(condition, returnType, false);
 					visit(body, returnType, true);
 					return;
-				case TFor(_, iterator, body):
+				case TFor(loopVariable, iterator, body):
+					loopVariableIds.set(loopVariable.id, true);
 					visit(iterator, returnType, false);
 					visit(body, returnType, true);
 					return;
@@ -514,6 +735,8 @@ class RustStructValidator {
 						visit(defaultExpr, returnType, true);
 					return;
 				case TFunction(fn):
+					for (arg in fn.args)
+						parameterIds.set(arg.v.id, true);
 					checkCapturedReassignments(fn.expr, [for (arg in fn.args) arg.v]);
 					if (violation == null)
 						visit(fn.expr, fn.t, isVoidType(fn.t));
@@ -574,11 +797,163 @@ class RustStructValidator {
 						call.pos);
 			case TField(_, FInstance(_, _, fieldRef)) if (fieldRef.get().params.length > 0 && anyArgumentMentionsStruct(args)):
 				return use('a `@:rustStruct` value cannot be passed to the generic method `${fieldRef.get().name}` in this version', call.pos);
+			case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (metal && mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
+				checkWritablePlace(receiver, call.pos);
+				if (violation != null)
+					return;
 			case TField(_, FEnum(enumRef, _)) if (anyArgumentMentionsStruct(args)):
 				return use('enum `${enumRef.get().name}` cannot carry a `@:rustStruct` value in this version', call.pos);
 			case _:
 		}
 		checkArgumentFlowForType(callee.t, args);
+	}
+
+	/**
+		Checks that a field write or a mutating method call through `target` changes a real value
+		(haxe_rust-pfb4, metal only).
+
+		Why
+		- A struct read yields a copy. Rust accepts a write to a copy (`get(&v).x = 1.0`) without a
+		  warning and then drops it, so every write must land in a value the program can see again.
+
+		What
+		- Accepted: `this` in a struct method, a local declared in this function (not a parameter or a
+		  `for` loop variable; captured locals are checked by `checkCapturedReassignments`), and an
+		  element of a local array that stays a plain `Vec`, each optionally followed by struct fields
+		  (`ps[i].pos.x`).
+		- Rejected, each with its own reason: parameters, loop variables, shared-array elements, fields
+		  of class instances, static fields, and temporaries such as call results.
+	**/
+	function checkWritablePlace(target:TypedExpr, pos:Position):Void {
+		var root = RustStructMutation.placeRoot(target);
+		switch (root.expr) {
+			case TConst(TThis):
+			case TLocal(v):
+				if (parameterIds.exists(v.id))
+					return use('`@:rustStruct` parameter `${v.name}` cannot be changed: the caller passed a copy, so the change would be lost; copy it into a local first (`var copy = ${v.name};`)',
+						pos);
+				if (loopVariableIds.exists(v.id))
+					return use('loop variable `${v.name}` is a copy of the array element, so changing it would change nothing; index the array instead (`items[i]`)',
+						pos);
+			case TArray(array, _):
+				switch (unwrap(array).expr) {
+					case TLocal(arrayLocal) if (ownedArrayIds.exists(arrayLocal.id)):
+					case _:
+						return use('only an element of a local array that stays a plain `Vec` can be changed in place (the array must not get a second name, be passed, returned, or captured); copy the element out, change it, and store it back',
+							pos);
+				}
+			case TField(_, FStatic(_, _)):
+				return use('a static `@:rustStruct` field cannot be changed in place in this version; assign a whole new value instead', pos);
+			case TField(_, _):
+				return use('a `@:rustStruct` field of a class instance cannot be changed in place in this version; assign a whole new value instead',
+					pos);
+			case _:
+				return use('this `@:rustStruct` value is a temporary copy, so changing it would change nothing; store it in a local first', pos);
+		}
+	}
+
+	/**
+		Whether struct local `v` is the element of a `for` loop that Haxe's typer rewrote with generated
+		`_g...` locals: `for (k => p in items)` gives `var p = _g_value;`, and `for (p in items.iterator())`
+		gives `var p = _g.next();` or, inlined, `var p = _g_array[_g_current++];`. A program does not name
+		its own locals `_g...`.
+	**/
+	static function isGeneratedLoopElement(v:TVar, init:TypedExpr):Bool {
+		if (!RustStructPolicy.isRustStructType(v.t))
+			return false;
+		return switch (unwrap(init).expr) {
+			case TLocal(source): StringTools.startsWith(source.name, "_g");
+			case TArray(array, _):
+				// `for (p in items.iterator())` with the array iterator inlined: `var p = _g_array[_g_current++];`
+				switch (unwrap(array).expr) {
+					case TLocal(source): StringTools.startsWith(source.name, "_g");
+					case _: false;
+				}
+			case TCall(callee, []):
+				switch (unwrap(callee).expr) {
+					case TField(receiver, access) if (fieldAccessName(access) == "next"):
+						switch (unwrap(receiver).expr) {
+							case TLocal(source): StringTools.startsWith(source.name, "_g");
+							case _: false;
+						}
+					case _: false;
+				}
+			case _: false;
+		};
+	}
+
+	static function fieldAccessName(access:FieldAccess):String {
+		return switch (access) {
+			case FInstance(_, _, field) | FStatic(_, field) | FAnon(field) | FClosure(_, field): field.get().name;
+			case FDynamic(name): name;
+			case FEnum(_, field): field.name;
+		};
+	}
+
+	/**
+		The element local of a `for (p in array)` loop after Haxe's typer rewrote it, or null.
+
+		Haxe types `for (p in ps) body` over an `Array` as `var _g = 0; while (_g < ps.length) { var p =
+		ps[_g]; ++_g; body }`. Its index local is generated (`_g...`) and advances right after the element
+		is read; a hand-written copy-out loop (`var p = ps[i]; ... ps[i] = p; i++;`) does not have that
+		shape, so it keeps the ordinary local rules.
+	**/
+	static function desugaredArrayLoopVariable(body:TypedExpr):Null<TVar> {
+		var statements = switch (unwrap(body).expr) {
+			case TBlock(exprs) if (exprs.length >= 2): exprs;
+			case _: return null;
+		};
+		return switch (unwrap(statements[0]).expr) {
+			case TVar(element, init) if (init != null && RustStructPolicy.isRustStructType(element.t)):
+				switch (unwrap(init).expr) {
+					case TArray(_, index):
+						switch (unwrap(index).expr) {
+							case TLocal(counter) if (StringTools.startsWith(counter.name, "_g")):
+								switch (unwrap(statements[1]).expr) {
+									case TUnop(OpIncrement, _, advanced):
+										switch (unwrap(advanced).expr) {
+											case TLocal(v) if (v.id == counter.id): element;
+											case _: null;
+										}
+									case _: null;
+								}
+							case _: null;
+						}
+					case _: null;
+				}
+			case _: null;
+		};
+	}
+
+	/**
+		An in-place update (`ps[i].x += v`, `ps[i].n++`) reads its place and writes it back, so an array
+		index in that place must have no side effects; a plain assignment or a mutating call evaluates the
+		index once and has no such limit.
+	**/
+	function checkRepeatablePlace(target:TypedExpr, pos:Position):Void {
+		switch (RustStructMutation.placeRoot(target).expr) {
+			case TArray(_, index) if (!isLocalArithmetic(index)):
+				use('the array index of an in-place update must be a local, a constant, or arithmetic on them; store it in a local first',
+					index.pos);
+			case _:
+		}
+	}
+
+	/**
+		A constant, a local, or arithmetic on them. An in-place update reads its place again for the new
+		value, so its index is lowered twice; reading arrays or fields there would also count as extra uses
+		of those values.
+	**/
+	static function isLocalArithmetic(e:TypedExpr):Bool {
+		return switch (e.expr) {
+			case TConst(_) | TLocal(_): true;
+			case TParenthesis(inner) | TMeta(_, inner): isLocalArithmetic(inner);
+			case TCast(inner, null): isLocalArithmetic(inner);
+			case TBinop(OpAdd | OpSub | OpMult | OpDiv | OpMod | OpAnd | OpOr | OpXor | OpShl | OpShr | OpUShr, left, right):
+				isLocalArithmetic(left) && isLocalArithmetic(right);
+			case TUnop(OpNeg | OpNegBits, false, inner): isLocalArithmetic(inner);
+			case _: false;
+		};
 	}
 
 	function checkArgumentFlowForType(functionType:Type, args:Array<TypedExpr>):Void {
@@ -658,20 +1033,51 @@ class RustStructValidator {
 			return;
 		var captured:Map<Int, Bool> = [];
 		var reassigned:Map<Int, Position> = [];
+		var changed:Map<Int, Position> = [];
+		var changedThisInClosure:Null<Position> = null;
+		var thisAliases:Map<Int, Bool> = [];
+		function recordChange(target:TypedExpr, pos:Position, insideClosure:Bool):Void {
+			switch (RustStructMutation.placeRoot(target).expr) {
+				case TLocal(v) if (insideClosure && thisAliases.exists(v.id) && changedThisInClosure == null):
+					changedThisInClosure = pos;
+				case TLocal(v) if (RustStructPolicy.isRustStructType(v.t)):
+					if (!changed.exists(v.id))
+						changed.set(v.id, pos);
+				case TConst(TThis) if (insideClosure && changedThisInClosure == null):
+					changedThisInClosure = pos;
+				case _:
+			}
+		}
 		var declaredHere:Map<Int, Bool> = [];
 		for (parameter in parameters)
 			if (RustStructPolicy.isRustStructType(parameter.t))
 				declaredHere.set(parameter.id, true);
 		function scan(e:TypedExpr, insideClosure:Bool):Void {
 			switch (e.expr) {
-				case TVar(v, _) if (!insideClosure && RustStructPolicy.isRustStructType(v.t)):
+				case TVar(v, init) if (!insideClosure && RustStructPolicy.isRustStructType(v.t)):
 					declaredHere.set(v.id, true);
+					if (init != null && unwrap(init).expr.match(TConst(TThis)))
+						thisAliases.set(v.id, true);
 				case TLocal(v) if (insideClosure && RustStructPolicy.isRustStructType(v.t)):
 					captured.set(v.id, true);
 				case TBinop(OpAssign | OpAssignOp(_), target, _):
 					switch (unwrap(target).expr) {
 						case TLocal(v) if (RustStructPolicy.isRustStructType(v.t)):
 							reassigned.set(v.id, e.pos);
+						case _:
+							if (isStructFieldAccess(target))
+								recordChange(target, e.pos, insideClosure);
+					}
+				case TUnop(OpIncrement | OpDecrement, _, target) if (isStructFieldAccess(target)):
+					recordChange(target, e.pos, insideClosure);
+				case TBlock(statements):
+					for (statement in RustStructMutation.withoutFieldHolders(statements))
+						scan(statement, insideClosure);
+					return;
+				case TCall(callee, _):
+					switch (unwrap(callee).expr) {
+						case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
+							recordChange(receiver, e.pos, insideClosure);
 						case _:
 					}
 				case TFunction(fn):
@@ -686,6 +1092,12 @@ class RustStructValidator {
 			if (declaredHere.exists(id) && captured.exists(id))
 				return use('a `@:rustStruct` local captured by a closure cannot be reassigned; copy it into a new local for the closure instead',
 					reassigned.get(id));
+		if (changedThisInClosure != null)
+			return use('a closure cannot change `this` of a `@:rustStruct` value: the closure holds a copy', changedThisInClosure);
+		for (id in changed.keys())
+			if (declaredHere.exists(id) && captured.exists(id))
+				return use('a `@:rustStruct` local captured by a closure cannot be changed: the closure holds a copy; copy it into a new local for the closure instead',
+					changed.get(id));
 	}
 
 	// ---------------------------------------------------------------------------------------------

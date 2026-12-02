@@ -15,6 +15,9 @@ import haxe.macro.TypeTools;
 	  mutation and no supertypes, copying a value and sharing it are indistinguishable, except through
 	  identity operations (`==`, `null`, Dynamic, reflection). The compiler rejects those for struct
 	  values, so the copy representation keeps Haxe semantics in both profiles.
+	- In metal a struct may also declare `var` fields (haxe_rust-pfb4). Copies are then observable, so
+	  such a struct follows Rust value semantics, which is why portable rejects it; see
+	  `RustStructMutation` and `docs/value-structs.md`.
 
 	What
 	- One predicate, `isRustStruct`, used by the representation classifier and by lowering, so both

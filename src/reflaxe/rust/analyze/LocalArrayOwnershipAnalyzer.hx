@@ -41,7 +41,9 @@ typedef LocalArrayOwnership = {
 	  `[for ...]` comprehensions).
 	- A candidate stays owned only if every use of it, in the function that declares it, is one of: an
 	  index read, an index assignment, a `length` read, a `push(x)` call, or (for the comprehension
-	  temporary) the move out of its block. Every other use escapes: a second name, an argument, a return,
+	  temporary) the move out of its block. In metal, a field write or a mutating method call on a
+	  `@:rustStruct` element (`ps[i].pos.x += 1`, `ps[i].step()`) is an index use that changes the array
+	  (haxe_rust-pfb4). Every other use escapes: a second name, an argument, a return,
 	  a capture by a nested function, a comparison, a cast, any other method, `length` assignment, compound
 	  index assignment, and increment or decrement of an element.
 	- A comprehension temporary and the local it moves into are owned together or not at all.
@@ -54,7 +56,7 @@ typedef LocalArrayOwnership = {
 	  and a use that reaches the general local-read path is an internal compiler error.
 **/
 class LocalArrayOwnershipAnalyzer {
-	public static function analyze(body:TypedExpr):LocalArrayOwnership {
+	public static function analyze(body:TypedExpr, ?mutation:RustStructMutation):LocalArrayOwnership {
 		var candidateDepth:Map<Int, Int> = [];
 		var escaped:Map<Int, Bool> = [];
 		var mutated:Map<Int, Bool> = [];
@@ -75,6 +77,17 @@ class LocalArrayOwnershipAnalyzer {
 		function use(id:Int, depth:Int):Void {
 			if (candidateDepth.get(id) != depth)
 				escaped.set(id, true);
+		}
+
+		// A write through a `@:rustStruct` element (`ps[i].x = v`, `ps[i].pos.x += v`) or a mutating call
+		// on one changes the array in place, so it needs `let mut`. The element read itself is visited as
+		// an ordinary index use.
+		function markStructElementChange(target:TypedExpr):Void {
+			switch (RustStructMutation.placeRoot(target).expr) {
+				case TArray(array, _) if (candidateAt(array) != null):
+					mutated.set(candidateAt(array), true);
+				case _:
+			}
 		}
 
 		// Declared first so the helpers below (which recurse through it) and the walk can refer to each other.
@@ -164,15 +177,21 @@ class LocalArrayOwnershipAnalyzer {
 							escaped.set(candidateAt(lhs), true);
 							visit(rhs, depth);
 						case _:
+							if (RustStructMutation.isStructFieldAccess(lhs))
+								markStructElementChange(lhs);
 							visit(lhs, depth);
 							visit(rhs, depth);
 					}
 				case TBinop(OpAssignOp(_), lhs, rhs):
 					// `v[i] op= x`, `v.length op= x`, and `v op= x` are not in the first slice.
+					if (RustStructMutation.isStructFieldAccess(lhs))
+						markStructElementChange(lhs);
 					if (!escapeWriteTarget(lhs, depth))
 						visit(lhs, depth);
 					visit(rhs, depth);
 				case TUnop(OpIncrement | OpDecrement, _, operand):
+					if (RustStructMutation.isStructFieldAccess(operand))
+						markStructElementChange(operand);
 					if (!escapeWriteTarget(operand, depth))
 						visit(operand, depth);
 				case TArray(array, index) if (candidateAt(array) != null):
@@ -195,12 +214,23 @@ class LocalArrayOwnershipAnalyzer {
 						use(pushed, depth);
 						mutated.set(pushed, true);
 					} else {
+						if (mutation != null)
+							switch (unwrap(callee).expr) {
+								case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
+									markStructElementChange(receiver);
+								case _:
+							}
 						visit(callee, depth);
 					}
 					for (arg in args)
 						visit(arg, depth);
 				case TFunction(fn):
 					visit(fn.expr, depth + 1);
+				case TBlock(statements):
+					// Haxe's `@:rustStruct` field holders (`var fh = ps[i].pos; fh.x += v;`) are visited as the
+					// element update they stand for (haxe_rust-pfb4).
+					for (statement in RustStructMutation.withoutFieldHolders(statements))
+						visit(statement, depth);
 				case TLocal(v) if (v != null && candidateDepth.exists(v.id)):
 					escaped.set(v.id, true);
 				case _:

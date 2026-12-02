@@ -74,6 +74,7 @@ import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.DceLiveness;
 import reflaxe.rust.analyze.RustStructPolicy;
+import reflaxe.rust.analyze.RustStructMutation;
 import reflaxe.rust.analyze.RustStructValidator;
 import reflaxe.rust.analyze.MetalIslandAnalyzer;
 import reflaxe.rust.analyze.MetalIslandAnalyzer.MetalIslandDeclaration;
@@ -384,6 +385,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// - constructors: `"self_"` (a local `HxRef<T>`)
 	// - instance methods/super thunks: `"__hx_this"` (materialized from `&HxRefCell<T>` via `self_ref()`)
 	var currentThisIdent:Null<String> = null;
+
+	/** Which `@:rustStruct` methods change their receiver (haxe_rust-pfb4); one instance per compilation. **/
+	final structMutation = new RustStructMutation();
+
+	/** True while lowering a `@:rustStruct` method that takes `&mut self`. **/
+	var currentStructMethodMutating = false;
 	var rustNamesByClass:Map<String, {fields:Map<String, String>, methods:Map<String, String>}> = [];
 	var inCodeInjectionArg:Bool = false;
 	var rustTestSpecs:Array<RustTestSpec> = [];
@@ -8115,10 +8122,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
-	/** Lowers a `@:rustStruct` instance method: the receiver is `self` by value (Copy), and `this` lowers to `self`. **/
+	/**
+		Lowers a `@:rustStruct` instance method. The receiver is `self` by value (Copy), and `this` lowers to
+		`self`; a method that changes a field (haxe_rust-pfb4, metal) takes `&mut self` instead, and a
+		whole-value read of `this` there is `*self`.
+	**/
 	function compileRustStructMethod(classType:ClassType, f:ClassFuncData):RustAssociatedItem {
 		var args:Array<RustFunctionParameter> = [];
 		var body = {stmts: [], tail: null};
+		var mutating = structMutation.isMutating(classType, f.field.name);
+		var prevMutating = currentStructMethodMutating;
+		currentStructMethodMutating = mutating;
 		var prevOwner = currentMethodOwnerType;
 		currentMethodOwnerType = classType;
 		var prevField = currentMethodField;
@@ -8134,12 +8148,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}));
 		currentMethodOwnerType = prevOwner;
 		currentMethodField = prevField;
+		currentStructMethodMutating = prevMutating;
 		// Accessors of a public property stay public, as for ordinary class methods.
 		var isPub = f.field.isPublic || isAccessorForPublicPropertyInstance(classType, f.field);
 		var visibility = isPub ? VPub : (needsCrateVisibility(classType, f.field) ? VPubCrate : VPrivate);
 		var ret = rustReturnTypeForField(f.field, f.ret, f.field.pos);
 		return AssocFunction(RustAssociatedFunction.declaration(visibility, rustMethodName(classType, f.field), false,
-			rustGenericParamsForFunction(f), ReceiverValue(false), args, ret == RUnit ? null : ret, RustWhereClause.empty(), body));
+			rustGenericParamsForFunction(f), mutating ? ReceiverBorrowed(true, null) : ReceiverValue(false), args, ret == RUnit ? null : ret,
+			RustWhereClause.empty(), body));
 	}
 
 	function compileConstructor(classType:ClassType, varFields:Array<ClassVarData>, f:ClassFuncData):reflaxe.rust.ast.RustAST.RustFunction {
@@ -9920,6 +9936,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function compileBlock(exprs:Array<TypedExpr>, allowTail:Bool = true, expectedTail:Null<Type> = null):RustBlock {
 		var stmts:Array<RustStmt> = [];
 		var tail:Null<RustExpr> = null;
+		// Haxe's `@:rustStruct` field holders (`var fh = p.pos; fh.x += v;`) become the update they stand for,
+		// so it changes the real value instead of a copy (haxe_rust-pfb4).
+		if (programHasRustStructs)
+			exprs = RustStructMutation.withoutFieldHolders(exprs);
 
 		for (i in 0...exprs.length) {
 			var e = exprs[i];
@@ -10216,6 +10236,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileStmtWithoutOrigin(e:TypedExpr):RustStmt {
+		if (programHasRustStructs && RustStructMutation.isFieldHolderDeclaration(e)) {
+			// `compileBlock` replaces every holder with its update; reaching one here would copy the struct
+			// and lose the update.
+			#if eval
+			Context.error("internal compiler error: a `@:rustStruct` field holder reached lowering without its update; please report this",
+				e.pos);
+			#end
+			throw "unexpected @:rustStruct field holder";
+		}
 		function unwrapMetaParenCast(expr:TypedExpr):TypedExpr {
 			var u = unwrapMetaParen(expr);
 			return switch (u.expr) {
@@ -10931,6 +10960,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TCall(callee, _) if (isMathStaticCallee(callee)):
 				// `f64` methods are `#[must_use]`; a discarded `Math` call keeps its evaluation, without a warning.
 				RLet("_", false, null, compileExpr(e));
+			case TBinop(OpAssignOp(op), lhs, rhs) if (isStructFieldPlaceWrite(lhs)):
+				// A discarded in-place update of a `@:rustStruct` field needs only the write (haxe_rust-pfb4).
+				RSemi(compileStructFieldUpdate(lhs, op, rhs, e, false));
+			case TUnop(op, postFix, target) if ((op == OpIncrement || op == OpDecrement) && isStructFieldPlaceWrite(target)):
+				RSemi(compileStructFieldIncrement(op, postFix, target, e, false));
 			case TBinop(OpAssignOp(op), _, _) if (op != OpAdd || !isStringType(followType(e.t))):
 				// A discarded compound assignment needs only the write; a cell-backed local's update block ends with
 				// the new value (`*__b`), which Rust would report as unused (haxe_rust-42go).
@@ -11568,6 +11602,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
+		// A write through a `@:rustStruct` field (`p.pos.x = v`) or a mutating call on a struct value
+		// changes the struct local it is rooted at, which needs `let mut` (haxe_rust-pfb4).
+		function markStructPlaceRoot(target:TypedExpr):Void {
+			if (!RustStructMutation.isStructFieldAccess(target) && !RustStructPolicy.isRustStructType(target.t))
+				return;
+			switch (RustStructMutation.placeRoot(target).expr) {
+				case TLocal(v) if (RustStructPolicy.isRustStructType(v.t)):
+					mutated.set(v.id, true);
+				case _:
+			}
+		}
+
 		function isMutatingMethod(cf:ClassField):Bool {
 			for (m in cf.meta.get()) {
 				if (m.name == ":rustMutating" || m.name == "rustMutating")
@@ -11592,6 +11638,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					{
 						scan(it, loopDepth);
 						scan(body, loopDepth + 1);
+						return;
+					}
+
+				case TBlock(statements) if (programHasRustStructs):
+					{
+						for (statement in RustStructMutation.withoutFieldHolders(statements))
+							scan(statement, loopDepth);
 						return;
 					}
 
@@ -11628,6 +11681,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									}
 								}
 							case _:
+								markStructPlaceRoot(lhs);
 						}
 					}
 
@@ -11637,6 +11691,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							case TLocal(v):
 								mutated.set(v.id, true);
 							case _:
+								markStructPlaceRoot(inner);
 						}
 					}
 
@@ -11644,10 +11699,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					{
 						// If we call a known mutating method, require `let mut <receiver>`.
 						switch (callExpr.expr) {
-							case TField(obj, FInstance(_, _, cfRef)): {
+							case TField(obj, FInstance(ownerRef, _, cfRef)): {
 									var cf = cfRef.get();
 									if (cf != null && isMutatingMethod(cf)) {
 										markLocal(obj);
+									} else if (cf != null && structMutation.isMutating(ownerRef.get(), cf.name)) {
+										markStructPlaceRoot(obj);
 									}
 								}
 							case _:
@@ -12666,8 +12723,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					case TThis:
 						consumeThisRead();
-						// Inside a `@:rustStruct` method `this` is the by-value `self` receiver (a keyword expression).
-						currentThisIdent == "self" ? ESelf : rustSingleExpr(currentThisIdent != null ? currentThisIdent : "self_");
+						// Inside a `@:rustStruct` method `this` is the by-value `self` receiver (a keyword expression);
+						// in a mutating one (`&mut self`) a whole-value read copies `*self`.
+						currentThisIdent == "self" ? (currentStructMethodMutating ? EUnary("*", ESelf) : ESelf) : rustSingleExpr(currentThisIdent != null ? currentThisIdent : "self_");
 					case _: unsupported(e, "const");
 				}
 
@@ -18195,17 +18253,39 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								}
 								if (objCls == null)
 									return unsupported(fullExpr, "instance method call");
-								var recvExpr = compileExpr(obj);
-								// A `@:rustStruct` method takes `self` by value (Copy); class methods borrow the cell.
-								var callArgs:Array<RustExpr> = RustStructPolicy.isRustStruct(objCls) ? [recvExpr] : [EUnary("&", EUnary("*", recvExpr))];
+								// A `@:rustStruct` method takes `self` by value (Copy), or `&mut self` when it changes a
+								// field (haxe_rust-pfb4); class methods borrow the cell.
+								var structMutatingCall = RustStructPolicy.isRustStruct(objCls) && structMutation.isMutating(objCls, cf.name);
+								var structCallPrelude:Array<RustStmt> = [];
+								var callArgs:Array<RustExpr> = if (structMutatingCall) {
+									[EUnary("&mut ", compileStructPlace(obj, structCallPrelude, args))];
+								} else {
+									var recvExpr = compileExpr(obj);
+									RustStructPolicy.isRustStruct(objCls) ? [recvExpr] : [EUnary("&", EUnary("*", recvExpr))];
+								};
 								var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (TypeTools.follow(cf.type)) {
 									case TFun(params, _): params;
 									case _: null;
 								};
-								for (x in compilePositionalArgsFor(paramDefs))
-									callArgs.push(x);
+								var compiledArgs = compilePositionalArgsFor(paramDefs);
+								// Arguments of a mutating call are evaluated, in order, before the receiver is borrowed
+								// mutably, so they may read the same array or value (`ps[i].addInPlace(ps[j].pos)`,
+								// `v.addInPlace(v)`). Literals stay inline; if any argument is hoisted, every other
+								// non-literal one is too, so Haxe's left-to-right order holds.
+								var hoistArgs = structMutatingCall && Lambda.exists(compiledArgs, x -> !isRustLiteralOperand(x));
+								for (x in compiledArgs) {
+									if (hoistArgs && !isRustLiteralOperand(x)) {
+										var argName = "__hx_arg_" + structCallPrelude.length;
+										structCallPrelude.push(RLet(argName, false, null, x));
+										callArgs.push(rustSingleExpr(argName));
+									} else {
+										callArgs.push(x);
+									}
+								}
 								var rustName = rustMethodName(objCls, cf);
 								var call = ECall(rustGeneratedClassMemberExpr(objCls, rustName), callArgs);
+								if (structCallPrelude.length > 0)
+									call = EBlock({stmts: structCallPrelude, tail: call});
 
 								// Haxe often treats `Null<Dynamic>` (and similar reference-nullable values) as `Dynamic`
 								// at use sites. When an instance method returns `Null<Dynamic>` (lowered to
@@ -19408,6 +19488,164 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			stmts: stmts.concat([RLet("__b", false, null, ECall(rustField(borrowRecv, "borrow"), []))]),
 			tail: tail
 		});
+	}
+
+	/**
+		Whether `target` writes a field of a `@:rustStruct` value outside the struct's constructor
+		(haxe_rust-pfb4, metal). Constructor field writes keep their own path, which fills the field locals
+		the struct literal is built from.
+	**/
+	function isStructFieldPlaceWrite(target:TypedExpr):Bool {
+		if (!RustStructMutation.isStructFieldAccess(target))
+			return false;
+		var core = unwrapMetaParen(target);
+		return switch (core.expr) {
+			case TField(receiver, _) if (currentRustStructCtorFieldLocals != null && isThisExpr(receiver)): false;
+			case _: true;
+		};
+	}
+
+	/**
+		Lowers the value that a `@:rustStruct` field write or mutating call changes (haxe_rust-pfb4).
+
+		Why
+		- Every struct read yields a copy, and Rust accepts a write to a copy without a warning and then
+		  drops it (`get(&v).x = 1.0`, `Vec2::bump(&mut get(&v))`). So this function is the only producer
+		  of write targets and `&mut` receivers, and it stops the build on anything it does not know.
+
+		What
+		- `self` (as `*self`) in a mutating struct method, a struct local, and an element of an owned
+		  local `Vec` (`ps[i as usize]`), each followed by any struct fields (`ps[i as usize].pos.x`).
+		- The struct validator admits only these places; anything else is an internal compiler error.
+
+		How
+		- Haxe evaluates the receiver (with its index) before the value or the arguments, and Rust
+		  evaluates an assigned value before its place. So the index is evaluated first into a local
+		  appended to `prelude`, unless it is a constant or a plain local that `later` (the value or the
+		  arguments) cannot change.
+	**/
+	function compileStructPlace(e:TypedExpr, prelude:Array<RustStmt>, ?later:Array<TypedExpr>):RustExpr {
+		var core = unwrapMetaParen(e);
+		switch (core.expr) {
+			case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (RustStructPolicy.isRustStruct(ownerRef.get())):
+				return rustField(compileStructPlace(receiver, prelude, later), rustFieldName(ownerRef.get(), fieldRef.get()));
+			case TConst(TThis) if (currentThisIdent == "self" && currentStructMethodMutating):
+				return EUnary("*", ESelf);
+			case TLocal(v) if (v != null && RustStructPolicy.isRustStructType(v.t) && !isCapturedCellLocal(v)):
+				return rustSingleExpr(rustLocalRefIdent(v));
+			case TArray(array, index) if (isOwnedArrayLocal(array)):
+				var at:RustExpr = ECast(compileExpr(index), rustNamedType("usize"));
+				if (!isStableStructPlaceIndex(index, later)) {
+					prelude.push(RLet("__hx_place_index", false, null, at));
+					at = rustSingleExpr("__hx_place_index");
+				}
+				return EIndex(ownedArrayRef(array), at);
+			case _:
+		}
+		#if eval
+		Context.error("internal compiler error: a `@:rustStruct` value is changed through a place the struct validator should have rejected; please report this",
+			e.pos);
+		#end
+		throw "unsupported @:rustStruct place";
+	}
+
+	/**
+		Whether an array index of a struct place can stay inline: a constant, or a plain local (not a
+		closure-shared cell) that no expression in `later` assigns, increments, or decrements.
+	**/
+	function isStableStructPlaceIndex(index:TypedExpr, later:Null<Array<TypedExpr>>):Bool {
+		var core = unwrapMetaParen(index);
+		switch (core.expr) {
+			case TConst(_):
+				return true;
+			case TLocal(v) if (v != null && !isCapturedCellLocal(v)):
+				if (later == null)
+					return true;
+				var written = false;
+				function scan(e:TypedExpr):Void {
+					if (written)
+						return;
+					switch (e.expr) {
+						case TBinop(OpAssign | OpAssignOp(_), target, _) | TUnop(OpIncrement | OpDecrement, _, target):
+							switch (unwrapMetaParen(target).expr) {
+								case TLocal(w) if (w.id == v.id):
+									written = true;
+									return;
+								case _:
+							}
+						case _:
+					}
+					TypedExprTools.iter(e, scan);
+				}
+				for (e in later)
+					scan(e);
+				return !written;
+			case _:
+				return false;
+		}
+	}
+
+	/**
+		`place.field = value` for a `@:rustStruct` field (haxe_rust-pfb4); the value of the expression is the
+		assigned value. A plain local index stays inline, so it is read after the value is computed, which is
+		the order of Haxe's interpreter and of ordinary class fields (`a[i].n = i++` writes `a[1]`); any other
+		index is evaluated first.
+	**/
+	function compileStructFieldAssign(target:TypedExpr, rhs:TypedExpr, resultRequired:Bool):RustExpr {
+		var prelude:Array<RustStmt> = [];
+		var place = compileStructPlace(target, prelude);
+		var value = coerceExprToExpected(compileExprWithExpectedFunction(rhs, target.t), rhs, target.t);
+		return finishStructFieldWrite(prelude, place, value, resultRequired);
+	}
+
+	/**
+		`place.field <op>= rhs` for a `@:rustStruct` field (haxe_rust-pfb4). The new value is lowered as the
+		ordinary binary operation `place.field <op> rhs`, so Int wrapping, Float widening, and evaluation
+		order (current value, then `rhs`) are the same as everywhere else. The validator proved the place
+		has no side effects, so reading it again is safe.
+	**/
+	function compileStructFieldUpdate(target:TypedExpr, inner:Binop, rhs:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool):RustExpr {
+		var prelude:Array<RustStmt> = [];
+		var place = compileStructPlace(target, prelude, [rhs]);
+		var update:TypedExpr = {expr: TBinop(inner, target, rhs), t: target.t, pos: fullExpr.pos};
+		var value = coerceExprToExpected(compileExpr(update), update, target.t);
+		return finishStructFieldWrite(prelude, place, value, resultRequired);
+	}
+
+	/** `++`/`--` on a `@:rustStruct` field (haxe_rust-pfb4): `place.field = place.field ± 1`, with Haxe's prefix/postfix value. **/
+	function compileStructFieldIncrement(op:Unop, postFix:Bool, target:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool):RustExpr {
+		var one:TypedExpr = {expr: TConst(TInt(1)), t: Context.getType("Int"), pos: fullExpr.pos};
+		var update:TypedExpr = {expr: TBinop(op == OpIncrement ? OpAdd : OpSub, target, one), t: target.t, pos: fullExpr.pos};
+		var prelude:Array<RustStmt> = [];
+		var place = compileStructPlace(target, prelude);
+		var value = coerceExprToExpected(compileExpr(update), update, target.t);
+		if (postFix && resultRequired) {
+			prelude.push(RLet("__old", false, null, compileExpr(target)));
+			prelude.push(RSemi(EAssign(place, value)));
+			return EBlock({stmts: prelude, tail: rustSingleExpr("__old")});
+		}
+		return finishStructFieldWrite(prelude, place, value, resultRequired);
+	}
+
+	/** A literal, or a negated or cast one: evaluating it reads nothing and borrows nothing. **/
+	static function isRustLiteralOperand(e:RustExpr):Bool {
+		return switch (e) {
+			case ELitUnit | ELitInt(_) | ELitUInt32(_) | ELitFloat(_) | ELitBool(_): true;
+			case EOrigin(_, inner) | EUnary("-", inner) | ECast(inner, _): isRustLiteralOperand(inner);
+			case _: false;
+		};
+	}
+
+	function finishStructFieldWrite(prelude:Array<RustStmt>, place:RustExpr, value:RustExpr, resultRequired:Bool):RustExpr {
+		if (!resultRequired) {
+			if (prelude.length == 0)
+				return EAssign(place, value);
+			prelude.push(RSemi(EAssign(place, value)));
+			return EBlock({stmts: prelude, tail: null});
+		}
+		prelude.push(RLet("__new", false, null, value));
+		prelude.push(RSemi(EAssign(place, rustSingleExpr("__new"))));
+		return EBlock({stmts: prelude, tail: rustSingleExpr("__new")});
 	}
 
 	function compileInstanceFieldAssign(obj:TypedExpr, owner:ClassType, cf:ClassField, rhs:TypedExpr):RustExpr {
@@ -21192,6 +21430,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		return switch (op) {
+			case OpAssign if (isStructFieldPlaceWrite(leftOperand)):
+				compileStructFieldAssign(leftOperand, rightOperand, resultRequired);
 			case OpAssign:
 				switch (leftOperand.expr) {
 					case TCast(inner, _):
@@ -21917,6 +22157,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case OpInterval:
 				ERange(compileExpr(leftOperand), compileExpr(rightOperand));
 
+			case OpAssignOp(inner) if (isStructFieldPlaceWrite(leftOperand)):
+				compileStructFieldUpdate(leftOperand, inner, rightOperand, fullExpr, resultRequired);
 			case OpAssignOp(inner): {
 					// Compound assignments (`x += y`, `x %= y`, ...).
 					//
@@ -22287,6 +22529,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileUnop(op:Unop, postFix:Bool, expr:TypedExpr, fullExpr:TypedExpr):RustExpr {
+		if ((op == OpIncrement || op == OpDecrement) && isStructFieldPlaceWrite(expr))
+			return compileStructFieldIncrement(op, postFix, expr, fullExpr, true);
 		if (op == OpIncrement || op == OpDecrement) {
 			// Current behavior: support ++/-- for locals, array elements, static fields, and instance fields.
 			return switch (expr.expr) {
