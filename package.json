@@ -65,6 +65,7 @@
     "test:reflection-contract": "bash scripts/ci/check-reflection-contract.sh",
     "test:rust-toolchain-policy": "node test/scripts/rust-toolchain-policy.test.js",
     "test:rust-toolchain-floor": "bash scripts/ci/check-rust-toolchain-floor.sh",
+    "test:multi-classpath": "node test/scripts/multi-classpath-emission.test.js",
     "test:support-crate-boundary": "node test/scripts/support-crate-boundary.test.js",
     "test:support-crate-admission-helper": "node test/scripts/support-crate-admission-helper.test.js",
     "test:support-crate-admission-runner": "node test/scripts/support-crate-admission-runner.test.js",

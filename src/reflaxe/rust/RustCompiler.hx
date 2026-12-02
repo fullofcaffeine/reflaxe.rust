@@ -328,7 +328,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// instead run elsewhere and pass an absolute `-cp` for the application. Keep only the working
 	// directory and the classpath root that owns the selected main class; admitting every classpath
 	// would incorrectly treat libraries as application source.
-	var userProjectSourceRoots:Array<String> = [];
+	/** Haxe std and Reflaxe source roots, with trailing slashes; see `isApplicationSourceFile`. */
+	var toolchainSourceRoots:Array<String> = [];
 	var sourceModuleByCanonicalFile:Map<String, String> = [];
 	var frameworkStdSourceFiles:Map<String, Bool> = [];
 	var profile:RustProfile = Portable;
@@ -1464,7 +1465,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function collectTypeUsageFromCurrentModule(?sourceFile:String):Void {
 		TypeUsageAnalyzer.collectInto(getTypeUsage(), usedModulePaths);
-		if (sourceFile != null && sourceFile.length > 0 && isUserProjectFile(sourceFile))
+		if (sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile))
 			TypeUsageAnalyzer.collectInto(getTypeUsage(), userUsedModulePaths);
 	}
 
@@ -1669,7 +1670,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var moduleTypes = sourceTypes == null ? Context.getAllModuleTypes() : sourceTypes;
 		for (moduleType in moduleTypes) {
 			var sourceFile = moduleSourceFile(moduleType);
-			if (sourceFile != null && sourceFile.length > 0 && isUserProjectFile(sourceFile))
+			if (sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile))
 				out.push(moduleType);
 		}
 		return out;
@@ -1765,7 +1766,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Contract diagnostics should point to user-authored source whenever possible.
 			// Non-project modules (framework std overrides, upstream std, external libs) produce
 			// confusing anchors that hide the real caller site in application code.
-			if (!isUserProjectFile(sourceFile))
+			if (!isApplicationSourceFile(sourceFile))
 				return;
 			if (!out.exists(module))
 				out.set(module, pos);
@@ -1870,7 +1871,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (scannedFiles.exists(file))
 				continue;
 			scannedFiles.set(file, true);
-			if (!isUserProjectFile(file))
+			if (!isApplicationSourceFile(file))
 				continue;
 			if (!FileSystem.exists(file))
 				continue;
@@ -1912,7 +1913,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		for (moduleType in Context.getAllModuleTypes()) {
 			var file = moduleSourceFile(moduleType);
-			if (file == null || file.length == 0 || seenFiles.exists(file) || !isUserProjectFile(file) || !FileSystem.exists(file))
+			if (file == null || file.length == 0 || seenFiles.exists(file) || !isApplicationSourceFile(file) || !FileSystem.exists(file))
 				continue;
 			seenFiles.set(file, true);
 			for (modulePath in InternalHelperBoundary.collectDirectReferences(File.getContent(file))) {
@@ -2140,7 +2141,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (valueExpr == null || expected == null)
 			return null;
 		var info = Context.getPosInfos(valueExpr.pos);
-		if (info != null && info.file != null && isUserProjectFile(info.file))
+		if (info != null && info.file != null && isApplicationSourceFile(info.file))
 			return null;
 		var origin = representationOriginAt(valueExpr.pos);
 		if (origin == null)
@@ -2173,7 +2174,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			|| mapsToRustDynamic(valueExpr.t, valueExpr.pos))
 			return false;
 		var info = Context.getPosInfos(valueExpr.pos);
-		if (info != null && info.file != null && isUserProjectFile(info.file))
+		if (info != null && info.file != null && isApplicationSourceFile(info.file))
 			return false;
 
 		var parameterName:Null<String> = switch (followType(valueExpr.t)) {
@@ -2363,7 +2364,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var info = Context.getPosInfos(pos);
 		if (info == null || info.file == null)
 			return true;
-		return isUserProjectFile(info.file);
+		return isApplicationSourceFile(info.file);
 	}
 
 	public function generateOutputIterator():Iterator<DataAndFileInfo<StringOrBytes>> {
@@ -2410,7 +2411,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		frameworkClassPathDir = null;
 		upstreamStdDirs = [];
 		frameworkRuntimeDir = null;
-		userProjectSourceRoots = [];
+		toolchainSourceRoots = [];
 		sourceModuleByCanonicalFile = [];
 		representationOriginsByRange = [];
 		frameworkStdSourceFiles = [];
@@ -4829,7 +4830,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var frameworkStd = isFrameworkStdClass(classType);
 		if (noHxrtEnabled() && frameworkStd)
 			return false;
-		return isUserProjectFile(sourceFileForPosition(classType.pos)) || frameworkStd;
+		return isApplicationSourceFile(sourceFileForPosition(classType.pos)) || frameworkStd;
 	}
 
 	function shouldEmitEnum(enumType:EnumType):Bool {
@@ -4845,7 +4846,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var frameworkStd = isFrameworkStdEnum(enumType);
 		if (noHxrtEnabled() && frameworkStd)
 			return false;
-		return isUserProjectFile(sourceFileForPosition(enumType.pos)) || frameworkStd;
+		return isApplicationSourceFile(sourceFileForPosition(enumType.pos)) || frameworkStd;
 	}
 
 	/**
@@ -5003,7 +5004,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
-		initializeUserProjectSourceRoots();
+		initializeToolchainSourceRoots();
 		buildSourceProvenanceIndex();
 	}
 
@@ -5022,61 +5023,53 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Defines which source roots belong to the application for this compiler request.
-
-		Why
-		- Haxe accepts an absolute `-cp` while the compiler runs from another directory. Restricting
-		  application source to `Sys.getCwd()` then drops complete typed method bodies, including exact
-		  no-runtime checks and saved representation actions.
-		- Treating every classpath as application source is also wrong because classpaths include Haxelib,
-		  compiler, framework, and standard-library dependencies.
-
-		What
-		- Always admits the working directory, preserving the existing source-ownership rule.
-		- Also admits the most specific classpath root that contains the selected main class source.
-
-		How
-		- Roots and the main source file are resolved to canonical paths before a path-boundary-safe
-		  comparison. The list is rebuilt for every compilation-server request.
+		Resolves the toolchain source roots that are never application source: Haxe's standard library
+		and Reflaxe. Each is found from a file only it contains (`StdTypes.hx`, `reflaxe/ReflectCompiler.hx`);
+		a root that cannot be resolved is simply not denied. Rebuilt for every compilation-server request.
 	**/
-	function initializeUserProjectSourceRoots():Void {
-		userProjectSourceRoots = [];
-		var cwd = canonicalizePath(Sys.getCwd());
-		if (cwd != null && cwd.length > 0)
-			userProjectSourceRoots.push(cwd);
-
-		var mainClass = resolveMainClass();
-		if (mainClass == null)
-			return;
-		var mainSource = canonicalizePosFile(sourceFileForPosition(mainClass.pos));
-		if (mainSource == null || mainSource.length == 0 || isFrameworkOwnedFile(mainSource))
-			return;
-
-		var bestRoot:Null<String> = null;
-		for (classPath in Context.getClassPath()) {
-			if (classPath == null || classPath.length == 0)
-				continue;
-			var candidate = Path.isAbsolute(classPath) ? classPath : Path.join([cwd, classPath]);
-			candidate = canonicalizePath(candidate);
-			if (candidate.length == 0 || !StringTools.startsWith(mainSource, ensureTrailingSlash(candidate)))
-				continue;
-			if (bestRoot == null || candidate.length > bestRoot.length)
-				bestRoot = candidate;
+	function initializeToolchainSourceRoots():Void {
+		toolchainSourceRoots = [];
+		for (marker in [{file: "StdTypes.hx", levels: 1}, {file: "reflaxe/ReflectCompiler.hx", levels: 2}]) {
+			try {
+				var dir = Context.resolvePath(marker.file);
+				for (_ in 0...marker.levels)
+					dir = Path.directory(dir);
+				var root = canonicalizePath(dir);
+				if (root != null && root.length > 0)
+					toolchainSourceRoots.push(ensureTrailingSlash(root));
+			} catch (_:haxe.Exception) {}
 		}
-		if (bestRoot != null && userProjectSourceRoots.indexOf(bestRoot) == -1)
-			userProjectSourceRoots.push(bestRoot);
 	}
 
-	function isUserProjectFile(file:String):Bool {
+	/**
+		Whether a source file is application code that the crate must contain (haxe_rust-zl8j).
+
+		Why
+		- Haxe emits every kept non-extern type, whatever class path it came from: a second `-cp` and a
+		  pure-Haxe `-lib` dependency are part of the program. Admitting only the working directory and the
+		  main class's class path left their types out of the crate while emitted code still named them, so
+		  Cargo failed with no Haxe diagnostic.
+		- Nothing labels a `-lib` root apart from an explicit `-cp` (both expand to `-cp`), so the rule
+		  denies known toolchain roots instead of admitting project roots.
+
+		What
+		- Every file except the framework's own sources (`isFrameworkOwnedFile`), Haxe's standard library,
+		  and Reflaxe. Upstream std types are emitted only through the framework-std rules.
+
+		How
+		- Emission, representation analysis, the no-hxrt and reflection checks, borrow regions, and the
+		  internal-helper boundary all use this one predicate, so they cover exactly the emitted modules.
+	**/
+	function isApplicationSourceFile(file:String):Bool {
 		if (file == null || file.length == 0)
 			return false;
 		var full = canonicalizePosFile(file);
-		if (isFrameworkOwnedFile(full))
+		if (isFrameworkOwnedFile(full) || isUnderUpstreamStdRoot(full))
 			return false;
-		for (root in userProjectSourceRoots)
-			if (StringTools.startsWith(full, ensureTrailingSlash(root)))
-				return true;
-		return false;
+		for (root in toolchainSourceRoots)
+			if (StringTools.startsWith(full, root))
+				return false;
+		return true;
 	}
 
 	function isFrameworkStdFile(file:String):Bool {
@@ -7142,7 +7135,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function rejectApplicationReflectionOperation(operation:String, fullExpr:TypedExpr):Void {
 		var sourceFile = sourceFileForPosition(fullExpr.pos);
-		if (sourceFile != null && sourceFile.length > 0 && isUserProjectFile(sourceFile)) {
+		if (sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile)) {
 			RustDiagnostic.error(RustDiagnosticId.ReflectionUnsupported,
 				operation + " is outside the admitted reflection contract. Use a typed constructor/direct enum constructor, or keep this dynamic path experimental.",
 				fullExpr.pos);

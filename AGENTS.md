@@ -709,7 +709,9 @@ Agent policy:
 - Stdlib emission model (important for “full stdlib parity” work):
   - Parity scope rule: “100% stdlib parity” refers to upstream cross-target std APIs (`Std`, `haxe.*`, `sys.*`, etc.).
     Target-specific namespaces (`cpp.*`, `js.*`, `lua.*`, `php.*`, `python.*`, `hl.*`, `neko.*`, and backend-native `rust.*`) are out of parity scope.
-  - The compiler only emits Rust modules for **user project files** and this repo’s `std/` overrides (`isFrameworkStdFile`).
+  - The compiler emits Rust modules for **application source** and this repo’s `std/` overrides (`isFrameworkStdFile`).
+    Application source is every file outside the framework, Haxe’s standard library, and Reflaxe
+    (`isApplicationSourceFile`), so every `-cp` and pure-Haxe `-lib` is emitted, as Haxe does on other targets.
   - Upstream Haxe std files (the default `.../haxe/versions/<ver>/std/`) are *typed* but **not emitted** by default.
   - Consequence: any std API type that appears in emitted signatures (e.g. `sys.io.FileSeek`) must exist under `std/`
     (or the emission filter must be expanded intentionally).
