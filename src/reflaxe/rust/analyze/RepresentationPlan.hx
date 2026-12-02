@@ -600,6 +600,9 @@ class RustRepresentationFacts {
 		this.origin = origin;
 	}
 
+	/** Compiled once: every representation decision's subject id is checked here (haxe_rust-sz3l). **/
+	static final SUBJECT_ID = ~/^[^\x00-\x1f\x7f]+$/;
+
 	/**
 		Validates the normalized facts for one typed value at one real boundary.
 
@@ -612,7 +615,7 @@ class RustRepresentationFacts {
 	public static function of(subjectId:String, sourceKind:RustSourceValueKind, identity:RustIdentityFact, mutation:RustMutationFact,
 			escape:RustEscapeFact, surface:RustSurfaceFact, nullability:RustNullabilityFact, boundary:RustBoundaryKind,
 			origin:RustDecisionOrigin):RustRepresentationFacts {
-		if (subjectId == null || !~/^[^\x00-\x1f\x7f]+$/.match(subjectId))
+		if (subjectId == null || !SUBJECT_ID.match(subjectId))
 			throw "Representation subject id must be a non-empty value without control characters";
 		if (sourceKind == null || identity == null || mutation == null || escape == null || surface == null || nullability == null || boundary == null)
 			throw "Representation facts cannot contain null enum values";

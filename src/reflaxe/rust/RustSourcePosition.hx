@@ -329,7 +329,8 @@ class RustSourcePosition {
 			return null;
 		syncPathEnvironment();
 		// The remembered map grows during compilation, so it is consulted live on every call.
-		var remembered = realSourceByStablePath.get(rawFile.split("\\").join("/"));
+		// Most positions carry no backslash; skip the split/join copy for them (haxe_rust-sz3l).
+		var remembered = realSourceByStablePath.get(rawFile.indexOf("\\") < 0 ? rawFile : rawFile.split("\\").join("/"));
 		if (remembered != null && regularFileRealPath(remembered) != null)
 			return remembered;
 		var cached = unrememberedSourceByRawFile.get(rawFile);

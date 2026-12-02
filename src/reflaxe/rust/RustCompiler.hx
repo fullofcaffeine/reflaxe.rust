@@ -459,8 +459,35 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Keep the define lookup centralized here and route no-hxrt branches through this helper.
 	**/
 	inline function noHxrtEnabled():Bool {
-		return Context.defined("rust_no_hxrt");
+		return compileFlag("rust_no_hxrt");
 	}
+
+	/**
+		Reports whether compile flag `name` is defined, reading it once per compilation.
+
+		Why
+		- Lowering asks a few flags (`rust_no_hxrt`, the String representation flags, `rust_async`,
+		  `rust_nested_modules`, `rust_debug_string_types`) for nearly every type and statement: about
+		  320,000 `Context.defined` calls for a large crate, each going through the macro API loader
+		  (haxe_rust-sz3l).
+
+		What / How
+		- Flags are fixed once typing has finished, which is before any of these callers run. A new
+		  `RustCompiler` is created for every compilation, so the cache never outlives one build, also
+		  on the compilation server.
+		- Do not call it from the constructor or the `onAfterTyping` callback: a macro may still define a
+		  flag then, and the cached answer would be stale.
+	**/
+	function compileFlag(name:String):Bool {
+		var known = compileFlagCache.get(name);
+		if (known == null) {
+			known = Context.defined(name);
+			compileFlagCache.set(name, known);
+		}
+		return known;
+	}
+
+	final compileFlagCache:Map<String, Bool> = [];
 
 	/**
 		Builds validated path segments from compiler-owned identifiers.
@@ -1191,13 +1218,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	inline function useNullableStringRepresentation():Bool {
-		if (Context.defined("rust_string_non_nullable"))
+		if (compileFlag("rust_string_non_nullable"))
 			return false;
-		return Context.defined("rust_string_nullable");
+		return compileFlag("rust_string_nullable");
 	}
 
 	inline function asyncEnabled():Bool {
-		return Context.defined("rust_async");
+		return compileFlag("rust_async");
 	}
 
 	function rustStringType():RustType {
@@ -5170,7 +5197,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Allow forcing std warnings back on with `-D rust_warn_unresolved_monomorph_std`.
 	**/
 	function shouldWarnUnresolvedMonomorph(pos:haxe.macro.Expr.Position):Bool {
-		if (Context.defined("rust_warn_unresolved_monomorph_std"))
+		if (compileFlag("rust_warn_unresolved_monomorph_std"))
 			return true;
 		var info = Context.getPosInfos(pos);
 		if (info == null)
@@ -5189,7 +5216,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Emergency escape hatch: `-D rust_allow_unresolved_monomorph_dynamic`.
 	**/
 	function shouldAllowUnresolvedMonomorphDynamicFallback(pos:haxe.macro.Expr.Position):Bool {
-		if (Context.defined("rust_allow_unresolved_monomorph_dynamic"))
+		if (compileFlag("rust_allow_unresolved_monomorph_dynamic"))
 			return true;
 		var info = Context.getPosInfos(pos);
 		if (info == null)
@@ -5206,7 +5233,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Allow forcing std warnings back on with `-D rust_warn_unmapped_coretype_std`.
 	**/
 	function shouldWarnUnmappedCoreType(pos:haxe.macro.Expr.Position):Bool {
-		if (Context.defined("rust_warn_unmapped_coretype_std"))
+		if (compileFlag("rust_warn_unmapped_coretype_std"))
 			return true;
 		var info = Context.getPosInfos(pos);
 		if (info == null)
@@ -5223,7 +5250,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Emergency escape hatch: `-D rust_allow_unmapped_coretype_dynamic`.
 	**/
 	function shouldAllowUnmappedCoreTypeDynamicFallback(pos:haxe.macro.Expr.Position):Bool {
-		if (Context.defined("rust_allow_unmapped_coretype_dynamic"))
+		if (compileFlag("rust_allow_unmapped_coretype_dynamic"))
 			return true;
 		var info = Context.getPosInfos(pos);
 		if (info == null)
@@ -5497,7 +5524,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	inline function nestedModuleOutputEnabled():Bool {
-		return Context.defined("rust_nested_modules");
+		return compileFlag("rust_nested_modules");
 	}
 
 	/**
@@ -9939,7 +9966,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var name = rustLocalDeclIdent(v);
 								var rustTy = toRustType(v.t, e.pos);
 								#if eval
-								if (Context.defined("rust_debug_string_types")
+								if (compileFlag("rust_debug_string_types")
 									&& useNullableStringRepresentation()
 									&& rustTypesEqual(rustTy, RString)) {
 									var vt = TypeTools.toString(v.t);
@@ -10034,7 +10061,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var name = rustLocalDeclIdent(v);
 								var rustTy = toRustType(v.t, e.pos);
 								#if eval
-								if (Context.defined("rust_debug_string_types")
+								if (compileFlag("rust_debug_string_types")
 									&& useNullableStringRepresentation()
 									&& rustTypesEqual(rustTy, RString)) {
 									var vt = TypeTools.toString(v.t);
@@ -10672,7 +10699,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var cellBackedLocal = isCapturedCellLocal(v);
 					var localStorageTy:RustType = cellBackedLocal ? rustHxRefType(rustTy) : rustTy;
 					#if eval
-					if (Context.defined("rust_debug_string_types")
+					if (compileFlag("rust_debug_string_types")
 						&& useNullableStringRepresentation()
 						&& rustTypesEqual(rustTy, RString)) {
 						var vt = TypeTools.toString(v.t);
