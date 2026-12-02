@@ -1134,11 +1134,18 @@ impl Serializer {
                                                                 let __b = __hx_this.borrow();
                                                                 __b.use_cache
                                                             } {
-                                                                ({
-                                                                    let __b = __hx_this.borrow();
-                                                                    __b.cache.clone()
-                                                                })
-                                                                .pop();
+                                                                {
+                                                                    let __hx_opt = ({
+                                                                        let __b =
+                                                                            __hx_this.borrow();
+                                                                        __b.cache.clone()
+                                                                    })
+                                                                    .pop();
+                                                                    match __hx_opt {
+                                                Some(__v) => __v,
+                                                None => hxrt::dynamic::Dynamic::null(),
+                                            }
+                                                                };
                                                             }
                                                             if !hxrt::dynamic::field_get(
                                                                 &v,
@@ -1239,11 +1246,17 @@ impl Serializer {
                                 ) {
                                     return;
                                 }
-                                ({
-                                    let __b = __hx_this.borrow();
-                                    __b.cache.clone()
-                                })
-                                .pop();
+                                {
+                                    let __hx_opt = ({
+                                        let __b = __hx_this.borrow();
+                                        __b.cache.clone()
+                                    })
+                                    .pop();
+                                    match __hx_opt {
+                                        Some(__v) => __v,
+                                        None => hxrt::dynamic::Dynamic::null(),
+                                    }
+                                };
                             }
                             crate::string_buf::StringBuf::add(
                                 &*({

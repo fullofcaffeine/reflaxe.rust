@@ -16805,6 +16805,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ret;
 		}
 
+		/**
+			Maps the `Option<Dynamic>` that a generic `Null<T>` method returns with `T = Dynamic` to a
+			`Dynamic`, `None` becoming `Dynamic::null()`, when the call's value is a Dynamic. Used for
+			generated Haxe methods (`map.get(k)` on a `Map<K, Dynamic>`) and extern methods
+			(`Array<Dynamic>.pop()`, haxe_rust-v8zd).
+		**/
+		function coerceOptionDynamicReturn(call:RustExpr, declaredReturn:Null<Type>, owner:Null<ClassType>, receiverType:Type):RustExpr {
+			if (!mapsToRustDynamic(fullExpr.t, fullExpr.pos) || declaredReturn == null || owner == null)
+				return call;
+			var inner = nullInnerType(applyReceiverTypeParameters(declaredReturn, owner, receiverType));
+			if (inner == null || !mapsToRustDynamic(inner, fullExpr.pos))
+				return call;
+			return EBlock({
+				stmts: [RLet("__hx_opt", false, null, call)],
+				tail: EMatch(rustSingleExpr("__hx_opt"), [
+					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__v")]), expr: rustSingleExpr("__v")},
+					{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
+				])
+			});
+		}
+
 		function coerceGenericNullReturnToExplicitNull(call:RustExpr, declaredReturn:Null<Type>, owner:Null<ClassType>, receiverType:Type):RustExpr {
 			// Generic `Null<T>` return values:
 			//
@@ -16818,6 +16839,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Haxe will often treat `Null<T>` as just `T` and the typed call expression will be `T`.
 			// In that case we must coerce `Option<T>` -> `T` by mapping `None` to the type's explicit
 			// null value. This must apply to both generated Haxe methods and direct extern methods.
+			// A `Dynamic` result is handled by `coerceOptionDynamicReturn` instead.
 			if (mapsToRustDynamic(fullExpr.t, fullExpr.pos))
 				return call;
 			if (declaredReturn == null || nullOptionInnerType(declaredReturn, fullExpr.pos) == null)
@@ -18283,6 +18305,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										case _: null;
 									};
 									externCall = coerceGenericNullReturnToExplicitNull(externCall, ret, owner, obj.t);
+									externCall = coerceOptionDynamicReturn(externCall, ret, owner, obj.t);
 									if (useNullableStringRepresentation() && isStringType(fullExpr.t)) {
 										return wrapRustStringExpr(externCall);
 									}
@@ -18360,34 +18383,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								//
 								// This is required for upstream stdlib code like `Serializer.serialize(map.get(k))`
 								// where `Map.get` returns `Null<Dynamic>` but `serialize` expects `Dynamic`.
-								if (mapsToRustDynamic(fullExpr.t, fullExpr.pos)) {
-									var ret:Null<Type> = switch (followType(cf.type)) {
-										case TFun(_, r): r;
-										case _: null;
-									};
-									if (ret != null && owner != null) {
-										// Apply the receiver's type parameters to the return type (`Null<T>` -> `Null<Dynamic>`).
-										if (owner.params != null && owner.params.length > 0) {
-											switch (followType(obj.t)) {
-												case TInst(_, actualParams) if (actualParams != null
-													&& actualParams.length == owner.params.length):
-													ret = TypeTools.applyTypeParameters(ret, owner.params, actualParams);
-												case _:
-											}
-										}
-
-										var inner = nullInnerType(ret);
-										if (inner != null && mapsToRustDynamic(inner, fullExpr.pos)) {
-											call = EBlock({
-												stmts: [RLet("__hx_opt", false, null, call)],
-												tail: EMatch(rustSingleExpr("__hx_opt"), [
-													{pat: PTupleStruct(RustPath.single("Some"), [PBind("__v")]), expr: rustSingleExpr("__v")},
-													{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
-												])
-											});
-										}
-									}
-								}
+								call = coerceOptionDynamicReturn(call, switch (followType(cf.type)) {
+									case TFun(_, r): r;
+									case _: null;
+								}, owner, obj.t);
 
 								var coercedReturnType:Null<Type> = switch (followType(cf.type)) {
 									case TFun(_, r): r;
