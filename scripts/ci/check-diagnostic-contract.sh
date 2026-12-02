@@ -85,6 +85,8 @@ run_error_case test/negative/dynamic_field_assignop compile.hxml HXRS-DYNAMIC-FI
 run_error_case test/negative/dynamic_field_unop compile.hxml HXRS-DYNAMIC-FIELD-OPERATOR 'Decode the field to `Int`, `Float`, or `String`.*write it back explicitly' dynamic-field-unop
 run_error_case test/negative/captured_cell_mutable_borrow compile.hxml HXRS-CAPTURED-CELL-MUTABLE-BORROW 'Cannot take a mutable Rust borrow of `value`.*Copy it to a plain local' captured_cell_mutable_borrow
 run_error_case test/negative/captured_cell_mutable_borrow_string compile.hxml HXRS-CAPTURED-CELL-MUTABLE-BORROW 'Cannot take a mutable Rust borrow of `text`' captured_cell_mutable_borrow_string
+run_error_case test/negative/field_mutable_borrow compile.hxml HXRS-FIELD-MUTABLE-BORROW 'Cannot take a mutable Rust borrow of the field `x`.*write the result back' field_mutable_borrow
+run_error_case test/negative/field_mutable_borrow_struct_in_class compile.hxml HXRS-FIELD-MUTABLE-BORROW 'Cannot take a mutable Rust borrow of the field `a`' field_mutable_borrow_struct_in_class
 run_error_case test/negative/type_create_enum_unsupported compile.hxml HXRS-REFLECTION-UNSUPPORTED 'Type\.createEnum is outside the admitted reflection contract' reflection-create-enum
 run_error_case test/negative/type_create_empty_instance_unsupported compile.hxml HXRS-REFLECTION-UNSUPPORTED 'Type\.createEmptyInstance is outside the admitted reflection contract' reflection-create-empty-instance
 run_error_case test/negative/rust_struct_shape_not_final compile.hxml HXRS-RUST-STRUCT-SHAPE 'must be declared `final class`' rust-struct-shape

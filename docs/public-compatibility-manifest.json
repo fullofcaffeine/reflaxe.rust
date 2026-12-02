@@ -26657,6 +26657,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:FieldMutableBorrow",
+          "kind": "enum-value",
+          "name": "FieldMutableBorrow",
+          "signature": "var FieldMutableBorrow = \"HXRS-FIELD-MUTABLE-BORROW\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:ReflectionUnsupported",
           "kind": "enum-value",
           "name": "ReflectionUnsupported",

@@ -37,6 +37,12 @@ Today, the metal contract and Rust-first APIs already encode useful lifetime-lik
   stored closures that capture aliases
 - local-source mutable-region tracking that rejects overlapping scoped `withMut` /
   `MutSliceTools.with` borrows of the same value while allowing sequential scopes
+- a mutable borrow (`rust.MutRef`, `rust.MutSlice`, `withMut`) takes a local, a `@:rustStruct` field
+  of a struct local (`p.x`, `p.pos.x`), or a field of `this` in a struct method that takes `&mut self`.
+  Any other field (a class, anonymous-object, static, or `Dynamic` field, a struct held in a class
+  field or an array, a struct parameter) is rejected with `[HXRS-FIELD-MUTABLE-BORROW]`, because
+  reading it gives a copy and the change would be lost; copy it to a local, borrow that, and write it
+  back
 
 This is a practical "lexical lifetime" encoding strategy.
 

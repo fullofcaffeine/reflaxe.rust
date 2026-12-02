@@ -19002,10 +19002,62 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
+	/**
+		Rejects a mutable Rust borrow of a class, anonymous-object, static, or Dynamic field (haxe_rust-jw7a).
+
+		Reading such a field produces a copy (the object's lock is released after the read), so a borrow
+		of it would mutate the copy and silently lose the write. Borrowing the real field would hold the
+		object's write lock for the whole call, which blocks any other read of the object in it (and
+		`swap(a.x, a.y)` would take the lock twice). A `@:rustStruct` field reached from a struct local
+		(`p.x`, `p.pos.x`), or from `this` in a method that already takes `&mut self`, is a real Rust place
+		and stays allowed; see `isMutableBorrowableStructPlace`.
+	**/
+	function rejectFieldMutableBorrow(valueExpr:TypedExpr):Void {
+		var source = unwrapMetaParen(unwrapRustRefIntroducer(valueExpr));
+		var fieldName = switch (source.expr) {
+			case TField(_, FInstance(_, _, cfRef)) | TField(_, FStatic(_, cfRef)) | TField(_, FAnon(cfRef)): cfRef.get().name;
+			case TField(_, FDynamic(name)): name;
+			case _: null;
+		};
+		if (fieldName == null || isMutableBorrowableStructPlace(source))
+			return;
+		#if eval
+		RustDiagnostic.error(RustDiagnosticId.FieldMutableBorrow,
+			'Cannot take a mutable Rust borrow of the field `${fieldName}`: reading a field gives a copy, so the change would be lost. Copy it to a local, borrow that, and write the result back.',
+			valueExpr.pos);
+		#end
+	}
+
+	/**
+		Whether `field` is a chain of `@:rustStruct` fields rooted in a real Rust place that a mutable borrow
+		can take: a struct local (not a parameter, which follows the value-struct rule that parameters are
+		not written, and not a captured cell), or `this` in a struct method compiled with `&mut self`.
+		A struct held in a class field or read from a shared array is a copy, so it does not qualify.
+	**/
+	function isMutableBorrowableStructPlace(field:TypedExpr):Bool {
+		var current = unwrapMetaParen(field);
+		var sawStructField = false;
+		while (true) {
+			switch (current.expr) {
+				case TField(receiver, FInstance(classRef, _, _)) if (RustStructPolicy.isRustStruct(classRef.get())):
+					sawStructField = true;
+					current = unwrapMetaParen(receiver);
+				case TLocal(v):
+					return sawStructField && !isCapturedCellLocal(v) && !isCapturedCellLocalName(rustLocalRefIdent(v))
+						&& (currentArgNames == null || !currentArgNames.exists(v.name));
+				case TConst(TThis):
+					return sawStructField && currentStructMethodMutating;
+				case _:
+					return false;
+			}
+		}
+	}
+
 	function wrapBorrowIfNeeded(expr:RustExpr, ty:RustType, valueExpr:TypedExpr):RustExpr {
 		switch (ty) {
 			case RBorrow(_, true, _):
 				rejectCapturedCellMutableBorrow(valueExpr);
+				rejectFieldMutableBorrow(valueExpr);
 			case _:
 		}
 		return switch (ty) {

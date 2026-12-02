@@ -205,6 +205,16 @@ class MutInferencePass implements RustPass {
 		var shadowPatterns:Array<RustPattern> = [];
 		var shadowNames:Array<String> = [];
 
+		// The local a place expression is rooted in: `name`, `name.field`, or `name[i]`, else `null`.
+		function mutablePlaceRootName(expr:RustExpr):Null<String> {
+			return switch (RustOriginTools.withoutExpressionOrigin(expr)) {
+				case EPath(path): RustPathAnalysis.localIdentifierName(path);
+				case EField(receiver, _): mutablePlaceRootName(receiver);
+				case EIndex(receiver, _): mutablePlaceRootName(receiver);
+				case _: null;
+			};
+		}
+
 		function isLexicallyShadowed(name:String):Bool {
 			for (shadowName in shadowNames) {
 				if (shadowName == name)
@@ -268,16 +278,14 @@ class MutInferencePass implements RustPass {
 					visitExpr(left);
 					visitExpr(right);
 				case EUnary(op, inner):
-					switch (RustOriginTools.withoutExpressionOrigin(inner)) {
-						case EPath(path):
-							if (StringTools.startsWith(op, "&mut")) {
-								var name = RustPathAnalysis.localIdentifierName(path);
-								if (name != null && !isLexicallyShadowed(name)) {
-									out.set(name, true);
-									hardMutable.set(name, true);
-								}
-							}
-						case _:
+					// `&mut name`, and `&mut name.field` / `&mut name[i]` (a borrow of a place inside a local,
+					// such as a `@:rustStruct` field passed as `rust.MutRef`), need `let mut name`.
+					if (StringTools.startsWith(op, "&mut")) {
+						var name = mutablePlaceRootName(inner);
+						if (name != null && !isLexicallyShadowed(name)) {
+							out.set(name, true);
+							hardMutable.set(name, true);
+						}
 					}
 					visitExpr(inner);
 				case ERange(start, end):
