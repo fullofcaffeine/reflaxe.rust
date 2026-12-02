@@ -77,7 +77,7 @@ class Main {
 		var bump = () -> n += 5;
 		bump();
 		n *= 2;
-		var after = bump();
-		return n + after;
+		// The read of `n` must not hold the cell while `bump()` writes it (haxe_rust-lqbc).
+		return n + bump();
 	}
 }

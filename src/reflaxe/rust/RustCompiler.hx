@@ -13031,10 +13031,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 				var localName = rustLocalRefIdent(v);
 				var cellBackedLocal = isCapturedCellLocal(v) || isCapturedCellLocalName(localName);
-				if (cellBackedLocal) {
-					var borrowed = ECall(rustField(rustSingleExpr(localName), "borrow"), []);
-					return isCopyType(v.t) ? EUnary("*", borrowed) : ECall(rustField(borrowed, "clone"), []);
-				}
+				if (cellBackedLocal)
+					return cellLocalRead(localName);
 				rustSingleExpr(localName);
 
 			case TBinop(op, e1, e2):
@@ -15001,7 +14999,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return expr;
 		function isAlreadyClone(e:RustExpr):Bool {
 			return switch (e) {
-				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")): true;
+				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member)): true;
 				case _: false;
 			}
 		}
@@ -15375,7 +15373,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				// after ancestor substitution. Literal/format/native String expressions are deliberately
 				// excluded because they still need the ordinary representation bridge.
 				case EPath(_): true;
-				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")): true;
+				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member)): true;
 				case _: false;
 			}
 		}
@@ -18714,7 +18712,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var paramRepresentationDecision = representationDecisionForType(paramType, argExpr.pos);
 		function isCloneExpr(e:RustExpr):Bool {
 			return switch (e) {
-				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")): true;
+				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member)): true;
 				case _: false;
 			}
 		}
@@ -18915,7 +18913,47 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return wrapBorrowIfNeeded(compiled, rustParamTy, argExpr);
 	}
 
+	/**
+		Reads a captured local's shared cell as an owned value: `n.get_value()`.
+
+		The getter takes the read lock and releases it before returning, so a later write to the same
+		cell in the same statement (`n + bump()`) cannot wait on a guard the statement still holds
+		(haxe_rust-lqbc). Evaluation order is unchanged: the read stays where it was.
+	**/
+	function cellLocalRead(localName:String):RustExpr {
+		return ECall(rustField(rustSingleExpr(localName), "get_value"), []);
+	}
+
+	/** Whether `member` is the `get_value` getter that `cellLocalRead` emits (an owned value). **/
+	function isCellLocalReadMember(member:RustMember):Bool {
+		return RustPathAnalysis.matchesPlainMember(member, "get_value");
+	}
+
+	/**
+		Rejects a mutable Rust borrow (`rust.MutRef`, `rust.MutSlice`, `Borrow.withMut`) of a captured
+		local that lives in a shared cell (haxe_rust-lqbc). A borrow of its value would mutate a copy and
+		silently lose the write; holding the cell's write guard for the borrow would block every other
+		read of the variable while the borrow lives.
+	**/
+	function rejectCapturedCellMutableBorrow(valueExpr:TypedExpr):Void {
+		var source = unwrapRustRefIntroducer(valueExpr);
+		switch (unwrapMetaParen(source).expr) {
+			case TLocal(v) if (isCapturedCellLocal(v) || isCapturedCellLocalName(rustLocalRefIdent(v))):
+				#if eval
+				RustDiagnostic.error(RustDiagnosticId.CapturedCellMutableBorrow,
+					'Cannot take a mutable Rust borrow of `${v.name}`: a closure captures it and it is reassigned, so it lives in a shared cell. Copy it to a plain local, borrow that, and write the result back.',
+					valueExpr.pos);
+				#end
+			case _:
+		}
+	}
+
 	function wrapBorrowIfNeeded(expr:RustExpr, ty:RustType, valueExpr:TypedExpr):RustExpr {
+		switch (ty) {
+			case RBorrow(_, true, _):
+				rejectCapturedCellMutableBorrow(valueExpr);
+			case _:
+		}
 		return switch (ty) {
 			case RBorrow(_, mutable, _):
 				// Avoid borrowing values that are already references, but *do* borrow when the "ref"
@@ -18992,7 +19030,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return switch (expr) {
 			case EPath(_): true;
 			case EField(_, _): true;
-			case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")): true;
+			case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member)): true;
 			case ECall(EPath(path), _) if (rustPathIsRelative(path, ["hxrt", "string", "HxString", "from"])): true;
 			case _:
 				false;

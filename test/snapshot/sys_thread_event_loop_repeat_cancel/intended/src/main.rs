@@ -69,7 +69,7 @@ fn main() {
                     )));
                     if seen.len() as i32 == 2 {
                         crate::sys_thread_event_loop::EventLoop::cancel(&*loop_, {
-                            let __hx_opt = *h.borrow();
+                            let __hx_opt = h.get_value();
                             match __hx_opt {
                                 Some(__v) => __v,
                                 None => hxrt::exception::throw(hxrt::dynamic::from(String::from(

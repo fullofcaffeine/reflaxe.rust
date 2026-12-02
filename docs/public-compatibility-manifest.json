@@ -26646,6 +26646,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:CapturedCellMutableBorrow",
+          "kind": "enum-value",
+          "name": "CapturedCellMutableBorrow",
+          "signature": "var CapturedCellMutableBorrow = \"HXRS-CAPTURED-CELL-MUTABLE-BORROW\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:ReflectionUnsupported",
           "kind": "enum-value",
           "name": "ReflectionUnsupported",

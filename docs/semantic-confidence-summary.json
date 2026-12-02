@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 72,
+    "portableSemanticDiffCases": 74,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 158,
     "bucketsByClass": {
@@ -62,6 +62,8 @@
       "bytes_extended_api",
       "captured_local_updates",
       "captured_numeric_compound",
+      "captured_read_order",
+      "captured_read_shapes",
       "class_to_string",
       "closure_block_return",
       "closure_branch_return",

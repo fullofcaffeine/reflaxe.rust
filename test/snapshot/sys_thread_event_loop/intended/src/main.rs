@@ -77,7 +77,7 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "entry_seen=",
-        (*entry_seen.borrow()).to_string()
+        entry_seen.get_value().to_string()
     ))));
     crate::sys_thread_event_loop::EventLoop::promise(&*loop_);
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
@@ -104,7 +104,7 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "promised_seen=",
-        (*promised_seen.borrow()).to_string()
+        promised_seen.get_value().to_string()
     ))));
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
