@@ -324,10 +324,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var frameworkClassPathDir:Null<String> = null;
 	var upstreamStdDirs:Array<String> = [];
 	var frameworkRuntimeDir:Null<String> = null;
-	// User source normally lives below the process working directory. A valid Haxe invocation may
-	// instead run elsewhere and pass an absolute `-cp` for the application. Keep only the working
-	// directory and the classpath root that owns the selected main class; admitting every classpath
-	// would incorrectly treat libraries as application source.
 	/** Haxe std and Reflaxe source roots, with trailing slashes; see `isApplicationSourceFile`. */
 	var toolchainSourceRoots:Array<String> = [];
 	var sourceModuleByCanonicalFile:Map<String, String> = [];
@@ -5059,6 +5055,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- Emission, representation analysis, the no-hxrt and reflection checks, borrow regions, and the
 		  internal-helper boundary all use this one predicate, so they cover exactly the emitted modules.
+		- The rule denies known roots, so it is only meaningful after `initializeSourceOwnership` has
+		  resolved them in `onCompileStart`; earlier, every file would count as application source.
 	**/
 	function isApplicationSourceFile(file:String):Bool {
 		if (file == null || file.length == 0)

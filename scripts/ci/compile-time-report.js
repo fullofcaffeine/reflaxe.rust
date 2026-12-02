@@ -18,8 +18,7 @@
  * whole program (`-D reflaxe.disallow_build_cache_check`); the server saves only Haxe's parsing and typing.
  *
  * How: every phase runs in a private temporary copy so edits never touch the repository. Haxe runs from the
- * copy's root, like a real project: the compiler emits classes as application code only when they sit under
- * the working directory or the main class's class path. The copy gets this checkout's lix scope so
+ * copy's root, like a real project. The copy gets this checkout's lix scope so
  * `-lib reflaxe.rust` resolves to the code under test. Timings use a
  * monotonic clock around child processes. The compile server is started on a free local port and is
  * always stopped. Results go to .cache/compile-time/report.{json,md}.
