@@ -150,7 +150,8 @@ Speed depends on which Haxe features a program uses.
 - Typed arithmetic, `@:rustStruct` values, and local arrays stored as `Vec` compile to plain Rust.
 - An ordinary class instance is a shared, locked reference with its own heap allocation, because Haxe
   classes have reference semantics. A shared array takes a lock on each element access. `Dynamic`,
-  reflection, exceptions, and `haxe.Int64` also go through the runtime.
+  reflection, and exceptions also go through the runtime.
+- `haxe.Int64` is a native Rust `i64`.
 
 Current measurements, as a ratio of generated-program time to handwritten Rust time:
 
@@ -160,7 +161,7 @@ Current measurements, as a ratio of generated-program time to handwritten Rust t
 | `haxe.io.Bytes` reads and writes | about 1.0x | committed baseline |
 | `haxe.Json` parse and stringify | about 1.5x `serde_json` | committed baseline |
 | JSON parse plus typed validation | about 3.1x to 3.3x | committed baseline |
-| `haxe.Int64` arithmetic | about 221x native `i64` | committed baseline |
+| `haxe.Int64` arithmetic | about 1.0x native `i64` (221x before `Int64` became a native `i64`) | one developer machine, an observable variant of the `int64` lane (the lane itself is haxe_rust-ttld) |
 | Particles with a `@:rustStruct` vector in a local array | about 1.0x to 1.6x idiomatic Rust across runs (24x before the `Vec` change) | one developer machine |
 | Particles with an ordinary class vector | about 2.2x to 2.5x a handwritten `Rc<RefCell<..>>` model | one developer machine |
 

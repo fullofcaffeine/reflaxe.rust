@@ -46,7 +46,9 @@ The profile setting cannot help when:
 
 `UInt` keeps the same 32-bit pattern, but both `UInt >>` and `UInt >>>` shift in
 zero bits. Haxe's standard `UInt` abstraction supplies that distinction before
-Rust lowering. This rule does not change the separate `haxe.Int64` contract.
+Rust lowering. This rule does not change the separate `haxe.Int64` contract:
+`haxe.Int64` is a native Rust `i64` with wrapping arithmetic, shift counts use their low
+6 bits, and `>>>` shifts in zero bits through `u64`.
 
 ## Local assignment values
 

@@ -133,19 +133,16 @@ impl BytesBuffer {
         crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*__hx_this, (v as u32 >> 24) as i32);
     }
 
-    pub fn add_int64(
-        self_: &crate::HxRefCell<BytesBuffer>,
-        v: crate::HxRef<crate::haxe_int64_int64::Int64>,
-    ) {
+    pub fn add_int64(self_: &crate::HxRefCell<BytesBuffer>, v: i64) {
         let __hx_this: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> = self_.self_ref();
-        crate::haxe_io_bytes_buffer::BytesBuffer::add_int32(&*__hx_this, {
-            let __b = v.borrow();
-            __b.low.clone()
-        });
-        crate::haxe_io_bytes_buffer::BytesBuffer::add_int32(&*__hx_this, {
-            let __b = v.borrow();
-            __b.high.clone()
-        });
+        crate::haxe_io_bytes_buffer::BytesBuffer::add_int32(
+            &*__hx_this,
+            crate::int64_tools::Int64Tools::low(v) as i32,
+        );
+        crate::haxe_io_bytes_buffer::BytesBuffer::add_int32(
+            &*__hx_this,
+            crate::int64_tools::Int64Tools::high(v) as i32,
+        );
     }
 
     pub fn add_float(self_: &crate::HxRefCell<BytesBuffer>, v: f64) {

@@ -79,7 +79,7 @@
       "path": "std/rust/_std/haxe/Int64.hx",
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/haxe/Int64.hx",
-      "notes": "Cross-target override aligned to upstream stdlib API surface."
+      "notes": "Public API aligned to the upstream stdlib; the representation is a native Rust i64 (haxe_rust-88cu), as on Haxe's C++, JVM, C# and HashLink targets."
     },
     {
       "path": "std/rust/_std/haxe/Int64Helper.hx",

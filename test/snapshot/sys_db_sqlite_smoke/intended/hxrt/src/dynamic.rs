@@ -212,7 +212,7 @@ macro_rules! display_to_haxe_string {
         }
     )*};
 }
-display_to_haxe_string!(i32, f64, bool, String);
+display_to_haxe_string!(i32, i64, f64, bool, String);
 
 /// `{a: 1, b: x}`, as Haxe prints an anonymous or dynamic object. Callers pass entries they have
 /// already copied out of the object, so a field's `toString` runs without the object's lock held.
@@ -361,6 +361,9 @@ impl Dynamic {
         if let Some(v) = self.downcast_ref::<f64>() {
             return v.to_string();
         }
+        if let Some(v) = self.downcast_ref::<i64>() {
+            return v.to_string();
+        }
         if let Some(v) = self.downcast_ref::<bool>() {
             return v.to_string();
         }
@@ -415,6 +418,13 @@ impl Dynamic {
         // Containers that reach `Dynamic` through untyped boxing (`Array<Dynamic>` literals,
         // object literals, `Json.parse`, `sys.db` rows). Their elements are `Dynamic` themselves.
         if let Some(v) = self.downcast_ref::<crate::array::Array<Dynamic>>() {
+            return v.__hx_to_string();
+        }
+        // A native `haxe.Int64` array or nullable value boxed as Dynamic (haxe_rust-88cu).
+        if let Some(v) = self.downcast_ref::<crate::array::Array<i64>>() {
+            return v.__hx_to_string();
+        }
+        if let Some(v) = self.downcast_ref::<Option<i64>>() {
             return v.__hx_to_string();
         }
         if let Some(v) = self.downcast_ref::<HxRef<crate::anon::Anon>>() {
@@ -954,6 +964,16 @@ pub fn eq(a: &Dynamic, b: &Dynamic) -> bool {
     if let (Some(x), Some(y)) = (a.downcast_ref::<f64>(), b.downcast_ref::<f64>()) {
         return x == y;
     }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i64>(), b.downcast_ref::<i64>()) {
+        return x == y;
+    }
+    // A native `haxe.Int64` and an `Int` with the same value are equal, as on Haxe's JVM target.
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i64>(), b.downcast_ref::<i32>()) {
+        return *x == i64::from(*y);
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i32>(), b.downcast_ref::<i64>()) {
+        return i64::from(*x) == *y;
+    }
     if let (Some(x), Some(y)) = (a.downcast_ref::<bool>(), b.downcast_ref::<bool>()) {
         return x == y;
     }
@@ -1380,6 +1400,23 @@ mod tests {
         assert_eq!(values.len(), 2);
         // `join` and `toString` on the array itself also format without holding its lock.
         assert_eq!(values.join(","), "len=3,0");
+    }
+
+    #[test]
+    fn native_int64_values_print_and_compare_as_numbers() {
+        // haxe_rust-88cu: a boxed `haxe.Int64` is a value, as on Haxe's JVM target.
+        let big = Dynamic::from(4_294_967_298i64);
+        assert_eq!(big.to_haxe_string(), "4294967298");
+        assert!(eq(&big, &Dynamic::from(4_294_967_298i64)));
+        assert!(eq(&Dynamic::from(5i64), &Dynamic::from(5i32)));
+        assert!(eq(&Dynamic::from(5i32), &Dynamic::from(5i64)));
+        assert!(!eq(&Dynamic::from(4_294_967_301i64), &Dynamic::from(5i32)));
+        let values = Array::<i64>::new();
+        values.push(1);
+        values.push(4_294_967_298);
+        assert_eq!(Dynamic::from_ref(values).to_haxe_string(), "[1,4294967298]");
+        assert_eq!(Dynamic::from(Some(7i64)).to_haxe_string(), "7");
+        assert_eq!(Dynamic::from(None::<i64>).to_haxe_string(), "null");
     }
 
     #[test]

@@ -105,29 +105,28 @@ impl Output {
 
     pub fn write_double(self_: &crate::HxRefCell<Output>, x: f64) {
         let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
-        let i64: crate::HxRef<crate::haxe_int64_int64::Int64> =
-            crate::haxe_io_fp_helper::FPHelper::double_to_i64(x);
+        let i64: i64 = crate::haxe_io_fp_helper::FPHelper::double_to_i64(x);
         if {
             let __b = __hx_this.borrow();
             __b.big_endian
         } {
-            crate::haxe_io_output::Output::write_int32(&*__hx_this, {
-                let __b = i64.borrow();
-                __b.high.clone()
-            });
-            crate::haxe_io_output::Output::write_int32(&*__hx_this, {
-                let __b = i64.borrow();
-                __b.low.clone()
-            });
+            crate::haxe_io_output::Output::write_int32(
+                &*__hx_this,
+                crate::int64_tools::Int64Tools::high(i64) as i32,
+            );
+            crate::haxe_io_output::Output::write_int32(
+                &*__hx_this,
+                crate::int64_tools::Int64Tools::low(i64) as i32,
+            );
         } else {
-            crate::haxe_io_output::Output::write_int32(&*__hx_this, {
-                let __b = i64.borrow();
-                __b.low.clone()
-            });
-            crate::haxe_io_output::Output::write_int32(&*__hx_this, {
-                let __b = i64.borrow();
-                __b.high.clone()
-            });
+            crate::haxe_io_output::Output::write_int32(
+                &*__hx_this,
+                crate::int64_tools::Int64Tools::low(i64) as i32,
+            );
+            crate::haxe_io_output::Output::write_int32(
+                &*__hx_this,
+                crate::int64_tools::Int64Tools::high(i64) as i32,
+            );
         }
     }
 
