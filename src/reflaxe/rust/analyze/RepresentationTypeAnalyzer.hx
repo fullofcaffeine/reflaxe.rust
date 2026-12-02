@@ -5,6 +5,7 @@ import haxe.macro.Context;
 import haxe.macro.Expr.Position;
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
+import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
 import reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact;
@@ -614,6 +615,42 @@ class RepresentationTypeAnalyzer {
 		Reports whether string formatting of `value` calls its `toString` directly. An explicit cast
 		(`cast(k, Kid)`) is excluded: its Rust value can still be the parent's trait object.
 	**/
+	/**
+		Whether `type` is a plain Haxe `Int` or `Float` (after abstracts such as `UInt`), not `Null<...>`.
+
+		The Dynamic operators pass such an operand as a number and box any other non-Dynamic operand
+		(haxe_rust-d61q). The compiler and the representation analysis both decide with this function, so
+		every boxed operand has exactly one saved crossing.
+	**/
+	public static function isPlainNumericType(type:Type):Bool {
+		if (isNullWrapper(type))
+			return false;
+		var followed = Context.followWithAbstracts(TypeTools.follow(type));
+		return TypeHelper.isInt(followed) || TypeHelper.isFloat(followed);
+	}
+
+	static function isNullWrapper(type:Type):Bool {
+		return switch (type) {
+			case TAbstract(absRef, params):
+				var abs = absRef.get();
+				abs != null && abs.module == "StdTypes" && abs.name == "Null" && params.length == 1;
+			case TLazy(f):
+				isNullWrapper(f());
+			case TType(typeRef, params):
+				var alias = typeRef.get();
+				if (alias == null)
+					false;
+				else {
+					var under:Type = alias.type;
+					if (alias.params != null && alias.params.length > 0 && params != null && params.length == alias.params.length)
+						under = TypeTools.applyTypeParameters(under, alias.params, params);
+					isNullWrapper(under);
+				}
+			case _:
+				false;
+		};
+	}
+
 	public static function formatsWithToString(value:TypedExpr):Bool {
 		var current = value;
 		while (current != null) {

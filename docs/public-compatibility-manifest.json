@@ -13458,6 +13458,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:isPlainNumericType",
+          "kind": "function",
+          "name": "isPlainNumericType",
+          "signature": "public static function isPlainNumericType (type : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:formatsWithToString",
           "kind": "function",
           "name": "formatsWithToString",

@@ -1346,7 +1346,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function boxCompilerGeneratedStringAsDynamic(reason:String, value:RustExpr):RustExpr {
 		if (reason == null || reason.length == 0)
 			throw "Compiler-generated Dynamic String boxes require a stable reason"; // dynamic-usage-guard: allow diagnostic names the compiler-owned Dynamic boxing contract
-		generatedDynamicCrossingFacts.push("compiler-string|" + reason);
+		return compilerGeneratedDynamicBox("compiler-string|" + reason, value);
+	}
+
+	/**
+		Boxes a number that lowering computed, while recording why the runtime value exists.
+
+		Why / What / How
+		- `d -= 1` on a Dynamic `d` is lowered as `d = d - 1`; the subtraction reads both operands as
+		  numbers and its `f64` (or `i32` for bitwise operators) result is stored back as Dynamic
+		  (haxe_rust-d61q). No Haxe expression has that type, so no saved source action can own the box.
+		- Like the String boxes, it records a deterministic audit fact before constructing the call.
+	**/
+	function boxCompilerGeneratedNumberAsDynamic(reason:String, value:RustExpr):RustExpr {
+		if (reason == null || reason.length == 0)
+			throw "Compiler-generated Dynamic number boxes require a stable reason"; // dynamic-usage-guard: allow diagnostic names the compiler-owned Dynamic boxing contract
+		return compilerGeneratedDynamicBox("compiler-number|" + reason, value);
+	}
+
+	/** The one direct `hxrt::dynamic::from` construction; only the labeled helpers above call it. **/
+	function compilerGeneratedDynamicBox(fact:String, value:RustExpr):RustExpr {
+		generatedDynamicCrossingFacts.push(fact);
 		return ECall(rustRelativeExpr(["hxrt", "dynamic", "from"]), [value]);
 	}
 
@@ -10942,7 +10962,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					}
 				}
-			case TUnop(op, postFix, inner) if (postFix && (op == OpIncrement || op == OpDecrement)): {
+			case TUnop(op, postFix, inner) if (postFix && (op == OpIncrement || op == OpDecrement) && !isDynamicUpdateTarget(inner)): {
 					// Statement-position postfix local ++/-- does not need the old value.
 					// Emit a direct assignment instead of `std::mem::replace(...)` to avoid
 					// `unused_must_use` warnings from the returned old value.
@@ -10979,6 +10999,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				RSemi(compileStructFieldUpdate(lhs, op, rhs, e, false));
 			case TUnop(op, postFix, target) if ((op == OpIncrement || op == OpDecrement) && isStructFieldPlaceWrite(target)):
 				RSemi(compileStructFieldIncrement(op, postFix, target, e, false));
+			case TBinop(OpAssignOp(op), lhs, rhs) if (isDynamicUpdateTarget(lhs)):
+				// A discarded update of a Dynamic value needs only the write (haxe_rust-d61q).
+				RSemi(compileDynamicTargetUpdate(op, lhs, rhs, e, false));
+			case TUnop(op = OpIncrement | OpDecrement, _, target) if (isDynamicUpdateTarget(target)):
+				RSemi(compileDynamicTargetUpdate(op == OpIncrement ? OpAdd : OpSub, target, dynamicStepExpr(e.pos), e, false));
 			case TBinop(OpAssignOp(op), _, _) if (op != OpAdd || !isStringType(followType(e.t))):
 				// A discarded compound assignment needs only the write; a cell-backed local's update block ends with
 				// the new value (`*__b`), which Rust would report as unused (haxe_rust-42go).
@@ -13953,18 +13978,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  That preserves the same runtime behavior while removing avoidable raw-expression fallback.
 	**/
 	function dynamicDowncastCloneExpr(dynamicVarName:String, type:RustType):RustExpr {
+		// A Dynamic number may hold an Int, a Float, or an Int64 (a `Json.parse` integer is an `i32`).
+		// `to_f64` widens an Int (haxe_rust-oqom); `to_int` truncates a Float as static Haxe targets do.
+		// Both throw a catchable Haxe exception for other payloads instead of panicking (haxe_rust-rj12).
+		if (type == RF64 || type == RI32)
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", type == RF64 ? "to_f64" : "to_int"]), [EUnary("&", rustSingleExpr(dynamicVarName))]);
 		var downcastRef = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(type)]), []);
 		var unwrapCall = ECall(rustField(downcastRef, "unwrap"), []);
-		var payload = ECall(rustField(unwrapCall, "clone"), []);
-		if (type != RF64)
-			return payload;
-		// Haxe converts an `Int` to `Float`, and a Dynamic number may hold either (a `Json.parse` integer is
-		// an `i32`). The target type fixes the conversion at compile time (haxe_rust-oqom).
-		var intRef = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(RI32)]), []);
-		return EMatch(intRef, [
-			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_int")]), expr: ECast(EUnary("*", rustSingleExpr("__hx_int")), RF64)},
-			{pat: PWildcard, expr: payload}
-		]);
+		return ECall(rustField(unwrapCall, "clone"), []);
 	}
 
 	/**
@@ -17138,6 +17159,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// Rust float-to-int casts do exactly that.
 								if (args.length != 1)
 									return unsupported(fullExpr, "Std.int args");
+								// A Dynamic argument (`Std.int(json.price)`) is read through the runtime: an Int stays,
+								// a Float truncates, null and non-numbers throw a Haxe exception (haxe_rust-xex1).
+								// A cast of the Dynamic itself is not valid Rust.
+								if (mapsToRustDynamic(args[0].t, args[0].pos))
+									return compileDynamicNumber(args[0], true);
 								return ECast(compileExpr(args[0]), RI32);
 							}
 
@@ -21286,9 +21312,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		Compiles the right side of a compound assignment `target op= value`. Haxe widens an `Int` value when
 		the target is a `Float` (`f *= 2`), so it is cast to `f64`; Rust has no implicit numeric conversion
-		(haxe_rust-5k9e). A nullable `Null<Int>` value is an `Option` and is left to its own conversion.
+		(haxe_rust-5k9e). A Dynamic value is converted to the target's numeric type (haxe_rust-d61q). A
+		nullable `Null<Int>` value is an `Option` and is left to its own conversion.
 	**/
 	function compileCompoundAssignRhs(target:TypedExpr, value:TypedExpr):RustExpr {
+		// A Dynamic value (`total += item` over parsed JSON) is read as the numeric target's type; an Int
+		// target truncates a Float value (haxe_rust-d61q).
+		if (mapsToRustDynamic(value.t, value.pos) && isPlainNumericType(target.t))
+			return compileDynamicNumber(value, TypeHelper.isInt(followType(target.t)));
 		var compiled = compileExpr(value);
 		var widens = TypeHelper.isFloat(followType(target.t)) && TypeHelper.isInt(followType(value.t)) && !isNullType(value.t);
 		return widens ? ECast(compiled, RF64) : compiled;
@@ -21349,6 +21380,202 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var storedValue:RustExpr = stringy && preserveResult ? ECall(rustField(rustSingleExpr(updatedName), "clone"), []) : rustSingleExpr(updatedName);
 		stmts.push(RSemi(ECall(rustField(rustSingleExpr(arrayName), "set"), [rustSingleExpr(indexName), storedValue])));
 		return EBlock({stmts: stmts, tail: preserveResult ? rustSingleExpr(updatedName) : null});
+	}
+
+	/** `Int` or `Float`, not `Null<...>`; shared with the representation analysis. **/
+	inline function isPlainNumericType(t:Type):Bool {
+		return RepresentationTypeAnalyzer.isPlainNumericType(t);
+	}
+
+	/**
+		Reads a `Dynamic` operand as a Haxe `Int` or `Float` through `hxrt::dynamic::to_int` /
+		`to_f64` (haxe_rust-d61q).
+
+		The operand is borrowed, so a Dynamic local stays usable afterwards (in a loop, a closure, or a
+		second operator). A null or non-number payload throws a Haxe exception, not a Rust panic.
+	**/
+	function compileDynamicNumber(e:TypedExpr, asInt:Bool):RustExpr {
+		return ECall(rustRelativeExpr(["hxrt", "dynamic", asInt ? "to_int" : "to_f64"]), [EUnary("&", compileExpr(e))]);
+	}
+
+	/** An operand of a `Float`-typed arithmetic operator: a Dynamic value is read as a number. **/
+	function compileFloatOperand(e:TypedExpr):RustExpr {
+		if (mapsToRustDynamic(e.t, e.pos))
+			return compileDynamicNumber(e, false);
+		return coerceExprToExpected(compileExpr(e), e, Context.getType("Float"));
+	}
+
+	/** An operand of a runtime Dynamic operator helper: a borrowed `Dynamic`, boxing a typed value. **/
+	function compileBorrowedDynamicOperand(e:TypedExpr):RustExpr {
+		if (mapsToRustDynamic(e.t, e.pos))
+			return EUnary("&", compileExpr(e));
+		if (isNullConstExpr(e))
+			return EUnary("&", rustDynamicNullExpr());
+		return EUnary("&", coerceExprToExpected(compileExpr(e), e, haxeDynamicBoundaryType()));
+	}
+
+	/**
+		The borrowed first operand of a Dynamic operator. When the second operand may have side effects
+		(`d + (d += 5)`), the first is copied first: Haxe reads it before the second runs, and a borrow
+		held across the second operand's write is not valid Rust.
+	**/
+	function compileFirstDynamicOperand(first:TypedExpr, second:TypedExpr):RustExpr {
+		if (mapsToRustDynamic(first.t, first.pos) && !RustStructMutation.isSideEffectFree(second))
+			return EUnary("&", ECall(rustField(compileExpr(first), "clone"), []));
+		return compileBorrowedDynamicOperand(first);
+	}
+
+	/**
+		Whether `left + right` is a `Dynamic` addition: an operand is Dynamic and no operand is a
+		String (haxe_rust-d61q). A String operand makes it a string concatenation, handled elsewhere.
+	**/
+	function isDynamicAddition(left:TypedExpr, right:TypedExpr, fullExpr:TypedExpr):Bool {
+		if (!mapsToRustDynamic(fullExpr.t, fullExpr.pos))
+			return false;
+		if (isStringType(followType(left.t)) || isStringType(followType(right.t)))
+			return false;
+		return mapsToRustDynamic(left.t, left.pos) || mapsToRustDynamic(right.t, right.pos);
+	}
+
+	/**
+		Lowers a `Dynamic` addition to `hxrt::dynamic::add*`, which decides at run time between string
+		concatenation, `Int` addition, and `Float` addition, as Haxe does. Operands are evaluated left to
+		right; the caller converts the Dynamic result to the expected type. A plain `Int` or `Float`
+		operand is passed as a number; any other operand is boxed as Dynamic.
+	**/
+	function compileDynamicAddition(left:TypedExpr, right:TypedExpr):RustExpr {
+		function side(e:TypedExpr, ?other:TypedExpr):{kind:String, expr:RustExpr} {
+			if (!mapsToRustDynamic(e.t, e.pos) && isPlainNumericType(e.t))
+				return TypeHelper.isInt(followType(e.t)) ? {kind: "i32", expr: compileExpr(e)} : {kind: "f64", expr: compileFloatOperand(e)};
+			return {kind: "dynamic", expr: other == null ? compileBorrowedDynamicOperand(e) : compileFirstDynamicOperand(e, other)};
+		}
+		var a = side(left, right);
+		var b = side(right);
+		var helper = switch [a.kind, b.kind] {
+			case ["dynamic", "dynamic"]: "add";
+			case ["dynamic", "i32"]: "add_i32";
+			case ["dynamic", _]: "add_f64";
+			case ["i32", _]: "i32_add";
+			case _: "f64_add";
+		};
+		return ECall(rustRelativeExpr(["hxrt", "dynamic", helper]), [a.expr, b.expr]);
+	}
+
+	/**
+		Lowers `<`, `<=`, `>`, `>=` with a `Dynamic` operand to `hxrt::dynamic::order*` and a test
+		(haxe_rust-d61q). Numbers compare by value and strings by text; null, mixed kinds, and NaN
+		have no order, so the comparison is `false`, as on the Haxe interpreter.
+	**/
+	function compileDynamicComparison(op:Binop, left:TypedExpr, right:TypedExpr):RustExpr {
+		var test = switch (op) {
+			case OpLt: "lt";
+			case OpLte: "le";
+			case OpGt: "gt";
+			case _: "ge";
+		};
+		var leftNumber = !mapsToRustDynamic(left.t, left.pos) && isPlainNumericType(left.t);
+		var rightNumber = !mapsToRustDynamic(right.t, right.pos) && isPlainNumericType(right.t);
+		var order = if (rightNumber) {
+			ECall(rustRelativeExpr(["hxrt", "dynamic", "order_f64"]), [compileFirstDynamicOperand(left, right), compileFloatOperand(right)]);
+		} else if (leftNumber) {
+			ECall(rustRelativeExpr(["hxrt", "dynamic", "f64_order"]), [compileFloatOperand(left), compileBorrowedDynamicOperand(right)]);
+		} else {
+			ECall(rustRelativeExpr(["hxrt", "dynamic", "order"]), [compileFirstDynamicOperand(left, right), compileBorrowedDynamicOperand(right)]);
+		};
+		return ECall(rustRelativeExpr(["hxrt", "dynamic", test]), [order]);
+	}
+
+	/**
+		Whether `target` of `op=`, `++`, or `--` holds a `Dynamic` value updated through the Dynamic
+		operators. A field reached through Dynamic (`obj.count += 1` with `obj:Dynamic`) is not: it keeps
+		`HXRS-DYNAMIC-FIELD-OPERATOR`.
+	**/
+	function isDynamicUpdateTarget(target:TypedExpr):Bool {
+		return mapsToRustDynamic(target.t, target.pos) && !target.expr.match(TField(_, FDynamic(_)));
+	}
+
+	/** The `1` that `++` adds to, or `--` subtracts from, a Dynamic value. **/
+	function dynamicStepExpr(pos:Position):TypedExpr {
+		return {expr: TConst(TInt(1)), t: Context.getType("Int"), pos: pos};
+	}
+
+	/**
+		Lowers an arithmetic or bitwise operator whose result is typed `Dynamic`: computes the Haxe
+		`Float` (or, for bitwise operators, `Int`) result and boxes it (`boxCompilerGeneratedNumberAsDynamic`).
+
+		Haxe types these operators on Dynamic operands as `Float` or `Int`; a `Dynamic` result comes from
+		`d op= value` on a Dynamic target, lowered as `d = d op value` (haxe_rust-d61q). With a Dynamic
+		left operand, `-`, `*`, and `%` run in the runtime instead, so an Int payload stays an Int; `/`
+		always gives a Float, as in Haxe.
+	**/
+	function compileDynamicResultArithmetic(op:Binop, left:TypedExpr, right:TypedExpr, fullExpr:TypedExpr):RustExpr {
+		// `-`, `*`, `%` keep an Int an Int through `hxrt::dynamic::sub`/`mul`/`rem`, as `+` does.
+		var runtimeOperation = switch (op) {
+			case OpSub: "sub";
+			case OpMult: "mul";
+			case OpMod: "rem";
+			case _: null;
+		};
+		if (runtimeOperation != null && mapsToRustDynamic(left.t, left.pos)) {
+			var leftArg = compileFirstDynamicOperand(left, right);
+			if (mapsToRustDynamic(right.t, right.pos))
+				return ECall(rustRelativeExpr(["hxrt", "dynamic", runtimeOperation]), [leftArg, EUnary("&", compileExpr(right))]);
+			if (isPlainNumericType(right.t) && TypeHelper.isInt(followType(right.t)))
+				return ECall(rustRelativeExpr(["hxrt", "dynamic", runtimeOperation + "_i32"]), [leftArg, compileExpr(right)]);
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", runtimeOperation + "_f64"]), [leftArg, compileFloatOperand(right)]);
+		}
+		var numberType = switch (op) {
+			case OpSub | OpMult | OpDiv | OpMod: Context.getType("Float");
+			case _: Context.getType("Int");
+		};
+		var number = compileBinop(op, left, right, {expr: fullExpr.expr, t: numberType, pos: fullExpr.pos});
+		return boxCompilerGeneratedNumberAsDynamic("dynamic-operator-result", number);
+	}
+
+	/**
+		Lowers `target op= value` and `target++`/`target--` when the target holds a `Dynamic` value
+		(haxe_rust-d61q), as `target = target op value` through the Dynamic operators.
+
+		The target is read twice, so it must have no side effects (a local, a field of a local or of
+		`this`, an element at a side-effect-free index); anything else is rejected with a Haxe error.
+		`++`/`--` add/subtract `1`, so an Int stays an Int.
+	**/
+	function compileDynamicTargetUpdate(op:Binop, target:TypedExpr, value:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool,
+			oldValueResult:Bool = false):RustExpr {
+		if (!RustStructMutation.isSideEffectFree(target))
+			return unsupported(fullExpr, "update of a Dynamic value whose target has side effects"); // dynamic-usage-guard: allow diagnostic names the unsupported Dynamic update
+		// The operation is typed like the target, so the assignment needs no boxing; the operators box
+		// their number result themselves (see `compileDynamicResultArithmetic`).
+		var operation:TypedExpr = {expr: TBinop(op, target, value), t: target.t, pos: fullExpr.pos};
+		var assignment:TypedExpr = {expr: TBinop(OpAssign, target, operation), t: target.t, pos: fullExpr.pos};
+		if (!resultRequired)
+			return compileBinop(OpAssign, target, operation, assignment, false);
+		// The value is the target read again after the write (`d += 1`, `++d`), or its value before the
+		// write (`d++`).
+		var plainLocal = switch (unwrapMetaParen(target).expr) {
+			case TLocal(v):
+				var name = rustLocalRefIdent(v);
+				isCapturedCellLocal(v) || isCapturedCellLocalName(name) ? null : name;
+			case _: null;
+		};
+		var result = if (!oldValueResult) EBlock({
+			stmts: [RSemi(compileBinop(OpAssign, target, operation, assignment, false))],
+			tail: ECall(rustField(compileExpr(target), "clone"), [])
+		}) else if (plainLocal != null) EBlock({
+			// `std::mem::replace` returns the old value without a clone or an unused-assignment warning.
+			stmts: [RLet("__next", false, null, compileBinop(op, target, value, operation))],
+			tail: ECall(rustRelativeExpr(["std", "mem", "replace"]), [EUnary("&mut ", rustSingleExpr(plainLocal)), rustSingleExpr("__next")])
+		}) else EBlock({
+			stmts: [
+				RLet("__hx_old", false, null, ECall(rustField(compileExpr(target), "clone"), [])),
+				RSemi(compileBinop(OpAssign, target, operation, assignment, false))
+			],
+			tail: rustSingleExpr("__hx_old")
+		});
+		// Haxe types `d++` on a Dynamic value as `Float`: the value is then read as a number.
+		if (!mapsToRustDynamic(fullExpr.t, fullExpr.pos) && isPlainNumericType(fullExpr.t))
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", TypeHelper.isInt(followType(fullExpr.t)) ? "to_int" : "to_f64"]), [EUnary("&", result)]);
+		return result;
 	}
 
 	function compileBinop(op:Binop, leftOperand:TypedExpr, rightOperand:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool = true):RustExpr {
@@ -21435,6 +21662,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		function compileNumericOperand(e:TypedExpr):RustExpr {
+			// A Dynamic operand of an Int operator (`json.flags & 1`) is read as an Int (haxe_rust-d61q).
+			if (mapsToRustDynamic(e.t, e.pos))
+				return compileDynamicNumber(e, true);
 			var inner = nullOptionInnerType(e.t, e.pos);
 			if (inner != null) {
 				var ft = followType(inner);
@@ -21641,6 +21871,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 				}
 
+			case OpAdd if (isDynamicAddition(leftOperand, rightOperand, fullExpr)):
+				compileDynamicAddition(leftOperand, rightOperand);
 			case OpAdd:
 				var ft = followType(fullExpr.t);
 				if (isStringType(ft) || isStringType(followType(leftOperand.t)) || isStringType(followType(rightOperand.t))) {
@@ -21827,20 +22059,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// Mixed numeric ops: Haxe freely mixes `Int` and `Float`.
 					// When the result is `Float`, coerce both sides to `f64` to satisfy Rust's typing.
 					if (TypeHelper.isFloat(ft)) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("+", lhs, rhs);
 					} else {
 						EBinary("+", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					}
 				}
 
+			case OpSub | OpMult | OpDiv | OpMod | OpAnd | OpOr | OpXor | OpShl | OpShr | OpUShr if (mapsToRustDynamic(fullExpr.t, fullExpr.pos)):
+				compileDynamicResultArithmetic(op, leftOperand, rightOperand, fullExpr);
 			case OpSub: {
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("-", lhs, rhs);
 					} else {
 						EBinary("-", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
@@ -21848,9 +22080,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			case OpMult: {
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("*", lhs, rhs);
 					} else {
 						EBinary("*", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
@@ -21862,9 +22093,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// If both operands are `Int`, Rust `/` would perform integer division. Route through
 					// `f64` so generated code matches Haxe semantics (and upstream stdlib expectations).
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("/", lhs, rhs);
 					} else {
 						EBinary("/", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
@@ -21872,9 +22102,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			case OpMod: {
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("%", lhs, rhs);
 					} else {
 						EBinary("%", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
@@ -22116,6 +22345,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case _: "<";
 					};
 
+					// A Dynamic operand (`data.qty > 2`, sorting parsed JSON) compares through the runtime
+					// (haxe_rust-d61q).
+					if (mapsToRustDynamic(leftOperand.t, leftOperand.pos) || mapsToRustDynamic(rightOperand.t, rightOperand.pos))
+						return compileDynamicComparison(op, leftOperand, rightOperand);
+
 					function nullableOrderedComparison(optExpr:TypedExpr, plainExpr:TypedExpr, optionOnLeft:Bool):Null<RustExpr> {
 						var inner = nullOptionInnerType(optExpr.t, optExpr.pos);
 						if (inner == null)
@@ -22195,6 +22429,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					if (opStr == null)
 						return unsupported(fullExpr, "assignop" + Std.string(inner));
+
+					// A target holding a Dynamic value (`d += 1`) updates through the Dynamic operators
+					// (haxe_rust-d61q). Fields reached through Dynamic keep their own diagnostic below.
+					if (isDynamicUpdateTarget(leftOperand))
+						return compileDynamicTargetUpdate(inner, leftOperand, rightOperand, fullExpr, resultRequired);
 
 					switch (leftOperand.expr) {
 						case TLocal(v): {
@@ -22547,6 +22786,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function compileUnop(op:Unop, postFix:Bool, expr:TypedExpr, fullExpr:TypedExpr):RustExpr {
 		if ((op == OpIncrement || op == OpDecrement) && isStructFieldPlaceWrite(expr))
 			return compileStructFieldIncrement(op, postFix, expr, fullExpr, true);
+		if ((op == OpIncrement || op == OpDecrement) && isDynamicUpdateTarget(expr)) {
+			// `d++` / `d--` on a Dynamic value add or subtract `1` through the Dynamic operators
+			// (haxe_rust-d61q); `--` on a String payload throws, as in Haxe.
+			return compileDynamicTargetUpdate(op == OpIncrement ? OpAdd : OpSub, expr, dynamicStepExpr(fullExpr.pos), fullExpr, true, postFix);
+		}
 		if (op == OpIncrement || op == OpDecrement) {
 			// Current behavior: support ++/-- for locals, array elements, static fields, and instance fields.
 			return switch (expr.expr) {
@@ -22878,7 +23122,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		return switch (op) {
 			case OpNot: EUnary("!", compileExpr(expr));
+			case OpNeg if (mapsToRustDynamic(expr.t, expr.pos)):
+				// `-d` keeps an Int an Int; a Float-typed result reads the number (haxe_rust-d61q).
+				mapsToRustDynamic(fullExpr.t, fullExpr.pos) ? ECall(rustRelativeExpr(["hxrt", "dynamic", "neg"]),
+					[EUnary("&", compileExpr(expr))]) : EUnary("-", compileDynamicNumber(expr, false));
 			case OpNeg: EUnary("-", compileExpr(expr));
+			case OpNegBits if (mapsToRustDynamic(expr.t, expr.pos)):
+				// `~d` reads the Dynamic value as an Int (haxe_rust-d61q).
+				var bits = EUnary("!", compileDynamicNumber(expr, true));
+				mapsToRustDynamic(fullExpr.t, fullExpr.pos) ? boxCompilerGeneratedNumberAsDynamic("dynamic-operator-result", bits) : bits;
 			case OpNegBits: EUnary("!", compileExpr(expr));
 			default: unsupported(fullExpr, "unop" + Std.string(op));
 		}
@@ -22939,8 +23191,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		Why
 		- A Dynamic field read carries no compile-time `Int`, `Float`, or `String` payload kind.
-		- Guessing from the right-hand side would silently change Haxe behavior; general runtime
-		  operator dispatch is deliberately outside the current contract.
+		- Guessing from the right-hand side would silently change Haxe behavior. Operators on Dynamic
+		  values dispatch at run time (`compileDynamicTargetUpdate`), but an update of a field reached
+		  through Dynamic would also need a runtime read-modify-write of the field; that is not admitted.
 
 		What
 		- Emits one stable error identifier for compound assignment and prefix/postfix updates.

@@ -935,6 +935,299 @@ pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
     )));
 }
 
+// Numeric and ordering operators on `Dynamic` values (haxe_rust-d61q).
+//
+// Why
+// - Haxe lets code that handles parsed JSON use `+`, `-`, `<`, `+=`, and `Std.int` on `Dynamic`
+//   values, and decides at run time what the payload is. Rust has no operators on `Dynamic`, so the
+//   compiler lowers these operations to the helpers below.
+//
+// What
+// - `add` and its typed-operand forms: string concatenation when either side holds a String,
+//   wrapping `Int` addition when both hold an Int, wrapping 64-bit addition when one holds a native
+//   `haxe.Int64` and the other an Int or Int64, otherwise `Float` addition.
+// - `sub`, `mul`, `rem` and their typed-operand forms, for `d -= v` on a Dynamic `d`: the same Int,
+//   Int64, and Float rules without the string case, so an Int stays an Int.
+// - `to_f64` and `to_int`: read a Dynamic number as `Float` or `Int`.
+// - `neg`: unary minus; an Int stays an Int.
+// - `order` and its typed-operand forms, tested with `lt`, `le`, `gt`, `ge`: `<`, `<=`, `>`, `>=`.
+//
+// How
+// - Every helper borrows its Dynamic operands, so a Dynamic local stays usable afterwards.
+// - A payload that does not fit the operation throws a Haxe exception (catchable with `try`/`catch`),
+//   never a Rust panic. A null arithmetic operand throws "Null Access", like the other Dynamic-to-number
+//   conversions. A comparison without an order (a null and a value, mixed kinds, NaN) is `false`, as
+//   on the Haxe interpreter.
+
+fn holds_text(value: &Dynamic) -> bool {
+    value.downcast_ref::<String>().is_some()
+        || value.downcast_ref::<crate::string::HxString>().is_some()
+}
+
+fn integer_payload(value: &Dynamic) -> Option<i64> {
+    if let Some(v) = value.downcast_ref::<i32>() {
+        return Some(i64::from(*v));
+    }
+    value.downcast_ref::<i64>().copied()
+}
+
+fn number_payload(value: &Dynamic) -> Option<f64> {
+    if let Some(v) = value.downcast_ref::<f64>() {
+        return Some(*v);
+    }
+    if let Some(v) = value.downcast_ref::<i32>() {
+        return Some(f64::from(*v));
+    }
+    value.downcast_ref::<i64>().map(|v| *v as f64)
+}
+
+fn throw_text(text: String) -> ! {
+    exception::throw(Dynamic::from(text))
+}
+
+/// Haxe `a + b` where an operand is `Dynamic`; see the comment above for the rules. The compiler
+/// converts the result to the expected type afterwards.
+pub fn add(a: &Dynamic, b: &Dynamic) -> Dynamic {
+    if holds_text(a) || holds_text(b) {
+        return Dynamic::from(format!("{}{}", a.to_haxe_string(), b.to_haxe_string()));
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i32>(), b.downcast_ref::<i32>()) {
+        return Dynamic::from(x.wrapping_add(*y));
+    }
+    if a.downcast_ref::<i64>().is_some() || b.downcast_ref::<i64>().is_some() {
+        if let (Some(x), Some(y)) = (integer_payload(a), integer_payload(b)) {
+            return Dynamic::from(x.wrapping_add(y));
+        }
+    }
+    match (number_payload(a), number_payload(b)) {
+        (Some(x), Some(y)) => Dynamic::from(x + y),
+        _ => throw_text(format!(
+            "Invalid operation: {} + {}",
+            a.to_haxe_string(),
+            b.to_haxe_string()
+        )),
+    }
+}
+
+/// `dynamic + int`; see [`add`].
+pub fn add_i32(a: &Dynamic, b: i32) -> Dynamic {
+    add(a, &Dynamic::from(b))
+}
+
+/// `int + dynamic`; see [`add`].
+pub fn i32_add(a: i32, b: &Dynamic) -> Dynamic {
+    add(&Dynamic::from(a), b)
+}
+
+/// `dynamic + float`; see [`add`].
+pub fn add_f64(a: &Dynamic, b: f64) -> Dynamic {
+    add(a, &Dynamic::from(b))
+}
+
+/// `float + dynamic`; see [`add`].
+pub fn f64_add(a: f64, b: &Dynamic) -> Dynamic {
+    add(&Dynamic::from(a), b)
+}
+
+/// `a op b` on two Dynamic numbers: Int with Int gives an Int, an Int64 with an Int or Int64 gives
+/// an Int64 (both when `int`/`long` give a value), anything else numeric gives a Float.
+fn numeric_operation(
+    a: &Dynamic,
+    b: &Dynamic,
+    symbol: &str,
+    int: fn(i32, i32) -> Option<i32>,
+    long: fn(i64, i64) -> Option<i64>,
+    float: fn(f64, f64) -> f64,
+) -> Dynamic {
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i32>(), b.downcast_ref::<i32>()) {
+        if let Some(v) = int(*x, *y) {
+            return Dynamic::from(v);
+        }
+    }
+    if a.downcast_ref::<i64>().is_some() || b.downcast_ref::<i64>().is_some() {
+        if let (Some(x), Some(y)) = (integer_payload(a), integer_payload(b)) {
+            if let Some(v) = long(x, y) {
+                return Dynamic::from(v);
+            }
+        }
+    }
+    match (number_payload(a), number_payload(b)) {
+        (Some(x), Some(y)) => Dynamic::from(float(x, y)),
+        _ if a.is_null() || b.is_null() => throw_text(String::from("Null Access")),
+        _ => throw_text(format!(
+            "Invalid operation: {} {symbol} {}",
+            a.to_haxe_string(),
+            b.to_haxe_string()
+        )),
+    }
+}
+
+/// Haxe `a - b` stored back into a Dynamic (`d -= v`); see [`numeric_operation`].
+pub fn sub(a: &Dynamic, b: &Dynamic) -> Dynamic {
+    numeric_operation(
+        a,
+        b,
+        "-",
+        |x, y| Some(x.wrapping_sub(y)),
+        |x, y| Some(x.wrapping_sub(y)),
+        |x, y| x - y,
+    )
+}
+
+/// Haxe `a * b` stored back into a Dynamic (`d *= v`); see [`numeric_operation`].
+pub fn mul(a: &Dynamic, b: &Dynamic) -> Dynamic {
+    numeric_operation(
+        a,
+        b,
+        "*",
+        |x, y| Some(x.wrapping_mul(y)),
+        |x, y| Some(x.wrapping_mul(y)),
+        |x, y| x * y,
+    )
+}
+
+/// Haxe `a % b` stored back into a Dynamic (`d %= v`); an Int remainder by zero gives NaN as a
+/// Float; see [`numeric_operation`].
+pub fn rem(a: &Dynamic, b: &Dynamic) -> Dynamic {
+    // Only a zero divisor falls back to Float; `MIN % -1` is the Int 0, not an overflow.
+    numeric_operation(
+        a,
+        b,
+        "%",
+        |x, y| (y != 0).then(|| x.wrapping_rem(y)),
+        |x, y| (y != 0).then(|| x.wrapping_rem(y)),
+        |x, y| x % y,
+    )
+}
+
+/// `dynamic - int`; see [`sub`].
+pub fn sub_i32(a: &Dynamic, b: i32) -> Dynamic {
+    sub(a, &Dynamic::from(b))
+}
+
+/// `dynamic - float`; see [`sub`].
+pub fn sub_f64(a: &Dynamic, b: f64) -> Dynamic {
+    sub(a, &Dynamic::from(b))
+}
+
+/// `dynamic * int`; see [`mul`].
+pub fn mul_i32(a: &Dynamic, b: i32) -> Dynamic {
+    mul(a, &Dynamic::from(b))
+}
+
+/// `dynamic * float`; see [`mul`].
+pub fn mul_f64(a: &Dynamic, b: f64) -> Dynamic {
+    mul(a, &Dynamic::from(b))
+}
+
+/// `dynamic % int`; see [`rem`].
+pub fn rem_i32(a: &Dynamic, b: i32) -> Dynamic {
+    rem(a, &Dynamic::from(b))
+}
+
+/// `dynamic % float`; see [`rem`].
+pub fn rem_f64(a: &Dynamic, b: f64) -> Dynamic {
+    rem(a, &Dynamic::from(b))
+}
+
+/// A Dynamic number as a Haxe `Float`. Null throws "Null Access"; a payload that is not a number
+/// throws "Invalid operation".
+pub fn to_f64(value: &Dynamic) -> f64 {
+    if let Some(v) = number_payload(value) {
+        return v;
+    }
+    if value.is_null() {
+        throw_text(String::from("Null Access"));
+    }
+    throw_text(format!(
+        "Invalid operation: {} is not a number",
+        value.to_haxe_string()
+    ))
+}
+
+/// A Dynamic number as a Haxe `Int`: an Int as it is, a Float truncated toward zero as `Std.int`
+/// does, a native Int64 when it fits ("Overflow" otherwise). Null and other payloads throw as in
+/// [`to_f64`].
+pub fn to_int(value: &Dynamic) -> i32 {
+    if let Some(v) = value.downcast_ref::<i32>() {
+        return *v;
+    }
+    if let Some(v) = value.downcast_ref::<i64>() {
+        return i32::try_from(*v).unwrap_or_else(|_| throw_text(String::from("Overflow")));
+    }
+    to_f64(value) as i32
+}
+
+/// Haxe `-value` for a Dynamic number; an Int or Int64 stays an integer.
+pub fn neg(value: &Dynamic) -> Dynamic {
+    if let Some(v) = value.downcast_ref::<i32>() {
+        return Dynamic::from(v.wrapping_neg());
+    }
+    if let Some(v) = value.downcast_ref::<i64>() {
+        return Dynamic::from(v.wrapping_neg());
+    }
+    Dynamic::from(-to_f64(value))
+}
+
+/// The order of two Dynamic values: numbers by value, strings by text, `false` before `true`, and
+/// two nulls or the same object as equal. `None` when they have no order (a null and a value, mixed
+/// kinds, NaN), so every comparison of them is `false`.
+pub fn order(a: &Dynamic, b: &Dynamic) -> Option<std::cmp::Ordering> {
+    if let (Some(x), Some(y)) = (integer_payload(a), integer_payload(b)) {
+        return Some(x.cmp(&y));
+    }
+    if let (Some(x), Some(y)) = (number_payload(a), number_payload(b)) {
+        return x.partial_cmp(&y);
+    }
+    if let (Some(x), Some(y)) = (as_str(a), as_str(b)) {
+        return Some(x.cmp(y));
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<bool>(), b.downcast_ref::<bool>()) {
+        return Some(x.cmp(y));
+    }
+    // Two nulls, or the same object, are equal, so `<=` and `>=` hold, as on the Haxe interpreter.
+    if eq(a, b) {
+        return Some(std::cmp::Ordering::Equal);
+    }
+    None
+}
+
+/// The order of a Dynamic value and a number; see [`order`].
+pub fn order_f64(a: &Dynamic, b: f64) -> Option<std::cmp::Ordering> {
+    number_payload(a).and_then(|x| x.partial_cmp(&b))
+}
+
+/// The order of a number and a Dynamic value; see [`order`].
+pub fn f64_order(a: f64, b: &Dynamic) -> Option<std::cmp::Ordering> {
+    number_payload(b).and_then(|y| a.partial_cmp(&y))
+}
+
+/// `<` from an [`order`] result.
+pub fn lt(order: Option<std::cmp::Ordering>) -> bool {
+    matches!(order, Some(std::cmp::Ordering::Less))
+}
+
+/// `<=` from an [`order`] result.
+pub fn le(order: Option<std::cmp::Ordering>) -> bool {
+    matches!(
+        order,
+        Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+    )
+}
+
+/// `>` from an [`order`] result.
+pub fn gt(order: Option<std::cmp::Ordering>) -> bool {
+    matches!(order, Some(std::cmp::Ordering::Greater))
+}
+
+/// `>=` from an [`order`] result.
+pub fn ge(order: Option<std::cmp::Ordering>) -> bool {
+    matches!(
+        order,
+        Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)
+    )
+}
+
 /// Haxe-style equality for `Dynamic`.
 ///
 /// Why
@@ -943,7 +1236,7 @@ pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
 ///   repeated references.
 ///
 /// What
-/// - Compares common primitives by value.
+/// - Compares common primitives by value; an Int, Float, and Int64 compare by numeric value.
 /// - Compares common reference-like values (arrays, anon objects, dyn objects, bytes) by identity.
 ///
 /// How
@@ -973,6 +1266,10 @@ pub fn eq(a: &Dynamic, b: &Dynamic) -> bool {
     }
     if let (Some(x), Some(y)) = (a.downcast_ref::<i32>(), b.downcast_ref::<i64>()) {
         return i64::from(*x) == *y;
+    }
+    // An Int and a Float with the same value are equal, as in Haxe (`3 == 3.0`) (haxe_rust-q8m6).
+    if let (Some(x), Some(y)) = (number_payload(a), number_payload(b)) {
+        return x == y;
     }
     if let (Some(x), Some(y)) = (a.downcast_ref::<bool>(), b.downcast_ref::<bool>()) {
         return x == y;
@@ -1067,6 +1364,92 @@ mod tests {
 
     use super::{as_str, call_string_method, eq, field_get, index_get_i32};
     use super::{Dynamic, HxObject, HxToString};
+
+    #[test]
+    fn dynamic_operators_follow_haxe_runtime_rules() {
+        let int = |d: Dynamic| d.downcast_ref::<i32>().copied();
+        let float = |d: Dynamic| d.downcast_ref::<f64>().copied();
+        assert_eq!(
+            int(super::add(&Dynamic::from(2i32), &Dynamic::from(3i32))),
+            Some(5)
+        );
+        assert_eq!(float(super::add_f64(&Dynamic::from(2i32), 0.5)), Some(2.5));
+        assert_eq!(
+            float(super::f64_add(0.5, &Dynamic::from(1.0f64))),
+            Some(1.5)
+        );
+        assert_eq!(
+            super::i32_add(1, &Dynamic::from(String::from("x"))).to_haxe_string(),
+            "1x"
+        );
+        assert_eq!(
+            int(super::add_i32(&Dynamic::from(i32::MAX), 1)),
+            Some(i32::MIN)
+        );
+        assert_eq!(
+            super::add_i32(&Dynamic::from(4_294_967_298i64), 2)
+                .downcast_ref::<i64>()
+                .copied(),
+            Some(4_294_967_300)
+        );
+        assert_eq!(super::to_f64(&Dynamic::from(3i32)), 3.0);
+        assert_eq!(super::to_int(&Dynamic::from(-2.9f64)), -2);
+        assert_eq!(int(super::neg(&Dynamic::from(6i32))), Some(-6));
+        assert!(super::lt(super::order(
+            &Dynamic::from(1i32),
+            &Dynamic::from(1.5f64)
+        )));
+        assert!(super::ge(super::order(
+            &Dynamic::from(String::from("t")),
+            &Dynamic::from(String::from("s"))
+        )));
+        assert!(!super::lt(super::order(
+            &Dynamic::null(),
+            &Dynamic::from(1i32)
+        )));
+        assert!(!super::ge(super::order_f64(
+            &Dynamic::from(String::from("s")),
+            1.0
+        )));
+        assert!(super::gt(super::f64_order(2.0, &Dynamic::from(1i32))));
+        assert!(!super::le(super::f64_order(f64::NAN, &Dynamic::from(1i32))));
+        assert!(super::ge(super::order(&Dynamic::null(), &Dynamic::null())));
+        assert!(super::gt(super::order(
+            &Dynamic::from(true),
+            &Dynamic::from(false)
+        )));
+        assert_eq!(int(super::sub_i32(&Dynamic::from(3i32), 1)), Some(2));
+        assert_eq!(
+            int(super::mul(&Dynamic::from(3i32), &Dynamic::from(4i32))),
+            Some(12)
+        );
+        assert_eq!(float(super::sub_f64(&Dynamic::from(3i32), 0.5)), Some(2.5));
+        assert_eq!(int(super::rem_i32(&Dynamic::from(7i32), 3)), Some(1));
+        assert!(float(super::rem_i32(&Dynamic::from(7i32), 0)).is_some_and(f64::is_nan));
+        assert_eq!(int(super::rem_i32(&Dynamic::from(i32::MIN), -1)), Some(0));
+        assert!(super::eq(&Dynamic::from(3i32), &Dynamic::from(3.0f64)));
+        assert!(!super::eq(&Dynamic::from(3i32), &Dynamic::from(3.5f64)));
+    }
+
+    #[test]
+    fn dynamic_operators_throw_haxe_exceptions_for_wrong_payloads() {
+        let not_number =
+            crate::exception::catch_unwind(|| super::to_f64(&Dynamic::from(String::from("s"))));
+        assert!(not_number
+            .expect_err("a String is not a number")
+            .to_haxe_string()
+            .contains("Invalid operation"));
+        let null = crate::exception::catch_unwind(|| super::to_int(&Dynamic::null()));
+        assert_eq!(
+            null.expect_err("null throws").to_haxe_string(),
+            "Null Access"
+        );
+        let bad_add = crate::exception::catch_unwind(|| super::add_i32(&Dynamic::from(true), 1));
+        assert_eq!(
+            bad_add.expect_err("Bool + Int throws").to_haxe_string(),
+            "Invalid operation: true + 1"
+        );
+    }
 
     #[test]
     fn downcast_and_to_haxe_string_work() {
