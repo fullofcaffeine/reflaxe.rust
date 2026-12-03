@@ -269,6 +269,23 @@ private typedef WholeScrutineeAliasRewrite = {
 };
 
 /**
+	One method entry of a generated class trait, as seen from a value typed as some class.
+
+	Why / What / How
+	- A class trait declares only its own members and reaches inherited ones through its parent's
+	  trait (haxe_rust-1gkw). A call through a trait object must therefore know which trait in the
+	  chain declares the method, and under which Rust name.
+	- `owner` and `field` are the Haxe declaration that trait uses for the signature. `name` is the
+	  Rust method name: the ordinary method name, or a separate `__hx_as_<class>_<method>` name for a
+	  covariant override whose Rust return type differs from the inherited declaration.
+**/
+private typedef ClassTraitMethodSlot = {
+	var owner:ClassType;
+	var field:ClassField;
+	var name:String;
+};
+
+/**
  * RustCompiler
  *
  * Emits Rust modules/crate files for the Haxe program.
@@ -317,6 +334,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var plannedUserClasses:Array<ClassType> = [];
 	var plannedUserEnums:Array<EnumType> = [];
 	var classHasSubclass:Null<Map<String, Bool>> = null;
+	// Per-compilation memo for `classTraitMethodSlot`, keyed by class key, Haxe method name, and arity.
+	var classTraitMethodSlots:Map<String, Null<ClassTraitMethodSlot>> = [];
 	// Per-compilation memo for `canonicalizePosFile`, valid for one `RustSourcePosition` path environment.
 	var canonicalPosFileByRaw:Map<String, String> = [];
 	var canonicalPosFileGeneration = -1;
@@ -2404,6 +2423,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		cachedMainClassResolved = false;
 		// Reset cached class hierarchy info per compilation, and the type classifications that used it.
 		classHasSubclass = null;
+		classTraitMethodSlots = [];
 		RepresentationTypeAnalyzer.resetCaches();
 		programHasRustStructs = false;
 		rustStructTypeKeys = null;
@@ -13675,6 +13695,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// polymorphic class or interface type are trait objects.
 		var followed = followType(source.t);
 		if ((isInterfaceType(followed) || isPolymorphicClassType(followed)) && !isNewExpr(source)) {
+			var toStringTraitMethod = classTraitMethodName(traitObjectReceiverClass(followed, method.owner), method.field);
 			// A `Null<Base>` or `Null<Named>` value is a nullable `HxDynRef`: null formats as `null`.
 			if (rustTypeIsDynRefCarrier(toRustType(source.t, source.pos))) {
 				var nullableReceiver = "__hx_to_string_recv";
@@ -13682,10 +13703,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					stmts: [RLet(nullableReceiver, false, null, EUnary("&", compiled))],
 					tail: EIf(ECall(rustField(rustSingleExpr(nullableReceiver), "is_null"), []),
 						ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")]),
-						asRustString(ECall(rustField(rustSingleExpr(nullableReceiver), rustMethodName(method.owner, method.field)), [])))
+						asRustString(ECall(rustField(rustSingleExpr(nullableReceiver), toStringTraitMethod), [])))
 				});
 			}
-			return asRustString(ECall(rustField(compiled, rustMethodName(method.owner, method.field)), []));
+			return asRustString(ECall(rustField(compiled, toStringTraitMethod), []));
 		}
 		var classType = switch (followed) {
 			case TInst(classRef, _): classRef.get();
@@ -15532,6 +15553,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			&& dynamicBoundaryDecision.boundary == RustBoundaryKind.BoundaryDynamic)
 			|| generatedOpenGenericDynamicBoundary;
 
+		// A value typed as a class with subclasses, used where an ancestor class is expected, is an
+		// upcast from one class trait object to another (haxe_rust-1gkw).
+		if (!expectedIsDyn && !isNullConstExpr(valueExpr)) {
+			var ancestorUpcast = descendantClassTraitObjectUpcast(compiled, valueExpr, expected);
+			if (ancestorUpcast != null)
+				return ancestorUpcast;
+		}
+
 		// Haxe often types a null-checked `Null<Interface>` value as still carrying the nullable
 		// trait-object wrapper (`HxDynRef<dyn Trait>`). When a callee expects the non-null
 		// `HxRc<dyn Trait>` representation, unwrap once at the typed call boundary and keep the
@@ -15562,7 +15591,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			What
 			- Converts the already type-checked required interface value into the nullable carrier.
-			- Leaves concrete-class upcasts to the existing conversion below.
+			- Leaves concrete-class upcasts to the existing conversion below. A `new C()` or `this`
+			  value is a concrete `HxRef<C>` even when its Haxe type is a class with subclasses, so it
+			  also takes that conversion (for example `return this` from a method returning `Null<C>`).
 
 			How
 			- Detects only the closed `Arc<dyn Trait>` to `HxDynRef<dyn Trait>` representation edge,
@@ -15588,6 +15619,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var requiredTraitSourceInner = rustTypeSingleGenericArgument(requiredTraitSourceRust);
 		if (rustTypeIsDynRefCarrier(expectedRust)
 			&& rustTypeContainsTraitObject(expectedRust)
+			&& !isNewExpr(requiredTraitSource)
+			&& !isThisExpr(requiredTraitSource)
 			&& rustTypeIsRcTraitObject(requiredTraitSourceRust)
 			&& requiredTraitExpectedInner != null
 			&& requiredTraitSourceInner != null
@@ -16106,7 +16139,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var call:RustExpr = if (isExternInstanceType(valueExpr.t)) {
 						ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(actualMethod)), callArgs);
 					} else if (isInterfaceType(valueExpr.t) || isPolymorphicClassType(valueExpr.t)) {
-						ECall(rustField(rustSingleExpr(recvName), rustMethodName(actualCls, actualMethod)), callArgs);
+						ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(valueExpr.t, actualCls), actualMethod)),
+							callArgs);
 					} else {
 						var path = rustGeneratedClassMemberExpr(actualCls, rustMethodName(actualCls, actualMethod));
 						var receiverArg = RustStructPolicy.isRustStruct(actualCls) ? rustSingleExpr(recvName) : EUnary("&",
@@ -16220,6 +16254,60 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			});
 		}
 		return compiled;
+	}
+
+	/**
+		Upcasts a value typed as a class with subclasses to the trait object of one of its ancestor classes.
+
+		Why
+		- With `var back:Root = mid`, where Root and Mid both have subclasses, the value is
+		  `HxRc<dyn MidTrait>` and the destination is `HxRc<dyn RootTrait>`, or the nullable `HxDynRef`
+		  forms. Rust's own upcast needs a known expected type and does not apply inside `HxDynRef`
+		  (haxe_rust-1gkw), so the conversion must not depend on where the value is used.
+
+		What
+		- Applies only when the destination class is a strict ancestor of the value's class and both are
+		  represented as class trait objects. A `new C()` or `this` value is a concrete `HxRef<C>` and keeps
+		  the existing concrete upcast below.
+		- Returns null when no upcast is needed.
+
+		How
+		- Reads the value's type from a local's declaration, or from the expression under unsafe casts,
+		  because that is the type of the compiled Rust value. `classTraitObjectCarrierUpcast` builds the
+		  Rust shape.
+	**/
+	function descendantClassTraitObjectUpcast(compiled:RustExpr, valueExpr:TypedExpr, expected:Type):Null<RustExpr> {
+		// `followType` looks through `Null<T>`, so this also admits nullable destinations.
+		if (!isPolymorphicClassType(expected))
+			return null;
+		var source = unwrapMetaParen(valueExpr);
+		while (true) {
+			switch (source.expr) {
+				case TCast(inner, null):
+					source = unwrapMetaParen(inner);
+					continue;
+				case _:
+			}
+			break;
+		}
+		if (isNewExpr(source) || isThisExpr(source))
+			return null;
+		var sourceType = switch (source.expr) {
+			case TLocal(variable): variable.t;
+			case _: source.t;
+		};
+		if (!isPolymorphicClassType(sourceType))
+			return null;
+		var expectedClass = traitObjectReceiverClass(expected, null);
+		var actualClass = traitObjectReceiverClass(sourceType, null);
+		if (expectedClass == null || actualClass == null || classKey(expectedClass) == classKey(actualClass))
+			return null;
+		var ancestor = actualClass.superClass != null ? actualClass.superClass.t.get() : null;
+		while (ancestor != null && classKey(ancestor) != classKey(expectedClass))
+			ancestor = ancestor.superClass != null ? ancestor.superClass.t.get() : null;
+		if (ancestor == null)
+			return null;
+		return classTraitObjectCarrierUpcast(compiled, toRustType(sourceType, valueExpr.pos), toRustType(expected, valueExpr.pos));
 	}
 
 	function isStringLiteralExpr(e:TypedExpr):Bool {
@@ -18507,7 +18595,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										case TFun(params, _): params;
 										case _: null;
 									};
-									return ECall(rustField(recv, rustMethodName(owner, cf)), compilePositionalArgsFor(paramDefs));
+									return ECall(rustField(recv, classTraitMethodName(traitObjectReceiverClass(obj.t, owner), cf)),
+										compilePositionalArgsFor(paramDefs));
 								}
 
 								var objCls:Null<ClassType> = switch (followType(obj.t)) {
@@ -19742,7 +19831,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var call:RustExpr = if (isExternInstanceType(obj.t)) {
 			ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(cf)), callArgs);
 		} else if ((isInterfaceType(obj.t) || isPolymorphicClassType(obj.t)) && !isThisExpr(obj)) {
-			ECall(rustField(rustSingleExpr(recvName), rustMethodName(owner, cf)), callArgs);
+			ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(obj.t, owner), cf)), callArgs);
 		} else {
 			var recvOwner = if (isThisExpr(obj) && currentClassType != null) currentClassType else owner;
 			var path = rustGeneratedClassMemberExpr(recvOwner, rustMethodName(recvOwner, cf));
@@ -19823,7 +19912,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 							// Polymorphic receivers use trait-object calls.
 							if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-								return ECall(rustField(compileTraitReceiver(obj), rustMethodName(recvCls, getter)), []);
+								return ECall(rustField(compileTraitReceiver(obj), classTraitMethodName(recvCls, getter)), []);
 							}
 
 							var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, getter));
@@ -20142,7 +20231,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 							// Polymorphic receivers call through the trait object.
 							if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-								return ECall(rustField(compileExpr(obj), rustMethodName(recvCls, setter)), [rhsCompiled]);
+								return ECall(rustField(compileExpr(obj), classTraitMethodName(recvCls, setter)), [rhsCompiled]);
 							}
 
 							var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, setter));
@@ -21023,16 +21112,222 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Lowers the polymorphic surface of one Haxe class to a structural Rust trait.
+		Returns the class whose trait this class's own trait extends, or null for a root-most class trait.
+
+		Why
+		- A value typed as a class that has subclasses is a Rust trait object such as `dyn MidTrait`. Rust
+		  can turn it into an ancestor's trait object (`dyn RootTrait`) only when `MidTrait` names
+		  `RootTrait` as a supertrait (haxe_rust-1gkw). Rust then does the upcast itself, at arguments,
+		  typed `let`s, and returns.
+
+		What
+		- The direct superclass, when that superclass has a generated class trait (it is emitted and has
+		  subclasses).
+		- Null when the superclass has no class trait (no superclass, or an extern or not-emitted one).
+		  Such a class trait is root-most: it declares the whole inherited surface and `__hx_type_id`,
+		  exactly as every class trait did before this rule.
+	**/
+	function classTraitParent(classType:ClassType):Null<ClassType> {
+		var parent = classType.superClass != null ? classType.superClass.t.get() : null;
+		return parent != null && !parent.isExtern && !parent.isInterface && classHasSubclasses(parent) ? parent : null;
+	}
+
+	/** Counts the parameters of a method field from its typed signature. **/
+	function methodFieldArity(field:ClassField):Int {
+		return switch (followType(field.type)) {
+			case TFun(args, _): args.length;
+			case _: 0;
+		};
+	}
+
+	/**
+		Finds the instance method that `cls` itself declares (not inherits) with this Haxe name and arity.
 
 		Why / What / How
+		- Class traits carry the methods of non-extern classes, so extern and interface declarations are
+		  ignored. A non-extern class method always has a body or is `abstract`, which are exactly the
+		  methods that class traits include, so the body is not decoded here.
+	**/
+	function ownClassTraitMethodField(cls:ClassType, name:String, arity:Int):Null<ClassField> {
+		if (cls.isExtern || cls.isInterface || name == "new")
+			return null;
+		for (field in cls.fields.get()) {
+			if (field.getHaxeName() != name)
+				continue;
+			switch (field.kind) {
+				case FMethod(_):
+					if (methodFieldArity(field) == arity)
+						return field;
+				case _:
+			}
+		}
+		return null;
+	}
+
+	/** Returns the Haxe return type of a method type, or the type itself for a non-function. **/
+	function methodSignatureReturnType(t:Type):Type {
+		return switch (followType(t)) {
+			case TFun(_, ret): ret;
+			case _: t;
+		};
+	}
+
+	/**
+		Names the separate trait method of a covariant override, for example `__hx_as_mid_dup`.
+
+		Why / What / How
+		- `Mid.dup():Mid` overriding `Root.dup():Root` must return `dyn MidTrait` when called on a Mid
+		  value, but `RootTrait::dup` returns `dyn RootTrait`. Declaring a second `dup` on `MidTrait`
+		  would make every `m.dup()` ambiguous (E0034), so the narrower declaration gets its own name.
+		- The name joins the class's module name and its Rust method name. Leading and trailing
+		  underscores are trimmed from each part, so the result has no doubled underscore that the
+		  `non_snake_case` lint rejects.
+	**/
+	function classTraitCovariantMethodName(cls:ClassType, field:ClassField):String {
+		function trimUnderscores(part:String):String {
+			var start = 0;
+			var end = part.length;
+			while (start < end && part.charCodeAt(start) == "_".code)
+				start++;
+			while (end > start && part.charCodeAt(end - 1) == "_".code)
+				end--;
+			return end > start ? part.substring(start, end) : "m";
+		}
+		return "__hx_as_" + trimUnderscores(rustModuleNameForClass(cls)) + "_" + trimUnderscores(rustMethodName(cls, field));
+	}
+
+	/**
+		Finds the class-trait method that a value typed as `cls` calls for one Haxe method.
+
+		Why
+		- A class trait declares only what its class adds (haxe_rust-1gkw): accessors for its own fields,
+		  methods that no ancestor declares, and covariant overrides. Everything else is reached through
+		  the parent class trait, so trait declarations, trait impls, and calls through trait objects must
+		  all agree on where each method lives. This is that single decision.
+
+		What
+		- For a root-most class trait: the nearest declaration in the class or its ancestors, under the
+		  ordinary Rust method name.
+		- Otherwise: the parent trait's slot, unless `cls` declares the method itself and either no
+		  ancestor trait has it (a new method, ordinary name) or the Rust return type differs from the
+		  inherited slot's return type specialized for `cls` (a covariant override, separate name from
+		  `classTraitCovariantMethodName`).
+		- Null when no class in the chain declares the method.
+
+		How
+		- Walks up through `classTraitParent` and memoizes each answer for the current compilation.
+	**/
+	function classTraitMethodSlot(cls:ClassType, name:String, arity:Int):Null<ClassTraitMethodSlot> {
+		var key = classKey(cls) + "." + name + "/" + arity;
+		if (classTraitMethodSlots.exists(key))
+			return classTraitMethodSlots.get(key);
+		var own = ownClassTraitMethodField(cls, name, arity);
+		var parent = classTraitParent(cls);
+		var slot:Null<ClassTraitMethodSlot> = null;
+		if (parent == null) {
+			var declarationOwner:Null<ClassType> = cls;
+			var declaration = own;
+			var current = cls.superClass != null ? cls.superClass.t.get() : null;
+			while (declaration == null && current != null) {
+				declaration = ownClassTraitMethodField(current, name, arity);
+				declarationOwner = current;
+				current = current.superClass != null ? current.superClass.t.get() : null;
+			}
+			if (declaration != null)
+				slot = {owner: declarationOwner, field: declaration, name: rustMethodName(cls, declaration)};
+		} else {
+			var inherited = classTraitMethodSlot(parent, name, arity);
+			if (own == null) {
+				slot = inherited;
+			} else if (inherited == null) {
+				slot = {owner: cls, field: own, name: rustMethodName(cls, own)};
+			} else {
+				var ownReturn = toRustType(methodSignatureReturnType(own.type), own.pos);
+				var inheritedReturn = toRustType(methodSignatureReturnType(specializeAncestorType(cls, inherited.owner, inherited.field.type)), own.pos);
+				slot = rustTypesEqual(ownReturn, inheritedReturn) ? inherited : {owner: cls, field: own, name: classTraitCovariantMethodName(cls, own)};
+			}
+		}
+		classTraitMethodSlots.set(key, slot);
+		return slot;
+	}
+
+	/**
+		Returns the Rust name under which `traitOwner`'s own class trait declares a method, or null when
+		that trait reaches the method through its parent trait.
+
+		Why / What / How
+		- Shared by the trait declaration and every impl of that trait, so a declaration and its impls
+		  cannot disagree. A root-most trait declares its whole surface, as before.
+	**/
+	function classTraitOwnMethodName(traitOwner:ClassType, field:ClassField):Null<String> {
+		var slot = classTraitMethodSlot(traitOwner, field.getHaxeName(), methodFieldArity(field));
+		if (classTraitParent(traitOwner) == null)
+			return slot != null ? slot.name : rustMethodName(traitOwner, field);
+		return slot != null && classKey(slot.owner) == classKey(traitOwner) ? slot.name : null;
+	}
+
+	/**
+		Returns the Rust method name to call on a trait object whose Haxe type is `receiverClass`.
+
+		Why / What / How
+		- Calls through interfaces keep the interface method name. Calls through a class trait object use
+		  `classTraitMethodSlot`, so a covariant override is called by its own name and returns the
+		  receiver's narrower type. A wrong name here is a Rust compile error, not a silent change.
+	**/
+	function classTraitMethodName(receiverClass:ClassType, field:ClassField):String {
+		if (receiverClass == null || receiverClass.isInterface || receiverClass.isExtern || !classHasSubclasses(receiverClass))
+			return rustMethodName(receiverClass, field);
+		var slot = classTraitMethodSlot(receiverClass, field.getHaxeName(), methodFieldArity(field));
+		return slot != null ? slot.name : rustMethodName(receiverClass, field);
+	}
+
+	/**
+		Picks the class whose trait a trait-object receiver uses: its own Haxe class type when that is a
+		class, otherwise `fallback` (for example the interface that declares the called method).
+	**/
+	function traitObjectReceiverClass(receiverType:Type, fallback:ClassType):ClassType {
+		return switch (followType(receiverType)) {
+			case TInst(classRef, _): {
+					var cls = classRef.get();
+					cls != null && !cls.isInterface ? cls : fallback;
+				}
+			case _: fallback;
+		};
+	}
+
+	/** Builds the structural path of a class's generated trait, `crate::<module>::<Class>Trait<args>`. **/
+	function classTraitPath(cls:ClassType, arguments:Array<RustGenericArgument>):RustPath {
+		var names = rustModuleSegmentsForClass(cls);
+		names.push(rustTypeNameForClass(cls) + "Trait");
+		return rustCratePath(names, arguments);
+	}
+
+	/**
+		Lowers the polymorphic surface of one Haxe class to a structural Rust trait.
+
+		Why
 		- Generated field accessors, callable methods, and type identity must remain one exact surface for
 		  self, subclass, and base-trait implementations. This builder emits typed signatures only; bodies
 		  are supplied by the corresponding impl builders.
+
+		What
+		- A root-most class trait declares every accessor and method of the class, inherited ones
+		  included, plus `__hx_type_id`.
+		- A class trait whose parent class has a trait takes that trait as its first supertrait, with the
+		  parent's type arguments as seen from this class (`WrapTrait<T>: BoxTrait<T>`). It declares only
+		  accessors for its own fields and the methods `classTraitOwnMethodName` gives it. Rust then
+		  upcasts `dyn MidTrait` to `dyn RootTrait` by itself (haxe_rust-1gkw).
+
+		How
+		- Inherited members stay implemented by the per-ancestor impls (`emitBaseTraitImplForSubclass`).
+		  Repeating them here would make every call through a Mid value ambiguous (E0034).
 	**/
 	function emitClassTrait(classType:ClassType, funcFields:Array<ClassFuncData>):RustTraitDeclaration {
+		var parent = classTraitParent(classType);
 		var associated:Array<RustAssociatedItem> = [];
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+			if (parent != null && classKey(spec.owner) != classKey(classType))
+				continue;
 			var field = spec.field;
 			var fieldType = specializeAncestorType(classType, spec.owner, field.type);
 			var rustType = toRustType(fieldType, field.pos);
@@ -21043,13 +21338,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Abstract methods are part of the trait: subclasses implement them (haxe_rust-vdm6).
 			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
 				continue;
+			var traitMethodName = classTraitOwnMethodName(classType, f.field);
+			if (traitMethodName == null)
+				continue;
 			var arguments = structuralClassMethodArguments(f);
-			associated.push(borrowedAssociatedMethod(rustMethodName(classType, f.field), arguments.parameters, toRustType(f.ret, f.field.pos), null,
+			associated.push(borrowedAssociatedMethod(traitMethodName, arguments.parameters, toRustType(f.ret, f.field.pos), null,
 				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr), true));
 		}
-		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
-		return RustTraitDeclaration.named(VPub, rustTypeNameForClass(classType) + "Trait", rustGenericDeclsForClass(classType),
-			generatedTraitSupertraits(), RustWhereClause.empty(), associated);
+		var supertraits = generatedTraitSupertraits();
+		if (parent == null) {
+			associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
+		} else {
+			var parentArgs = resolvedAncestorTypeArgs(classType, parent);
+			supertraits.unshift(GenericTraitBound(classTraitPath(parent, parentArgs == null ? [] : [
+				for (argument in parentArgs) GenericType(toRustType(argument, classType.pos))
+			])));
+		}
+		return RustTraitDeclaration.named(VPub, rustTypeNameForClass(classType) + "Trait", rustGenericDeclsForClass(classType), supertraits,
+			RustWhereClause.empty(), associated);
 	}
 
 	/** Builds the typed field-read chain used by generated trait accessor implementations. */
@@ -21082,12 +21388,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Rust has no implicit Haxe class dispatch. Each accessor/method forwards through typed expressions,
 		  generic arguments remain on structural paths, and `__hx_type_id` points at the owning module's
 		  constant without rendering a path string.
+		- It implements exactly the members `emitClassTrait` declares. When the trait has a parent class
+		  trait, inherited members and `__hx_type_id` come from the ancestor impls instead.
 	**/
 	function emitClassTraitImplForSelf(classType:ClassType, funcFields:Array<ClassFuncData>):RustImpl {
 		var generics = rustGenericDeclsForClass(classType);
 		var genericArguments = rustGenericArgumentsFromDecls(generics);
+		var parent = classTraitParent(classType);
 		var associated:Array<RustAssociatedItem> = [];
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+			if (parent != null && classKey(spec.owner) != classKey(classType))
+				continue;
 			var field = spec.field;
 			var fieldType = specializeAncestorType(classType, spec.owner, field.type);
 			var rustType = toRustType(fieldType, field.pos);
@@ -21099,15 +21410,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		for (f in funcFields) {
 			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
 				continue;
+			var traitMethodName = classTraitOwnMethodName(classType, f.field);
+			if (traitMethodName == null)
+				continue;
 			var arguments = structuralClassMethodArguments(f);
 			var rustName = rustMethodName(classType, f.field);
 			var call = ECall(rustRelativeMemberExpr([rustTypeNameForClass(classType)], genericArguments, rustName), arguments.callArguments);
-			associated.push(borrowedAssociatedMethod(rustName, arguments.parameters, toRustType(f.ret, f.field.pos), {stmts: [], tail: call},
+			associated.push(borrowedAssociatedMethod(traitMethodName, arguments.parameters, toRustType(f.ret, f.field.pos), {stmts: [], tail: call},
 				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr)));
 		}
-		var typeIdPath = rustModuleSegmentsForClass(classType);
-		typeIdPath.push("__HX_TYPE_ID");
-		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), {stmts: [], tail: rustCrateExpr(typeIdPath)}));
+		if (parent == null) {
+			var typeIdPath = rustModuleSegmentsForClass(classType);
+			typeIdPath.push("__HX_TYPE_ID");
+			associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), {stmts: [], tail: rustCrateExpr(typeIdPath)}));
+		}
 		var traitPathNames = rustModuleSegmentsForClass(classType);
 		traitPathNames.push(rustTypeNameForClass(classType) + "Trait");
 		return RustImpl.traitImplementation(generics, rustCratePath(traitPathNames, genericArguments),
@@ -21140,6 +21456,53 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			],
 			tail: rustSingleExpr("__up")
 		};
+	}
+
+	/**
+		Converts a class trait object to the trait-object carrier of an ancestor class.
+
+		Why
+		- A required class value is `HxRc<dyn MidTrait>` and a nullable one `HxDynRef<dyn MidTrait>`.
+		  Because `MidTrait` has `RootTrait` as a supertrait (haxe_rust-1gkw), Rust upcasts
+		  `HxRc<dyn MidTrait>` to `HxRc<dyn RootTrait>` by itself, but only where the expected type is
+		  already known, and never inside `HxDynRef`, which is a plain struct.
+
+		What
+		- `HxRc` to `HxRc`: a typed `let`, so the upcast happens in any context, for example an element
+		  of an untyped `vec![...]`.
+		- `HxRc` to `HxDynRef`: `HxDynRef::new(value)` under the same typed `let`.
+		- `HxDynRef` to either: matches `as_arc_opt()` and clones the inner `Arc`, which upcasts. Null stays
+		  null for a nullable destination and throws the catchable Null Access for a required one.
+		- Null when the two types are equal or are not both class trait-object carriers.
+
+		How
+		- Callers check the Haxe types first (the destination is an ancestor class). This function only
+		  builds the Rust shape.
+	**/
+	function classTraitObjectCarrierUpcast(value:RustExpr, actualRust:RustType, expectedRust:RustType):Null<RustExpr> {
+		var actualIsRc = rustTypeIsRcTraitObject(actualRust);
+		var actualIsDynRef = rustTypeIsDynRefCarrier(actualRust) && rustTypeContainsTraitObject(actualRust);
+		var expectedIsRc = rustTypeIsRcTraitObject(expectedRust);
+		var expectedIsDynRef = rustTypeIsDynRefCarrier(expectedRust) && rustTypeContainsTraitObject(expectedRust);
+		if (!(actualIsRc || actualIsDynRef) || !(expectedIsRc || expectedIsDynRef) || rustTypesEqual(actualRust, expectedRust))
+			return null;
+		var stmts:Array<RustStmt> = [];
+		var upcastValue:RustExpr = if (actualIsRc) {
+			expectedIsDynRef ? ECall(rustDynRefMemberExpr("new"), [value]) : value;
+		} else {
+			var cloned = ECall(rustField(rustSingleExpr("__rc"), "clone"), []);
+			var expectedInner = rustTypeSingleGenericArgument(expectedRust);
+			var someExpr = expectedIsDynRef ? ECall(rustDynRefMemberExpr("new"), [cloned]) : cloned;
+			var noneExpr = expectedIsDynRef ? ECall(rustDynRefMemberExpr("null", expectedInner == null ? null : [expectedInner]),
+				[]) : structuralNullAccessThrow();
+			stmts.push(RLet("__tmp", false, null, value));
+			EMatch(ECall(rustField(rustSingleExpr("__tmp"), "as_arc_opt"), []), [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__rc")]), expr: someExpr},
+				{pat: PPath(RustPath.single("None")), expr: noneExpr}
+			]);
+		};
+		stmts.push(RLet("__up", false, expectedRust, upcastValue));
+		return EBlock({stmts: stmts, tail: rustSingleExpr("__up")});
 	}
 
 	/**
@@ -21232,8 +21595,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Rust does not inherit impls across distinct `HxRefCell<Base>` / `HxRefCell<Sub>` types. The method
 		  reuses the ancestor trait surface, resolves generic arguments in the subclass context, forwards to
 		  concrete/inherited subclass shims, and performs typed covariant upcasts when required.
+		- It implements exactly the members `emitClassTrait` declares for `baseType`: when that trait has
+		  a parent class trait, only the base's own accessors and `classTraitOwnMethodName` methods, and
+		  no `__hx_type_id`. The subclass gets one such impl per ancestor class trait.
 	**/
 	function emitBaseTraitImplForSubclass(baseType:ClassType, subType:ClassType, subFuncFields:Array<ClassFuncData>):RustImpl {
+		var baseTraitParent = classTraitParent(baseType);
 		var subGenerics = rustGenericDeclsForClass(subType);
 		var subGenericArguments = rustGenericArgumentsFromDecls(subGenerics);
 
@@ -21256,6 +21623,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var associated:Array<RustAssociatedItem> = [];
 
 		for (spec in getAllInstanceVarFieldSpecsForStruct(baseType)) {
+			if (baseTraitParent != null && classKey(spec.owner) != classKey(baseType))
+				continue;
 			var field = spec.field;
 			var fieldType = specializeAncestorType(subType, spec.owner, field.type);
 			var rustType = toRustType(fieldType, field.pos);
@@ -21315,6 +21684,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		for (spec in baseTraitMethods) {
 			var cf = spec.field;
+			var traitMethodName = classTraitOwnMethodName(baseType, cf);
+			if (traitMethodName == null)
+				continue;
 			switch (cf.kind) {
 				case FMethod(_):
 					{
@@ -21363,10 +21735,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var overrideRetIsHxRef = rustTypeIsHxRef(overrideRetRust);
 
 						// Covariant return types: base trait returns `HxRc<dyn BaseTrait>`, override may return
-						// a concrete `HxRef<Sub>`. Upcast via `as_arc_opt()` when needed.
-						var body:RustBlock = baseRetIsTrait && overrideRetIsHxRef ?
-							{stmts: [], tail: EBlock(structuralCovariantUpcast(call, rustReturnType))} :
-							{stmts: [], tail: call};
+						// a concrete `HxRef<Sub>`. Upcast via `as_arc_opt()` when needed. An override that returns
+						// a narrower class trait object (`HxRc<dyn SubTrait>`) needs nothing: `SubTrait` has
+						// `BaseTrait` as a supertrait, so Rust upcasts the returned value itself.
+						var body:RustBlock = if (baseRetIsTrait && overrideRetIsHxRef) {
+							{stmts: [], tail: EBlock(structuralCovariantUpcast(call, rustReturnType))};
+						} else {
+							// A nullable result (`HxDynRef`) cannot be upcast by Rust itself, so it is converted here.
+							var bothRequired = rustTypeIsRcTraitObject(overrideRetRust) && rustTypeIsRcTraitObject(rustReturnType);
+							var carrierUpcast = bothRequired ? null : classTraitObjectCarrierUpcast(call, overrideRetRust, rustReturnType);
+							switch (carrierUpcast) {
+								case null: {stmts: [], tail: call};
+								case EBlock(upcastBlock): upcastBlock;
+								case _: {stmts: [], tail: carrierUpcast};
+							}
+						};
 						var declaredBody = cf.expr();
 						var baseTraitSignature = switch (followType(specializeAncestorType(baseType, spec.owner, cf.type))) {
 							case TFun(baseArgs, baseRet): {args: baseArgs, ret: baseRet};
@@ -21375,16 +21758,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var traitMethodGenerics = rustGenericParamsForClassTraitMethod(baseType, cf,
 							[for (arg in baseTraitSignature.args) arg.t], baseTraitSignature.ret,
 							declaredBody == null ? null : unwrapFieldFunctionBody(declaredBody));
-						associated.push(borrowedAssociatedMethod(rustMethodName(baseType, cf), parameters, rustReturnType, body,
-							traitMethodGenerics));
+						associated.push(borrowedAssociatedMethod(traitMethodName, parameters, rustReturnType, body, traitMethodGenerics));
 					}
 				case _:
 			}
 		}
 
-		var typeIdPath = rustModuleSegmentsForClass(subType);
-		typeIdPath.push("__HX_TYPE_ID");
-		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), {stmts: [], tail: rustCrateExpr(typeIdPath)}));
+		if (baseTraitParent == null) {
+			var typeIdPath = rustModuleSegmentsForClass(subType);
+			typeIdPath.push("__HX_TYPE_ID");
+			associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), {stmts: [], tail: rustCrateExpr(typeIdPath)}));
+		}
 		var traitPathNames = rustModuleSegmentsForClass(baseType);
 		traitPathNames.push(rustTypeNameForClass(baseType) + "Trait");
 		return RustImpl.traitImplementation(subGenerics, rustCratePath(traitPathNames, baseTraitArguments),
@@ -22984,7 +23368,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												if (getter == null)
 													return unsupported(fullExpr, "assignop property read (missing getter)");
 												if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-													return ECall(rustField(recvExpr, rustMethodName(recvCls, getter)), []);
+													return ECall(rustField(recvExpr, classTraitMethodName(recvCls, getter)), []);
 												}
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, getter));
 										return ECall(path, [EUnary("&", recvExpr)]);
@@ -22998,7 +23382,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												if (setter == null)
 													return unsupported(fullExpr, "assignop property write (missing setter)");
 												if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-													return ECall(rustField(recvExpr, rustMethodName(recvCls, setter)), [value]);
+													return ECall(rustField(recvExpr, classTraitMethodName(recvCls, setter)), [value]);
 												}
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, setter));
 										return ECall(path, [EUnary("&", recvExpr), value]);
@@ -23322,7 +23706,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											if (getter == null)
 												return unsupported(fullExpr, "property unop read (missing getter)");
 											if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-												return ECall(rustField(recvExpr, rustMethodName(recvCls, getter)), []);
+												return ECall(rustField(recvExpr, classTraitMethodName(recvCls, getter)), []);
 											}
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, getter));
 										return ECall(path, [EUnary("&", recvExpr)]);
@@ -23343,7 +23727,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											if (setter == null)
 												return unsupported(fullExpr, "property unop write (missing setter)");
 											if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-												return ECall(rustField(recvExpr, rustMethodName(recvCls, setter)), [value]);
+												return ECall(rustField(recvExpr, classTraitMethodName(recvCls, setter)), [value]);
 											}
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, setter));
 										return ECall(path, [EUnary("&", recvExpr), value]);

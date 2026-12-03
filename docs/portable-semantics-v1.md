@@ -104,10 +104,21 @@ Conformance fixtures:
    logical scalar positions. Nominal values must cross typed `Iterator<Int>` / `KeyValueIterator<Int,Int>`
    argument and return boundaries with one source evaluation and one alias-shared cursor. The Rust target
    must reuse its scalar-indexed string primitives rather than add a second runtime representation.
+16. A value typed as a class that has subclasses must be usable wherever one of its ancestor classes
+   is expected: as an argument, an array element, a local, a return value, a field, and as a nullable
+   value, where null stays null. The value keeps its identity, its fields, and its overridden methods.
+   On the Rust target, each such class is a trait object, and the class's trait takes its parent
+   class's trait as a supertrait, so Rust converts the value without a runtime helper.
+17. An override may return a narrower class than the method it overrides. A call through a value of
+   the narrower type returns the narrower type, and a call through the wider type returns the wider
+   type, from the same override. This holds when the narrower class has subclasses of its own, for
+   chained calls, and for `super` calls to the overridden method.
 
 Conformance fixtures:
 
 - `test/semantic_diff/abstract_class_methods`
+- `test/semantic_diff/class_ancestor_upcast`
+- `test/semantic_diff/covariant_override_polymorphic`
 - `test/semantic_diff/generic_base_specialization`
 - `test/semantic_diff/generic_interface_specialization`
 - `test/semantic_diff/array_index_updates`
