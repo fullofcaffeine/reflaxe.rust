@@ -44,7 +44,7 @@ src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:313
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:320
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:383
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:390
-src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:546
+src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:549
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:127
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:353
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:621

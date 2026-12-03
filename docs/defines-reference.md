@@ -14,6 +14,11 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   - Start with a letter and end with a letter or digit. The compiler rejects invalid names before it changes generated output.
 - `rust_no_build` or `rust_codegen_only`
   - Generate Rust only; skip Cargo invocation.
+- `reflaxe_rust_phase_times`
+  - Print the compiler's CPU time per phase to stderr at the end of generation: Haxe startup and
+    typing, Reflaxe's preparation, representation analysis, compiling each class and enum, the end
+    checks, and writing output. Use it to find where compile time goes; it does not change output.
+    Through a compile server, the first row also includes the CPU time of the server's earlier requests.
 - `rust_build_release` or `rust_release`
   - Use release build mode (`cargo build --release`).
 - `rust_test_build`

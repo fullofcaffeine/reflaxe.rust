@@ -35,7 +35,10 @@ class PassRunner {
 		var out = file;
 		context.executedPasses = [];
 		for (pass in passes) {
+			var passStarted = reflaxe.rust.CompilePhaseTimes.start();
 			out = pass.run(out, context);
+			if (passStarted > 0)
+				reflaxe.rust.CompilePhaseTimes.add("pass " + pass.name(), passStarted);
 			context.executedPasses.push(pass.name());
 		}
 		return out;

@@ -1411,6 +1411,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- `onCompileStart` filters both snapshots to user modules, then releases all retained typed graphs.
 	**/
 	public function new() {
+		CompilePhaseTimes.reset("macro init (Haxe startup and parsing)");
 		super();
 		RustSourcePosition.reset();
 		DceLiveness.reset();
@@ -1419,6 +1420,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Context.onAfterTyping(moduleTypes -> {
 			if (moduleTypes == null)
 				return;
+			CompilePhaseTimes.markOnce("typing finished");
+			var captureStarted = CompilePhaseTimes.start();
 			DceLiveness.recordTyped(moduleTypes);
 			markFrameworkStdForDce(moduleTypes);
 			// Haxe may invoke onAfterTyping more than once as macros add modules. Reflaxe's collision-safe
@@ -1440,6 +1443,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					supportCrateFailureByIdentity.set(identity, failure);
 				}
 			}
+			CompilePhaseTimes.add("after-typing capture", captureStarted);
 		});
 	}
 
@@ -2066,10 +2070,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var origin = representationOriginAt(pos);
 		if (origin == null)
 			return null;
+		// Callers read only facts that depend on the type (null encoding, reuse, source family, Rust
+		// representation); the position only names the decision. One decision per type serves every
+		// position, which skips TypeTools.toString and the analyzer key on repeat requests (haxe_rust-sdrx).
+		var typeKey = rustTypeCacheKey(specialized);
+		if (typeKey != null && representationDecisionByTypeKey.exists(typeKey))
+			return representationDecisionByTypeKey.get(typeKey);
 		var modulePath = origin.modulePath;
 		var subjectId = modulePath + ":" + TypeTools.toString(specialized);
-		return RepresentationTypeAnalyzer.tryDecide(subjectId, specialized, pos, origin, useNullableStringRepresentation(), null, classHasSubclasses);
+		var decision = RepresentationTypeAnalyzer.tryDecide(subjectId, specialized, pos, origin, useNullableStringRepresentation(), null,
+			classHasSubclasses);
+		if (typeKey != null)
+			representationDecisionByTypeKey.set(typeKey, decision);
+		return decision;
 	}
+
+	/** `representationDecisionForType` answers for this compilation, by `rustTypeCacheKey`. */
+	var representationDecisionByTypeKey:Map<String, Null<RustRepresentationDecision>> = [];
 
 	/**
 		Consumes the exact expected-type-aware action saved by early analysis.
@@ -2268,6 +2285,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function buildSourceProvenanceIndex():Void {
 		sourceModuleByCanonicalFile = [];
 		representationOriginsByRange = [];
+		rustTypeByCacheKey = [];
+		representationDecisionByTypeKey = [];
+		toRustTypeUncacheableCount = 0;
 		frameworkStdSourceFiles = [];
 
 		for (moduleType in Context.getAllModuleTypes()) {
@@ -2387,10 +2407,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	public function generateOutputIterator():Iterator<DataAndFileInfo<StringOrBytes>> {
+		CompilePhaseTimes.mark("output begin (onCompileEnd done)");
 		return new RustOutputIterator(this);
 	}
 
 	override public function onCompileStart() {
+		CompilePhaseTimes.mark("onCompileStart begin (Reflaxe preparation done)");
 		// Typing has finished, so the classpath and working directory are final for this request.
 		RustSourcePosition.freezePathEnvironment();
 		// Extra files live on the compiler instance across warm requests. Remove the exact support
@@ -2434,6 +2456,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		toolchainSourceRoots = [];
 		sourceModuleByCanonicalFile = [];
 		representationOriginsByRange = [];
+		rustTypeByCacheKey = [];
+		representationDecisionByTypeKey = [];
+		toRustTypeUncacheableCount = 0;
 		frameworkStdSourceFiles = [];
 		warnedUnresolvedMonomorphPos = [];
 		rustTestSpecs = [];
@@ -2476,10 +2501,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// The namespace plan must be complete before any support helper can execute.
 		initializeSourceOwnership();
+		CompilePhaseTimes.mark("  onCompileStart: source ownership");
 		haxeCrateVisibleFieldKeys = collectHaxeCrateVisibleFieldKeys(completeTypedModules);
+		CompilePhaseTimes.mark("  onCompileStart: crate-visible field keys");
 		planGeneratedRootModules();
+		CompilePhaseTimes.mark("  onCompileStart: plan root modules");
 		RustExtraSrcRegistry.collectFromContext();
 		collectExtraRustSources();
+		CompilePhaseTimes.mark("  onCompileStart: extra Rust sources");
 
 		// Consume the detached after-typing result before ambient Cargo and
 		// extra-source registries do unrelated work. Haxe can remove metadata from
@@ -2537,12 +2566,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Keep reserved Rust facilities from silently becoming product metadata.
 		rejectReservedRustMetadata();
 		enforceRustStructContracts(completeTypedModules);
+		CompilePhaseTimes.mark("  onCompileStart: struct contracts");
 
 		// Collect optional metal-lane declarations (`@:rustMetal` canonical, `@:haxeMetal` alias)
 		// for strict island checks in portable mode.
 		metalIslandSnapshot = MetalIslandAnalyzer.collect(Context.getAllModuleTypes());
+		CompilePhaseTimes.mark("  onCompileStart: metal island snapshot");
 
 		prepareSupportCratePublication();
+		CompilePhaseTimes.mark("  onCompileStart: support crates");
 
 		// Capture representation-bearing expressions before Reflaxe extracts/consumes ClassField
 		// bodies. Later report and no-hxrt stages must reuse this exact typed snapshot.
@@ -2553,8 +2585,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// unrelated conversion (for example Slice<T> -> Dynamic) and replace the useful source error
 		// with a later internal lowering failure.
 		enforceBorrowRegionContracts(completeTypedModules);
+		CompilePhaseTimes.mark("  onCompileStart: borrow-region contracts");
 		var completeTypedModulePaths = snapshotTypedModulePaths(completeTypedModules);
 		var completeUserModules = userProjectModuleTypes(completeTypedModules);
+		CompilePhaseTimes.mark("  onCompileStart: user module list");
 		for (moduleType in completeUserModules) {
 			var capturedOperations = capturedNoHxrtOperationsByIdentity.get(moduleType.getUniqueId());
 			if (capturedOperations != null)
@@ -2562,6 +2596,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var representationSnapshot = RepresentationDecisionAnalyzer.collectSnapshot(completeUserModules, useNullableStringRepresentation(), classHasSubclasses);
 		typedRepresentationDecisions = representationSnapshot.decisions();
+		CompilePhaseTimes.mark("  onCompileStart: representation analysis");
 		typedRepresentationCrossings = representationSnapshot.crossings();
 		typedRepresentationCoverage = representationSnapshot.coverage();
 		savedCrossingTracker = RustSavedCrossingTracker.of(typedRepresentationCrossings);
@@ -2575,6 +2610,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		// Collect Haxe-authored Rust test wrappers (`@:rustTest`) once per compile.
 		collectRustTests();
+		CompilePhaseTimes.mark("  onCompileStart: rust tests");
 
 	}
 
@@ -2746,6 +2782,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	override public function onCompileEnd() {
+		CompilePhaseTimes.mark("onCompileEnd begin (all types compiled)");
 		enforceInternalFrameworkHelperBoundary();
 		enforceNoHxrtEligibility();
 		if (!noHxrtEnabled())
@@ -4069,6 +4106,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	public function compileClassImpl(classType:ClassType, varFields:Array<ClassVarData>, funcFields:Array<ClassFuncData>):Null<RustFile> {
+		CompilePhaseTimes.markOnce("first class compile (onCompileStart done)");
+		var started = CompilePhaseTimes.start();
+		var compiled = compileClassImplTimed(classType, varFields, funcFields);
+		CompilePhaseTimes.add("compileClassImpl", started);
+		return compiled;
+	}
+
+	function compileClassImplTimed(classType:ClassType, varFields:Array<ClassVarData>, funcFields:Array<ClassFuncData>):Null<RustFile> {
 		collectTypeUsageFromCurrentModule(sourceFileForPosition(classType.pos));
 		enforceNoHxrtEligibility();
 
@@ -4095,6 +4140,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentClassType = classType;
 		currentClassContext = new RustClassContext(classKeyValue, rustModuleNameForClass(classType), rustTypeNameForClass(classType));
 		currentCrateScaffoldingUses = [];
+		// The main class records the crate aliases (HxRef, HxRc, HxDynRef) its own code uses while its types
+		// are converted; a cached conversion would skip that record, so main starts with an empty cache.
+		if (isMain)
+			rustTypeByCacheKey = [];
 		currentClassHasRawRustBoundary = false;
 		currentNeededSuperThunks = [];
 		var rustSelfType = rustTypeNameForClass(classType);
@@ -4647,6 +4696,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	public function compileEnumImpl(enumType:EnumType, options:Array<EnumOptionData>):Null<RustFile> {
+		var started = CompilePhaseTimes.start();
+		var compiled = compileEnumImplTimed(enumType, options);
+		CompilePhaseTimes.add("compileEnumImpl", started);
+		return compiled;
+	}
+
+	function compileEnumImplTimed(enumType:EnumType, options:Array<EnumOptionData>):Null<RustFile> {
 		collectTypeUsageFromCurrentModule(sourceFileForPosition(enumType.pos));
 		enforceNoHxrtEligibility();
 
@@ -7456,9 +7512,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	override public function onOutputComplete() {
+		CompilePhaseTimes.mark("onOutputComplete begin (files written)");
 		emitMetalFallbackSummary();
 		analyzeMetalViability();
 		enforceMetalIslandContracts();
+		CompilePhaseTimes.report("metal analyses done");
 
 		if (!didEmitMain)
 			return;
@@ -24043,6 +24101,104 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// parameters for the concrete class currently being emitted before any Rust representation
 		// decision (including raw Null<T> handling) observes the type.
 		t = specializeCurrentMethodType(t);
+		var cacheKey = rustTypeCacheKey(t);
+		if (cacheKey == null)
+			return toRustTypeComputed(t, pos);
+		var cached = rustTypeByCacheKey.get(cacheKey);
+		if (cached != null)
+			return cached;
+		var warningsBefore = toRustTypeUncacheableCount;
+		var computed = toRustTypeComputed(t, pos);
+		// A conversion whose answer or diagnostics depend on the position is not cached, so a warning or an
+		// error still appears at every position.
+		if (toRustTypeUncacheableCount == warningsBefore)
+			rustTypeByCacheKey.set(cacheKey, computed);
+		return computed;
+	}
+
+	/** `toRustType` results for this compilation, by `rustTypeCacheKey` (haxe_rust-sdrx). */
+	var rustTypeByCacheKey:Map<String, reflaxe.rust.ast.RustAST.RustType> = [];
+
+	/** Position-dependent paths `toRustType` has taken in this compilation; a conversion that takes one is not cached. */
+	var toRustTypeUncacheableCount = 0;
+
+	/**
+		A structural key for caching `toRustType`, or `null` when the type must not be cached.
+
+		Why / What / How
+		- `toRustType` runs tens of thousands of times in a large program, mostly on a few hundred distinct
+		  types, and its answer depends only on the already-specialized type and on compilation-wide facts
+		  (class names, the class hierarchy, the profile) that do not change while classes are compiled.
+		- The key names every class, enum, typedef, and abstract by its full module path and tags each kind,
+		  so a type parameter `T` and a top-level class `T` get different keys (TypeTools.toString prints
+		  both as `T`; see haxe_rust-sz3l's sourceKind collision).
+		- An unresolved monomorph or a raw anonymous structure returns `null`: those paths may warn per
+		  position or depend on structure the key does not capture.
+	**/
+	function rustTypeCacheKey(t:Type):Null<String> {
+		function params(list:Array<Type>):Null<String> {
+			if (list == null || list.length == 0)
+				return "";
+			var parts:Array<String> = [];
+			for (param in list) {
+				var key = rustTypeCacheKey(param);
+				if (key == null)
+					return null;
+				parts.push(key);
+			}
+			return "<" + parts.join(",") + ">";
+		}
+		return switch (t) {
+			case null: null;
+			case TMono(ref):
+				var bound = ref.get();
+				bound == null ? null : rustTypeCacheKey(bound);
+			case TLazy(lazy): rustTypeCacheKey(lazy());
+			case TInst(classRef, list):
+				var classType = classRef.get();
+				var p = params(list);
+				if (p == null) null else {
+					var kind = switch (classType.kind) {
+						case KTypeParameter(_): "P";
+						case _: "I";
+					};
+					kind + classType.module + "#" + classType.pack.join(".") + "." + classType.name + p;
+				}
+			case TEnum(enumRef, list):
+				var enumType = enumRef.get();
+				var p = params(list);
+				p == null ? null : "E" + enumType.module + "#" + enumType.pack.join(".") + "." + enumType.name + p;
+			case TType(typeRef, list):
+				var defType = typeRef.get();
+				var p = params(list);
+				p == null ? null : "T" + defType.module + "#" + defType.pack.join(".") + "." + defType.name + p;
+			case TAbstract(abstractRef, list):
+				var abstractType = abstractRef.get();
+				var p = params(list);
+				p == null ? null : "A" + abstractType.module + "#" + abstractType.pack.join(".") + "." + abstractType.name + p;
+			case TFun(args, ret):
+				var parts:Array<String> = [];
+				var failed = false;
+				for (arg in args) {
+					var key = rustTypeCacheKey(arg.t);
+					if (key == null) {
+						failed = true;
+						break;
+					}
+					parts.push((arg.opt ? "?" : "") + key);
+				}
+				var retKey = failed ? null : rustTypeCacheKey(ret);
+				retKey == null ? null : "F(" + parts.join(",") + ")" + retKey;
+			case TDynamic(inner):
+				if (inner == null) "D" else {
+					var key = rustTypeCacheKey(inner);
+					key == null ? null : "D<" + key + ">";
+				}
+			case TAnonymous(_): null;
+		};
+	}
+
+	function toRustTypeComputed(t:Type, pos:haxe.macro.Expr.Position):reflaxe.rust.ast.RustAST.RustType {
 
 		// Haxe `Null<T>` in Rust output is represented by `Option<T>` *unless* the chosen Rust
 		// representation already has an explicit null sentinel.
@@ -24171,6 +24327,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var key = Std.string(pos);
 					if (shouldWarnUnresolvedMonomorph(pos) && !warnedUnresolvedMonomorphPos.exists(key)) {
 						warnedUnresolvedMonomorphPos.set(key, true);
+						toRustTypeUncacheableCount++;
 						Context.warning("Rust backend: unresolved monomorph, lowering to runtime dynamic carrier.", pos);
 					}
 					#end
@@ -24272,6 +24429,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							return rustRelativeType(["Vec"], [rustNamedType("u8")]);
 						}
 
+						// Whether this fallback is allowed, and whether it warns, depends on the position (framework
+						// std or user code), so the answer must not be cached for other positions.
+						toRustTypeUncacheableCount++;
 						#if eval
 						if (!shouldAllowUnmappedCoreTypeDynamicFallback(pos)) {
 							Context.error('Rust backend: unmapped @:coreType abstract `'
