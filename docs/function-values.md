@@ -27,8 +27,10 @@ Current support includes:
   - Passing the same callback through multiple calls, storing it in locals, and forwarding it
     through higher-order helpers keeps the original Haxe value usable.
 - Mutable captured-local callback patterns are supported on the current portable contract.
-  - When a closure mutates a captured outer local, the compiler lowers that captured state through
-    a shared-cell path so later calls observe the updated value instead of a stale snapshot.
+  - When a closure captures a local or parameter that something reassigns, the compiler stores it in
+    a shared cell, so the closure and the function see one value instead of a stale snapshot.
+  - Each read takes a copy and releases the cell at once (`n.get_value()`), so an expression that
+    reads the variable and then calls something that writes it (`n + bump()`) cannot block.
 
 ## How the contract works
 
@@ -57,6 +59,9 @@ The remaining constraints are now narrower than “mutable callbacks might not w
     backend owns today.
   - If a future Rust-native surface genuinely needs `FnMut` or `FnOnce`, that should be exposed as
     an explicit Rust-first API, not smuggled into the portable contract.
+- A mutable Rust borrow (`rust.MutRef`, `rust.MutSlice`, `Borrow.withMut`) of a captured, reassigned
+  local is a compile error, `[HXRS-CAPTURED-CELL-MUTABLE-BORROW]`: borrowing a copy would lose the
+  write. Copy it to a plain local, borrow that, and write the result back.
 - Function values are still subject to the normal portable/native boundary rules.
   - Portable code should use ordinary Haxe function types.
   - Rust-native callback abstractions remain backend-local and must stay explicit.
@@ -72,6 +77,8 @@ Decisive semantic fixtures:
 - `test/semantic_diff/closure_branch_return`
 - `test/semantic_diff/closure_return_this_nested`
 - `test/semantic_diff/this_method_closure`
+- `test/semantic_diff/closure_captured_parameters`, `test/semantic_diff/captured_read_order`, and
+  `test/semantic_diff/captured_read_shapes` (reads and writes of one captured variable in one expression)
 
 Shape snapshots:
 

@@ -44,7 +44,7 @@ fn main() {
                 let first = first.clone();
                 let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
                     seen_first.push(hxrt::string::HxString::from("first"));
-                    crate::haxe_main_event::MainEvent::stop(&*first.borrow().clone());
+                    crate::haxe_main_event::MainEvent::stop(&*first.get_value());
                 });
                 crate::HxDynRef::new(__rc)
             },
@@ -60,7 +60,7 @@ fn main() {
                 let second = second.clone();
                 let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
                     seen_second.push(hxrt::string::HxString::from("second"));
-                    crate::haxe_main_event::MainEvent::stop(&*second.borrow().clone());
+                    crate::haxe_main_event::MainEvent::stop(&*second.get_value());
                 });
                 crate::HxDynRef::new(__rc)
             },

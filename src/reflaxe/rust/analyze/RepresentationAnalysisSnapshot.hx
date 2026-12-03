@@ -540,7 +540,10 @@ class RustRepresentationAnalysisSnapshot {
 		var decisionCopy = decisions.copy();
 		var crossingCopy = crossings.copy();
 		var coverageCopy = coverage.copy();
-		decisionCopy.sort((left, right) -> compare(left.canonicalKey(), right.canonicalKey()));
+		// The analyzer already returns its decisions in canonical order; a linear check replaces a second
+		// full sort of tens of thousands of decisions (haxe_rust-iwle).
+		if (!isInCanonicalOrder(decisionCopy))
+			decisionCopy.sort((left, right) -> compare(left.canonicalKey(), right.canonicalKey()));
 		crossingCopy.sort(compareCrossings);
 		coverageCopy.sort((left, right) -> compare(left.canonicalKey(), right.canonicalKey()));
 		requireUnique([for (value in crossingCopy) value.key], "saved Dynamic crossing");
@@ -560,6 +563,13 @@ class RustRepresentationAnalysisSnapshot {
 
 	public inline function coverage():Array<RustRuntimeRequirementCoverage>
 		return savedCoverage.copy();
+
+	static function isInCanonicalOrder(values:Array<RustRepresentationDecision>):Bool {
+		for (index in 1...values.length)
+			if (compare(values[index - 1].canonicalKey(), values[index].canonicalKey()) > 0)
+				return false;
+		return true;
+	}
 
 	static function requireUnique(keys:Array<String>, label:String):Void {
 		for (index in 1...keys.length)

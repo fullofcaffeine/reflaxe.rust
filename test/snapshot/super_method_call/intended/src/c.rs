@@ -89,29 +89,7 @@ impl C {
     }
 }
 
-impl crate::b::BTrait for crate::HxRefCell<C> {
-    fn __hx_get_u1_x(&self) -> i32 {
-        self.borrow()._x
-    }
-    fn __hx_set_u1_x(&self, v: i32) {
-        self.borrow_mut()._x = v;
-    }
-    fn foo(&self) -> hxrt::string::HxString {
-        C::foo(self)
-    }
-    fn get_x(&self) -> i32 {
-        C::get_x(self)
-    }
-    fn set_x(&self, v: i32) -> i32 {
-        C::set_x(self, v)
-    }
-    fn sound(&self) -> hxrt::string::HxString {
-        C::sound(self)
-    }
-    fn __hx_type_id(&self) -> u32 {
-        crate::c::__HX_TYPE_ID
-    }
-}
+impl crate::b::BTrait for crate::HxRefCell<C> {}
 
 impl crate::a::ATrait for crate::HxRefCell<C> {
     fn __hx_get_u1_x(&self) -> i32 {

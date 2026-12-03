@@ -162,6 +162,19 @@ impl<T> HxRef<T> {
     pub fn borrow_mut(&self) -> RwLockWriteGuard<'_, T> {
         self.unwrap_cell().borrow_mut()
     }
+
+    /// A copy of the value, read under a lock that is released before this returns.
+    ///
+    /// Reads of a captured local (a shared cell) use this. With `*cell.borrow()` the read guard would
+    /// live until the end of the statement, so a later write to the same cell in that statement
+    /// (`n + bump()` where `bump` assigns `n`) would wait forever (haxe_rust-lqbc).
+    #[inline]
+    pub fn get_value(&self) -> T
+    where
+        T: Clone,
+    {
+        self.borrow().clone()
+    }
 }
 
 impl<T> std::ops::Deref for HxRef<T> {
@@ -267,5 +280,21 @@ impl<T: ?Sized> HxDynRef<T> {
     #[inline]
     pub fn as_arc_opt(&self) -> Option<&HxRc<T>> {
         self.0.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HxRef;
+
+    #[test]
+    fn get_value_releases_the_read_lock_before_a_later_write_in_the_same_expression() {
+        let cell = HxRef::new(6);
+        let total = cell.get_value() + {
+            *cell.borrow_mut() = 10;
+            3
+        };
+        assert_eq!(total, 9);
+        assert_eq!(cell.get_value(), 10);
     }
 }

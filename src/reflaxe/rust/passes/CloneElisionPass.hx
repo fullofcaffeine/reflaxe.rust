@@ -243,11 +243,31 @@ class CloneElisionPass implements RustPass {
 			recordApplied("clone_elision.applied.literal_clone");
 			return cloneReplacement(expr, candidate);
 		}
-		if (cloneCandidate(candidate.receiver) != null) {
+		if (cloneCandidate(candidate.receiver) != null || isCellLocalRead(candidate.receiver)) {
 			recordApplied("clone_elision.applied.nested_clone");
 			return cloneReplacement(expr, {receiver: candidate.receiver, functionExpression: candidate.functionExpression});
 		}
 		return expr;
+	}
+
+	/**
+		Whether `expr` is `local.get_value()`, the owned copy that a captured local's read produces
+		(haxe_rust-lqbc). Like a `.clone()`, it is already owned, so a further `.clone()` is redundant.
+		Only a plain local receiver qualifies, so other methods named `get_value` are untouched.
+	**/
+	function isCellLocalRead(expr:RustExpr):Bool {
+		return switch (RustOriginTools.withoutExpressionOrigin(expr)) {
+			case ECall(functionExpression, []):
+				switch (RustOriginTools.withoutExpressionOrigin(functionExpression)) {
+					case EField(receiver, member) if (RustPathAnalysis.matchesPlainMember(member, "get_value")):
+						switch (RustOriginTools.withoutExpressionOrigin(receiver)) {
+							case EPath(path): RustPathAnalysis.localIdentifierName(path) != null;
+							case _: false;
+						}
+					case _: false;
+				}
+			case _: false;
+		};
 	}
 
 	/** Finds a `.clone()` call through provenance wrappers without discarding those wrappers. */

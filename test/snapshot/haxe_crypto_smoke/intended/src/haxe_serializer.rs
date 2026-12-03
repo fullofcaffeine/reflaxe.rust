@@ -296,7 +296,7 @@ impl Serializer {
                         if __hx_dyn.is_null() {
                             hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
                         } else {
-                            __hx_dyn.downcast_ref::<i32>().unwrap().clone()
+                            hxrt::dynamic::to_int(&__hx_dyn)
                         }
                     };
                     if v_2 == 0 {
@@ -330,10 +330,7 @@ impl Serializer {
                         if __hx_dyn.is_null() {
                             hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
                         } else {
-                            match __hx_dyn.downcast_ref::<i32>() {
-                                Some(__hx_int) => *__hx_int as f64,
-                                _ => __hx_dyn.downcast_ref::<f64>().unwrap().clone(),
-                            }
+                            hxrt::dynamic::to_f64(&__hx_dyn)
                         }
                     };
                     if f64::is_nan(v_3) {
@@ -553,7 +550,7 @@ impl Serializer {
                                                 String::from("Null Access"),
                                             ))
                                         } else {
-                                            __hx_dyn.downcast_ref::<i32>().unwrap().clone()
+                                            hxrt::dynamic::to_int(&__hx_dyn)
                                         }
                                     };
                                     {
@@ -1137,11 +1134,18 @@ impl Serializer {
                                                                 let __b = __hx_this.borrow();
                                                                 __b.use_cache
                                                             } {
-                                                                ({
-                                                                    let __b = __hx_this.borrow();
-                                                                    __b.cache.clone()
-                                                                })
-                                                                .pop();
+                                                                {
+                                                                    let __hx_opt = ({
+                                                                        let __b =
+                                                                            __hx_this.borrow();
+                                                                        __b.cache.clone()
+                                                                    })
+                                                                    .pop();
+                                                                    match __hx_opt {
+                                                Some(__v) => __v,
+                                                None => hxrt::dynamic::Dynamic::null(),
+                                            }
+                                                                };
                                                             }
                                                             if !hxrt::dynamic::field_get(
                                                                 &v,
@@ -1242,11 +1246,17 @@ impl Serializer {
                                 ) {
                                     return;
                                 }
-                                ({
-                                    let __b = __hx_this.borrow();
-                                    __b.cache.clone()
-                                })
-                                .pop();
+                                {
+                                    let __hx_opt = ({
+                                        let __b = __hx_this.borrow();
+                                        __b.cache.clone()
+                                    })
+                                    .pop();
+                                    match __hx_opt {
+                                        Some(__v) => __v,
+                                        None => hxrt::dynamic::Dynamic::null(),
+                                    }
+                                };
                             }
                             crate::string_buf::StringBuf::add(
                                 &*({
@@ -1335,7 +1345,7 @@ impl Serializer {
                                         "Null Access",
                                     )))
                                 } else {
-                                    __hx_dyn.downcast_ref::<i32>().unwrap().clone()
+                                    hxrt::dynamic::to_int(&__hx_dyn)
                                 }
                             };
                             crate::string_buf::StringBuf::add(

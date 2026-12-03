@@ -130,7 +130,7 @@ fn main() {
         if __hx_dyn.is_null() {
             hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
         } else {
-            __hx_dyn.downcast_ref::<i32>().unwrap().clone()
+            hxrt::dynamic::to_int(&__hx_dyn)
         }
     };
     match hxrt::exception::catch_unwind(|| {

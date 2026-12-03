@@ -27,9 +27,6 @@ impl crate::_reader_branch::BranchTrait for crate::HxRefCell<Leaf> {
     fn __hx_set_value(&self, v: i32) {
         self.borrow_mut().value = v;
     }
-    fn __hx_type_id(&self) -> u32 {
-        crate::_reader_leaf::__HX_TYPE_ID
-    }
 }
 
 impl crate::_reader_root::RootTrait for crate::HxRefCell<Leaf> {

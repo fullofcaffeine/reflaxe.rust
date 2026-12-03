@@ -231,7 +231,7 @@ fn run_request(
             __b.set_dyn("capture", hxrt::dynamic::from_ref(capture));
             __b.set_dyn(
                 "responseData",
-                hxrt::dynamic::from(response_data.borrow().clone()),
+                hxrt::dynamic::from(response_data.get_value()),
             );
         };
         __o

@@ -103,12 +103,42 @@ execution.
 Current limitation: compound assignment support is still conservative for some complex lvalues,
 especially non-Copy array-element operations other than String append and anonymous-object fields.
 
+## Operators on `Dynamic` values
+
+Code that handles parsed JSON often uses operators on `Dynamic` values: `total += item`,
+`data.price * data.qty`, `data.qty > 2`, `Std.int(json.price)`, `d += 1`. These lower to runtime
+helpers in `hxrt::dynamic`, which look at the payload when the program runs, as Haxe does:
+
+- `+` concatenates when either side holds a String. Otherwise it adds two Ints as an Int (wrapping),
+  a native `haxe.Int64` and an Int or Int64 as an Int64, and any other two numbers as a Float.
+- `-`, `*`, `/`, `%` read both operands as Float, because Haxe types them as `Float`. Bitwise
+  operators and shifts read them as Int (a Float payload is truncated).
+- `<`, `<=`, `>`, `>=` compare numbers (Int, Float, and Int64) by value, strings by text, and Bools
+  with `false` before `true`; two nulls or the same object are equal. A null and a value, operands of
+  different kinds (a String and a number), or NaN have no order, so the comparison is `false`.
+- `==` compares an Int and a Float by value (`3 == 3.0`), as Haxe does.
+- `x op= value` with a numeric `x` reads the Dynamic value as `x`'s type. An `Int` target truncates a
+  Float value toward zero, as static Haxe targets do (`--interp` keeps the Float).
+- `d op= value`, `d++`, and `d--` on a Dynamic `d` become `d = d op value`. The target must have no side
+  effects (a local, a field of a local or of `this`, an element at a side-effect-free index); anything
+  else is a compile error. `+=`, `-=`, `*=`, `%=`, `++`, and `--` keep an Int an Int (wrapping), so
+  counter loops behave as in Haxe; `/=` gives a Float.
+- Haxe types the value of `d++`, `++d`, and `-d` as `Float`. Used as a value, it is read as a Float:
+  `Std.isOfType(d++, Int)` is `false`, and `++d` on a String payload throws (`--interp` gives `a1`).
+- `Std.int(d)` and a conversion of a Dynamic to `Int` truncate a Float payload toward zero; a
+  conversion to `Float` widens an Int.
+
+The helpers borrow their Dynamic operands, so a Dynamic local stays usable in loops, closures, and
+later expressions. A native `haxe.Int64` payload takes part as a number (the interpreter's Int64 is an
+object, so it throws or compares by identity instead). A payload that does not fit the operation throws a Haxe exception that `try` /
+`catch` can catch. A null arithmetic operand throws `Null Access`, and `Std.int(null)` throws too,
+because the result type is a non-null `Int` (`--interp` returns `null`). The exception messages are not
+the same text as `--interp` prints.
+
 Fields reached through a `Dynamic` receiver support ordinary runtime get/set, but not compound
-assignment or prefix/postfix updates. Their payload type is known only at runtime, so silently
-assuming `Int`, `Float`, or `String` would be unsound and a general runtime dynamic-operator layer is
-outside the admitted contract. Decode to a typed structure at the boundary, or perform an explicit
-`Reflect.field` / typed conversion / `Reflect.setField` sequence when the field is genuinely dynamic.
-The compiler reports this boundary as `[HXRS-DYNAMIC-FIELD-OPERATOR]` at the user expression.
+assignment or prefix/postfix updates. Decode to a typed structure at the boundary, or perform an
+explicit `Reflect.field` / typed conversion / `Reflect.setField` sequence when the field is genuinely
+dynamic. The compiler reports this boundary as `[HXRS-DYNAMIC-FIELD-OPERATOR]` at the user expression.
 
 ## Snapshot coverage
 

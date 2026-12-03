@@ -485,6 +485,7 @@ run_policy_group() {
   run_stage "Rust toolchain minimum and generated Cargo contract" bash scripts/ci/check-rust-toolchain-floor.sh
   intermediate_cleanup "rust-toolchain-floor"
 
+  run_stage "multi-class-path emission contract" npm run test:multi-classpath
   run_stage "contained unsafe support-crate red-state contract" npm run test:support-crate-boundary
   intermediate_cleanup "support-crate-boundary"
 

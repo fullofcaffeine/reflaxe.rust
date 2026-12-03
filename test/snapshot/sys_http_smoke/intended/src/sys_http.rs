@@ -207,7 +207,7 @@ impl Http {
             crate::HxDynRef::<dyn crate::sys_net_socket::SocketTrait + Send + Sync>::null(),
             hxrt::string::HxString::null(),
         );
-        if !*err.borrow() {
+        if !err.get_value() {
             crate::sys_http::Http::success(
                 &*__hx_this,
                 crate::haxe_io_bytes_output::BytesOutput::get_bytes(&*output),

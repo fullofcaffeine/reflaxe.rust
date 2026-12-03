@@ -11001,6 +11001,17 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin"
           ]
+        },
+        {
+          "id": "function:resetCaches",
+          "kind": "function",
+          "name": "resetCaches",
+          "signature": "public static function resetCaches () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -13458,6 +13469,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:isPlainNumericType",
+          "kind": "function",
+          "name": "isPlainNumericType",
+          "signature": "public static function isPlainNumericType (type : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:formatsWithToString",
           "kind": "function",
           "name": "formatsWithToString",
@@ -13543,6 +13565,17 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind"
           ]
+        },
+        {
+          "id": "function:resetCaches",
+          "kind": "function",
+          "name": "resetCaches",
+          "signature": "public static function resetCaches () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -23090,6 +23123,86 @@
       ]
     },
     {
+      "name": "reflaxe.rust.CompilePhaseTimes",
+      "source": "src/reflaxe/rust/CompilePhaseTimes.hx",
+      "kind": "class",
+      "signature": "class CompilePhaseTimes",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:reset",
+          "kind": "function",
+          "name": "reset",
+          "signature": "public static function reset (firstLabel : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:mark",
+          "kind": "function",
+          "name": "mark",
+          "signature": "public static function mark (label : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:markOnce",
+          "kind": "function",
+          "name": "markOnce",
+          "signature": "public static function markOnce (label : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:start",
+          "kind": "function",
+          "name": "start",
+          "signature": "public static inline function start () : Float",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:add",
+          "kind": "function",
+          "name": "add",
+          "signature": "public static function add (label : String, started : Float) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:report",
+          "kind": "function",
+          "name": "report",
+          "signature": "public static function report (label : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.compiler.RustBuildContext",
       "source": "src/reflaxe/rust/compiler/RustBuildContext.hx",
       "kind": "class",
@@ -26606,6 +26719,28 @@
           "kind": "enum-value",
           "name": "DynamicFieldOperator",
           "signature": "var DynamicFieldOperator = \"HXRS-DYNAMIC-FIELD-OPERATOR\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CapturedCellMutableBorrow",
+          "kind": "enum-value",
+          "name": "CapturedCellMutableBorrow",
+          "signature": "var CapturedCellMutableBorrow = \"HXRS-CAPTURED-CELL-MUTABLE-BORROW\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:FieldMutableBorrow",
+          "kind": "enum-value",
+          "name": "FieldMutableBorrow",
+          "signature": "var FieldMutableBorrow = \"HXRS-FIELD-MUTABLE-BORROW\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -42511,6 +42646,15 @@
     {
       "name": "async_tokio_adapter",
       "contract": "build-experimental",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_phase_times",
+      "contract": "build-internal",
       "valueGrammar": "presence flag",
       "default": "disabled",
       "evidenceIds": [

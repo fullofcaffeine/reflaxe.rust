@@ -102,6 +102,14 @@ Rust output shape (conceptual):
 - `pub trait BaseTrait<T: Clone + Send + Sync> { ... }`
 - `HxDynRef<dyn BaseTrait<T>>` is used where Haxe types a value as `Base<T>`.
 
+When such a class extends another class that has subclasses, its trait takes the parent's trait
+as a supertrait, with the parent's type arguments as seen from the child. For example,
+`class Wrap<T> extends Box<T>` gives `pub trait WrapTrait<T: ...>: BoxTrait<T> + ...`. `WrapTrait`
+declares only what `Wrap` adds: its own field accessors, its new methods, and overrides that return
+a narrower type (under a separate `__hx_as_wrap_<method>` name). Inherited members come through
+`BoxTrait`. Because of the supertrait, Rust converts a `Wrap<Int>` value to `Box<Int>` by itself
+wherever a `Box<Int>` is expected (`test/semantic_diff/class_ancestor_upcast`).
+
 ### Inherited method shims
 
 Rust does not inherit methods the way Haxe classes do. To preserve Haxe dispatch semantics,

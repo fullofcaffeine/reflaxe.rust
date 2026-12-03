@@ -55,39 +55,9 @@ impl B {
     }
 }
 
-pub trait BTrait: Send + Sync + hxrt::dynamic::HxToString {
-    fn __hx_get_u1_x(&self) -> i32;
-    fn __hx_set_u1_x(&self, v: i32);
-    fn get_x(&self) -> i32;
-    fn set_x(&self, v: i32) -> i32;
-    fn sound(&self) -> hxrt::string::HxString;
-    fn foo(&self) -> hxrt::string::HxString;
-    fn __hx_type_id(&self) -> u32;
-}
+pub trait BTrait: crate::a::ATrait + Send + Sync + hxrt::dynamic::HxToString {}
 
-impl crate::b::BTrait for crate::HxRefCell<B> {
-    fn __hx_get_u1_x(&self) -> i32 {
-        self.borrow()._x
-    }
-    fn __hx_set_u1_x(&self, v: i32) {
-        self.borrow_mut()._x = v;
-    }
-    fn get_x(&self) -> i32 {
-        B::get_x(self)
-    }
-    fn set_x(&self, v: i32) -> i32 {
-        B::set_x(self, v)
-    }
-    fn sound(&self) -> hxrt::string::HxString {
-        B::sound(self)
-    }
-    fn foo(&self) -> hxrt::string::HxString {
-        B::foo(self)
-    }
-    fn __hx_type_id(&self) -> u32 {
-        crate::b::__HX_TYPE_ID
-    }
-}
+impl crate::b::BTrait for crate::HxRefCell<B> {}
 
 impl crate::a::ATrait for crate::HxRefCell<B> {
     fn __hx_get_u1_x(&self) -> i32 {

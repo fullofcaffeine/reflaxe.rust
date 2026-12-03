@@ -386,27 +386,6 @@ private typedef RustSourceMapEncodeState = {
 	var sourceSpans:Map<String, RustHaxeSourceSpan>;
 }
 
-private typedef RustSourceMapJsonOrigin = {
-	var kind:String;
-	@:optional var source:RustHaxeSourceSpan;
-	@:optional var reason:String;
-}
-
-private typedef RustSourceMapJsonMapping = {
-	var nodeKind:String;
-	var originDepth:Int;
-	var generated:RustGeneratedSourceSpan;
-	var origin:RustSourceMapJsonOrigin;
-}
-
-private typedef RustSourceMapJsonFile = {
-	var generatedFile:String;
-	var byteLength:Int;
-	var lineCount:Int;
-	var contentHash:String;
-	var mappings:Array<RustSourceMapJsonMapping>;
-}
-
 /**
 	The single unavoidable untyped value at the JSON parser boundary.
 
@@ -529,7 +508,6 @@ class RustSourceMap {
 		var names = [for (name in byFile.keys()) name];
 		names.sort(compareStrings);
 		var typedFiles:Array<RustSourceMapFile> = [];
-		var jsonFiles:Array<RustSourceMapJsonFile> = [];
 		for (name in names) {
 			var aggregated = byFile.get(name);
 			if (aggregated == null)
@@ -544,12 +522,126 @@ class RustSourceMap {
 			var contentHash = RustContentDigest.sha256Hex(codeBytes);
 			var typedFile = new RustSourceMapFile(name, codeBytes.length, generatedIndex.lineCount, contentHash, mappings);
 			typedFiles.push(typedFile);
-			jsonFiles.push(encodeFile(typedFile));
 		}
 		new RustSourceMapDocument(SCHEMA_VERSION, GENERATOR, typedFiles);
 		// This artifact can contain thousands of fine-grained entries even for a small crate. Keep the
 		// machine contract compact; callers can pretty-print it for inspection without changing meaning.
-		return Json.stringify({schemaVersion: SCHEMA_VERSION, generator: GENERATOR, files: jsonFiles}) + "\n";
+		return writeDocument(typedFiles);
+	}
+
+	/**
+		Writes the source-map document as compact JSON.
+
+		Why / What / How
+		- A large program's map has tens of thousands of entries, and `Json.stringify` walks each object
+		  reflectively in the macro interpreter. Writing the known shape directly is faster
+		  (haxe_rust-sz3l).
+		- Keys keep the order `Json.stringify` produced on Haxe 4.3's eval target, so maps stay
+		  byte-identical with earlier output; strings are escaped as its `JsonPrinter` does there
+		  (`"`, `\\`, and the `\n`, `\r`, `\t`, `\b`, `\f` controls; other characters unchanged).
+		  `decode` reads keys by name, so the order is not part of the contract.
+	**/
+	static function writeDocument(files:Array<RustSourceMapFile>):String {
+		var out = new StringBuf();
+		out.add('{"schemaVersion":');
+		out.add(SCHEMA_VERSION);
+		out.add(',"files":[');
+		for (index in 0...files.length) {
+			if (index > 0)
+				out.add(",");
+			writeFile(out, files[index]);
+		}
+		out.add('],"generator":');
+		writeString(out, GENERATOR);
+		out.add("}\n");
+		return out.toString();
+	}
+
+	static function writeFile(out:StringBuf, file:RustSourceMapFile):Void {
+		out.add('{"lineCount":');
+		out.add(file.lineCount);
+		out.add(',"contentHash":');
+		writeString(out, file.contentHash);
+		out.add(',"generatedFile":');
+		writeString(out, file.generatedFile);
+		out.add(',"mappings":[');
+		var first = true;
+		for (mapping in file) {
+			if (!first)
+				out.add(",");
+			first = false;
+			writeMapping(out, mapping);
+		}
+		out.add('],"byteLength":');
+		out.add(file.byteLength);
+		out.add("}");
+	}
+
+	static function writeMapping(out:StringBuf, mapping:RustSourceMapping):Void {
+		var generated = mapping.generated;
+		out.add('{"generated":');
+		writeSpan(out, generated.startByte, generated.endByte, generated.startLine, generated.startColumn, generated.endLine, generated.endColumn);
+		out.add("}");
+		out.add(',"originDepth":');
+		out.add(mapping.originDepth);
+		out.add(',"origin":');
+		switch (mapping.origin) {
+			case MappedHaxeSource(source):
+				out.add('{"source":');
+				writeSpan(out, source.startByte, source.endByte, source.startLine, source.startColumn, source.endLine, source.endColumn);
+				out.add(',"file":');
+				writeString(out, source.file);
+				out.add('},"kind":"haxe-source"}');
+			case MappedCompilerGenerated(reason):
+				out.add('{"reason":');
+				writeString(out, reason.id());
+				out.add(',"kind":"compiler-generated"}');
+		}
+		out.add(',"nodeKind":');
+		writeString(out, nodeKindId(mapping.nodeKind));
+		out.add("}");
+	}
+
+	/** The six span coordinates, opening the span object and leaving it open for extra keys. **/
+	static function writeSpan(out:StringBuf, startByte:Int, endByte:Int, startLine:Int, startColumn:Int, endLine:Int, endColumn:Int):Void {
+		out.add('{"endByte":');
+		out.add(endByte);
+		out.add(',"endColumn":');
+		out.add(endColumn);
+		out.add(',"startLine":');
+		out.add(startLine);
+		out.add(',"startByte":');
+		out.add(startByte);
+		out.add(',"endLine":');
+		out.add(endLine);
+		out.add(',"startColumn":');
+		out.add(startColumn);
+	}
+
+	static function writeString(out:StringBuf, value:String):Void {
+		out.addChar('"'.code);
+		for (index in 0...value.length) {
+			var code = StringTools.unsafeCodeAt(value, index);
+			switch (code) {
+				case '"'.code:
+					out.add('\\"');
+				case '\\'.code:
+					out.add('\\\\');
+				case '\n'.code:
+					out.add('\\n');
+				case '\r'.code:
+					out.add('\\r');
+				case '\t'.code:
+					out.add('\\t');
+				case 8:
+					out.add('\\b');
+				case 12:
+					out.add('\\f');
+				case _:
+					out.addChar(code);
+			}
+		}
+		out.addChar('"'.code);
 	}
 
 	/**
@@ -755,38 +847,6 @@ class RustSourceMap {
 		if (candidates.length == 0)
 			throw 'Mapped Haxe source is outside the project and known classpaths: $rawFile';
 		return {stableFile: candidates[0], absoluteFile: absolute};
-	}
-
-	static function encodeFile(file:RustSourceMapFile):RustSourceMapJsonFile {
-		var mappings:Array<RustSourceMapJsonMapping> = [];
-		for (mapping in file)
-			mappings.push(encodeMapping(mapping));
-		return {
-			generatedFile: file.generatedFile,
-			byteLength: file.byteLength,
-			lineCount: file.lineCount,
-			contentHash: file.contentHash,
-			mappings: mappings
-		};
-	}
-
-	static function encodeMapping(mapping:RustSourceMapping):RustSourceMapJsonMapping {
-		var origin:RustSourceMapJsonOrigin = switch (mapping.origin) {
-			case MappedHaxeSource(source): {
-				kind: "haxe-source",
-				source: source
-			};
-			case MappedCompilerGenerated(reason): {
-				kind: "compiler-generated",
-				reason: reason.id()
-			};
-		};
-		return {
-			nodeKind: nodeKindId(mapping.nodeKind),
-			originDepth: mapping.originDepth,
-			generated: mapping.generated,
-			origin: origin
-		};
 	}
 
 	static function decodeFile(raw:DynamicAccess<RustSourceMapJsonValue>, label:String):RustSourceMapFile {

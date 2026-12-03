@@ -73,9 +73,11 @@ function main() {
     path.join(repoRoot, 'src', 'reflaxe', 'rust', 'analyze', 'RepresentationAnalysisSnapshot.hx'),
     'utf8')
   assert.strictEqual(compilerSource.split('rustRelativeExpr(["hxrt", "dynamic", "from"])').length - 1, 1,
-    'all direct Dynamic::from construction must remain centralized in the labeled compiler-generated String helper')
+    'all direct Dynamic::from construction must remain centralized behind the labeled compiler-generated box helpers')
   assert.match(compilerSource, /function boxCompilerGeneratedStringAsDynamic\(/,
     'compiler-created Dynamic String payloads must retain an explicit audit path')
+  assert.match(compilerSource, /function boxCompilerGeneratedNumberAsDynamic\(/,
+    'compiler-computed Dynamic operator results must retain an explicit audit path')
   assert.match(crossingSnapshotSource, /class RustDynamicCrossingSourceFingerprint/,
     'saved Dynamic actions must receive one opaque source fingerprint built from the actual typed Haxe value')
   assert.doesNotMatch(crossingSnapshotSource,

@@ -56,10 +56,15 @@ impl Thread {
                 if __hx_dyn.is_null() {
                     hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
                 } else {
-                    __hx_dyn
-                        .downcast_ref::<hxrt::string::HxString>()
-                        .unwrap()
-                        .clone()
+                    match __hx_dyn.downcast_ref::<String>() {
+                        Some(__hx_other) => hxrt::string::HxString::from(__hx_other.clone()),
+                        None => match __hx_dyn.downcast_ref::<hxrt::string::HxString>() {
+                            Some(__hx_same) => __hx_same.clone(),
+                            None => hxrt::exception::throw(hxrt::dynamic::from(String::from(
+                                "Null Access",
+                            ))),
+                        },
+                    }
                 }
             });
         }

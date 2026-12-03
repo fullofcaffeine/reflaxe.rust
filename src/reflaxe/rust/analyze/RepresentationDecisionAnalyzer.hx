@@ -442,6 +442,27 @@ class RepresentationDecisionAnalyzer {
 			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));
 		}
 
+		function isSourceDynamic(type:Type):Bool {
+			return RepresentationTypeAnalyzer.classify(type, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic;
+		}
+		/**
+			Saves the boxing of a typed operand of a Dynamic operator (`ds < "t"`, `d + flag`): when one
+			operand is Dynamic, the other is boxed unless it is a plain `Int`/`Float` or the `null`
+			literal, mirroring `RustCompiler.compileBorrowedDynamicOperand` (haxe_rust-d61q).
+		**/
+		function addDynamicOperatorCrossings(modulePath:String, label:String, left:TypedExpr, right:TypedExpr):Void {
+			var leftDynamic = isSourceDynamic(left.t);
+			var rightDynamic = isSourceDynamic(right.t);
+			if (!leftDynamic && !rightDynamic)
+				return;
+			function boxed(operand:TypedExpr, isDynamic:Bool):Bool {
+				return !isDynamic && !RepresentationTypeAnalyzer.isPlainNumericType(operand.t) && !unwrapMetaParen(operand).expr.match(TConst(TNull));
+			}
+			if (boxed(left, leftDynamic))
+				addCrossing(modulePath, label + "-left-boundary", left, Context.getType("Dynamic")); // dynamic-usage-guard: allow boxed operand of a Dynamic operator
+			if (boxed(right, rightDynamic))
+				addCrossing(modulePath, label + "-right-boundary", right, Context.getType("Dynamic")); // dynamic-usage-guard: allow boxed operand of a Dynamic operator
+		}
 		function isStringFamily(type:Type):Bool {
 			return switch (RepresentationTypeAnalyzer.classify(type, nullableStringCompat, classHasSubclasses)) {
 				case RustSourceValueKind.SourceString | RustSourceValueKind.SourceNullableStringCompat: true;
@@ -847,6 +868,16 @@ class RepresentationDecisionAnalyzer {
 							addCrossing(modulePath, "dynamic-equality-right-boundary", right, Context.getType("Dynamic"));
 						if (rightDynamic && !leftDynamic)
 							addCrossing(modulePath, "dynamic-equality-left-boundary", left, Context.getType("Dynamic"));
+					case TBinop(OpLt | OpLte | OpGt | OpGte, left, right):
+						addDynamicOperatorCrossings(modulePath, "dynamic-comparison", left, right);
+					case TBinop(OpAdd, left, right)
+						if (!isStringFamily(current.t) && !isStringFamily(left.t) && !isStringFamily(right.t)
+							&& isSourceDynamic(current.t)):
+						addDynamicOperatorCrossings(modulePath, "dynamic-addition", left, right);
+					case TBinop(OpAssignOp(OpAdd), left, right)
+						if (!isStringFamily(left.t) && !isStringFamily(right.t) && isSourceDynamic(left.t)):
+						// `d += value` is lowered as `d = d + value` (haxe_rust-d61q).
+						addDynamicOperatorCrossings(modulePath, "dynamic-addition", left, right);
 					case TArrayDecl(values):
 						var elementType = arrayElementType(current.t);
 						if (elementType != null)
@@ -1166,6 +1197,24 @@ class RepresentationDecisionAnalyzer {
 		var info = Context.getPosInfos(pos);
 		if (info == null || info.file == null || info.file.length == 0 || info.min < 0 || info.max < info.min)
 			return null;
+		// Source files do not change during one compilation, so a range resolves once (haxe_rust-sz3l).
+		var key = info.file + "|" + info.min + "|" + info.max + "|" + modulePath;
+		if (originsByRange.exists(key))
+			return originsByRange.get(key);
+		var origin = resolveOrigin(modulePath, info);
+		originsByRange.set(key, origin);
+		return origin;
+	}
+
+	/** `originAt` results for one compilation; cleared by `resetCaches`. */
+	static var originsByRange:Map<String, Null<RustDecisionOrigin>> = [];
+
+	/** Clears per-compilation caches; the compiler calls it at the start of each compilation. */
+	public static function resetCaches():Void {
+		originsByRange = [];
+	}
+
+	static function resolveOrigin(modulePath:String, info:{file:String, min:Int, max:Int}):Null<RustDecisionOrigin> {
 		var stableFile = RustSourcePosition.stableSourcePath(info.file, modulePath);
 		if (stableFile == null)
 			return null;

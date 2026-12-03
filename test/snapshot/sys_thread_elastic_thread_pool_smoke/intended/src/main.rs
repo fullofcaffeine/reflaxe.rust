@@ -58,11 +58,11 @@ fn main() {
                 let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
                     crate::sys_thread_mutex::Mutex::acquire(&*mutex1);
                     {
-                        let __tmp = *state1_0.borrow() + 1;
+                        let __tmp = state1_0.get_value() + 1;
                         *state1_0.borrow_mut() = __tmp;
                         __tmp
                     };
-                    let count: i32 = *state1_0.borrow();
+                    let count: i32 = state1_0.get_value();
                     crate::sys_thread_mutex::Mutex::release(&*mutex1);
                     if count == 4 {
                         crate::sys_thread_lock::Lock::release(&*done1);
@@ -81,11 +81,11 @@ fn main() {
                 let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
                     crate::sys_thread_mutex::Mutex::acquire(&*mutex1_2);
                     {
-                        let __tmp = *state1_0.borrow() + 1;
+                        let __tmp = state1_0.get_value() + 1;
                         *state1_0.borrow_mut() = __tmp;
                         __tmp
                     };
-                    let count: i32 = *state1_0.borrow();
+                    let count: i32 = state1_0.get_value();
                     crate::sys_thread_mutex::Mutex::release(&*mutex1_2);
                     if count == 4 {
                         crate::sys_thread_lock::Lock::release(&*done1_2);
@@ -104,11 +104,11 @@ fn main() {
                 let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
                     crate::sys_thread_mutex::Mutex::acquire(&*mutex1_3);
                     {
-                        let __tmp = *state1_0.borrow() + 1;
+                        let __tmp = state1_0.get_value() + 1;
                         *state1_0.borrow_mut() = __tmp;
                         __tmp
                     };
-                    let count: i32 = *state1_0.borrow();
+                    let count: i32 = state1_0.get_value();
                     crate::sys_thread_mutex::Mutex::release(&*mutex1_3);
                     if count == 4 {
                         crate::sys_thread_lock::Lock::release(&*done1_3);
@@ -127,11 +127,11 @@ fn main() {
                 let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
                     crate::sys_thread_mutex::Mutex::acquire(&*mutex1_4);
                     {
-                        let __tmp = *state1_0.borrow() + 1;
+                        let __tmp = state1_0.get_value() + 1;
                         *state1_0.borrow_mut() = __tmp;
                         __tmp
                     };
-                    let count: i32 = *state1_0.borrow();
+                    let count: i32 = state1_0.get_value();
                     crate::sys_thread_mutex::Mutex::release(&*mutex1_4);
                     if count == 4 {
                         crate::sys_thread_lock::Lock::release(&*done1_4);
@@ -144,7 +144,7 @@ fn main() {
     crate::sys_thread_lock::Lock::wait(&*done, None);
     crate::sys::Sys::sleep(0.25);
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from({
-        let __hx_concat_1 = hxrt::dynamic::from(*state1_0.borrow()).to_haxe_string();
+        let __hx_concat_1 = hxrt::dynamic::from(state1_0.get_value()).to_haxe_string();
         format!(
             "{}{}{}{}",
             "done=",

@@ -269,6 +269,23 @@ private typedef WholeScrutineeAliasRewrite = {
 };
 
 /**
+	One method entry of a generated class trait, as seen from a value typed as some class.
+
+	Why / What / How
+	- A class trait declares only its own members and reaches inherited ones through its parent's
+	  trait (haxe_rust-1gkw). A call through a trait object must therefore know which trait in the
+	  chain declares the method, and under which Rust name.
+	- `owner` and `field` are the Haxe declaration that trait uses for the signature. `name` is the
+	  Rust method name: the ordinary method name, or a separate `__hx_as_<class>_<method>` name for a
+	  covariant override whose Rust return type differs from the inherited declaration.
+**/
+private typedef ClassTraitMethodSlot = {
+	var owner:ClassType;
+	var field:ClassField;
+	var name:String;
+};
+
+/**
  * RustCompiler
  *
  * Emits Rust modules/crate files for the Haxe program.
@@ -317,6 +334,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var plannedUserClasses:Array<ClassType> = [];
 	var plannedUserEnums:Array<EnumType> = [];
 	var classHasSubclass:Null<Map<String, Bool>> = null;
+	// Per-compilation memo for `classTraitMethodSlot`, keyed by class key, Haxe method name, and arity.
+	var classTraitMethodSlots:Map<String, Null<ClassTraitMethodSlot>> = [];
 	// Per-compilation memo for `canonicalizePosFile`, valid for one `RustSourcePosition` path environment.
 	var canonicalPosFileByRaw:Map<String, String> = [];
 	var canonicalPosFileGeneration = -1;
@@ -324,11 +343,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var frameworkClassPathDir:Null<String> = null;
 	var upstreamStdDirs:Array<String> = [];
 	var frameworkRuntimeDir:Null<String> = null;
-	// User source normally lives below the process working directory. A valid Haxe invocation may
-	// instead run elsewhere and pass an absolute `-cp` for the application. Keep only the working
-	// directory and the classpath root that owns the selected main class; admitting every classpath
-	// would incorrectly treat libraries as application source.
-	var userProjectSourceRoots:Array<String> = [];
+	/** Haxe std and Reflaxe source roots, with trailing slashes; see `isApplicationSourceFile`. */
+	var toolchainSourceRoots:Array<String> = [];
 	var sourceModuleByCanonicalFile:Map<String, String> = [];
 	var frameworkStdSourceFiles:Map<String, Bool> = [];
 	var profile:RustProfile = Portable;
@@ -349,6 +365,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// (e.g. `s = ...` inside a helper), we shadow the parameter with `let mut s = s;`.
 	// This stores the Rust argument idents (already snake_cased/uniqued).
 	var currentMutatedArgs:Null<Array<String>> = null;
+	/** Parameters stored in a shared cell because a closure captures them; see `collectCapturedCellArgRustNames`. */
+	var currentCapturedCellArgs:Array<String> = [];
+	/** Set once a constructor has created the cells of `currentCapturedCellArgs` ahead of its body. */
+	var currentCapturedCellArgsCreated = false;
 	var currentLocalReadCounts:Null<Map<Int, Int>> = null;
 
 	/** Locals that are the direct target of a plain assignment somewhere in the current function. **/
@@ -1346,7 +1366,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function boxCompilerGeneratedStringAsDynamic(reason:String, value:RustExpr):RustExpr {
 		if (reason == null || reason.length == 0)
 			throw "Compiler-generated Dynamic String boxes require a stable reason"; // dynamic-usage-guard: allow diagnostic names the compiler-owned Dynamic boxing contract
-		generatedDynamicCrossingFacts.push("compiler-string|" + reason);
+		return compilerGeneratedDynamicBox("compiler-string|" + reason, value);
+	}
+
+	/**
+		Boxes a number that lowering computed, while recording why the runtime value exists.
+
+		Why / What / How
+		- `d -= 1` on a Dynamic `d` is lowered as `d = d - 1`; the subtraction reads both operands as
+		  numbers and its `f64` (or `i32` for bitwise operators) result is stored back as Dynamic
+		  (haxe_rust-d61q). No Haxe expression has that type, so no saved source action can own the box.
+		- Like the String boxes, it records a deterministic audit fact before constructing the call.
+	**/
+	function boxCompilerGeneratedNumberAsDynamic(reason:String, value:RustExpr):RustExpr {
+		if (reason == null || reason.length == 0)
+			throw "Compiler-generated Dynamic number boxes require a stable reason"; // dynamic-usage-guard: allow diagnostic names the compiler-owned Dynamic boxing contract
+		return compilerGeneratedDynamicBox("compiler-number|" + reason, value);
+	}
+
+	/** The one direct `hxrt::dynamic::from` construction; only the labeled helpers above call it. **/
+	function compilerGeneratedDynamicBox(fact:String, value:RustExpr):RustExpr {
+		generatedDynamicCrossingFacts.push(fact);
 		return ECall(rustRelativeExpr(["hxrt", "dynamic", "from"]), [value]);
 	}
 
@@ -1371,12 +1411,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- `onCompileStart` filters both snapshots to user modules, then releases all retained typed graphs.
 	**/
 	public function new() {
+		CompilePhaseTimes.reset("macro init (Haxe startup and parsing)");
 		super();
 		RustSourcePosition.reset();
 		DceLiveness.reset();
+		RepresentationTypeAnalyzer.resetCaches();
+		RepresentationDecisionAnalyzer.resetCaches();
 		Context.onAfterTyping(moduleTypes -> {
 			if (moduleTypes == null)
 				return;
+			CompilePhaseTimes.markOnce("typing finished");
+			var captureStarted = CompilePhaseTimes.start();
 			DceLiveness.recordTyped(moduleTypes);
 			markFrameworkStdForDce(moduleTypes);
 			// Haxe may invoke onAfterTyping more than once as macros add modules. Reflaxe's collision-safe
@@ -1385,7 +1430,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (moduleType in moduleTypes) {
 				var identity = moduleType.getUniqueId();
 				typedModuleSnapshotByIdentity.set(identity, moduleType);
-				typedNoHxrtOperationsByIdentity.set(identity, NoHxrtEligibilityAnalyzer.captureOperationEntries([moduleType]));
+				// Only the no-hxrt check reads these operations (haxe_rust-sz3l). `Context.defined` rather
+				// than `compileFlag`, whose per-compilation cache must not be filled during typing.
+				if (Context.defined("rust_no_hxrt"))
+					typedNoHxrtOperationsByIdentity.set(identity, NoHxrtEligibilityAnalyzer.captureOperationEntries([moduleType]));
 				try {
 					var plan = SupportCrateRequestPlanner.build([moduleType], Context.definedValue("rust_target"));
 					supportCratePlanByIdentity.set(identity, plan);
@@ -1395,6 +1443,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					supportCrateFailureByIdentity.set(identity, failure);
 				}
 			}
+			CompilePhaseTimes.add("after-typing capture", captureStarted);
 		});
 	}
 
@@ -1439,7 +1488,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function collectTypeUsageFromCurrentModule(?sourceFile:String):Void {
 		TypeUsageAnalyzer.collectInto(getTypeUsage(), usedModulePaths);
-		if (sourceFile != null && sourceFile.length > 0 && isUserProjectFile(sourceFile))
+		if (sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile))
 			TypeUsageAnalyzer.collectInto(getTypeUsage(), userUsedModulePaths);
 	}
 
@@ -1644,7 +1693,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var moduleTypes = sourceTypes == null ? Context.getAllModuleTypes() : sourceTypes;
 		for (moduleType in moduleTypes) {
 			var sourceFile = moduleSourceFile(moduleType);
-			if (sourceFile != null && sourceFile.length > 0 && isUserProjectFile(sourceFile))
+			if (sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile))
 				out.push(moduleType);
 		}
 		return out;
@@ -1740,7 +1789,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Contract diagnostics should point to user-authored source whenever possible.
 			// Non-project modules (framework std overrides, upstream std, external libs) produce
 			// confusing anchors that hide the real caller site in application code.
-			if (!isUserProjectFile(sourceFile))
+			if (!isApplicationSourceFile(sourceFile))
 				return;
 			if (!out.exists(module))
 				out.set(module, pos);
@@ -1845,7 +1894,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (scannedFiles.exists(file))
 				continue;
 			scannedFiles.set(file, true);
-			if (!isUserProjectFile(file))
+			if (!isApplicationSourceFile(file))
 				continue;
 			if (!FileSystem.exists(file))
 				continue;
@@ -1887,7 +1936,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		for (moduleType in Context.getAllModuleTypes()) {
 			var file = moduleSourceFile(moduleType);
-			if (file == null || file.length == 0 || seenFiles.exists(file) || !isUserProjectFile(file) || !FileSystem.exists(file))
+			if (file == null || file.length == 0 || seenFiles.exists(file) || !isApplicationSourceFile(file) || !FileSystem.exists(file))
 				continue;
 			seenFiles.set(file, true);
 			for (modulePath in InternalHelperBoundary.collectDirectReferences(File.getContent(file))) {
@@ -1968,12 +2017,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var info = Context.getPosInfos(pos);
 		if (info == null || info.file == null || info.file.length == 0 || info.min < 0 || info.max < info.min)
 			return null;
+		// One resolution per range and class for this compilation (haxe_rust-sz3l): about 117,000 requests in
+		// a large program cover about 16,000 ranges. The class is part of the key because it is the module
+		// fallback for files outside the provenance index; the cache is cleared whenever that index changes.
+		var key = info.file + "|" + info.min + "|" + info.max + "|" + (currentClassType == null ? "" : currentClassType.module + "." + currentClassType.name);
+		if (representationOriginsByRange.exists(key))
+			return representationOriginsByRange.get(key);
+		var origin = resolveRepresentationOrigin(info);
+		representationOriginsByRange.set(key, origin);
+		return origin;
+	}
 
+	/** `representationOriginAt` results; cleared with the source provenance index. */
+	var representationOriginsByRange:Map<String, Null<RustDecisionOrigin>> = [];
+
+	static final MODULE_PATH_SHAPE = ~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+
+	function resolveRepresentationOrigin(info:{file:String, min:Int, max:Int}):Null<RustDecisionOrigin> {
 		var full = canonicalizePosFile(info.file);
 		var modulePath = sourceModuleByCanonicalFile.get(full);
 		if ((modulePath == null || modulePath.length == 0) && currentClassType != null)
 			modulePath = modulePathForClass(currentClassType);
-		if (modulePath == null || !~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(modulePath))
+		if (modulePath == null || !MODULE_PATH_SHAPE.match(modulePath))
 			modulePath = "CompilerGenerated";
 
 		var stableFile = RustSourcePosition.stableSourcePath(info.file, modulePath);
@@ -2005,10 +2070,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var origin = representationOriginAt(pos);
 		if (origin == null)
 			return null;
+		// Callers read only facts that depend on the type (null encoding, reuse, source family, Rust
+		// representation); the position only names the decision. One decision per type serves every
+		// position, which skips TypeTools.toString and the analyzer key on repeat requests (haxe_rust-sdrx).
+		var typeKey = rustTypeCacheKey(specialized);
+		if (typeKey != null && representationDecisionByTypeKey.exists(typeKey))
+			return representationDecisionByTypeKey.get(typeKey);
 		var modulePath = origin.modulePath;
 		var subjectId = modulePath + ":" + TypeTools.toString(specialized);
-		return RepresentationTypeAnalyzer.tryDecide(subjectId, specialized, pos, origin, useNullableStringRepresentation(), null, classHasSubclasses);
+		var decision = RepresentationTypeAnalyzer.tryDecide(subjectId, specialized, pos, origin, useNullableStringRepresentation(), null,
+			classHasSubclasses);
+		if (typeKey != null)
+			representationDecisionByTypeKey.set(typeKey, decision);
+		return decision;
 	}
+
+	/** `representationDecisionForType` answers for this compilation, by `rustTypeCacheKey`. */
+	var representationDecisionByTypeKey:Map<String, Null<RustRepresentationDecision>> = [];
 
 	/**
 		Consumes the exact expected-type-aware action saved by early analysis.
@@ -2099,7 +2177,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (valueExpr == null || expected == null)
 			return null;
 		var info = Context.getPosInfos(valueExpr.pos);
-		if (info != null && info.file != null && isUserProjectFile(info.file))
+		if (info != null && info.file != null && isApplicationSourceFile(info.file))
 			return null;
 		var origin = representationOriginAt(valueExpr.pos);
 		if (origin == null)
@@ -2132,7 +2210,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			|| mapsToRustDynamic(valueExpr.t, valueExpr.pos))
 			return false;
 		var info = Context.getPosInfos(valueExpr.pos);
-		if (info != null && info.file != null && isUserProjectFile(info.file))
+		if (info != null && info.file != null && isApplicationSourceFile(info.file))
 			return false;
 
 		var parameterName:Null<String> = switch (followType(valueExpr.t)) {
@@ -2206,6 +2284,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function buildSourceProvenanceIndex():Void {
 		sourceModuleByCanonicalFile = [];
+		representationOriginsByRange = [];
+		rustTypeByCacheKey = [];
+		representationDecisionByTypeKey = [];
+		toRustTypeUncacheableCount = 0;
 		frameworkStdSourceFiles = [];
 
 		for (moduleType in Context.getAllModuleTypes()) {
@@ -2321,14 +2403,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var info = Context.getPosInfos(pos);
 		if (info == null || info.file == null)
 			return true;
-		return isUserProjectFile(info.file);
+		return isApplicationSourceFile(info.file);
 	}
 
 	public function generateOutputIterator():Iterator<DataAndFileInfo<StringOrBytes>> {
+		CompilePhaseTimes.mark("output begin (onCompileEnd done)");
 		return new RustOutputIterator(this);
 	}
 
 	override public function onCompileStart() {
+		CompilePhaseTimes.mark("onCompileStart begin (Reflaxe preparation done)");
 		// Typing has finished, so the classpath and working directory are final for this request.
 		RustSourcePosition.freezePathEnvironment();
 		// Extra files live on the compiler instance across warm requests. Remove the exact support
@@ -2359,16 +2443,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedNoHxrtOperationsByIdentity = [];
 		cachedMainClass = null;
 		cachedMainClassResolved = false;
-		// Reset cached class hierarchy info per compilation.
+		// Reset cached class hierarchy info per compilation, and the type classifications that used it.
 		classHasSubclass = null;
+		classTraitMethodSlots = [];
+		RepresentationTypeAnalyzer.resetCaches();
 		programHasRustStructs = false;
 		rustStructTypeKeys = null;
 		frameworkStdDir = null;
 		frameworkClassPathDir = null;
 		upstreamStdDirs = [];
 		frameworkRuntimeDir = null;
-		userProjectSourceRoots = [];
+		toolchainSourceRoots = [];
 		sourceModuleByCanonicalFile = [];
+		representationOriginsByRange = [];
+		rustTypeByCacheKey = [];
+		representationDecisionByTypeKey = [];
+		toRustTypeUncacheableCount = 0;
 		frameworkStdSourceFiles = [];
 		warnedUnresolvedMonomorphPos = [];
 		rustTestSpecs = [];
@@ -2411,10 +2501,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// The namespace plan must be complete before any support helper can execute.
 		initializeSourceOwnership();
+		CompilePhaseTimes.mark("  onCompileStart: source ownership");
 		haxeCrateVisibleFieldKeys = collectHaxeCrateVisibleFieldKeys(completeTypedModules);
+		CompilePhaseTimes.mark("  onCompileStart: crate-visible field keys");
 		planGeneratedRootModules();
+		CompilePhaseTimes.mark("  onCompileStart: plan root modules");
 		RustExtraSrcRegistry.collectFromContext();
 		collectExtraRustSources();
+		CompilePhaseTimes.mark("  onCompileStart: extra Rust sources");
 
 		// Consume the detached after-typing result before ambient Cargo and
 		// extra-source registries do unrelated work. Haxe can remove metadata from
@@ -2472,12 +2566,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Keep reserved Rust facilities from silently becoming product metadata.
 		rejectReservedRustMetadata();
 		enforceRustStructContracts(completeTypedModules);
+		CompilePhaseTimes.mark("  onCompileStart: struct contracts");
 
 		// Collect optional metal-lane declarations (`@:rustMetal` canonical, `@:haxeMetal` alias)
 		// for strict island checks in portable mode.
 		metalIslandSnapshot = MetalIslandAnalyzer.collect(Context.getAllModuleTypes());
+		CompilePhaseTimes.mark("  onCompileStart: metal island snapshot");
 
 		prepareSupportCratePublication();
+		CompilePhaseTimes.mark("  onCompileStart: support crates");
 
 		// Capture representation-bearing expressions before Reflaxe extracts/consumes ClassField
 		// bodies. Later report and no-hxrt stages must reuse this exact typed snapshot.
@@ -2488,8 +2585,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// unrelated conversion (for example Slice<T> -> Dynamic) and replace the useful source error
 		// with a later internal lowering failure.
 		enforceBorrowRegionContracts(completeTypedModules);
+		CompilePhaseTimes.mark("  onCompileStart: borrow-region contracts");
 		var completeTypedModulePaths = snapshotTypedModulePaths(completeTypedModules);
 		var completeUserModules = userProjectModuleTypes(completeTypedModules);
+		CompilePhaseTimes.mark("  onCompileStart: user module list");
 		for (moduleType in completeUserModules) {
 			var capturedOperations = capturedNoHxrtOperationsByIdentity.get(moduleType.getUniqueId());
 			if (capturedOperations != null)
@@ -2497,6 +2596,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var representationSnapshot = RepresentationDecisionAnalyzer.collectSnapshot(completeUserModules, useNullableStringRepresentation(), classHasSubclasses);
 		typedRepresentationDecisions = representationSnapshot.decisions();
+		CompilePhaseTimes.mark("  onCompileStart: representation analysis");
 		typedRepresentationCrossings = representationSnapshot.crossings();
 		typedRepresentationCoverage = representationSnapshot.coverage();
 		savedCrossingTracker = RustSavedCrossingTracker.of(typedRepresentationCrossings);
@@ -2510,6 +2610,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		// Collect Haxe-authored Rust test wrappers (`@:rustTest`) once per compile.
 		collectRustTests();
+		CompilePhaseTimes.mark("  onCompileStart: rust tests");
 
 	}
 
@@ -2681,6 +2782,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	override public function onCompileEnd() {
+		CompilePhaseTimes.mark("onCompileEnd begin (all types compiled)");
 		enforceInternalFrameworkHelperBoundary();
 		enforceNoHxrtEligibility();
 		if (!noHxrtEnabled())
@@ -4004,6 +4106,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	public function compileClassImpl(classType:ClassType, varFields:Array<ClassVarData>, funcFields:Array<ClassFuncData>):Null<RustFile> {
+		CompilePhaseTimes.markOnce("first class compile (onCompileStart done)");
+		var started = CompilePhaseTimes.start();
+		var compiled = compileClassImplTimed(classType, varFields, funcFields);
+		CompilePhaseTimes.add("compileClassImpl", started);
+		return compiled;
+	}
+
+	function compileClassImplTimed(classType:ClassType, varFields:Array<ClassVarData>, funcFields:Array<ClassFuncData>):Null<RustFile> {
 		collectTypeUsageFromCurrentModule(sourceFileForPosition(classType.pos));
 		enforceNoHxrtEligibility();
 
@@ -4030,6 +4140,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentClassType = classType;
 		currentClassContext = new RustClassContext(classKeyValue, rustModuleNameForClass(classType), rustTypeNameForClass(classType));
 		currentCrateScaffoldingUses = [];
+		// The main class records the crate aliases (HxRef, HxRc, HxDynRef) its own code uses while its types
+		// are converted; a cached conversion would skip that record, so main starts with an empty cache.
+		if (isMain)
+			rustTypeByCacheKey = [];
 		currentClassHasRawRustBoundary = false;
 		currentNeededSuperThunks = [];
 		var rustSelfType = rustTypeNameForClass(classType);
@@ -4415,8 +4529,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					continue;
 				if (f.field.getHaxeName() == "new")
 					continue;
-				if (f.expr == null)
+				if (f.expr == null) {
+					if (isAbstractMethod(f.field))
+						implFunctions.push(compileAbstractMethodStub(classType, f));
 					continue;
+				}
 				// Inherited shims need `super` resolution based on the class that defined the body.
 				var owner = inheritedOwnerById.exists(f.id) ? inheritedOwnerById.get(f.id) : classType;
 				if (isDynamicMethodField(f.field)) {
@@ -4579,6 +4696,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	public function compileEnumImpl(enumType:EnumType, options:Array<EnumOptionData>):Null<RustFile> {
+		var started = CompilePhaseTimes.start();
+		var compiled = compileEnumImplTimed(enumType, options);
+		CompilePhaseTimes.add("compileEnumImpl", started);
+		return compiled;
+	}
+
+	function compileEnumImplTimed(enumType:EnumType, options:Array<EnumOptionData>):Null<RustFile> {
 		collectTypeUsageFromCurrentModule(sourceFileForPosition(enumType.pos));
 		enforceNoHxrtEligibility();
 
@@ -4785,7 +4909,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var frameworkStd = isFrameworkStdClass(classType);
 		if (noHxrtEnabled() && frameworkStd)
 			return false;
-		return isUserProjectFile(sourceFileForPosition(classType.pos)) || frameworkStd;
+		return isApplicationSourceFile(sourceFileForPosition(classType.pos)) || frameworkStd;
 	}
 
 	function shouldEmitEnum(enumType:EnumType):Bool {
@@ -4801,7 +4925,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var frameworkStd = isFrameworkStdEnum(enumType);
 		if (noHxrtEnabled() && frameworkStd)
 			return false;
-		return isUserProjectFile(sourceFileForPosition(enumType.pos)) || frameworkStd;
+		return isApplicationSourceFile(sourceFileForPosition(enumType.pos)) || frameworkStd;
 	}
 
 	/**
@@ -4959,7 +5083,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
-		initializeUserProjectSourceRoots();
+		initializeToolchainSourceRoots();
 		buildSourceProvenanceIndex();
 	}
 
@@ -4978,61 +5102,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Defines which source roots belong to the application for this compiler request.
-
-		Why
-		- Haxe accepts an absolute `-cp` while the compiler runs from another directory. Restricting
-		  application source to `Sys.getCwd()` then drops complete typed method bodies, including exact
-		  no-runtime checks and saved representation actions.
-		- Treating every classpath as application source is also wrong because classpaths include Haxelib,
-		  compiler, framework, and standard-library dependencies.
-
-		What
-		- Always admits the working directory, preserving the existing source-ownership rule.
-		- Also admits the most specific classpath root that contains the selected main class source.
-
-		How
-		- Roots and the main source file are resolved to canonical paths before a path-boundary-safe
-		  comparison. The list is rebuilt for every compilation-server request.
+		Resolves the toolchain source roots that are never application source: Haxe's standard library
+		and Reflaxe. Each is found from a file only it contains (`StdTypes.hx`, `reflaxe/ReflectCompiler.hx`);
+		a root that cannot be resolved is simply not denied. Rebuilt for every compilation-server request.
 	**/
-	function initializeUserProjectSourceRoots():Void {
-		userProjectSourceRoots = [];
-		var cwd = canonicalizePath(Sys.getCwd());
-		if (cwd != null && cwd.length > 0)
-			userProjectSourceRoots.push(cwd);
-
-		var mainClass = resolveMainClass();
-		if (mainClass == null)
-			return;
-		var mainSource = canonicalizePosFile(sourceFileForPosition(mainClass.pos));
-		if (mainSource == null || mainSource.length == 0 || isFrameworkOwnedFile(mainSource))
-			return;
-
-		var bestRoot:Null<String> = null;
-		for (classPath in Context.getClassPath()) {
-			if (classPath == null || classPath.length == 0)
-				continue;
-			var candidate = Path.isAbsolute(classPath) ? classPath : Path.join([cwd, classPath]);
-			candidate = canonicalizePath(candidate);
-			if (candidate.length == 0 || !StringTools.startsWith(mainSource, ensureTrailingSlash(candidate)))
-				continue;
-			if (bestRoot == null || candidate.length > bestRoot.length)
-				bestRoot = candidate;
+	function initializeToolchainSourceRoots():Void {
+		toolchainSourceRoots = [];
+		for (marker in [{file: "StdTypes.hx", levels: 1}, {file: "reflaxe/ReflectCompiler.hx", levels: 2}]) {
+			try {
+				var dir = Context.resolvePath(marker.file);
+				for (_ in 0...marker.levels)
+					dir = Path.directory(dir);
+				var root = canonicalizePath(dir);
+				if (root != null && root.length > 0)
+					toolchainSourceRoots.push(ensureTrailingSlash(root));
+			} catch (_:haxe.Exception) {}
 		}
-		if (bestRoot != null && userProjectSourceRoots.indexOf(bestRoot) == -1)
-			userProjectSourceRoots.push(bestRoot);
 	}
 
-	function isUserProjectFile(file:String):Bool {
+	/**
+		Whether a source file is application code that the crate must contain (haxe_rust-zl8j).
+
+		Why
+		- Haxe emits every kept non-extern type, whatever class path it came from: a second `-cp` and a
+		  pure-Haxe `-lib` dependency are part of the program. Admitting only the working directory and the
+		  main class's class path left their types out of the crate while emitted code still named them, so
+		  Cargo failed with no Haxe diagnostic.
+		- Nothing labels a `-lib` root apart from an explicit `-cp` (both expand to `-cp`), so the rule
+		  denies known toolchain roots instead of admitting project roots.
+
+		What
+		- Every file except the framework's own sources (`isFrameworkOwnedFile`), Haxe's standard library,
+		  and Reflaxe. Upstream std types are emitted only through the framework-std rules.
+
+		How
+		- Emission, representation analysis, the no-hxrt and reflection checks, borrow regions, and the
+		  internal-helper boundary all use this one predicate, so they cover exactly the emitted modules.
+		- The rule denies known roots, so it is only meaningful after `initializeSourceOwnership` has
+		  resolved them in `onCompileStart`; earlier, every file would count as application source.
+	**/
+	function isApplicationSourceFile(file:String):Bool {
 		if (file == null || file.length == 0)
 			return false;
 		var full = canonicalizePosFile(file);
-		if (isFrameworkOwnedFile(full))
+		if (isFrameworkOwnedFile(full) || isUnderUpstreamStdRoot(full))
 			return false;
-		for (root in userProjectSourceRoots)
-			if (StringTools.startsWith(full, ensureTrailingSlash(root)))
-				return true;
-		return false;
+		for (root in toolchainSourceRoots)
+			if (StringTools.startsWith(full, root))
+				return false;
+		return true;
 	}
 
 	function isFrameworkStdFile(file:String):Bool {
@@ -7098,7 +7216,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function rejectApplicationReflectionOperation(operation:String, fullExpr:TypedExpr):Void {
 		var sourceFile = sourceFileForPosition(fullExpr.pos);
-		if (sourceFile != null && sourceFile.length > 0 && isUserProjectFile(sourceFile)) {
+		if (sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile)) {
 			RustDiagnostic.error(RustDiagnosticId.ReflectionUnsupported,
 				operation + " is outside the admitted reflection contract. Use a typed constructor/direct enum constructor, or keep this dynamic path experimental.",
 				fullExpr.pos);
@@ -7394,9 +7512,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	override public function onOutputComplete() {
+		CompilePhaseTimes.mark("onOutputComplete begin (files written)");
 		emitMetalFallbackSummary();
 		analyzeMetalViability();
 		enforceMetalIslandContracts();
+		CompilePhaseTimes.report("metal analyses done");
 
 		if (!didEmitMain)
 			return;
@@ -8114,7 +8234,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Same saved-decision replay family as ordinary constructors, so Dynamic crossings inside the body
 		// (a validating `throw "..."`, `Sys.println`) consume the decisions early analysis saved.
 		withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(classType), "constructor-output:" + classKey(classType),
-			() -> withFunctionContext(f.expr, [for (a in f.args) a.getName()], f.ret, () -> {
+			() -> withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], f.ret, () -> {
 				for (a in f.args)
 					args.push({name: rustArgIdent(a.getName()), ty: toRustType(a.type, f.field.pos)});
 				var previous = currentRustStructCtorFieldLocals;
@@ -8152,7 +8272,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var prevField = currentMethodField;
 		currentMethodField = f.field;
 		withInstanceMethodReplay(classType, f.field, "instance-method-output:" + classKey(classType) + ":" + f.field.name,
-			() -> withFunctionContext(f.expr, [for (a in f.args) a.getName()], f.ret, () -> {
+			() -> withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], f.ret, () -> {
 			var prevThisIdent = currentThisIdent;
 			currentThisIdent = "self";
 			for (a in f.args)
@@ -8216,13 +8336,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 
 			withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(classType), "constructor-output:" + classKey(classType),
-				() -> withFunctionContext(ctxExpr, [for (a in f.args) a.getName()], f.ret, () -> {
+				() -> withFunctionContextFor(ctxExpr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], f.ret, () -> {
 				for (a in f.args) {
 					args.push({
 						name: rustArgIdent(a.getName()),
 						ty: toRustType(a.type, f.field.pos)
 					});
 				}
+				// A captured parameter's cell must exist before lifted field initializers and `super(...)`
+				// arguments read it (haxe_rust-oq8a); the body's entry prefix then skips it.
+				for (stmt in capturedCellArgPrefix())
+					stmts.push(stmt);
+				currentCapturedCellArgsCreated = true;
 
 				// Best-effort: if the constructor starts with `this.field = <arg>` assignments, move those
 				// into the Rust struct literal so we don't require `Default` for generic fields.
@@ -8823,7 +8948,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// The same body is emitted in its own class, in each subclass that inherits it, and as a super thunk;
 		// each copy replays the decisions saved for the body (haxe_rust-tqub).
 		withInstanceMethodReplay(methodOwner, f.field, "instance-method-output:" + classKey(classType) + ":" + f.field.name,
-			() -> withFunctionContext(f.expr, [for (a in f.args) a.getName()], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
+			() -> withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
 			var prevThisIdent = currentThisIdent;
 			if (selfName == "self_")
 				currentThisIdent = "__hx_this";
@@ -8867,6 +8992,42 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			args: args,
 			ret: rustReturnTypeForField(f.field, f.ret, f.field.pos),
 			body: body
+		};
+	}
+
+	/** Whether `field` is an `abstract` method of an abstract class (declared without a body). **/
+	inline function isAbstractMethod(field:ClassField):Bool {
+		return field.isAbstract;
+	}
+
+	/**
+		An inherent function for an abstract method of an abstract class (haxe_rust-vdm6).
+
+		Why / What / How
+		- The abstract class's own methods call `Shape::name(&*__hx_this)` like any other method on `this`,
+		  and its polymorphism trait forwards to the same function, so Rust needs it to exist.
+		- It can never run: an abstract class cannot be instantiated, and every concrete subclass
+		  re-emits the inherited callers with its own implementation and implements the trait method
+		  itself. The body therefore throws a Haxe exception instead of guessing a value.
+	**/
+	function compileAbstractMethodStub(classType:ClassType, f:ClassFuncData):reflaxe.rust.ast.RustAST.RustFunction {
+		var args:Array<reflaxe.rust.ast.RustAST.RustFnArg> = [{name: "_self_", ty: rustBorrowedRefCellClassInstType(classType)}];
+		// Positional names: the body never reads them, and a Haxe name could collide with `_self_`.
+		for (index in 0...f.args.length)
+			args.push({name: "_arg" + index, ty: toRustType(f.args[index].type, f.field.pos)});
+		var message = 'Abstract method ${classType.name}.${f.field.name} has no implementation';
+		var isPub = f.field.isPublic || isAccessorForPublicPropertyInstance(classType, f.field);
+		return {
+			name: rustMethodName(classType, f.field),
+			isPub: isPub,
+			vis: (!isPub && needsCrateVisibility(classType, f.field)) ? RustVisibility.VPubCrate : null,
+			generics: rustGenericParamsForFunction(f),
+			args: args,
+			ret: rustReturnTypeForField(f.field, f.ret, f.field.pos),
+			body: {
+				stmts: [],
+				tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("abstract-method-call", message)])
+			}
 		};
 	}
 
@@ -8986,7 +9147,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var prevField = currentMethodField;
 		currentMethodField = f.field;
-		withFunctionContext(f.expr, [for (a in f.args) a.getName()], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
+		withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
 			for (a in f.args) {
 				args.push({
 					name: rustArgIdent(a.getName()),
@@ -9811,10 +9972,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		//
 		// Keep the signature stable (no `mut` in params) and shadow mutated args in the body:
 		// `let mut s = s;`
-		if (includeArgRebinds && currentMutatedArgs != null && currentMutatedArgs.length > 0) {
+		var cellArgs = includeArgRebinds ? currentCapturedCellArgs : [];
+		if (includeArgRebinds && (cellArgs.length > 0 || currentMutatedArgs != null && currentMutatedArgs.length > 0)) {
 			var prefix:Array<RustStmt> = [];
-			for (a in currentMutatedArgs) {
-				if (a == null || a.length == 0)
+			// A parameter a closure captures and something reassigns moves into a shared cell, as captured
+			// mutated locals do (haxe_rust-oq8a).
+			if (!currentCapturedCellArgsCreated)
+				prefix = prefix.concat(capturedCellArgPrefix());
+			for (a in (currentMutatedArgs == null ? [] : currentMutatedArgs)) {
+				if (a == null || a.length == 0 || cellArgs.indexOf(a) >= 0)
 					continue;
 				if (a == "_" || a == "self_" || a == "_self_")
 					continue;
@@ -10942,7 +11108,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					}
 				}
-			case TUnop(op, postFix, inner) if (postFix && (op == OpIncrement || op == OpDecrement)): {
+			case TUnop(op, postFix, inner) if (postFix && (op == OpIncrement || op == OpDecrement) && !isDynamicUpdateTarget(inner)): {
 					// Statement-position postfix local ++/-- does not need the old value.
 					// Emit a direct assignment instead of `std::mem::replace(...)` to avoid
 					// `unused_must_use` warnings from the returned old value.
@@ -10979,6 +11145,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				RSemi(compileStructFieldUpdate(lhs, op, rhs, e, false));
 			case TUnop(op, postFix, target) if ((op == OpIncrement || op == OpDecrement) && isStructFieldPlaceWrite(target)):
 				RSemi(compileStructFieldIncrement(op, postFix, target, e, false));
+			case TBinop(OpAssignOp(op), lhs, rhs) if (isDynamicUpdateTarget(lhs)):
+				// A discarded update of a Dynamic value needs only the write (haxe_rust-d61q).
+				RSemi(compileDynamicTargetUpdate(op, lhs, rhs, e, false));
+			case TUnop(op = OpIncrement | OpDecrement, _, target) if (isDynamicUpdateTarget(target)):
+				RSemi(compileDynamicTargetUpdate(op == OpIncrement ? OpAdd : OpSub, target, dynamicStepExpr(e.pos), e, false));
 			case TBinop(OpAssignOp(op), _, _) if (op != OpAdd || !isStringType(followType(e.t))):
 				// A discarded compound assignment needs only the write; a cell-backed local's update block ends with
 				// the new value (`*__b`), which Rust would report as unused (haxe_rust-42go).
@@ -11072,6 +11243,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function withFunctionContext<T>(bodyExpr:TypedExpr, argNames:Array<String>, expectedReturn:Null<Type>, fn:() -> T, isAsync:Bool = false):T {
+		return withFunctionContextFor(bodyExpr, argNames, null, expectedReturn, fn, isAsync);
+	}
+
+	/**
+		`withFunctionContext` with the function's parameter variables (`argVars[i]` for `argNames[i]`), so
+		parameters that a closure captures and something reassigns get a shared cell (haxe_rust-oq8a).
+	**/
+	function withFunctionContextFor<T>(bodyExpr:TypedExpr, argNames:Array<String>, argVars:Null<Array<Null<TVar>>>, expectedReturn:Null<Type>,
+			fn:() -> T, isAsync:Bool = false):T {
 		var prevMutated = currentMutatedLocals;
 		var prevReadCounts = currentLocalReadCounts;
 		var prevAssigned = currentAssignedLocals;
@@ -11087,6 +11267,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var prevEnumParamBinds = currentEnumParamBinds;
 		var prevReturn = currentFunctionReturn;
 		var prevMutatedArgs = currentMutatedArgs;
+		var prevCapturedCellArgs = currentCapturedCellArgs;
+		var prevCapturedCellArgsCreated = currentCapturedCellArgsCreated;
 		var prevIsAsync = currentFunctionIsAsync;
 		var prevFunctionContext = currentFunctionContext;
 		var prevRuntimeLoopDepth = currentRuntimeLoopDepth;
@@ -11098,7 +11280,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentLocalRemainingReads = copyIntMap(currentLocalReadCounts);
 		currentThisReadCount = collectThisReadCount(bodyExpr);
 		currentThisRemainingReads = currentThisReadCount;
-		var capturedInThisFn = collectCapturedMutatedLocals(bodyExpr);
+		var capturedInThisFn = collectCapturedMutatedLocals(bodyExpr, argVars);
 		var mergedCaptured:Map<Int, Bool> = [];
 		if (prevCapturedCellLocals != null) {
 			for (id in prevCapturedCellLocals.keys())
@@ -11158,6 +11340,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			currentArgNames.set(n, rust);
 		}
 		currentMutatedArgs = collectMutatedArgRustNames(bodyExpr, argNames);
+		currentCapturedCellArgs = collectCapturedCellArgRustNames(argNames, argVars);
+		currentCapturedCellArgsCreated = false;
 		var localNameCount = currentLocalNames == null ? 0 : [for (_ in currentLocalNames.keys()) 1].length;
 		var readCountEntries = currentLocalReadCounts == null ? 0 : [for (_ in currentLocalReadCounts.keys()) 1].length;
 		currentFunctionContext = new RustFuncContext("anonymous", isAsync, currentMutatedArgs.copy(), localNameCount, readCountEntries);
@@ -11179,6 +11363,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentEnumParamBinds = prevEnumParamBinds;
 		currentFunctionReturn = prevReturn;
 		currentMutatedArgs = prevMutatedArgs;
+		currentCapturedCellArgs = prevCapturedCellArgs;
+		currentCapturedCellArgsCreated = prevCapturedCellArgsCreated;
 		currentFunctionIsAsync = prevIsAsync;
 		currentFunctionContext = prevFunctionContext;
 		currentRuntimeLoopDepth = prevRuntimeLoopDepth;
@@ -11261,21 +11447,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return withFunctionContext(e, argNames, Context.getType("Void"), () -> compileVoidBody(e));
 	}
 
-	function collectMutatedArgRustNames(root:TypedExpr, argNames:Array<String>):Array<String> {
-		if (argNames == null || argNames.length == 0)
-			return [];
-
-		var argSet:Map<String, Bool> = [];
-		for (n in argNames)
-			argSet.set(n, true);
-
-		// Haxe allows locals to shadow argument names (and the compiler will often introduce locals
-		// like `this1` inside inlined abstract helpers). When that happens, a name-based scan would
-		// incorrectly treat assignments to the shadowing local as "argument mutation", forcing
-		// `let mut arg = arg;` prefixes and triggering `unused_mut` under `#![deny(warnings)]`.
-		//
-		// Track ids for locals declared in the body (including nested function args) and only
-		// treat mutations as "argument mutations" when the assigned TVar is not declared locally.
+	/**
+		Ids of every local a body declares itself: `var`, `for`, and `catch` variables and the arguments of
+		nested functions. A `TLocal` whose id is not here belongs to an enclosing scope, such as a
+		parameter of the function the body belongs to.
+	**/
+	function declaredLocalIds(root:TypedExpr):Map<Int, Bool> {
 		var declaredIds:Map<Int, Bool> = [];
 		function collectDeclaredIds(e:TypedExpr):Void {
 			var u = unwrapMetaParen(e);
@@ -11322,6 +11499,54 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 		collectDeclaredIds(root);
+		return declaredIds;
+	}
+
+	/**
+		Rust names of the parameters that a closure captures and that are reassigned somewhere
+		(haxe_rust-oq8a), from the function's parameter variables. Like captured mutated locals, such a
+		parameter lives in a shared cell, created at function entry (`let n = HxRef::new(n);`), so the
+		closure and the function see one value.
+	**/
+	function collectCapturedCellArgRustNames(argNames:Array<String>, argVars:Null<Array<Null<TVar>>>):Array<String> {
+		if (argVars == null || argNames == null || currentCapturedCellLocals == null)
+			return [];
+		var names:Array<String> = [];
+		for (i in 0...argVars.length) {
+			var v = argVars[i];
+			if (v == null || i >= argNames.length || !currentCapturedCellLocals.exists(v.id))
+				continue;
+			var rustName = currentArgNames.get(argNames[i]);
+			if (rustName != null && names.indexOf(rustName) < 0)
+				names.push(rustName);
+		}
+		return names;
+	}
+
+	/** `let n = HxRef::new(n);` for each parameter in `currentCapturedCellArgs`. **/
+	function capturedCellArgPrefix():Array<RustStmt> {
+		return [
+			for (a in currentCapturedCellArgs)
+				RLet(a, false, null, ECall(rustCrateExpr(["HxRef", "new"]), [rustSingleExpr(a)]))
+		];
+	}
+
+	function collectMutatedArgRustNames(root:TypedExpr, argNames:Array<String>):Array<String> {
+		if (argNames == null || argNames.length == 0)
+			return [];
+
+		var argSet:Map<String, Bool> = [];
+		for (n in argNames)
+			argSet.set(n, true);
+
+		// Haxe allows locals to shadow argument names (and the compiler will often introduce locals
+		// like `this1` inside inlined abstract helpers). When that happens, a name-based scan would
+		// incorrectly treat assignments to the shadowing local as "argument mutation", forcing
+		// `let mut arg = arg;` prefixes and triggering `unused_mut` under `#![deny(warnings)]`.
+		//
+		// Track ids for locals declared in the body (including nested function args) and only
+		// treat mutations as "argument mutations" when the assigned TVar is not declared locally.
+		var declaredIds = declaredLocalIds(root);
 
 		var mutated:Map<String, Bool> = [];
 
@@ -11853,7 +12078,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Marked locals are lowered through shared-cell storage (`crate::HxRef<T>`) so outer code and
 		  closures see the same value.
 	**/
-	function collectCapturedMutatedLocals(root:TypedExpr):Map<Int, Bool> {
+	function collectCapturedMutatedLocals(root:TypedExpr, ?paramVars:Array<Null<TVar>>):Map<Int, Bool> {
 		var mutated = collectMutatedLocals(root);
 		var captured:Map<Int, Bool> = [];
 		var scopeStack:Array<Map<Int, Bool>> = [[]];
@@ -11872,6 +12097,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return;
 			scopeStack[scopeStack.length - 1].set(v.id, true);
 		}
+
+		// The function's own parameters are declared in its outermost scope, like its locals, so a
+		// parameter that a closure captures and something reassigns gets a shared cell (haxe_rust-oq8a).
+		if (paramVars != null)
+			for (v in paramVars)
+				declareLocal(v);
 
 		function findDeclScope(localId:Int):Int {
 			var idx = scopeStack.length - 1;
@@ -12917,10 +13148,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 				var localName = rustLocalRefIdent(v);
 				var cellBackedLocal = isCapturedCellLocal(v) || isCapturedCellLocalName(localName);
-				if (cellBackedLocal) {
-					var borrowed = ECall(rustField(rustSingleExpr(localName), "borrow"), []);
-					return isCopyType(v.t) ? EUnary("*", borrowed) : ECall(rustField(borrowed, "clone"), []);
-				}
+				if (cellBackedLocal)
+					return cellLocalRead(localName);
 				rustSingleExpr(localName);
 
 			case TBinop(op, e1, e2):
@@ -13204,7 +13433,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var argParts:Array<RustClosureParameter> = [];
 					var body:RustBlock = {stmts: [], tail: null};
 
-					withFunctionContext(fn.expr, baseArgNames, closureReturnType, () -> {
+					withFunctionContextFor(fn.expr, baseArgNames, [for (a in fn.args) a.v], closureReturnType, () -> {
 						for (i in 0...fn.args.length) {
 							var a = fn.args[i];
 							var baseName = baseArgNames[i];
@@ -13368,8 +13597,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var valueExpr = f.expr;
 						var declaredType = declaredFields.get(f.name);
 						var compiled = declaredType == null ? compileExpr(valueExpr) : compileExprWithExpectedFunction(valueExpr, declaredType);
-						var compiledVal = coerceExprToExpected(compiled, valueExpr, haxeDynamicBoundaryType(), true,
-							preserveAnonymousStorageCarrier(declaredType, valueExpr.pos));
+						var compiledVal = anonymousFieldStorageValue(compiled, valueExpr, declaredType, true);
 						innerStmts.push(RSemi(ECall(rustField(rustSingleExpr("__b"), "set_dyn"), [ELitString(f.name), compiledVal])));
 					}
 					stmts.push(RSemi(EBlock({stmts: innerStmts, tail: null})));
@@ -13525,6 +13753,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// polymorphic class or interface type are trait objects.
 		var followed = followType(source.t);
 		if ((isInterfaceType(followed) || isPolymorphicClassType(followed)) && !isNewExpr(source)) {
+			var toStringTraitMethod = classTraitMethodName(traitObjectReceiverClass(followed, method.owner), method.field);
 			// A `Null<Base>` or `Null<Named>` value is a nullable `HxDynRef`: null formats as `null`.
 			if (rustTypeIsDynRefCarrier(toRustType(source.t, source.pos))) {
 				var nullableReceiver = "__hx_to_string_recv";
@@ -13532,10 +13761,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					stmts: [RLet(nullableReceiver, false, null, EUnary("&", compiled))],
 					tail: EIf(ECall(rustField(rustSingleExpr(nullableReceiver), "is_null"), []),
 						ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")]),
-						asRustString(ECall(rustField(rustSingleExpr(nullableReceiver), rustMethodName(method.owner, method.field)), [])))
+						asRustString(ECall(rustField(rustSingleExpr(nullableReceiver), toStringTraitMethod), [])))
 				});
 			}
-			return asRustString(ECall(rustField(compiled, rustMethodName(method.owner, method.field)), []));
+			return asRustString(ECall(rustField(compiled, toStringTraitMethod), []));
 		}
 		var classType = switch (followed) {
 			case TInst(classRef, _): classRef.get();
@@ -13953,18 +14182,38 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  That preserves the same runtime behavior while removing avoidable raw-expression fallback.
 	**/
 	function dynamicDowncastCloneExpr(dynamicVarName:String, type:RustType):RustExpr {
+		// A Dynamic number may hold an Int, a Float, or an Int64 (a `Json.parse` integer is an `i32`).
+		// `to_f64` widens an Int (haxe_rust-oqom); `to_int` truncates a Float as static Haxe targets do.
+		// Both throw a catchable Haxe exception for other payloads instead of panicking (haxe_rust-rj12).
+		if (type == RF64 || type == RI32)
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", type == RF64 ? "to_f64" : "to_int"]), [EUnary("&", rustSingleExpr(dynamicVarName))]);
+		// A Dynamic string holds a Rust `String` (from `Json.parse` and other runtime code) or an `HxString`;
+		// either converts to the other, as the Dynamic-to-String coercion already accepts (haxe_rust-10zy).
+		var nullableString = rustTypeIsNullableStringCarrier(type);
+		if (nullableString || type == RString) {
+			var hxStringType = rustRelativeType(["hxrt", "string", "HxString"]);
+			var other = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(nullableString ? RString : hxStringType)]),
+				[]);
+			var otherValue = ECall(rustField(rustSingleExpr("__hx_other"), nullableString ? "clone" : "to_haxe_string"), []);
+			var converted = nullableString ? ECall(rustRelativeExpr(["hxrt", "string", "HxString", "from"]), [otherValue]) : otherValue;
+			// Neither payload (a number in a String slot): a catchable Haxe error, as the Dynamic-to-String
+			// coercion throws, rather than a Rust panic.
+			var same = EMatch(ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(type)]), []), [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_same")]), expr: ECall(rustField(rustSingleExpr("__hx_same"), "clone"), [])},
+				{
+					pat: PPath(RustPath.single("None")),
+					expr: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
+						[boxCompilerGeneratedStringLiteral("dynamic-string-downcast", "Null Access")])
+				}
+			]);
+			return EMatch(other, [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_other")]), expr: converted},
+				{pat: PPath(RustPath.single("None")), expr: same}
+			]);
+		}
 		var downcastRef = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(type)]), []);
 		var unwrapCall = ECall(rustField(downcastRef, "unwrap"), []);
-		var payload = ECall(rustField(unwrapCall, "clone"), []);
-		if (type != RF64)
-			return payload;
-		// Haxe converts an `Int` to `Float`, and a Dynamic number may hold either (a `Json.parse` integer is
-		// an `i32`). The target type fixes the conversion at compile time (haxe_rust-oqom).
-		var intRef = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(RI32)]), []);
-		return EMatch(intRef, [
-			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_int")]), expr: ECast(EUnary("*", rustSingleExpr("__hx_int")), RF64)},
-			{pat: PWildcard, expr: payload}
-		]);
+		return ECall(rustField(unwrapCall, "clone"), []);
 	}
 
 	/**
@@ -14891,7 +15140,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return expr;
 		function isAlreadyClone(e:RustExpr):Bool {
 			return switch (e) {
-				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")): true;
+				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member)): true;
 				case _: false;
 			}
 		}
@@ -15185,6 +15434,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		The Dynamic value stored for one typed anonymous-object field, in the carrier its reads expect.
+
+		Why / What / How
+		- A field read takes the stored payload back as the field's own carrier (`Option<f64>` for
+		  `?score:Float`) and panics on any other payload. A value that is already Dynamic (`data.n` from
+		  parsed JSON) was stored unchanged, so `record.score = data.n` stored an `i32` and the next read
+		  panicked with "anon field has wrong type" (haxe_rust-10zy).
+		- For a Dynamic value and a field of type Int, Float, Bool, or String (optional or not), the value
+		  is first converted to the field's type, as a typed local would convert it (Int to Float, null to
+		  `None` for an optional field), and that carrier is boxed. Other values keep the ordinary boxing.
+		- The re-box has no Haxe expression of its own to own a saved decision, so it goes through a labeled
+		  compiler box like the other lowering-created values.
+	**/
+	function anonymousFieldStorageValue(compiled:RustExpr, valueExpr:TypedExpr, declaredType:Null<Type>, cloneDynamicDirectValue:Bool):RustExpr {
+		var carrier = dynamicAnonymousFieldCarrier(compiled, valueExpr, declaredType);
+		if (carrier != null)
+			return boxAnonymousFieldCarrier(carrier);
+		return coerceExprToExpected(compiled, valueExpr, haxeDynamicBoundaryType(), cloneDynamicDirectValue,
+			preserveAnonymousStorageCarrier(declaredType, valueExpr.pos));
+	}
+
+	/** The field-typed carrier of a Dynamic value bound for a convertible field, or `null` when no conversion applies. **/
+	function dynamicAnonymousFieldCarrier(compiled:RustExpr, valueExpr:TypedExpr, declaredType:Null<Type>):Null<RustExpr> {
+		if (!preserveAnonymousStorageCarrier(declaredType, valueExpr.pos) || !mapsToRustDynamic(valueExpr.t, valueExpr.pos)
+			|| !isDynamicConvertibleFieldType(declaredType, valueExpr.pos))
+			return null;
+		return coerceExprToExpected(compiled, valueExpr, declaredType);
+	}
+
+	/** Boxes a converted field carrier; no Haxe expression owns this box, so it is a labeled compiler box. **/
+	function boxAnonymousFieldCarrier(carrier:RustExpr):RustExpr {
+		return compilerGeneratedDynamicBox("compiler-anon-field|dynamic-to-field-type", carrier);
+	}
+
+	/** Whether a field of `type` (or `Null<type>`) is Int, Float, Bool, or String, which a Dynamic converts to directly. **/
+	function isDynamicConvertibleFieldType(type:Type, pos:haxe.macro.Expr.Position):Bool {
+		var inner = nullOptionInnerType(type, pos);
+		var core = followType(inner != null ? inner : type);
+		if (isStringType(core))
+			return true;
+		return switch (core) {
+			case TAbstract(abstractRef, []):
+				var abstractType = abstractRef.get();
+				abstractType.pack.length == 0 && (abstractType.name == "Int" || abstractType.name == "Float" || abstractType.name == "Bool");
+			case _: false;
+		};
+	}
+
+	/**
 		Reports whether anonymous-object storage must retain the declared Rust carrier itself.
 
 		Why / What / How
@@ -15265,7 +15563,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				// after ancestor substitution. Literal/format/native String expressions are deliberately
 				// excluded because they still need the ordinary representation bridge.
 				case EPath(_): true;
-				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")): true;
+				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member)): true;
 				case _: false;
 			}
 		}
@@ -15313,6 +15611,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			&& dynamicBoundaryDecision.boundary == RustBoundaryKind.BoundaryDynamic)
 			|| generatedOpenGenericDynamicBoundary;
 
+		// A value typed as a class with subclasses, used where an ancestor class is expected, is an
+		// upcast from one class trait object to another (haxe_rust-1gkw).
+		if (!expectedIsDyn && !isNullConstExpr(valueExpr)) {
+			var ancestorUpcast = descendantClassTraitObjectUpcast(compiled, valueExpr, expected);
+			if (ancestorUpcast != null)
+				return ancestorUpcast;
+		}
+
 		// Haxe often types a null-checked `Null<Interface>` value as still carrying the nullable
 		// trait-object wrapper (`HxDynRef<dyn Trait>`). When a callee expects the non-null
 		// `HxRc<dyn Trait>` representation, unwrap once at the typed call boundary and keep the
@@ -15343,7 +15649,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			What
 			- Converts the already type-checked required interface value into the nullable carrier.
-			- Leaves concrete-class upcasts to the existing conversion below.
+			- Leaves concrete-class upcasts to the existing conversion below. A `new C()` or `this`
+			  value is a concrete `HxRef<C>` even when its Haxe type is a class with subclasses, so it
+			  also takes that conversion (for example `return this` from a method returning `Null<C>`).
 
 			How
 			- Detects only the closed `Arc<dyn Trait>` to `HxDynRef<dyn Trait>` representation edge,
@@ -15369,6 +15677,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var requiredTraitSourceInner = rustTypeSingleGenericArgument(requiredTraitSourceRust);
 		if (rustTypeIsDynRefCarrier(expectedRust)
 			&& rustTypeContainsTraitObject(expectedRust)
+			&& !isNewExpr(requiredTraitSource)
+			&& !isThisExpr(requiredTraitSource)
 			&& rustTypeIsRcTraitObject(requiredTraitSourceRust)
 			&& requiredTraitExpectedInner != null
 			&& requiredTraitSourceInner != null
@@ -15887,7 +16197,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var call:RustExpr = if (isExternInstanceType(valueExpr.t)) {
 						ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(actualMethod)), callArgs);
 					} else if (isInterfaceType(valueExpr.t) || isPolymorphicClassType(valueExpr.t)) {
-						ECall(rustField(rustSingleExpr(recvName), rustMethodName(actualCls, actualMethod)), callArgs);
+						ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(valueExpr.t, actualCls), actualMethod)),
+							callArgs);
 					} else {
 						var path = rustGeneratedClassMemberExpr(actualCls, rustMethodName(actualCls, actualMethod));
 						var receiverArg = RustStructPolicy.isRustStruct(actualCls) ? rustSingleExpr(recvName) : EUnary("&",
@@ -16001,6 +16312,60 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			});
 		}
 		return compiled;
+	}
+
+	/**
+		Upcasts a value typed as a class with subclasses to the trait object of one of its ancestor classes.
+
+		Why
+		- With `var back:Root = mid`, where Root and Mid both have subclasses, the value is
+		  `HxRc<dyn MidTrait>` and the destination is `HxRc<dyn RootTrait>`, or the nullable `HxDynRef`
+		  forms. Rust's own upcast needs a known expected type and does not apply inside `HxDynRef`
+		  (haxe_rust-1gkw), so the conversion must not depend on where the value is used.
+
+		What
+		- Applies only when the destination class is a strict ancestor of the value's class and both are
+		  represented as class trait objects. A `new C()` or `this` value is a concrete `HxRef<C>` and keeps
+		  the existing concrete upcast below.
+		- Returns null when no upcast is needed.
+
+		How
+		- Reads the value's type from a local's declaration, or from the expression under unsafe casts,
+		  because that is the type of the compiled Rust value. `classTraitObjectCarrierUpcast` builds the
+		  Rust shape.
+	**/
+	function descendantClassTraitObjectUpcast(compiled:RustExpr, valueExpr:TypedExpr, expected:Type):Null<RustExpr> {
+		// `followType` looks through `Null<T>`, so this also admits nullable destinations.
+		if (!isPolymorphicClassType(expected))
+			return null;
+		var source = unwrapMetaParen(valueExpr);
+		while (true) {
+			switch (source.expr) {
+				case TCast(inner, null):
+					source = unwrapMetaParen(inner);
+					continue;
+				case _:
+			}
+			break;
+		}
+		if (isNewExpr(source) || isThisExpr(source))
+			return null;
+		var sourceType = switch (source.expr) {
+			case TLocal(variable): variable.t;
+			case _: source.t;
+		};
+		if (!isPolymorphicClassType(sourceType))
+			return null;
+		var expectedClass = traitObjectReceiverClass(expected, null);
+		var actualClass = traitObjectReceiverClass(sourceType, null);
+		if (expectedClass == null || actualClass == null || classKey(expectedClass) == classKey(actualClass))
+			return null;
+		var ancestor = actualClass.superClass != null ? actualClass.superClass.t.get() : null;
+		while (ancestor != null && classKey(ancestor) != classKey(expectedClass))
+			ancestor = ancestor.superClass != null ? ancestor.superClass.t.get() : null;
+		if (ancestor == null)
+			return null;
+		return classTraitObjectCarrierUpcast(compiled, toRustType(sourceType, valueExpr.pos), toRustType(expected, valueExpr.pos));
 	}
 
 	function isStringLiteralExpr(e:TypedExpr):Bool {
@@ -16760,6 +17125,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ret;
 		}
 
+		/**
+			Maps the `Option<Dynamic>` that a generic `Null<T>` method returns with `T = Dynamic` to a
+			`Dynamic`, `None` becoming `Dynamic::null()`, when the call's value is a Dynamic. Used for
+			generated Haxe methods (`map.get(k)` on a `Map<K, Dynamic>`) and extern methods
+			(`Array<Dynamic>.pop()`, haxe_rust-v8zd).
+		**/
+		function coerceOptionDynamicReturn(call:RustExpr, declaredReturn:Null<Type>, owner:Null<ClassType>, receiverType:Type):RustExpr {
+			if (!mapsToRustDynamic(fullExpr.t, fullExpr.pos) || declaredReturn == null || owner == null)
+				return call;
+			var inner = nullInnerType(applyReceiverTypeParameters(declaredReturn, owner, receiverType));
+			if (inner == null || !mapsToRustDynamic(inner, fullExpr.pos))
+				return call;
+			return EBlock({
+				stmts: [RLet("__hx_opt", false, null, call)],
+				tail: EMatch(rustSingleExpr("__hx_opt"), [
+					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__v")]), expr: rustSingleExpr("__v")},
+					{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
+				])
+			});
+		}
+
 		function coerceGenericNullReturnToExplicitNull(call:RustExpr, declaredReturn:Null<Type>, owner:Null<ClassType>, receiverType:Type):RustExpr {
 			// Generic `Null<T>` return values:
 			//
@@ -16773,6 +17159,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Haxe will often treat `Null<T>` as just `T` and the typed call expression will be `T`.
 			// In that case we must coerce `Option<T>` -> `T` by mapping `None` to the type's explicit
 			// null value. This must apply to both generated Haxe methods and direct extern methods.
+			// A `Dynamic` result is handled by `coerceOptionDynamicReturn` instead.
 			if (mapsToRustDynamic(fullExpr.t, fullExpr.pos))
 				return call;
 			if (declaredReturn == null || nullOptionInnerType(declaredReturn, fullExpr.pos) == null)
@@ -17138,6 +17525,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// Rust float-to-int casts do exactly that.
 								if (args.length != 1)
 									return unsupported(fullExpr, "Std.int args");
+								// A Dynamic argument (`Std.int(json.price)`) is read through the runtime: an Int stays,
+								// a Float truncates, null and non-numbers throw a Haxe exception (haxe_rust-xex1).
+								// A cast of the Dynamic itself is not valid Rust.
+								if (mapsToRustDynamic(args[0].t, args[0].pos))
+									return compileDynamicNumber(args[0], true);
 								return ECast(compileExpr(args[0]), RI32);
 							}
 
@@ -18208,11 +18600,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case FMethod(_): {
 								// Extern instances compile as direct Rust method calls: `recv.method(args...)`.
 								if (isExternInstanceType(obj.t)) {
-									var recv = compileExpr(obj);
 									var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (TypeTools.follow(cf.type)) {
 										case TFun(params, _): params;
 										case _: null;
 									};
+									var cellReceiver = capturedCellMutatingReceiver(obj, cf);
+									if (cellReceiver != null) {
+										var cellReturn:Null<Type> = switch (TypeTools.follow(cf.type)) {
+											case TFun(_, r): r;
+											case _: null;
+										};
+										var cellCall = compileCapturedCellMutatingCall(cellReceiver, rustExternInstanceMember(cf), compilePositionalArgsFor(paramDefs),
+											cellReturn == null || TypeHelper.isVoid(cellReturn));
+										// The same result conversions as an ordinary extern call below.
+										cellCall = coerceGenericNullReturnToExplicitNull(cellCall, cellReturn, owner, obj.t);
+										return coerceOptionDynamicReturn(cellCall, cellReturn, owner, obj.t);
+									}
+									var recv = compileExpr(obj);
 									var rustMember = rustExternInstanceMember(cf);
 									// Haxe object arrays require identity-based search semantics.
 									if (isArrayType(obj.t) && rustMember.isPlain()) {
@@ -18233,6 +18637,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										case _: null;
 									};
 									externCall = coerceGenericNullReturnToExplicitNull(externCall, ret, owner, obj.t);
+									externCall = coerceOptionDynamicReturn(externCall, ret, owner, obj.t);
 									if (useNullableStringRepresentation() && isStringType(fullExpr.t)) {
 										return wrapRustStringExpr(externCall);
 									}
@@ -18248,7 +18653,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										case TFun(params, _): params;
 										case _: null;
 									};
-									return ECall(rustField(recv, rustMethodName(owner, cf)), compilePositionalArgsFor(paramDefs));
+									return ECall(rustField(recv, classTraitMethodName(traitObjectReceiverClass(obj.t, owner), cf)),
+										compilePositionalArgsFor(paramDefs));
 								}
 
 								var objCls:Null<ClassType> = switch (followType(obj.t)) {
@@ -18310,34 +18716,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								//
 								// This is required for upstream stdlib code like `Serializer.serialize(map.get(k))`
 								// where `Map.get` returns `Null<Dynamic>` but `serialize` expects `Dynamic`.
-								if (mapsToRustDynamic(fullExpr.t, fullExpr.pos)) {
-									var ret:Null<Type> = switch (followType(cf.type)) {
-										case TFun(_, r): r;
-										case _: null;
-									};
-									if (ret != null && owner != null) {
-										// Apply the receiver's type parameters to the return type (`Null<T>` -> `Null<Dynamic>`).
-										if (owner.params != null && owner.params.length > 0) {
-											switch (followType(obj.t)) {
-												case TInst(_, actualParams) if (actualParams != null
-													&& actualParams.length == owner.params.length):
-													ret = TypeTools.applyTypeParameters(ret, owner.params, actualParams);
-												case _:
-											}
-										}
-
-										var inner = nullInnerType(ret);
-										if (inner != null && mapsToRustDynamic(inner, fullExpr.pos)) {
-											call = EBlock({
-												stmts: [RLet("__hx_opt", false, null, call)],
-												tail: EMatch(rustSingleExpr("__hx_opt"), [
-													{pat: PTupleStruct(RustPath.single("Some"), [PBind("__v")]), expr: rustSingleExpr("__v")},
-													{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
-												])
-											});
-										}
-									}
-								}
+								call = coerceOptionDynamicReturn(call, switch (followType(cf.type)) {
+									case TFun(_, r): r;
+									case _: null;
+								}, owner, obj.t);
 
 								var coercedReturnType:Null<Type> = switch (followType(cf.type)) {
 									case TFun(_, r): r;
@@ -18600,7 +18982,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var paramRepresentationDecision = representationDecisionForType(paramType, argExpr.pos);
 		function isCloneExpr(e:RustExpr):Bool {
 			return switch (e) {
-				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")): true;
+				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member)): true;
 				case _: false;
 			}
 		}
@@ -18801,7 +19183,141 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return wrapBorrowIfNeeded(compiled, rustParamTy, argExpr);
 	}
 
+	/**
+		The Rust name of `obj` when it is a captured local in a shared cell and `cf` is a native method
+		marked `@:rustMutating` (it takes `&mut self`), else `null` (haxe_rust-1yo9).
+	**/
+	function capturedCellMutatingReceiver(obj:TypedExpr, cf:ClassField):Null<String> {
+		if (cf == null || !(cf.meta.has(":rustMutating") || cf.meta.has("rustMutating")))
+			return null;
+		return switch (unwrapMetaParen(obj).expr) {
+			case TLocal(v):
+				var name = rustLocalRefIdent(v);
+				isCapturedCellLocal(v) || isCapturedCellLocalName(name) ? name : null;
+			case _: null;
+		};
+	}
+
+	/**
+		Calls a native `&mut self` method on a captured local's shared cell so the change reaches the cell
+		(haxe_rust-1yo9): `{ let __hx_arg0 = a; v.borrow_mut().push(__hx_arg0); }`.
+
+		Why / How
+		- Through the owned read (`v.get_value().push(a)`) the call would mutate a copy and lose the change.
+		- The arguments are evaluated first, into `let`s, because an argument may read the same variable
+		  and must not wait for the write guard. A value result is bound with `let`, so the guard ends
+		  with that statement and a later read of the variable in the same expression does not block.
+	**/
+	function compileCapturedCellMutatingCall(name:String, member:RustMember, args:Array<RustExpr>, voidReturn:Bool):RustExpr {
+		var stmts:Array<RustStmt> = [];
+		var argPaths:Array<RustExpr> = [];
+		for (i in 0...args.length) {
+			var argName = "__hx_arg" + i;
+			stmts.push(RLet(argName, false, null, args[i]));
+			argPaths.push(rustSingleExpr(argName));
+		}
+		var call = ECall(EField(ECall(rustField(rustSingleExpr(name), "borrow_mut"), []), member), argPaths);
+		if (voidReturn) {
+			stmts.push(RSemi(call));
+			return EBlock({stmts: stmts, tail: null});
+		}
+		stmts.push(RLet("__hx_result", false, null, call));
+		return EBlock({stmts: stmts, tail: rustSingleExpr("__hx_result")});
+	}
+
+	/**
+		Reads a captured local's shared cell as an owned value: `n.get_value()`.
+
+		The getter takes the read lock and releases it before returning, so a later write to the same
+		cell in the same statement (`n + bump()`) cannot wait on a guard the statement still holds
+		(haxe_rust-lqbc). Evaluation order is unchanged: the read stays where it was.
+	**/
+	function cellLocalRead(localName:String):RustExpr {
+		return ECall(rustField(rustSingleExpr(localName), "get_value"), []);
+	}
+
+	/** Whether `member` is the `get_value` getter that `cellLocalRead` emits (an owned value). **/
+	function isCellLocalReadMember(member:RustMember):Bool {
+		return RustPathAnalysis.matchesPlainMember(member, "get_value");
+	}
+
+	/**
+		Rejects a mutable Rust borrow (`rust.MutRef`, `rust.MutSlice`, `Borrow.withMut`) of a captured
+		local that lives in a shared cell (haxe_rust-lqbc). A borrow of its value would mutate a copy and
+		silently lose the write; holding the cell's write guard for the borrow would block every other
+		read of the variable while the borrow lives.
+	**/
+	function rejectCapturedCellMutableBorrow(valueExpr:TypedExpr):Void {
+		var source = unwrapRustRefIntroducer(valueExpr);
+		switch (unwrapMetaParen(source).expr) {
+			case TLocal(v) if (isCapturedCellLocal(v) || isCapturedCellLocalName(rustLocalRefIdent(v))):
+				#if eval
+				RustDiagnostic.error(RustDiagnosticId.CapturedCellMutableBorrow,
+					'Cannot take a mutable Rust borrow of `${v.name}`: a closure captures it and it is reassigned, so it lives in a shared cell. Copy it to a plain local, borrow that, and write the result back.',
+					valueExpr.pos);
+				#end
+			case _:
+		}
+	}
+
+	/**
+		Rejects a mutable Rust borrow of a class, anonymous-object, static, or Dynamic field (haxe_rust-jw7a).
+
+		Reading such a field produces a copy (the object's lock is released after the read), so a borrow
+		of it would mutate the copy and silently lose the write. Borrowing the real field would hold the
+		object's write lock for the whole call, which blocks any other read of the object in it (and
+		`swap(a.x, a.y)` would take the lock twice). A `@:rustStruct` field reached from a struct local
+		(`p.x`, `p.pos.x`), or from `this` in a method that already takes `&mut self`, is a real Rust place
+		and stays allowed; see `isMutableBorrowableStructPlace`.
+	**/
+	function rejectFieldMutableBorrow(valueExpr:TypedExpr):Void {
+		var source = unwrapMetaParen(unwrapRustRefIntroducer(valueExpr));
+		var fieldName = switch (source.expr) {
+			case TField(_, FInstance(_, _, cfRef)) | TField(_, FStatic(_, cfRef)) | TField(_, FAnon(cfRef)): cfRef.get().name;
+			case TField(_, FDynamic(name)): name;
+			case _: null;
+		};
+		if (fieldName == null || isMutableBorrowableStructPlace(source))
+			return;
+		#if eval
+		RustDiagnostic.error(RustDiagnosticId.FieldMutableBorrow,
+			'Cannot take a mutable Rust borrow of the field `${fieldName}`: reading a field gives a copy, so the change would be lost. Copy it to a local, borrow that, and write the result back.',
+			valueExpr.pos);
+		#end
+	}
+
+	/**
+		Whether `field` is a chain of `@:rustStruct` fields rooted in a real Rust place that a mutable borrow
+		can take: a struct local (not a parameter, which follows the value-struct rule that parameters are
+		not written, and not a captured cell), or `this` in a struct method compiled with `&mut self`.
+		A struct held in a class field or read from a shared array is a copy, so it does not qualify.
+	**/
+	function isMutableBorrowableStructPlace(field:TypedExpr):Bool {
+		var current = unwrapMetaParen(field);
+		var sawStructField = false;
+		while (true) {
+			switch (current.expr) {
+				case TField(receiver, FInstance(classRef, _, _)) if (RustStructPolicy.isRustStruct(classRef.get())):
+					sawStructField = true;
+					current = unwrapMetaParen(receiver);
+				case TLocal(v):
+					return sawStructField && !isCapturedCellLocal(v) && !isCapturedCellLocalName(rustLocalRefIdent(v))
+						&& (currentArgNames == null || !currentArgNames.exists(v.name));
+				case TConst(TThis):
+					return sawStructField && currentStructMethodMutating;
+				case _:
+					return false;
+			}
+		}
+	}
+
 	function wrapBorrowIfNeeded(expr:RustExpr, ty:RustType, valueExpr:TypedExpr):RustExpr {
+		switch (ty) {
+			case RBorrow(_, true, _):
+				rejectCapturedCellMutableBorrow(valueExpr);
+				rejectFieldMutableBorrow(valueExpr);
+			case _:
+		}
 		return switch (ty) {
 			case RBorrow(_, mutable, _):
 				// Avoid borrowing values that are already references, but *do* borrow when the "ref"
@@ -18878,7 +19394,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return switch (expr) {
 			case EPath(_): true;
 			case EField(_, _): true;
-			case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")): true;
+			case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member)): true;
 			case ECall(EPath(path), _) if (rustPathIsRelative(path, ["hxrt", "string", "HxString", "from"])): true;
 			case _:
 				false;
@@ -19373,7 +19889,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var call:RustExpr = if (isExternInstanceType(obj.t)) {
 			ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(cf)), callArgs);
 		} else if ((isInterfaceType(obj.t) || isPolymorphicClassType(obj.t)) && !isThisExpr(obj)) {
-			ECall(rustField(rustSingleExpr(recvName), rustMethodName(owner, cf)), callArgs);
+			ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(obj.t, owner), cf)), callArgs);
 		} else {
 			var recvOwner = if (isThisExpr(obj) && currentClassType != null) currentClassType else owner;
 			var path = rustGeneratedClassMemberExpr(recvOwner, rustMethodName(recvOwner, cf));
@@ -19454,7 +19970,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 							// Polymorphic receivers use trait-object calls.
 							if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-								return ECall(rustField(compileTraitReceiver(obj), rustMethodName(recvCls, getter)), []);
+								return ECall(rustField(compileTraitReceiver(obj), classTraitMethodName(recvCls, getter)), []);
 							}
 
 							var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, getter));
@@ -19773,7 +20289,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 							// Polymorphic receivers call through the trait object.
 							if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-								return ECall(rustField(compileExpr(obj), rustMethodName(recvCls, setter)), [rhsCompiled]);
+								return ECall(rustField(compileExpr(obj), classTraitMethodName(recvCls, setter)), [rhsCompiled]);
 							}
 
 							var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, setter));
@@ -20654,16 +21170,222 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Lowers the polymorphic surface of one Haxe class to a structural Rust trait.
+		Returns the class whose trait this class's own trait extends, or null for a root-most class trait.
+
+		Why
+		- A value typed as a class that has subclasses is a Rust trait object such as `dyn MidTrait`. Rust
+		  can turn it into an ancestor's trait object (`dyn RootTrait`) only when `MidTrait` names
+		  `RootTrait` as a supertrait (haxe_rust-1gkw). Rust then does the upcast itself, at arguments,
+		  typed `let`s, and returns.
+
+		What
+		- The direct superclass, when that superclass has a generated class trait (it is emitted and has
+		  subclasses).
+		- Null when the superclass has no class trait (no superclass, or an extern or not-emitted one).
+		  Such a class trait is root-most: it declares the whole inherited surface and `__hx_type_id`,
+		  exactly as every class trait did before this rule.
+	**/
+	function classTraitParent(classType:ClassType):Null<ClassType> {
+		var parent = classType.superClass != null ? classType.superClass.t.get() : null;
+		return parent != null && !parent.isExtern && !parent.isInterface && classHasSubclasses(parent) ? parent : null;
+	}
+
+	/** Counts the parameters of a method field from its typed signature. **/
+	function methodFieldArity(field:ClassField):Int {
+		return switch (followType(field.type)) {
+			case TFun(args, _): args.length;
+			case _: 0;
+		};
+	}
+
+	/**
+		Finds the instance method that `cls` itself declares (not inherits) with this Haxe name and arity.
 
 		Why / What / How
+		- Class traits carry the methods of non-extern classes, so extern and interface declarations are
+		  ignored. A non-extern class method always has a body or is `abstract`, which are exactly the
+		  methods that class traits include, so the body is not decoded here.
+	**/
+	function ownClassTraitMethodField(cls:ClassType, name:String, arity:Int):Null<ClassField> {
+		if (cls.isExtern || cls.isInterface || name == "new")
+			return null;
+		for (field in cls.fields.get()) {
+			if (field.getHaxeName() != name)
+				continue;
+			switch (field.kind) {
+				case FMethod(_):
+					if (methodFieldArity(field) == arity)
+						return field;
+				case _:
+			}
+		}
+		return null;
+	}
+
+	/** Returns the Haxe return type of a method type, or the type itself for a non-function. **/
+	function methodSignatureReturnType(t:Type):Type {
+		return switch (followType(t)) {
+			case TFun(_, ret): ret;
+			case _: t;
+		};
+	}
+
+	/**
+		Names the separate trait method of a covariant override, for example `__hx_as_mid_dup`.
+
+		Why / What / How
+		- `Mid.dup():Mid` overriding `Root.dup():Root` must return `dyn MidTrait` when called on a Mid
+		  value, but `RootTrait::dup` returns `dyn RootTrait`. Declaring a second `dup` on `MidTrait`
+		  would make every `m.dup()` ambiguous (E0034), so the narrower declaration gets its own name.
+		- The name joins the class's module name and its Rust method name. Leading and trailing
+		  underscores are trimmed from each part, so the result has no doubled underscore that the
+		  `non_snake_case` lint rejects.
+	**/
+	function classTraitCovariantMethodName(cls:ClassType, field:ClassField):String {
+		function trimUnderscores(part:String):String {
+			var start = 0;
+			var end = part.length;
+			while (start < end && part.charCodeAt(start) == "_".code)
+				start++;
+			while (end > start && part.charCodeAt(end - 1) == "_".code)
+				end--;
+			return end > start ? part.substring(start, end) : "m";
+		}
+		return "__hx_as_" + trimUnderscores(rustModuleNameForClass(cls)) + "_" + trimUnderscores(rustMethodName(cls, field));
+	}
+
+	/**
+		Finds the class-trait method that a value typed as `cls` calls for one Haxe method.
+
+		Why
+		- A class trait declares only what its class adds (haxe_rust-1gkw): accessors for its own fields,
+		  methods that no ancestor declares, and covariant overrides. Everything else is reached through
+		  the parent class trait, so trait declarations, trait impls, and calls through trait objects must
+		  all agree on where each method lives. This is that single decision.
+
+		What
+		- For a root-most class trait: the nearest declaration in the class or its ancestors, under the
+		  ordinary Rust method name.
+		- Otherwise: the parent trait's slot, unless `cls` declares the method itself and either no
+		  ancestor trait has it (a new method, ordinary name) or the Rust return type differs from the
+		  inherited slot's return type specialized for `cls` (a covariant override, separate name from
+		  `classTraitCovariantMethodName`).
+		- Null when no class in the chain declares the method.
+
+		How
+		- Walks up through `classTraitParent` and memoizes each answer for the current compilation.
+	**/
+	function classTraitMethodSlot(cls:ClassType, name:String, arity:Int):Null<ClassTraitMethodSlot> {
+		var key = classKey(cls) + "." + name + "/" + arity;
+		if (classTraitMethodSlots.exists(key))
+			return classTraitMethodSlots.get(key);
+		var own = ownClassTraitMethodField(cls, name, arity);
+		var parent = classTraitParent(cls);
+		var slot:Null<ClassTraitMethodSlot> = null;
+		if (parent == null) {
+			var declarationOwner:Null<ClassType> = cls;
+			var declaration = own;
+			var current = cls.superClass != null ? cls.superClass.t.get() : null;
+			while (declaration == null && current != null) {
+				declaration = ownClassTraitMethodField(current, name, arity);
+				declarationOwner = current;
+				current = current.superClass != null ? current.superClass.t.get() : null;
+			}
+			if (declaration != null)
+				slot = {owner: declarationOwner, field: declaration, name: rustMethodName(cls, declaration)};
+		} else {
+			var inherited = classTraitMethodSlot(parent, name, arity);
+			if (own == null) {
+				slot = inherited;
+			} else if (inherited == null) {
+				slot = {owner: cls, field: own, name: rustMethodName(cls, own)};
+			} else {
+				var ownReturn = toRustType(methodSignatureReturnType(own.type), own.pos);
+				var inheritedReturn = toRustType(methodSignatureReturnType(specializeAncestorType(cls, inherited.owner, inherited.field.type)), own.pos);
+				slot = rustTypesEqual(ownReturn, inheritedReturn) ? inherited : {owner: cls, field: own, name: classTraitCovariantMethodName(cls, own)};
+			}
+		}
+		classTraitMethodSlots.set(key, slot);
+		return slot;
+	}
+
+	/**
+		Returns the Rust name under which `traitOwner`'s own class trait declares a method, or null when
+		that trait reaches the method through its parent trait.
+
+		Why / What / How
+		- Shared by the trait declaration and every impl of that trait, so a declaration and its impls
+		  cannot disagree. A root-most trait declares its whole surface, as before.
+	**/
+	function classTraitOwnMethodName(traitOwner:ClassType, field:ClassField):Null<String> {
+		var slot = classTraitMethodSlot(traitOwner, field.getHaxeName(), methodFieldArity(field));
+		if (classTraitParent(traitOwner) == null)
+			return slot != null ? slot.name : rustMethodName(traitOwner, field);
+		return slot != null && classKey(slot.owner) == classKey(traitOwner) ? slot.name : null;
+	}
+
+	/**
+		Returns the Rust method name to call on a trait object whose Haxe type is `receiverClass`.
+
+		Why / What / How
+		- Calls through interfaces keep the interface method name. Calls through a class trait object use
+		  `classTraitMethodSlot`, so a covariant override is called by its own name and returns the
+		  receiver's narrower type. A wrong name here is a Rust compile error, not a silent change.
+	**/
+	function classTraitMethodName(receiverClass:ClassType, field:ClassField):String {
+		if (receiverClass == null || receiverClass.isInterface || receiverClass.isExtern || !classHasSubclasses(receiverClass))
+			return rustMethodName(receiverClass, field);
+		var slot = classTraitMethodSlot(receiverClass, field.getHaxeName(), methodFieldArity(field));
+		return slot != null ? slot.name : rustMethodName(receiverClass, field);
+	}
+
+	/**
+		Picks the class whose trait a trait-object receiver uses: its own Haxe class type when that is a
+		class, otherwise `fallback` (for example the interface that declares the called method).
+	**/
+	function traitObjectReceiverClass(receiverType:Type, fallback:ClassType):ClassType {
+		return switch (followType(receiverType)) {
+			case TInst(classRef, _): {
+					var cls = classRef.get();
+					cls != null && !cls.isInterface ? cls : fallback;
+				}
+			case _: fallback;
+		};
+	}
+
+	/** Builds the structural path of a class's generated trait, `crate::<module>::<Class>Trait<args>`. **/
+	function classTraitPath(cls:ClassType, arguments:Array<RustGenericArgument>):RustPath {
+		var names = rustModuleSegmentsForClass(cls);
+		names.push(rustTypeNameForClass(cls) + "Trait");
+		return rustCratePath(names, arguments);
+	}
+
+	/**
+		Lowers the polymorphic surface of one Haxe class to a structural Rust trait.
+
+		Why
 		- Generated field accessors, callable methods, and type identity must remain one exact surface for
 		  self, subclass, and base-trait implementations. This builder emits typed signatures only; bodies
 		  are supplied by the corresponding impl builders.
+
+		What
+		- A root-most class trait declares every accessor and method of the class, inherited ones
+		  included, plus `__hx_type_id`.
+		- A class trait whose parent class has a trait takes that trait as its first supertrait, with the
+		  parent's type arguments as seen from this class (`WrapTrait<T>: BoxTrait<T>`). It declares only
+		  accessors for its own fields and the methods `classTraitOwnMethodName` gives it. Rust then
+		  upcasts `dyn MidTrait` to `dyn RootTrait` by itself (haxe_rust-1gkw).
+
+		How
+		- Inherited members stay implemented by the per-ancestor impls (`emitBaseTraitImplForSubclass`).
+		  Repeating them here would make every call through a Mid value ambiguous (E0034).
 	**/
 	function emitClassTrait(classType:ClassType, funcFields:Array<ClassFuncData>):RustTraitDeclaration {
+		var parent = classTraitParent(classType);
 		var associated:Array<RustAssociatedItem> = [];
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+			if (parent != null && classKey(spec.owner) != classKey(classType))
+				continue;
 			var field = spec.field;
 			var fieldType = specializeAncestorType(classType, spec.owner, field.type);
 			var rustType = toRustType(fieldType, field.pos);
@@ -20671,15 +21393,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			associated.push(borrowedAssociatedMethod(rustSetterName(classType, field), [RustFunctionParameter.named("v", rustType)], null, null));
 		}
 		for (f in funcFields) {
-			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null)
+			// Abstract methods are part of the trait: subclasses implement them (haxe_rust-vdm6).
+			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
+				continue;
+			var traitMethodName = classTraitOwnMethodName(classType, f.field);
+			if (traitMethodName == null)
 				continue;
 			var arguments = structuralClassMethodArguments(f);
-			associated.push(borrowedAssociatedMethod(rustMethodName(classType, f.field), arguments.parameters, toRustType(f.ret, f.field.pos), null,
+			associated.push(borrowedAssociatedMethod(traitMethodName, arguments.parameters, toRustType(f.ret, f.field.pos), null,
 				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr), true));
 		}
-		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
-		return RustTraitDeclaration.named(VPub, rustTypeNameForClass(classType) + "Trait", rustGenericDeclsForClass(classType),
-			generatedTraitSupertraits(), RustWhereClause.empty(), associated);
+		var supertraits = generatedTraitSupertraits();
+		if (parent == null) {
+			associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
+		} else {
+			var parentArgs = resolvedAncestorTypeArgs(classType, parent);
+			supertraits.unshift(GenericTraitBound(classTraitPath(parent, parentArgs == null ? [] : [
+				for (argument in parentArgs) GenericType(toRustType(argument, classType.pos))
+			])));
+		}
+		return RustTraitDeclaration.named(VPub, rustTypeNameForClass(classType) + "Trait", rustGenericDeclsForClass(classType), supertraits,
+			RustWhereClause.empty(), associated);
 	}
 
 	/** Builds the typed field-read chain used by generated trait accessor implementations. */
@@ -20712,12 +21446,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Rust has no implicit Haxe class dispatch. Each accessor/method forwards through typed expressions,
 		  generic arguments remain on structural paths, and `__hx_type_id` points at the owning module's
 		  constant without rendering a path string.
+		- It implements exactly the members `emitClassTrait` declares. When the trait has a parent class
+		  trait, inherited members and `__hx_type_id` come from the ancestor impls instead.
 	**/
 	function emitClassTraitImplForSelf(classType:ClassType, funcFields:Array<ClassFuncData>):RustImpl {
 		var generics = rustGenericDeclsForClass(classType);
 		var genericArguments = rustGenericArgumentsFromDecls(generics);
+		var parent = classTraitParent(classType);
 		var associated:Array<RustAssociatedItem> = [];
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+			if (parent != null && classKey(spec.owner) != classKey(classType))
+				continue;
 			var field = spec.field;
 			var fieldType = specializeAncestorType(classType, spec.owner, field.type);
 			var rustType = toRustType(fieldType, field.pos);
@@ -20727,17 +21466,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				structuralFieldSetter(classType, field, fieldType)));
 		}
 		for (f in funcFields) {
-			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null)
+			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
+				continue;
+			var traitMethodName = classTraitOwnMethodName(classType, f.field);
+			if (traitMethodName == null)
 				continue;
 			var arguments = structuralClassMethodArguments(f);
 			var rustName = rustMethodName(classType, f.field);
 			var call = ECall(rustRelativeMemberExpr([rustTypeNameForClass(classType)], genericArguments, rustName), arguments.callArguments);
-			associated.push(borrowedAssociatedMethod(rustName, arguments.parameters, toRustType(f.ret, f.field.pos), {stmts: [], tail: call},
+			associated.push(borrowedAssociatedMethod(traitMethodName, arguments.parameters, toRustType(f.ret, f.field.pos), {stmts: [], tail: call},
 				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr)));
 		}
-		var typeIdPath = rustModuleSegmentsForClass(classType);
-		typeIdPath.push("__HX_TYPE_ID");
-		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), {stmts: [], tail: rustCrateExpr(typeIdPath)}));
+		if (parent == null) {
+			var typeIdPath = rustModuleSegmentsForClass(classType);
+			typeIdPath.push("__HX_TYPE_ID");
+			associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), {stmts: [], tail: rustCrateExpr(typeIdPath)}));
+		}
 		var traitPathNames = rustModuleSegmentsForClass(classType);
 		traitPathNames.push(rustTypeNameForClass(classType) + "Trait");
 		return RustImpl.traitImplementation(generics, rustCratePath(traitPathNames, genericArguments),
@@ -20773,6 +21517,53 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Converts a class trait object to the trait-object carrier of an ancestor class.
+
+		Why
+		- A required class value is `HxRc<dyn MidTrait>` and a nullable one `HxDynRef<dyn MidTrait>`.
+		  Because `MidTrait` has `RootTrait` as a supertrait (haxe_rust-1gkw), Rust upcasts
+		  `HxRc<dyn MidTrait>` to `HxRc<dyn RootTrait>` by itself, but only where the expected type is
+		  already known, and never inside `HxDynRef`, which is a plain struct.
+
+		What
+		- `HxRc` to `HxRc`: a typed `let`, so the upcast happens in any context, for example an element
+		  of an untyped `vec![...]`.
+		- `HxRc` to `HxDynRef`: `HxDynRef::new(value)` under the same typed `let`.
+		- `HxDynRef` to either: matches `as_arc_opt()` and clones the inner `Arc`, which upcasts. Null stays
+		  null for a nullable destination and throws the catchable Null Access for a required one.
+		- Null when the two types are equal or are not both class trait-object carriers.
+
+		How
+		- Callers check the Haxe types first (the destination is an ancestor class). This function only
+		  builds the Rust shape.
+	**/
+	function classTraitObjectCarrierUpcast(value:RustExpr, actualRust:RustType, expectedRust:RustType):Null<RustExpr> {
+		var actualIsRc = rustTypeIsRcTraitObject(actualRust);
+		var actualIsDynRef = rustTypeIsDynRefCarrier(actualRust) && rustTypeContainsTraitObject(actualRust);
+		var expectedIsRc = rustTypeIsRcTraitObject(expectedRust);
+		var expectedIsDynRef = rustTypeIsDynRefCarrier(expectedRust) && rustTypeContainsTraitObject(expectedRust);
+		if (!(actualIsRc || actualIsDynRef) || !(expectedIsRc || expectedIsDynRef) || rustTypesEqual(actualRust, expectedRust))
+			return null;
+		var stmts:Array<RustStmt> = [];
+		var upcastValue:RustExpr = if (actualIsRc) {
+			expectedIsDynRef ? ECall(rustDynRefMemberExpr("new"), [value]) : value;
+		} else {
+			var cloned = ECall(rustField(rustSingleExpr("__rc"), "clone"), []);
+			var expectedInner = rustTypeSingleGenericArgument(expectedRust);
+			var someExpr = expectedIsDynRef ? ECall(rustDynRefMemberExpr("new"), [cloned]) : cloned;
+			var noneExpr = expectedIsDynRef ? ECall(rustDynRefMemberExpr("null", expectedInner == null ? null : [expectedInner]),
+				[]) : structuralNullAccessThrow();
+			stmts.push(RLet("__tmp", false, null, value));
+			EMatch(ECall(rustField(rustSingleExpr("__tmp"), "as_arc_opt"), []), [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__rc")]), expr: someExpr},
+				{pat: PPath(RustPath.single("None")), expr: noneExpr}
+			]);
+		};
+		stmts.push(RLet("__up", false, expectedRust, upcastValue));
+		return EBlock({stmts: stmts, tail: rustSingleExpr("__up")});
+	}
+
+	/**
 		Implements one resolved Haxe interface on a concrete generated class cell.
 
 		Why / What / How
@@ -20784,7 +21575,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ifaceTypeParams:Array<Type>, classGenerics:RustGenericParameters):RustImpl {
 		var classByKey:Map<String, ClassFuncData> = [];
 		for (f in effectiveFuncFields) {
-			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null)
+			// An abstract class's interface method left to subclasses forwards to its stub (haxe_rust-vdm6).
+			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
 				continue;
 			var argumentCount = f.args != null ? f.args.length : 0;
 			classByKey.set(f.field.getHaxeName() + "/" + argumentCount, f);
@@ -20861,8 +21653,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Rust does not inherit impls across distinct `HxRefCell<Base>` / `HxRefCell<Sub>` types. The method
 		  reuses the ancestor trait surface, resolves generic arguments in the subclass context, forwards to
 		  concrete/inherited subclass shims, and performs typed covariant upcasts when required.
+		- It implements exactly the members `emitClassTrait` declares for `baseType`: when that trait has
+		  a parent class trait, only the base's own accessors and `classTraitOwnMethodName` methods, and
+		  no `__hx_type_id`. The subclass gets one such impl per ancestor class trait.
 	**/
 	function emitBaseTraitImplForSubclass(baseType:ClassType, subType:ClassType, subFuncFields:Array<ClassFuncData>):RustImpl {
+		var baseTraitParent = classTraitParent(baseType);
 		var subGenerics = rustGenericDeclsForClass(subType);
 		var subGenericArguments = rustGenericArgumentsFromDecls(subGenerics);
 
@@ -20876,7 +21672,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				continue;
 			if (f.field.getHaxeName() == "new")
 				continue;
-			if (f.expr == null)
+			// An abstract subclass forwards a still-abstract method to its own stub (haxe_rust-vdm6).
+			if (f.expr == null && !isAbstractMethod(f.field))
 				continue;
 			subMethodsByKey.set(f.field.getHaxeName() + "/" + f.args.length, f);
 		}
@@ -20884,6 +21681,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var associated:Array<RustAssociatedItem> = [];
 
 		for (spec in getAllInstanceVarFieldSpecsForStruct(baseType)) {
+			if (baseTraitParent != null && classKey(spec.owner) != classKey(baseType))
+				continue;
 			var field = spec.field;
 			var fieldType = specializeAncestorType(subType, spec.owner, field.type);
 			var rustType = toRustType(fieldType, field.pos);
@@ -20911,8 +21710,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var key = cf.getHaxeName() + "/" + argc;
 					if (baseTraitSeen.exists(key))
 						return;
-					// Only include methods that actually have bodies; abstract/extern methods are not part of base traits yet.
-					if (cf.expr() == null)
+					// Methods with bodies and abstract methods (implemented by the subclass, haxe_rust-vdm6) are
+					// part of base traits; extern methods are not.
+					if (cf.expr() == null && !isAbstractMethod(cf))
 						return;
 					baseTraitSeen.set(key, true);
 					baseTraitMethods.push({owner: owner, field: cf});
@@ -20942,6 +21742,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		for (spec in baseTraitMethods) {
 			var cf = spec.field;
+			var traitMethodName = classTraitOwnMethodName(baseType, cf);
+			if (traitMethodName == null)
+				continue;
 			switch (cf.kind) {
 				case FMethod(_):
 					{
@@ -20990,10 +21793,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var overrideRetIsHxRef = rustTypeIsHxRef(overrideRetRust);
 
 						// Covariant return types: base trait returns `HxRc<dyn BaseTrait>`, override may return
-						// a concrete `HxRef<Sub>`. Upcast via `as_arc_opt()` when needed.
-						var body:RustBlock = baseRetIsTrait && overrideRetIsHxRef ?
-							{stmts: [], tail: EBlock(structuralCovariantUpcast(call, rustReturnType))} :
-							{stmts: [], tail: call};
+						// a concrete `HxRef<Sub>`. Upcast via `as_arc_opt()` when needed. An override that returns
+						// a narrower class trait object (`HxRc<dyn SubTrait>`) needs nothing: `SubTrait` has
+						// `BaseTrait` as a supertrait, so Rust upcasts the returned value itself.
+						var body:RustBlock = if (baseRetIsTrait && overrideRetIsHxRef) {
+							{stmts: [], tail: EBlock(structuralCovariantUpcast(call, rustReturnType))};
+						} else {
+							// A nullable result (`HxDynRef`) cannot be upcast by Rust itself, so it is converted here.
+							var bothRequired = rustTypeIsRcTraitObject(overrideRetRust) && rustTypeIsRcTraitObject(rustReturnType);
+							var carrierUpcast = bothRequired ? null : classTraitObjectCarrierUpcast(call, overrideRetRust, rustReturnType);
+							switch (carrierUpcast) {
+								case null: {stmts: [], tail: call};
+								case EBlock(upcastBlock): upcastBlock;
+								case _: {stmts: [], tail: carrierUpcast};
+							}
+						};
 						var declaredBody = cf.expr();
 						var baseTraitSignature = switch (followType(specializeAncestorType(baseType, spec.owner, cf.type))) {
 							case TFun(baseArgs, baseRet): {args: baseArgs, ret: baseRet};
@@ -21002,16 +21816,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var traitMethodGenerics = rustGenericParamsForClassTraitMethod(baseType, cf,
 							[for (arg in baseTraitSignature.args) arg.t], baseTraitSignature.ret,
 							declaredBody == null ? null : unwrapFieldFunctionBody(declaredBody));
-						associated.push(borrowedAssociatedMethod(rustMethodName(baseType, cf), parameters, rustReturnType, body,
-							traitMethodGenerics));
+						associated.push(borrowedAssociatedMethod(traitMethodName, parameters, rustReturnType, body, traitMethodGenerics));
 					}
 				case _:
 			}
 		}
 
-		var typeIdPath = rustModuleSegmentsForClass(subType);
-		typeIdPath.push("__HX_TYPE_ID");
-		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), {stmts: [], tail: rustCrateExpr(typeIdPath)}));
+		if (baseTraitParent == null) {
+			var typeIdPath = rustModuleSegmentsForClass(subType);
+			typeIdPath.push("__HX_TYPE_ID");
+			associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), {stmts: [], tail: rustCrateExpr(typeIdPath)}));
+		}
 		var traitPathNames = rustModuleSegmentsForClass(baseType);
 		traitPathNames.push(rustTypeNameForClass(baseType) + "Trait");
 		return RustImpl.traitImplementation(subGenerics, rustCratePath(traitPathNames, baseTraitArguments),
@@ -21213,12 +22028,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				continue;
 			if (f.field.getHaxeName() == "new")
 				continue;
-			if (f.expr == null)
+			// The class's own abstract redeclaration (`abstract override`) already provides the stub.
+			if (f.expr == null && !isAbstractMethod(f.field))
 				continue;
 			implemented.set(f.field.getHaxeName() + "/" + f.args.length, true);
 		}
 
-		function buildFrom(owner:ClassType, cf:ClassField, body:TypedExpr):Null<{owner:ClassType, f:ClassFuncData}> {
+		function buildFrom(owner:ClassType, cf:ClassField, body:Null<TypedExpr>):Null<{owner:ClassType, f:ClassFuncData}> {
 			var ft = followType(specializeAncestorType(classType, owner, cf.type));
 			var sig = switch (ft) {
 				case TFun(args, ret): {args: args, ret: ret};
@@ -21250,6 +22066,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var built = buildFrom(source.owner, source.field, source.body);
 			if (built != null)
 				out.push(built);
+		}
+
+		// An abstract class that leaves an inherited abstract method unimplemented still calls it from
+		// its inherited bodies and still declares it in its trait, so it gets a body-less entry that
+		// becomes the throwing stub (haxe_rust-vdm6). A concrete class implements every one.
+		if (classType.isAbstract) {
+			var current = classType.superClass == null ? null : classType.superClass.t.get();
+			while (current != null) {
+				for (field in current.fields.get()) {
+					var key = instanceMethodBodyKey(field);
+					if (key == null || implemented.exists(key) || !isAbstractMethod(field))
+						continue;
+					implemented.set(key, true);
+					var built = buildFrom(current, field, null);
+					if (built != null)
+						out.push(built);
+				}
+				current = current.superClass == null ? null : current.superClass.t.get();
+			}
 		}
 
 		return out;
@@ -21286,9 +22121,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		Compiles the right side of a compound assignment `target op= value`. Haxe widens an `Int` value when
 		the target is a `Float` (`f *= 2`), so it is cast to `f64`; Rust has no implicit numeric conversion
-		(haxe_rust-5k9e). A nullable `Null<Int>` value is an `Option` and is left to its own conversion.
+		(haxe_rust-5k9e). A Dynamic value is converted to the target's numeric type (haxe_rust-d61q). A
+		nullable `Null<Int>` value is an `Option` and is left to its own conversion.
 	**/
 	function compileCompoundAssignRhs(target:TypedExpr, value:TypedExpr):RustExpr {
+		// A Dynamic value (`total += item` over parsed JSON) is read as the numeric target's type; an Int
+		// target truncates a Float value (haxe_rust-d61q).
+		if (mapsToRustDynamic(value.t, value.pos) && isPlainNumericType(target.t))
+			return compileDynamicNumber(value, TypeHelper.isInt(followType(target.t)));
 		var compiled = compileExpr(value);
 		var widens = TypeHelper.isFloat(followType(target.t)) && TypeHelper.isInt(followType(value.t)) && !isNullType(value.t);
 		return widens ? ECast(compiled, RF64) : compiled;
@@ -21349,6 +22189,202 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var storedValue:RustExpr = stringy && preserveResult ? ECall(rustField(rustSingleExpr(updatedName), "clone"), []) : rustSingleExpr(updatedName);
 		stmts.push(RSemi(ECall(rustField(rustSingleExpr(arrayName), "set"), [rustSingleExpr(indexName), storedValue])));
 		return EBlock({stmts: stmts, tail: preserveResult ? rustSingleExpr(updatedName) : null});
+	}
+
+	/** `Int` or `Float`, not `Null<...>`; shared with the representation analysis. **/
+	inline function isPlainNumericType(t:Type):Bool {
+		return RepresentationTypeAnalyzer.isPlainNumericType(t);
+	}
+
+	/**
+		Reads a `Dynamic` operand as a Haxe `Int` or `Float` through `hxrt::dynamic::to_int` /
+		`to_f64` (haxe_rust-d61q).
+
+		The operand is borrowed, so a Dynamic local stays usable afterwards (in a loop, a closure, or a
+		second operator). A null or non-number payload throws a Haxe exception, not a Rust panic.
+	**/
+	function compileDynamicNumber(e:TypedExpr, asInt:Bool):RustExpr {
+		return ECall(rustRelativeExpr(["hxrt", "dynamic", asInt ? "to_int" : "to_f64"]), [EUnary("&", compileExpr(e))]);
+	}
+
+	/** An operand of a `Float`-typed arithmetic operator: a Dynamic value is read as a number. **/
+	function compileFloatOperand(e:TypedExpr):RustExpr {
+		if (mapsToRustDynamic(e.t, e.pos))
+			return compileDynamicNumber(e, false);
+		return coerceExprToExpected(compileExpr(e), e, Context.getType("Float"));
+	}
+
+	/** An operand of a runtime Dynamic operator helper: a borrowed `Dynamic`, boxing a typed value. **/
+	function compileBorrowedDynamicOperand(e:TypedExpr):RustExpr {
+		if (mapsToRustDynamic(e.t, e.pos))
+			return EUnary("&", compileExpr(e));
+		if (isNullConstExpr(e))
+			return EUnary("&", rustDynamicNullExpr());
+		return EUnary("&", coerceExprToExpected(compileExpr(e), e, haxeDynamicBoundaryType()));
+	}
+
+	/**
+		The borrowed first operand of a Dynamic operator. When the second operand may have side effects
+		(`d + (d += 5)`), the first is copied first: Haxe reads it before the second runs, and a borrow
+		held across the second operand's write is not valid Rust.
+	**/
+	function compileFirstDynamicOperand(first:TypedExpr, second:TypedExpr):RustExpr {
+		if (mapsToRustDynamic(first.t, first.pos) && !RustStructMutation.isSideEffectFree(second))
+			return EUnary("&", ECall(rustField(compileExpr(first), "clone"), []));
+		return compileBorrowedDynamicOperand(first);
+	}
+
+	/**
+		Whether `left + right` is a `Dynamic` addition: an operand is Dynamic and no operand is a
+		String (haxe_rust-d61q). A String operand makes it a string concatenation, handled elsewhere.
+	**/
+	function isDynamicAddition(left:TypedExpr, right:TypedExpr, fullExpr:TypedExpr):Bool {
+		if (!mapsToRustDynamic(fullExpr.t, fullExpr.pos))
+			return false;
+		if (isStringType(followType(left.t)) || isStringType(followType(right.t)))
+			return false;
+		return mapsToRustDynamic(left.t, left.pos) || mapsToRustDynamic(right.t, right.pos);
+	}
+
+	/**
+		Lowers a `Dynamic` addition to `hxrt::dynamic::add*`, which decides at run time between string
+		concatenation, `Int` addition, and `Float` addition, as Haxe does. Operands are evaluated left to
+		right; the caller converts the Dynamic result to the expected type. A plain `Int` or `Float`
+		operand is passed as a number; any other operand is boxed as Dynamic.
+	**/
+	function compileDynamicAddition(left:TypedExpr, right:TypedExpr):RustExpr {
+		function side(e:TypedExpr, ?other:TypedExpr):{kind:String, expr:RustExpr} {
+			if (!mapsToRustDynamic(e.t, e.pos) && isPlainNumericType(e.t))
+				return TypeHelper.isInt(followType(e.t)) ? {kind: "i32", expr: compileExpr(e)} : {kind: "f64", expr: compileFloatOperand(e)};
+			return {kind: "dynamic", expr: other == null ? compileBorrowedDynamicOperand(e) : compileFirstDynamicOperand(e, other)};
+		}
+		var a = side(left, right);
+		var b = side(right);
+		var helper = switch [a.kind, b.kind] {
+			case ["dynamic", "dynamic"]: "add";
+			case ["dynamic", "i32"]: "add_i32";
+			case ["dynamic", _]: "add_f64";
+			case ["i32", _]: "i32_add";
+			case _: "f64_add";
+		};
+		return ECall(rustRelativeExpr(["hxrt", "dynamic", helper]), [a.expr, b.expr]);
+	}
+
+	/**
+		Lowers `<`, `<=`, `>`, `>=` with a `Dynamic` operand to `hxrt::dynamic::order*` and a test
+		(haxe_rust-d61q). Numbers compare by value and strings by text; null, mixed kinds, and NaN
+		have no order, so the comparison is `false`, as on the Haxe interpreter.
+	**/
+	function compileDynamicComparison(op:Binop, left:TypedExpr, right:TypedExpr):RustExpr {
+		var test = switch (op) {
+			case OpLt: "lt";
+			case OpLte: "le";
+			case OpGt: "gt";
+			case _: "ge";
+		};
+		var leftNumber = !mapsToRustDynamic(left.t, left.pos) && isPlainNumericType(left.t);
+		var rightNumber = !mapsToRustDynamic(right.t, right.pos) && isPlainNumericType(right.t);
+		var order = if (rightNumber) {
+			ECall(rustRelativeExpr(["hxrt", "dynamic", "order_f64"]), [compileFirstDynamicOperand(left, right), compileFloatOperand(right)]);
+		} else if (leftNumber) {
+			ECall(rustRelativeExpr(["hxrt", "dynamic", "f64_order"]), [compileFloatOperand(left), compileBorrowedDynamicOperand(right)]);
+		} else {
+			ECall(rustRelativeExpr(["hxrt", "dynamic", "order"]), [compileFirstDynamicOperand(left, right), compileBorrowedDynamicOperand(right)]);
+		};
+		return ECall(rustRelativeExpr(["hxrt", "dynamic", test]), [order]);
+	}
+
+	/**
+		Whether `target` of `op=`, `++`, or `--` holds a `Dynamic` value updated through the Dynamic
+		operators. A field reached through Dynamic (`obj.count += 1` with `obj:Dynamic`) is not: it keeps
+		`HXRS-DYNAMIC-FIELD-OPERATOR`.
+	**/
+	function isDynamicUpdateTarget(target:TypedExpr):Bool {
+		return mapsToRustDynamic(target.t, target.pos) && !target.expr.match(TField(_, FDynamic(_)));
+	}
+
+	/** The `1` that `++` adds to, or `--` subtracts from, a Dynamic value. **/
+	function dynamicStepExpr(pos:Position):TypedExpr {
+		return {expr: TConst(TInt(1)), t: Context.getType("Int"), pos: pos};
+	}
+
+	/**
+		Lowers an arithmetic or bitwise operator whose result is typed `Dynamic`: computes the Haxe
+		`Float` (or, for bitwise operators, `Int`) result and boxes it (`boxCompilerGeneratedNumberAsDynamic`).
+
+		Haxe types these operators on Dynamic operands as `Float` or `Int`; a `Dynamic` result comes from
+		`d op= value` on a Dynamic target, lowered as `d = d op value` (haxe_rust-d61q). With a Dynamic
+		left operand, `-`, `*`, and `%` run in the runtime instead, so an Int payload stays an Int; `/`
+		always gives a Float, as in Haxe.
+	**/
+	function compileDynamicResultArithmetic(op:Binop, left:TypedExpr, right:TypedExpr, fullExpr:TypedExpr):RustExpr {
+		// `-`, `*`, `%` keep an Int an Int through `hxrt::dynamic::sub`/`mul`/`rem`, as `+` does.
+		var runtimeOperation = switch (op) {
+			case OpSub: "sub";
+			case OpMult: "mul";
+			case OpMod: "rem";
+			case _: null;
+		};
+		if (runtimeOperation != null && mapsToRustDynamic(left.t, left.pos)) {
+			var leftArg = compileFirstDynamicOperand(left, right);
+			if (mapsToRustDynamic(right.t, right.pos))
+				return ECall(rustRelativeExpr(["hxrt", "dynamic", runtimeOperation]), [leftArg, EUnary("&", compileExpr(right))]);
+			if (isPlainNumericType(right.t) && TypeHelper.isInt(followType(right.t)))
+				return ECall(rustRelativeExpr(["hxrt", "dynamic", runtimeOperation + "_i32"]), [leftArg, compileExpr(right)]);
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", runtimeOperation + "_f64"]), [leftArg, compileFloatOperand(right)]);
+		}
+		var numberType = switch (op) {
+			case OpSub | OpMult | OpDiv | OpMod: Context.getType("Float");
+			case _: Context.getType("Int");
+		};
+		var number = compileBinop(op, left, right, {expr: fullExpr.expr, t: numberType, pos: fullExpr.pos});
+		return boxCompilerGeneratedNumberAsDynamic("dynamic-operator-result", number);
+	}
+
+	/**
+		Lowers `target op= value` and `target++`/`target--` when the target holds a `Dynamic` value
+		(haxe_rust-d61q), as `target = target op value` through the Dynamic operators.
+
+		The target is read twice, so it must have no side effects (a local, a field of a local or of
+		`this`, an element at a side-effect-free index); anything else is rejected with a Haxe error.
+		`++`/`--` add/subtract `1`, so an Int stays an Int.
+	**/
+	function compileDynamicTargetUpdate(op:Binop, target:TypedExpr, value:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool,
+			oldValueResult:Bool = false):RustExpr {
+		if (!RustStructMutation.isSideEffectFree(target))
+			return unsupported(fullExpr, "update of a Dynamic value whose target has side effects"); // dynamic-usage-guard: allow diagnostic names the unsupported Dynamic update
+		// The operation is typed like the target, so the assignment needs no boxing; the operators box
+		// their number result themselves (see `compileDynamicResultArithmetic`).
+		var operation:TypedExpr = {expr: TBinop(op, target, value), t: target.t, pos: fullExpr.pos};
+		var assignment:TypedExpr = {expr: TBinop(OpAssign, target, operation), t: target.t, pos: fullExpr.pos};
+		if (!resultRequired)
+			return compileBinop(OpAssign, target, operation, assignment, false);
+		// The value is the target read again after the write (`d += 1`, `++d`), or its value before the
+		// write (`d++`).
+		var plainLocal = switch (unwrapMetaParen(target).expr) {
+			case TLocal(v):
+				var name = rustLocalRefIdent(v);
+				isCapturedCellLocal(v) || isCapturedCellLocalName(name) ? null : name;
+			case _: null;
+		};
+		var result = if (!oldValueResult) EBlock({
+			stmts: [RSemi(compileBinop(OpAssign, target, operation, assignment, false))],
+			tail: ECall(rustField(compileExpr(target), "clone"), [])
+		}) else if (plainLocal != null) EBlock({
+			// `std::mem::replace` returns the old value without a clone or an unused-assignment warning.
+			stmts: [RLet("__next", false, null, compileBinop(op, target, value, operation))],
+			tail: ECall(rustRelativeExpr(["std", "mem", "replace"]), [EUnary("&mut ", rustSingleExpr(plainLocal)), rustSingleExpr("__next")])
+		}) else EBlock({
+			stmts: [
+				RLet("__hx_old", false, null, ECall(rustField(compileExpr(target), "clone"), [])),
+				RSemi(compileBinop(OpAssign, target, operation, assignment, false))
+			],
+			tail: rustSingleExpr("__hx_old")
+		});
+		// Haxe types `d++` on a Dynamic value as `Float`: the value is then read as a number.
+		if (!mapsToRustDynamic(fullExpr.t, fullExpr.pos) && isPlainNumericType(fullExpr.t))
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", TypeHelper.isInt(followType(fullExpr.t)) ? "to_int" : "to_f64"]), [EUnary("&", result)]);
+		return result;
 	}
 
 	function compileBinop(op:Binop, leftOperand:TypedExpr, rightOperand:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool = true):RustExpr {
@@ -21435,6 +22471,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		function compileNumericOperand(e:TypedExpr):RustExpr {
+			// A Dynamic operand of an Int operator (`json.flags & 1`) is read as an Int (haxe_rust-d61q).
+			if (mapsToRustDynamic(e.t, e.pos))
+				return compileDynamicNumber(e, true);
 			var inner = nullOptionInnerType(e.t, e.pos);
 			if (inner != null) {
 				var ft = followType(inner);
@@ -21531,10 +22570,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							if (optionalInner != null && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)
 								&& !mapsToRustDynamic(rightOperand.t, rightOperand.pos))
 								rhsVal = ECall(rustSingleExpr("Some"), [coerceExprToExpected(rhsVal, rightOperand, optionalInner)]);
-							var assigned = coerceExprToExpected(rhsVal, rightOperand, haxeDynamicBoundaryType(), false,
-								preserveAnonymousStorageCarrier(cf.type, rightOperand.pos));
-
 							var borrowed = ECall(rustField(rustSingleExpr("__obj"), "borrow_mut"), []);
+							// A converted Dynamic value is also the assignment's result, typed as the field.
+							var carrier = dynamicAnonymousFieldCarrier(rhsVal, rightOperand, cf.type);
+							if (carrier != null) {
+								stmts.push(RLet("__hx_field_value", false, null, carrier));
+								var stored = rustSingleExpr("__hx_field_value");
+								var fieldCore = nullOptionInnerType(cf.type, rightOperand.pos);
+								if (isStringType(followType(fieldCore != null ? fieldCore : cf.type)))
+									stored = ECall(rustField(stored, "clone"), []);
+								stmts.push(RSemi(ECall(rustField(borrowed, "set_dyn"), [ELitString(cf.getHaxeName()), boxAnonymousFieldCarrier(stored)])));
+								return EBlock({stmts: stmts, tail: rustSingleExpr("__hx_field_value")});
+							}
+							var assigned = anonymousFieldStorageValue(rhsVal, rightOperand, cf.type, false);
 							var setCall = ECall(rustField(borrowed, "set_dyn"), [ELitString(cf.getHaxeName()), assigned]);
 							stmts.push(RSemi(setCall));
 
@@ -21641,6 +22689,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 				}
 
+			case OpAdd if (isDynamicAddition(leftOperand, rightOperand, fullExpr)):
+				compileDynamicAddition(leftOperand, rightOperand);
 			case OpAdd:
 				var ft = followType(fullExpr.t);
 				if (isStringType(ft) || isStringType(followType(leftOperand.t)) || isStringType(followType(rightOperand.t))) {
@@ -21827,20 +22877,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// Mixed numeric ops: Haxe freely mixes `Int` and `Float`.
 					// When the result is `Float`, coerce both sides to `f64` to satisfy Rust's typing.
 					if (TypeHelper.isFloat(ft)) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("+", lhs, rhs);
 					} else {
 						EBinary("+", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					}
 				}
 
+			case OpSub | OpMult | OpDiv | OpMod | OpAnd | OpOr | OpXor | OpShl | OpShr | OpUShr if (mapsToRustDynamic(fullExpr.t, fullExpr.pos)):
+				compileDynamicResultArithmetic(op, leftOperand, rightOperand, fullExpr);
 			case OpSub: {
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("-", lhs, rhs);
 					} else {
 						EBinary("-", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
@@ -21848,9 +22898,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			case OpMult: {
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("*", lhs, rhs);
 					} else {
 						EBinary("*", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
@@ -21862,9 +22911,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// If both operands are `Int`, Rust `/` would perform integer division. Route through
 					// `f64` so generated code matches Haxe semantics (and upstream stdlib expectations).
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("/", lhs, rhs);
 					} else {
 						EBinary("/", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
@@ -21872,9 +22920,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			case OpMod: {
 					if (TypeHelper.isFloat(followType(fullExpr.t))) {
-						var floatTy = Context.getType("Float");
-						var lhs = coerceExprToExpected(compileExpr(leftOperand), leftOperand, floatTy);
-						var rhs = coerceExprToExpected(compileExpr(rightOperand), rightOperand, floatTy);
+						var lhs = compileFloatOperand(leftOperand);
+						var rhs = compileFloatOperand(rightOperand);
 						EBinary("%", lhs, rhs);
 					} else {
 						EBinary("%", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
@@ -22116,6 +23163,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case _: "<";
 					};
 
+					// A Dynamic operand (`data.qty > 2`, sorting parsed JSON) compares through the runtime
+					// (haxe_rust-d61q).
+					if (mapsToRustDynamic(leftOperand.t, leftOperand.pos) || mapsToRustDynamic(rightOperand.t, rightOperand.pos))
+						return compileDynamicComparison(op, leftOperand, rightOperand);
+
 					function nullableOrderedComparison(optExpr:TypedExpr, plainExpr:TypedExpr, optionOnLeft:Bool):Null<RustExpr> {
 						var inner = nullOptionInnerType(optExpr.t, optExpr.pos);
 						if (inner == null)
@@ -22195,6 +23247,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					if (opStr == null)
 						return unsupported(fullExpr, "assignop" + Std.string(inner));
+
+					// A target holding a Dynamic value (`d += 1`) updates through the Dynamic operators
+					// (haxe_rust-d61q). Fields reached through Dynamic keep their own diagnostic below.
+					if (isDynamicUpdateTarget(leftOperand))
+						return compileDynamicTargetUpdate(inner, leftOperand, rightOperand, fullExpr, resultRequired);
 
 					switch (leftOperand.expr) {
 						case TLocal(v): {
@@ -22369,7 +23426,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												if (getter == null)
 													return unsupported(fullExpr, "assignop property read (missing getter)");
 												if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-													return ECall(rustField(recvExpr, rustMethodName(recvCls, getter)), []);
+													return ECall(rustField(recvExpr, classTraitMethodName(recvCls, getter)), []);
 												}
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, getter));
 										return ECall(path, [EUnary("&", recvExpr)]);
@@ -22383,7 +23440,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												if (setter == null)
 													return unsupported(fullExpr, "assignop property write (missing setter)");
 												if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-													return ECall(rustField(recvExpr, rustMethodName(recvCls, setter)), [value]);
+													return ECall(rustField(recvExpr, classTraitMethodName(recvCls, setter)), [value]);
 												}
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, setter));
 										return ECall(path, [EUnary("&", recvExpr), value]);
@@ -22547,6 +23604,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function compileUnop(op:Unop, postFix:Bool, expr:TypedExpr, fullExpr:TypedExpr):RustExpr {
 		if ((op == OpIncrement || op == OpDecrement) && isStructFieldPlaceWrite(expr))
 			return compileStructFieldIncrement(op, postFix, expr, fullExpr, true);
+		if ((op == OpIncrement || op == OpDecrement) && isDynamicUpdateTarget(expr)) {
+			// `d++` / `d--` on a Dynamic value add or subtract `1` through the Dynamic operators
+			// (haxe_rust-d61q); `--` on a String payload throws, as in Haxe.
+			return compileDynamicTargetUpdate(op == OpIncrement ? OpAdd : OpSub, expr, dynamicStepExpr(fullExpr.pos), fullExpr, true, postFix);
+		}
 		if (op == OpIncrement || op == OpDecrement) {
 			// Current behavior: support ++/-- for locals, array elements, static fields, and instance fields.
 			return switch (expr.expr) {
@@ -22702,7 +23764,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											if (getter == null)
 												return unsupported(fullExpr, "property unop read (missing getter)");
 											if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-												return ECall(rustField(recvExpr, rustMethodName(recvCls, getter)), []);
+												return ECall(rustField(recvExpr, classTraitMethodName(recvCls, getter)), []);
 											}
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, getter));
 										return ECall(path, [EUnary("&", recvExpr)]);
@@ -22723,7 +23785,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											if (setter == null)
 												return unsupported(fullExpr, "property unop write (missing setter)");
 											if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-												return ECall(rustField(recvExpr, rustMethodName(recvCls, setter)), [value]);
+												return ECall(rustField(recvExpr, classTraitMethodName(recvCls, setter)), [value]);
 											}
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, setter));
 										return ECall(path, [EUnary("&", recvExpr), value]);
@@ -22878,7 +23940,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		return switch (op) {
 			case OpNot: EUnary("!", compileExpr(expr));
+			case OpNeg if (mapsToRustDynamic(expr.t, expr.pos)):
+				// `-d` keeps an Int an Int; a Float-typed result reads the number (haxe_rust-d61q).
+				mapsToRustDynamic(fullExpr.t, fullExpr.pos) ? ECall(rustRelativeExpr(["hxrt", "dynamic", "neg"]),
+					[EUnary("&", compileExpr(expr))]) : EUnary("-", compileDynamicNumber(expr, false));
 			case OpNeg: EUnary("-", compileExpr(expr));
+			case OpNegBits if (mapsToRustDynamic(expr.t, expr.pos)):
+				// `~d` reads the Dynamic value as an Int (haxe_rust-d61q).
+				var bits = EUnary("!", compileDynamicNumber(expr, true));
+				mapsToRustDynamic(fullExpr.t, fullExpr.pos) ? boxCompilerGeneratedNumberAsDynamic("dynamic-operator-result", bits) : bits;
 			case OpNegBits: EUnary("!", compileExpr(expr));
 			default: unsupported(fullExpr, "unop" + Std.string(op));
 		}
@@ -22939,8 +24009,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		Why
 		- A Dynamic field read carries no compile-time `Int`, `Float`, or `String` payload kind.
-		- Guessing from the right-hand side would silently change Haxe behavior; general runtime
-		  operator dispatch is deliberately outside the current contract.
+		- Guessing from the right-hand side would silently change Haxe behavior. Operators on Dynamic
+		  values dispatch at run time (`compileDynamicTargetUpdate`), but an update of a field reached
+		  through Dynamic would also need a runtime read-modify-write of the field; that is not admitted.
 
 		What
 		- Emits one stable error identifier for compound assignment and prefix/postfix updates.
@@ -23030,6 +24101,104 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// parameters for the concrete class currently being emitted before any Rust representation
 		// decision (including raw Null<T> handling) observes the type.
 		t = specializeCurrentMethodType(t);
+		var cacheKey = rustTypeCacheKey(t);
+		if (cacheKey == null)
+			return toRustTypeComputed(t, pos);
+		var cached = rustTypeByCacheKey.get(cacheKey);
+		if (cached != null)
+			return cached;
+		var warningsBefore = toRustTypeUncacheableCount;
+		var computed = toRustTypeComputed(t, pos);
+		// A conversion whose answer or diagnostics depend on the position is not cached, so a warning or an
+		// error still appears at every position.
+		if (toRustTypeUncacheableCount == warningsBefore)
+			rustTypeByCacheKey.set(cacheKey, computed);
+		return computed;
+	}
+
+	/** `toRustType` results for this compilation, by `rustTypeCacheKey` (haxe_rust-sdrx). */
+	var rustTypeByCacheKey:Map<String, reflaxe.rust.ast.RustAST.RustType> = [];
+
+	/** Position-dependent paths `toRustType` has taken in this compilation; a conversion that takes one is not cached. */
+	var toRustTypeUncacheableCount = 0;
+
+	/**
+		A structural key for caching `toRustType`, or `null` when the type must not be cached.
+
+		Why / What / How
+		- `toRustType` runs tens of thousands of times in a large program, mostly on a few hundred distinct
+		  types, and its answer depends only on the already-specialized type and on compilation-wide facts
+		  (class names, the class hierarchy, the profile) that do not change while classes are compiled.
+		- The key names every class, enum, typedef, and abstract by its full module path and tags each kind,
+		  so a type parameter `T` and a top-level class `T` get different keys (TypeTools.toString prints
+		  both as `T`; see haxe_rust-sz3l's sourceKind collision).
+		- An unresolved monomorph or a raw anonymous structure returns `null`: those paths may warn per
+		  position or depend on structure the key does not capture.
+	**/
+	function rustTypeCacheKey(t:Type):Null<String> {
+		function params(list:Array<Type>):Null<String> {
+			if (list == null || list.length == 0)
+				return "";
+			var parts:Array<String> = [];
+			for (param in list) {
+				var key = rustTypeCacheKey(param);
+				if (key == null)
+					return null;
+				parts.push(key);
+			}
+			return "<" + parts.join(",") + ">";
+		}
+		return switch (t) {
+			case null: null;
+			case TMono(ref):
+				var bound = ref.get();
+				bound == null ? null : rustTypeCacheKey(bound);
+			case TLazy(lazy): rustTypeCacheKey(lazy());
+			case TInst(classRef, list):
+				var classType = classRef.get();
+				var p = params(list);
+				if (p == null) null else {
+					var kind = switch (classType.kind) {
+						case KTypeParameter(_): "P";
+						case _: "I";
+					};
+					kind + classType.module + "#" + classType.pack.join(".") + "." + classType.name + p;
+				}
+			case TEnum(enumRef, list):
+				var enumType = enumRef.get();
+				var p = params(list);
+				p == null ? null : "E" + enumType.module + "#" + enumType.pack.join(".") + "." + enumType.name + p;
+			case TType(typeRef, list):
+				var defType = typeRef.get();
+				var p = params(list);
+				p == null ? null : "T" + defType.module + "#" + defType.pack.join(".") + "." + defType.name + p;
+			case TAbstract(abstractRef, list):
+				var abstractType = abstractRef.get();
+				var p = params(list);
+				p == null ? null : "A" + abstractType.module + "#" + abstractType.pack.join(".") + "." + abstractType.name + p;
+			case TFun(args, ret):
+				var parts:Array<String> = [];
+				var failed = false;
+				for (arg in args) {
+					var key = rustTypeCacheKey(arg.t);
+					if (key == null) {
+						failed = true;
+						break;
+					}
+					parts.push((arg.opt ? "?" : "") + key);
+				}
+				var retKey = failed ? null : rustTypeCacheKey(ret);
+				retKey == null ? null : "F(" + parts.join(",") + ")" + retKey;
+			case TDynamic(inner):
+				if (inner == null) "D" else {
+					var key = rustTypeCacheKey(inner);
+					key == null ? null : "D<" + key + ">";
+				}
+			case TAnonymous(_): null;
+		};
+	}
+
+	function toRustTypeComputed(t:Type, pos:haxe.macro.Expr.Position):reflaxe.rust.ast.RustAST.RustType {
 
 		// Haxe `Null<T>` in Rust output is represented by `Option<T>` *unless* the chosen Rust
 		// representation already has an explicit null sentinel.
@@ -23158,6 +24327,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var key = Std.string(pos);
 					if (shouldWarnUnresolvedMonomorph(pos) && !warnedUnresolvedMonomorphPos.exists(key)) {
 						warnedUnresolvedMonomorphPos.set(key, true);
+						toRustTypeUncacheableCount++;
 						Context.warning("Rust backend: unresolved monomorph, lowering to runtime dynamic carrier.", pos);
 					}
 					#end
@@ -23259,6 +24429,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							return rustRelativeType(["Vec"], [rustNamedType("u8")]);
 						}
 
+						// Whether this fallback is allowed, and whether it warns, depends on the position (framework
+						// std or user code), so the answer must not be cached for other positions.
+						toRustTypeUncacheableCount++;
 						#if eval
 						if (!shouldAllowUnmappedCoreTypeDynamicFallback(pos)) {
 							Context.error('Rust backend: unmapped @:coreType abstract `'

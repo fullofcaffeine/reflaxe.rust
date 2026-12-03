@@ -5,6 +5,7 @@ import haxe.macro.Context;
 import haxe.macro.Expr.Position;
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
+import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
 import reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact;
@@ -219,7 +220,16 @@ class RepresentationTypeAnalyzer {
 		var sourceKind = sourceKind(normalized.type, nullableStringCompat, classHasSubclasses);
 		if (sourceKind == null)
 			return null;
-		return decideSourceKind(subjectId, sourceKind, normalized.nullable, origin, boundary);
+		// `decideSourceKind` is a pure function of these five inputs, so one decision serves every
+		// request for the same subject at the same source range (haxe_rust-sz3l). Decisions are immutable.
+		var key = subjectId + "|" + sourceKind + "|" + (normalized.nullable ? "n" : "v") + "|" + origin.sourceFile + ":" + origin.startByte + "-"
+			+ origin.endByte + "|" + origin.modulePath + "|" + boundary;
+		var cached = decisionsByInput.get(key);
+		if (cached != null)
+			return cached;
+		var decision = decideSourceKind(subjectId, sourceKind, normalized.nullable, origin, boundary);
+		decisionsByInput.set(key, decision);
+		return decision;
 	}
 
 	/**
@@ -614,6 +624,42 @@ class RepresentationTypeAnalyzer {
 		Reports whether string formatting of `value` calls its `toString` directly. An explicit cast
 		(`cast(k, Kid)`) is excluded: its Rust value can still be the parent's trait object.
 	**/
+	/**
+		Whether `type` is a plain Haxe `Int` or `Float` (after abstracts such as `UInt`), not `Null<...>`.
+
+		The Dynamic operators pass such an operand as a number and box any other non-Dynamic operand
+		(haxe_rust-d61q). The compiler and the representation analysis both decide with this function, so
+		every boxed operand has exactly one saved crossing.
+	**/
+	public static function isPlainNumericType(type:Type):Bool {
+		if (isNullWrapper(type))
+			return false;
+		var followed = Context.followWithAbstracts(TypeTools.follow(type));
+		return TypeHelper.isInt(followed) || TypeHelper.isFloat(followed);
+	}
+
+	static function isNullWrapper(type:Type):Bool {
+		return switch (type) {
+			case TAbstract(absRef, params):
+				var abs = absRef.get();
+				abs != null && abs.module == "StdTypes" && abs.name == "Null" && params.length == 1;
+			case TLazy(f):
+				isNullWrapper(f());
+			case TType(typeRef, params):
+				var alias = typeRef.get();
+				if (alias == null)
+					false;
+				else {
+					var under:Type = alias.type;
+					if (alias.params != null && alias.params.length > 0 && params != null && params.length == alias.params.length)
+						under = TypeTools.applyTypeParameters(under, alias.params, params);
+					isNullWrapper(under);
+				}
+			case _:
+				false;
+		};
+	}
+
 	public static function formatsWithToString(value:TypedExpr):Bool {
 		var current = value;
 		while (current != null) {
@@ -839,10 +885,69 @@ class RepresentationTypeAnalyzer {
 		return sourceKind(unwrapAliasesAndNull(type).type, nullableStringCompat, classHasSubclasses);
 	}
 
+	/**
+		Top-level `sourceKind` answers for one compilation, keyed by declaration (haxe_rust-sz3l).
+
+		Why / What / How
+		- Representation analysis and lowering classify about 250,000 types in a large program, most of
+		  them the same few classes, enums, and abstracts; each classification fetches the declaration.
+		- For a class (with its parameter count), an enum, or an abstract without parameters, the answer
+		  depends only on the declaration, the string mode, and whether a subclass oracle is given; the
+		  oracle's answers are fixed until `resetCaches`, which the compiler calls whenever it rebuilds
+		  its subclass index. Only the compiler's own oracle or `null` is ever passed; a second non-null
+		  oracle would need its own flag.
+		- `Ref.toString()` is the declaration's type path. A type parameter of a function, local function,
+		  or enum constructor prints as `name.T` with no owner, which can equal a class `T` in package
+		  `name`; such one-dot paths without type arguments are therefore not cached. Class-level
+		  parameters (`pack.Owner.T`) contain an upper-case segment that no package can have.
+		- Only calls without traversal state are cached, so a value computed inside a cycle is never kept.
+	**/
+	static var declarationKinds:Map<String, String> = [];
+
+	/** Cache marker for a declaration with no modeled kind; real kinds are non-empty strings. */
+	static inline final NO_KIND = "";
+
+	/** `tryDecide` results for one compilation, keyed by every input of `decideSourceKind`. */
+	static var decisionsByInput:Map<String, RustRepresentationDecision> = [];
+
+	/** Clears per-compilation caches; the compiler calls it when it resets its subclass index. */
+	public static function resetCaches():Void {
+		declarationKinds = [];
+		decisionsByInput = [];
+	}
+
+	static function declarationKindKey(type:Type, nullableStringCompat:Bool, classHasSubclasses:Null<ClassType->Bool>):Null<String> {
+		var flags = (nullableStringCompat ? "n" : "s") + (classHasSubclasses == null ? "0" : "1");
+		return switch (type) {
+			case TInst(classRef, parameters):
+				var path = classRef.toString();
+				if (parameters.length == 0 && path.indexOf(".") >= 0 && path.indexOf(".") == path.lastIndexOf("."))
+					null; // may be a function type parameter (`util.T`); see `declarationKinds`
+				else
+					"i" + flags + parameters.length + ":" + path;
+			case TEnum(enumRef, _): "e" + flags + ":" + enumRef.toString();
+			case TAbstract(abstractRef, parameters) if (parameters.length == 0): "a" + flags + ":" + abstractRef.toString();
+			case _: null;
+		};
+	}
+
 	static function sourceKind(type:Type, nullableStringCompat:Bool, classHasSubclasses:Null<ClassType->Bool>,
 			?state:RustTypeTraversalState):Null<RustSourceValueKind> {
-		if (state == null)
-			state = new RustTypeTraversalState();
+		if (state != null)
+			return sourceKindUncached(type, nullableStringCompat, classHasSubclasses, state);
+		var key = declarationKindKey(type, nullableStringCompat, classHasSubclasses);
+		if (key == null)
+			return sourceKindUncached(type, nullableStringCompat, classHasSubclasses, new RustTypeTraversalState());
+		var cached = declarationKinds.get(key);
+		if (cached != null)
+			return cached == NO_KIND ? null : cast cached;
+		var kind = sourceKindUncached(type, nullableStringCompat, classHasSubclasses, new RustTypeTraversalState());
+		declarationKinds.set(key, kind == null ? NO_KIND : (kind : String));
+		return kind;
+	}
+
+	static function sourceKindUncached(type:Type, nullableStringCompat:Bool, classHasSubclasses:Null<ClassType->Bool>,
+			state:RustTypeTraversalState):Null<RustSourceValueKind> {
 		var stringKind = nullableStringCompat ? SourceNullableStringCompat : SourceString;
 		switch (type) {
 			case TAbstract(_, _) | TInst(_, _):
