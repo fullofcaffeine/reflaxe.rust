@@ -19,12 +19,10 @@ impl B {
     }
 
     pub fn get_x(self_: &crate::HxRefCell<B>) -> i32 {
-        let __hx_this: crate::HxRef<crate::b::B> = self_.self_ref();
         crate::b::B::__hx_super_a_get_x(&*self_) + 10
     }
 
     pub fn set_x(self_: &crate::HxRefCell<B>, v: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::b::B> = self_.self_ref();
         crate::b::B::__hx_super_a_set_x(&*self_, v + 10)
     }
 
@@ -37,18 +35,16 @@ impl B {
     }
 
     fn __hx_super_a_get_x(self_: &crate::HxRefCell<B>) -> i32 {
-        let __hx_this: crate::HxRef<crate::b::B> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._x
         }
     }
 
     fn __hx_super_a_set_x(self_: &crate::HxRefCell<B>, v: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::b::B> = self_.self_ref();
         {
             let __tmp = v;
-            __hx_this.borrow_mut()._x = __tmp;
+            self_.borrow_mut()._x = __tmp;
             __tmp
         };
         v

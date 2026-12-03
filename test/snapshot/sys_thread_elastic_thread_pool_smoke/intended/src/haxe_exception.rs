@@ -25,9 +25,8 @@ impl Exception {
     }
 
     pub fn to_string(self_: &crate::HxRefCell<Exception>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
         hxrt::string::HxString::from({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._message.clone()
         })
     }

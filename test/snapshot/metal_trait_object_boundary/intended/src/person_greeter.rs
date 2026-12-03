@@ -15,8 +15,7 @@ impl PersonGreeter {
     }
 
     pub fn greet(self_: &crate::HxRefCell<PersonGreeter>) -> String {
-        let __hx_this: crate::HxRef<crate::person_greeter::PersonGreeter> = self_.self_ref();
-        return format!("{}{}", "hello ", &__hx_this.borrow().name);
+        return format!("{}{}", "hello ", &self_.borrow().name);
     }
 }
 

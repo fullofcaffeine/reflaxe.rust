@@ -18,14 +18,12 @@ impl StringIterator {
     }
 
     pub fn has_next(self_: &crate::HxRefCell<StringIterator>) -> bool {
-        let __hx_this: crate::HxRef<crate::haxe_iterators_string_iterator::StringIterator> =
-            self_.self_ref();
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.offset
         }) < hxrt::string::len(
             ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.s.clone()
             })
             .as_str(),
@@ -33,11 +31,9 @@ impl StringIterator {
     }
 
     pub fn next(self_: &crate::HxRefCell<StringIterator>) -> i32 {
-        let __hx_this: crate::HxRef<crate::haxe_iterators_string_iterator::StringIterator> =
-            self_.self_ref();
         {
             let s: hxrt::string::HxString = hxrt::string::HxString::from({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.s.clone()
             });
             let index: i32 = {

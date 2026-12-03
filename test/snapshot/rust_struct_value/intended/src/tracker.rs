@@ -15,9 +15,8 @@ impl Tracker {
     }
 
     pub fn get_current(self_: &crate::HxRefCell<Tracker>) -> crate::vec2::Vec2 {
-        let __hx_this: crate::HxRef<crate::tracker::Tracker> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.stored
         }
     }
@@ -26,10 +25,9 @@ impl Tracker {
         self_: &crate::HxRefCell<Tracker>,
         value: crate::vec2::Vec2,
     ) -> crate::vec2::Vec2 {
-        let __hx_this: crate::HxRef<crate::tracker::Tracker> = self_.self_ref();
         {
             let __tmp = value;
-            __hx_this.borrow_mut().stored = __tmp;
+            self_.borrow_mut().stored = __tmp;
             __tmp
         }
     }

@@ -18,10 +18,9 @@ impl LabelProvider {
     }
 
     pub fn label(self_: &crate::HxRefCell<LabelProvider>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::label_provider::LabelProvider> = self_.self_ref();
         hxrt::string::HxString::from(
             ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.source.as_ref().unwrap().clone()
             })
             .label(),

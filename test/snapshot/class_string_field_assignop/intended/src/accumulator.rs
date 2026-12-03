@@ -19,7 +19,6 @@ impl Accumulator {
         self_: &crate::HxRefCell<Accumulator>,
         value: hxrt::string::HxString,
     ) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::accumulator::Accumulator> = self_.self_ref();
         hxrt::string::HxString::from({
             let __rhs = value;
             let __tmp = {

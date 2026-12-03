@@ -30,32 +30,31 @@ impl MainEvent {
     }
 
     pub fn stop(self_: &crate::HxRefCell<MainEvent>) {
-        let __hx_this: crate::HxRef<crate::haxe_main_event::MainEvent> = self_.self_ref();
         if !({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.active
         }) {
             return;
         }
         {
             let __tmp = false;
-            __hx_this.borrow_mut().active = __tmp;
+            self_.borrow_mut().active = __tmp;
             __tmp
         };
         {
             let __tmp = f64::NEG_INFINITY;
-            __hx_this.borrow_mut().next_run = __tmp;
+            self_.borrow_mut().next_run = __tmp;
             __tmp
         };
         if ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.prev.clone()
         })
         .is_null()
         {
             {
                 let __tmp = {
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.next.clone()
                 };
                 crate::haxe_main_loop::__hx_static_set_pending(__tmp.clone());
@@ -64,11 +63,11 @@ impl MainEvent {
         } else {
             {
                 let __tmp = {
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.next.clone()
                 };
                 ({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.prev.clone()
                 })
                 .borrow_mut()
@@ -77,18 +76,18 @@ impl MainEvent {
             };
         }
         if !({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.next.clone()
         })
         .is_null()
         {
             {
                 let __tmp = {
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.prev.clone()
                 };
                 ({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.next.clone()
                 })
                 .borrow_mut()

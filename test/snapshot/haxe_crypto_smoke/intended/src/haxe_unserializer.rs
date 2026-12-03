@@ -160,22 +160,21 @@ impl Unserializer {
     }
 
     fn read_digits(self_: &crate::HxRefCell<Unserializer>) -> i32 {
-        let __hx_this: crate::HxRef<crate::haxe_unserializer::Unserializer> = self_.self_ref();
         let mut k: i32 = 0;
         let mut s: bool = false;
         let fpos: i32 = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.pos
         };
         loop {
             let c: i32 = {
                 let p: i32 = {
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.pos
                 };
                 crate::string_tools::StringTools::fast_code_at(
                     hxrt::string::HxString::from({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.buf.clone()
                     }),
                     p,
@@ -186,7 +185,7 @@ impl Unserializer {
             }
             if c == 45 {
                 if ({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.pos
                 }) != fpos
                 {
@@ -219,20 +218,19 @@ impl Unserializer {
     }
 
     fn read_float(self_: &crate::HxRefCell<Unserializer>) -> f64 {
-        let __hx_this: crate::HxRef<crate::haxe_unserializer::Unserializer> = self_.self_ref();
         let p1: i32 = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.pos
         };
         loop {
             let c: i32 = {
                 let p: i32 = {
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.pos
                 };
                 crate::string_tools::StringTools::fast_code_at(
                     hxrt::string::HxString::from({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.buf.clone()
                     }),
                     p,
@@ -254,11 +252,11 @@ impl Unserializer {
         hxrt::string::parse_float(
             ({
                 let s: hxrt::string::HxString = hxrt::string::HxString::from({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.buf.clone()
                 });
                 let length: i32 = ({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.pos
                 }) - p1;
                 hxrt::string::HxString::from(hxrt::string::substr(s.as_str(), p1, Some(length)))
@@ -271,27 +269,23 @@ impl Unserializer {
         self_: &crate::HxRefCell<Unserializer>,
         o: crate::HxRef<hxrt::anon::Anon>,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_unserializer::Unserializer> = self_.self_ref();
         loop {
-            if ({
-                let __b = __hx_this.borrow();
-                __b.pos
-            }) >= ({
-                let __b = __hx_this.borrow();
-                __b.length
-            }) {
+            if {
+                let __b = self_.borrow();
+                __b.pos >= __b.length
+            } {
                 hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                     "Invalid object",
                 )));
             }
             if ({
                 let p: i32 = {
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.pos
                 };
                 crate::string_tools::StringTools::fast_code_at(
                     hxrt::string::HxString::from({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.buf.clone()
                     }),
                     p,
@@ -301,7 +295,7 @@ impl Unserializer {
                 break;
             }
             let k: hxrt::dynamic::Dynamic =
-                crate::haxe_unserializer::Unserializer::unserialize(&*__hx_this);
+                crate::haxe_unserializer::Unserializer::unserialize(self_);
             if !({
                 let __dyn = k.clone();
                 __dyn.downcast_ref::<String>().is_some()
@@ -312,7 +306,7 @@ impl Unserializer {
                 )));
             }
             let v: hxrt::dynamic::Dynamic =
-                crate::haxe_unserializer::Unserializer::unserialize(&*__hx_this);
+                crate::haxe_unserializer::Unserializer::unserialize(self_);
             {
                 let __name = {
                     let __hx_dyn = k.clone();
@@ -354,7 +348,6 @@ impl Unserializer {
         edecl: u32,
         tag: hxrt::string::HxString,
     ) -> T {
-        let __hx_this: crate::HxRef<crate::haxe_unserializer::Unserializer> = self_.self_ref();
         if ({
             let p: i32 = {
                 let __tmp = self_.borrow().pos;
@@ -363,7 +356,7 @@ impl Unserializer {
             };
             crate::string_tools::StringTools::fast_code_at(
                 hxrt::string::HxString::from({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.buf.clone()
                 }),
                 p,
@@ -374,7 +367,7 @@ impl Unserializer {
                 "Invalid enum format",
             )));
         }
-        let mut nargs: i32 = crate::haxe_unserializer::Unserializer::read_digits(&*__hx_this);
+        let mut nargs: i32 = crate::haxe_unserializer::Unserializer::read_digits(self_);
         if nargs == 0 {
             return {
                 let _ = edecl;
@@ -389,9 +382,7 @@ impl Unserializer {
             std::mem::replace(&mut nargs, __next)
         }) > 0
         {
-            args.push(crate::haxe_unserializer::Unserializer::unserialize(
-                &*__hx_this,
-            ));
+            args.push(crate::haxe_unserializer::Unserializer::unserialize(self_));
         }
         {
             let _ = edecl;
@@ -1149,11 +1140,8 @@ impl Unserializer {
                     }) != 58
                         || ({
                             let __b = __hx_this.borrow();
-                            __b.length
-                        }) - ({
-                            let __b = __hx_this.borrow();
-                            __b.pos
-                        }) < len
+                            __b.length - __b.pos < len
+                        })
                     {
                         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                             "Invalid bytes length",
@@ -1565,11 +1553,8 @@ impl Unserializer {
                     }) != 58
                         || ({
                             let __b = __hx_this.borrow();
-                            __b.length
-                        }) - ({
-                            let __b = __hx_this.borrow();
-                            __b.pos
-                        }) < len_2
+                            __b.length - __b.pos < len_2
+                        })
                     {
                         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                             "Invalid string length",

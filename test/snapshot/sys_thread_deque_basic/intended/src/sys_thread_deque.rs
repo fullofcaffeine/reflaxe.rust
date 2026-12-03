@@ -20,17 +20,16 @@ impl<T: Clone + Send + Sync> Deque<T> {
     }
 
     pub fn add(self_: &crate::HxRefCell<Deque<T>>, i: T) {
-        let __hx_this: crate::HxRef<crate::sys_thread_deque::Deque<T>> = self_.self_ref();
         let m: crate::HxRef<crate::sys_thread_mutex::Mutex> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._mutex.clone()
         };
         let items: hxrt::array::Array<T> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._items.clone()
         };
         let avail: crate::HxRef<crate::sys_thread_lock::Lock> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._available.clone()
         };
         crate::sys_thread_mutex::Mutex::acquire(&*m);
@@ -40,17 +39,16 @@ impl<T: Clone + Send + Sync> Deque<T> {
     }
 
     pub fn push(self_: &crate::HxRefCell<Deque<T>>, i: T) {
-        let __hx_this: crate::HxRef<crate::sys_thread_deque::Deque<T>> = self_.self_ref();
         let m: crate::HxRef<crate::sys_thread_mutex::Mutex> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._mutex.clone()
         };
         let items: hxrt::array::Array<T> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._items.clone()
         };
         let avail: crate::HxRef<crate::sys_thread_lock::Lock> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._available.clone()
         };
         crate::sys_thread_mutex::Mutex::acquire(&*m);
@@ -60,17 +58,16 @@ impl<T: Clone + Send + Sync> Deque<T> {
     }
 
     pub fn pop(self_: &crate::HxRefCell<Deque<T>>, block: bool) -> Option<T> {
-        let __hx_this: crate::HxRef<crate::sys_thread_deque::Deque<T>> = self_.self_ref();
         let m: crate::HxRef<crate::sys_thread_mutex::Mutex> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._mutex.clone()
         };
         let items: hxrt::array::Array<T> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._items.clone()
         };
         let avail: crate::HxRef<crate::sys_thread_lock::Lock> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._available.clone()
         };
         if block {

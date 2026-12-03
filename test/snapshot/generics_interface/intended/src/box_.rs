@@ -14,9 +14,8 @@ impl<T: Clone + Send + Sync> Box<T> {
     }
 
     pub fn get(self_: &crate::HxRefCell<Box<T>>) -> T {
-        let __hx_this: crate::HxRef<crate::box_::Box<T>> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.value.clone()
         }
     }

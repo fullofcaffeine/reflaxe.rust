@@ -21,9 +21,8 @@ impl BytesBuffer {
     }
 
     pub fn add_byte(self_: &crate::HxRefCell<BytesBuffer>, byte: i32) {
-        let __hx_this: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> = self_.self_ref();
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.finalized
         } {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
@@ -37,24 +36,23 @@ impl BytesBuffer {
             crate::HxRef::new(hxrt::bytes::Bytes::alloc(1 as usize));
         b.borrow_mut().set(0, byte);
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.chunks.clone()
         })
         .push(b.clone());
         {
             let __tmp = ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b._length
             }) + 1;
-            __hx_this.borrow_mut()._length = __tmp;
+            self_.borrow_mut()._length = __tmp;
             __tmp
         };
     }
 
     pub fn add(self_: &crate::HxRefCell<BytesBuffer>, src: crate::HxRef<hxrt::bytes::Bytes>) {
-        let __hx_this: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> = self_.self_ref();
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.finalized
         } {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
@@ -65,16 +63,16 @@ impl BytesBuffer {
             ));
         }
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.chunks.clone()
         })
         .push(src.clone());
         {
             let __tmp = ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b._length
             }) + src.borrow().length();
-            __hx_this.borrow_mut()._length = __tmp;
+            self_.borrow_mut()._length = __tmp;
             __tmp
         };
     }
@@ -85,9 +83,8 @@ impl BytesBuffer {
         pos: i32,
         len: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> = self_.self_ref();
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.finalized
         } {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
@@ -98,15 +95,14 @@ impl BytesBuffer {
             ));
         }
         crate::haxe_io_bytes_buffer::BytesBuffer::add(
-            &*__hx_this,
+            self_,
             crate::HxRef::new(src.borrow().sub(pos, len)),
         );
     }
 
     pub fn get_bytes(self_: &crate::HxRefCell<BytesBuffer>) -> crate::HxRef<hxrt::bytes::Bytes> {
-        let __hx_this: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> = self_.self_ref();
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.finalized
         } {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
@@ -118,14 +114,14 @@ impl BytesBuffer {
         }
         let out: crate::HxRef<hxrt::bytes::Bytes> = crate::HxRef::new(hxrt::bytes::Bytes::alloc(
             ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b._length
             }) as usize,
         ));
         let mut offset: i32 = 0;
         {
             let _g1: hxrt::array::Array<crate::HxRef<hxrt::bytes::Bytes>> = {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.chunks.clone()
             };
             for chunk in _g1.iter_borrowed() {
@@ -136,12 +132,12 @@ impl BytesBuffer {
         }
         {
             let __tmp = true;
-            __hx_this.borrow_mut().finalized = __tmp;
+            self_.borrow_mut().finalized = __tmp;
             __tmp
         };
         {
             let __tmp = hxrt::array::Array::<crate::HxRef<hxrt::bytes::Bytes>>::new();
-            __hx_this.borrow_mut().chunks = __tmp.clone();
+            self_.borrow_mut().chunks = __tmp.clone();
             __tmp
         };
         out

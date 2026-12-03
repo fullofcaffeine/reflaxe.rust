@@ -49,12 +49,10 @@ impl OptionalPrimitiveDefaults {
     }
 
     pub fn describe(self_: &crate::HxRefCell<OptionalPrimitiveDefaults>) -> String {
-        let __hx_this: crate::HxRef<crate::optional_primitive_defaults::OptionalPrimitiveDefaults> =
-            self_.self_ref();
         return format!(
             "{}{}{}{}{}",
             if {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.flag
             } {
                 String::from("yes")
@@ -63,12 +61,12 @@ impl OptionalPrimitiveDefaults {
             },
             ":",
             hxrt::dynamic::from({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.count
             })
             .to_haxe_string(),
             ":",
-            &__hx_this.borrow().name
+            &self_.borrow().name
         );
     }
 }

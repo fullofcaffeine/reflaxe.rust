@@ -17,11 +17,10 @@ impl SocketOutput {
     }
 
     pub fn write_byte(self_: &crate::HxRefCell<SocketOutput>, c: i32) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket_output::SocketOutput> = self_.self_ref();
         let b: crate::HxRef<hxrt::bytes::Bytes> =
             crate::HxRef::new(hxrt::bytes::Bytes::alloc(1 as usize));
         b.borrow_mut().set(0, c);
-        crate::sys_net_socket_output::SocketOutput::write_bytes(&*__hx_this, b.clone(), 0, 1);
+        crate::sys_net_socket_output::SocketOutput::write_bytes(self_, b.clone(), 0, 1);
     }
 
     pub fn write_bytes(
@@ -30,7 +29,6 @@ impl SocketOutput {
         pos: i32,
         len: i32,
     ) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_net_socket_output::SocketOutput> = self_.self_ref();
         if pos < 0 || len < 0 || pos + len > s.borrow().length() {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                 hxrt::io::Error::OutsideBounds,
@@ -42,7 +40,7 @@ impl SocketOutput {
         }
         crate::socket_native::write_bytes(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             &s,
@@ -57,16 +55,11 @@ impl SocketOutput {
         pos: i32,
         len: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket_output::SocketOutput> = self_.self_ref();
         let mut p: i32 = pos;
         let mut l: i32 = len;
         while l > 0 {
-            let k: i32 = crate::sys_net_socket_output::SocketOutput::write_bytes(
-                &*__hx_this,
-                s.clone(),
-                p,
-                l,
-            );
+            let k: i32 =
+                crate::sys_net_socket_output::SocketOutput::write_bytes(self_, s.clone(), p, l);
             {
                 p = p + k;
             };
@@ -81,13 +74,12 @@ impl SocketOutput {
         s: hxrt::string::HxString,
         encoding: Option<crate::haxe_io_encoding::Encoding>,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket_output::SocketOutput> = self_.self_ref();
         let b: crate::HxRef<hxrt::bytes::Bytes> = {
             let _ = encoding;
             crate::HxRef::new(hxrt::bytes::Bytes::of_string(s.as_str()))
         };
         crate::sys_net_socket_output::SocketOutput::write_full_bytes(
-            &*__hx_this,
+            self_,
             b.clone(),
             0,
             b.borrow().length(),

@@ -14,13 +14,12 @@ impl Counter {
     }
 
     pub fn inc(self_: &crate::HxRefCell<Counter>) {
-        let __hx_this: crate::HxRef<crate::counter::Counter> = self_.self_ref();
         {
             let __tmp = ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.n
             }) + 1;
-            __hx_this.borrow_mut().n = __tmp;
+            self_.borrow_mut().n = __tmp;
             __tmp
         };
     }

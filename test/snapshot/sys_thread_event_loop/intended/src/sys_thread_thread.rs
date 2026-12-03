@@ -17,9 +17,8 @@ impl Thread {
     pub fn get_events(
         self_: &crate::HxRefCell<Thread>,
     ) -> crate::HxRef<crate::sys_thread_event_loop::EventLoop> {
-        let __hx_this: crate::HxRef<crate::sys_thread_thread::Thread> = self_.self_ref();
         crate::sys_thread_event_loop::EventLoop::_from_thread_id({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._id
         })
     }

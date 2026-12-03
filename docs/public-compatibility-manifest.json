@@ -15283,6 +15283,42 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.ThisReceiverUse",
+      "source": "src/reflaxe/rust/analyze/ThisReceiverUse.hx",
+      "kind": "class",
+      "signature": "class ThisReceiverUse",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:needsOwnedReference",
+          "kind": "function",
+          "name": "needsOwnedReference",
+          "signature": "public static function needsOwnedReference (body : Null < TypedExpr >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:sharedReadGuardFieldCount",
+          "kind": "function",
+          "name": "sharedReadGuardFieldCount",
+          "signature": "public static function sharedReadGuardFieldCount (e : TypedExpr, isPhysicalField : (ClassType, ClassField) -> Bool, isPlainLocal : TVar -> Bool) : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.TypedCallableTarget",
       "source": "src/reflaxe/rust/analyze/TypedCallableTarget.hx",
       "kind": "class",

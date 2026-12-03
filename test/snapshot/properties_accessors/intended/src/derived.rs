@@ -22,31 +22,28 @@ impl Derived {
     }
 
     pub fn set_y(self_: &crate::HxRefCell<Derived>, v: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::derived::Derived> = self_.self_ref();
         {
             let __tmp = (v + 1) * 2;
-            __hx_this.borrow_mut()._y = __tmp;
+            self_.borrow_mut()._y = __tmp;
             __tmp
         };
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._y
         }
     }
 
     pub fn set_x(self_: &crate::HxRefCell<Derived>, v: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::derived::Derived> = self_.self_ref();
         {
             let __tmp = v;
-            __hx_this.borrow_mut().x = __tmp;
+            self_.borrow_mut().x = __tmp;
             __tmp
         }
     }
 
     pub fn get_y(self_: &crate::HxRefCell<Derived>) -> i32 {
-        let __hx_this: crate::HxRef<crate::derived::Derived> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._y
         }
     }

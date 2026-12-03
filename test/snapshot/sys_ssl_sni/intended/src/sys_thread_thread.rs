@@ -15,10 +15,9 @@ impl Thread {
     }
 
     pub fn send_message(self_: &crate::HxRefCell<Thread>, msg: hxrt::dynamic::Dynamic) {
-        let __hx_this: crate::HxRef<crate::sys_thread_thread::Thread> = self_.self_ref();
         hxrt::thread::thread_send_message(
             {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b._id
             },
             msg.clone(),

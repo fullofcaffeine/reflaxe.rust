@@ -82,18 +82,16 @@ impl ProbeHttp {
     }
 
     pub fn emit(self_: &crate::HxRefCell<ProbeHttp>, data: hxrt::string::HxString) {
-        let __hx_this: crate::HxRef<crate::probe_http::ProbeHttp> = self_.self_ref();
         crate::probe_http::ProbeHttp::success(
-            &*__hx_this,
+            self_,
             crate::HxRef::new(hxrt::bytes::Bytes::of_string(data.as_str())),
         );
     }
 
     fn __hx_dyn_default_on_data(self_: &crate::HxRefCell<ProbeHttp>, data: hxrt::string::HxString) {
         let _ = &data;
-        let __hx_this: crate::HxRef<crate::probe_http::ProbeHttp> = self_.self_ref();
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.seen_data.clone()
         })
         .push(hxrt::string::HxString::from(data));
@@ -109,9 +107,8 @@ impl ProbeHttp {
         data: crate::HxRef<hxrt::bytes::Bytes>,
     ) {
         let _ = &data;
-        let __hx_this: crate::HxRef<crate::probe_http::ProbeHttp> = self_.self_ref();
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.seen_bytes.clone()
         })
         .push(data.borrow().length());
@@ -138,40 +135,38 @@ impl ProbeHttp {
     }
 
     fn success(self_: &crate::HxRefCell<ProbeHttp>, data: crate::HxRef<hxrt::bytes::Bytes>) {
-        let __hx_this: crate::HxRef<crate::probe_http::ProbeHttp> = self_.self_ref();
         {
             let __tmp = data.clone();
-            __hx_this.borrow_mut().response_bytes = __tmp.clone();
+            self_.borrow_mut().response_bytes = __tmp.clone();
             __tmp
         };
         {
             let __tmp = hxrt::string::HxString::null();
-            __hx_this.borrow_mut().response_as_string = __tmp.clone();
+            self_.borrow_mut().response_as_string = __tmp.clone();
             __tmp
         };
-        if crate::probe_http::ProbeHttp::has_on_data(&*__hx_this) {
+        if crate::probe_http::ProbeHttp::has_on_data(self_) {
             let s: hxrt::string::HxString = hxrt::string::HxString::from(
-                crate::probe_http::ProbeHttp::get_response_data(&*__hx_this),
+                crate::probe_http::ProbeHttp::get_response_data(self_),
             );
             if !s.is_null() {
                 crate::probe_http::ProbeHttp::on_data(
-                    &*__hx_this,
+                    self_,
                     hxrt::string::HxString::from(s.clone()),
                 );
             }
         }
-        crate::probe_http::ProbeHttp::on_bytes(&*__hx_this, data.clone());
+        crate::probe_http::ProbeHttp::on_bytes(self_, data.clone());
     }
 
     pub fn get_response_data(self_: &crate::HxRefCell<ProbeHttp>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::probe_http::ProbeHttp> = self_.self_ref();
         if ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.response_as_string.clone()
         })
         .is_null()
             && !({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.response_bytes.clone()
             })
             .is_null()
@@ -181,14 +176,14 @@ impl ProbeHttp {
                     let _ = crate::haxe_io_encoding::Encoding::UTF8;
                     hxrt::string::HxString::from(
                         ({
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.response_bytes.clone()
                         })
                         .borrow()
                         .get_string(
                             0,
                             ({
-                                let __b = __hx_this.borrow();
+                                let __b = self_.borrow();
                                 __b.response_bytes.clone()
                             })
                             .borrow()
@@ -196,13 +191,12 @@ impl ProbeHttp {
                         ),
                     )
                 };
-                __hx_this.borrow_mut().response_as_string =
-                    hxrt::string::HxString::from(__tmp.clone());
+                self_.borrow_mut().response_as_string = hxrt::string::HxString::from(__tmp.clone());
                 __tmp
             };
         }
         hxrt::string::HxString::from({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.response_as_string.clone()
         })
     }

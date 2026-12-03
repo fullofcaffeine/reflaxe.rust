@@ -17,44 +17,36 @@ impl SqliteResultSet {
     }
 
     pub fn get_length(self_: &crate::HxRefCell<SqliteResultSet>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_length(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
         )
     }
 
     pub fn get_nfields(self_: &crate::HxRefCell<SqliteResultSet>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_nfields(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
         )
     }
 
     pub fn next(self_: &crate::HxRefCell<SqliteResultSet>) -> hxrt::dynamic::Dynamic {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_next_row_object(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
         )
     }
 
     pub fn get_result(self_: &crate::HxRefCell<SqliteResultSet>, n: i32) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet> =
-            self_.self_ref();
         hxrt::string::HxString::from(hxrt::db::query_result_get_result(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
             n,
@@ -62,11 +54,9 @@ impl SqliteResultSet {
     }
 
     pub fn get_int_result(self_: &crate::HxRefCell<SqliteResultSet>, n: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_get_int_result(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
             n,
@@ -76,14 +66,12 @@ impl SqliteResultSet {
     pub fn get_fields_names(
         self_: &crate::HxRefCell<SqliteResultSet>,
     ) -> hxrt::array::Array<hxrt::string::HxString> {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet> =
-            self_.self_ref();
-        if crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet::get_nfields(&*__hx_this) == 0 {
+        if crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet::get_nfields(self_) == 0 {
             hxrt::array::Array::<hxrt::string::HxString>::null()
         } else {
             hxrt::db::query_result_fields(
                 &({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.res.clone()
                 }),
             )

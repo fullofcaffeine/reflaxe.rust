@@ -81,21 +81,19 @@ impl Serializer {
     }
 
     pub fn to_string(self_: &crate::HxRefCell<Serializer>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::haxe_serializer::Serializer> = self_.self_ref();
         hxrt::string::HxString::from(crate::string_buf::StringBuf::to_string(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.buf.clone()
             }),
         ))
     }
 
     fn serialize_string(self_: &crate::HxRefCell<Serializer>, s: hxrt::string::HxString) {
-        let __hx_this: crate::HxRef<crate::haxe_serializer::Serializer> = self_.self_ref();
         let mut s = s;
         let x: Option<i32> = crate::haxe_ds_string_map::StringMap::get(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.shash.clone()
             }),
             hxrt::string::HxString::from(s.clone()),
@@ -103,14 +101,14 @@ impl Serializer {
         if x.is_some() {
             crate::string_buf::StringBuf::add(
                 &*({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.buf.clone()
                 }),
                 hxrt::dynamic::from(hxrt::string::HxString::from("R")),
             );
             crate::string_buf::StringBuf::add(
                 &*({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.buf.clone()
                 }),
                 {
@@ -125,7 +123,7 @@ impl Serializer {
         }
         crate::haxe_ds_string_map::StringMap::set(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.shash.clone()
             }),
             hxrt::string::HxString::from(s.clone()),
@@ -137,7 +135,7 @@ impl Serializer {
         );
         crate::string_buf::StringBuf::add(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.buf.clone()
             }),
             hxrt::dynamic::from(hxrt::string::HxString::from("y")),
@@ -147,21 +145,21 @@ impl Serializer {
         ));
         crate::string_buf::StringBuf::add(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.buf.clone()
             }),
             hxrt::dynamic::from(hxrt::string::len(s.as_str())),
         );
         crate::string_buf::StringBuf::add(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.buf.clone()
             }),
             hxrt::dynamic::from(hxrt::string::HxString::from(":")),
         );
         crate::string_buf::StringBuf::add(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.buf.clone()
             }),
             {
@@ -176,11 +174,10 @@ impl Serializer {
     }
 
     fn serialize_ref(self_: &crate::HxRefCell<Serializer>, v: hxrt::dynamic::Dynamic) -> bool {
-        let __hx_this: crate::HxRef<crate::haxe_serializer::Serializer> = self_.self_ref();
         {
             let mut _g: i32 = 0;
             let _g1: i32 = ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.cache.clone()
             })
             .len() as i32;
@@ -191,7 +188,7 @@ impl Serializer {
                 };
                 if hxrt::dynamic::eq(
                     &({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.cache.clone()
                     })
                     .get_unchecked(i as usize),
@@ -199,14 +196,14 @@ impl Serializer {
                 ) {
                     crate::string_buf::StringBuf::add(
                         &*({
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.buf.clone()
                         }),
                         hxrt::dynamic::from(hxrt::string::HxString::from("r")),
                     );
                     crate::string_buf::StringBuf::add(
                         &*({
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.buf.clone()
                         }),
                         hxrt::dynamic::from(i),
@@ -216,7 +213,7 @@ impl Serializer {
             }
         }
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.cache.clone()
         })
         .push(v.clone());
@@ -224,7 +221,6 @@ impl Serializer {
     }
 
     fn serialize_fields(self_: &crate::HxRefCell<Serializer>, v: crate::HxRef<hxrt::anon::Anon>) {
-        let __hx_this: crate::HxRef<crate::haxe_serializer::Serializer> = self_.self_ref();
         {
             let _g1: hxrt::array::Array<hxrt::string::HxString> = {
                 let __dyn = hxrt::dynamic::from_ref(v.clone());
@@ -232,10 +228,10 @@ impl Serializer {
             };
             for f in _g1.iter_borrowed() {
                 crate::haxe_serializer::Serializer::serialize_string(
-                    &*__hx_this,
+                    self_,
                     hxrt::string::HxString::from(f.clone()),
                 );
-                crate::haxe_serializer::Serializer::serialize(&*__hx_this, {
+                crate::haxe_serializer::Serializer::serialize(self_, {
                     let __name = f.clone();
                     let __dyn = hxrt::dynamic::from_ref(v.clone());
                     hxrt::dynamic::field_get(&__dyn, __name.as_str())
@@ -244,7 +240,7 @@ impl Serializer {
         }
         crate::string_buf::StringBuf::add(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.buf.clone()
             }),
             hxrt::dynamic::from(hxrt::string::HxString::from("g")),

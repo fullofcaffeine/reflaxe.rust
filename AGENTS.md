@@ -611,6 +611,18 @@ A change that makes compilation or generated programs slower needs a measured re
     the end with `null`; only a local read-modify-write or an append is allowed, and only while no array
     of the class is shortened anywhere.
 - For field assignment on `HxRef` (`obj.field = rhs`), evaluate `rhs` first, then take `borrow_mut()` (otherwise `RefCell` will panic at runtime when `rhs` reads other fields).
+- Borrowed `this` gotcha (haxe_rust-epo4): an instance method or super thunk lowers `this` to its
+  borrowed `self_: &HxRefCell<T>` argument. It emits `let __hx_this = self_.self_ref()` only when
+  `analyze/ThisReceiverUse.needsOwnedReference` finds a use that needs an owned `HxRef<T>`: a value
+  position, a closure capture, a bound method value (including a `dynamic` method read or assigned as
+  a value), an extern member, or an async body. If a new lowering path needs `this` as an owned
+  handle, the analyzer must classify its typed shape as owned. Never clone the borrowed reference or
+  pass `self_` where an `HxRef` is required.
+  One read guard (`let __b = self_.borrow()`) serves several `this` field reads only inside an
+  expression that `ThisReceiverUse.sharedReadGuardFieldCount` admits: operators, literals, plain
+  scalar locals, and physical `Int`/`Float`/`Bool` fields of `this`. Do not extend it to calls,
+  property getters, captured cells, `Dynamic` operations, or fields of other objects. A second read
+  lock on an alias of `this` can deadlock behind a queued writer.
 - For void Haxe functions, don’t emit a tail expression just because the last expression has a non-void type (e.g. `OpAssign` is typed as the RHS); pass the expected return type into block compilation to decide whether a tail is allowed.
 - Escape hatch policy: **apps/examples should not use `__rust__` directly**. Put injections behind Haxe APIs in `std/` and keep examples “pure”.
   - Repo enforcement: `-D reflaxe_rust_strict_examples` (used by `examples/**` and `test/snapshot/**`).

@@ -505,8 +505,9 @@ See [Null option](null-option.md).
 ## Why are my small classes slow, and how do I get a plain Rust struct?
 
 Every Haxe class is a reference, so the compiler stores each instance behind a shared, locked
-handle (`HxRef<T>`). Small value types such as vectors or colors pay for an allocation and a lock
-on every field read.
+handle (`HxRef<T>`). Small value types such as vectors or colors pay for an allocation, and each
+field read takes a lock. Inside a method, number or `Bool` field reads of `this` in one expression
+with no call between them share one lock.
 
 Mark the class `@:rustStruct`, declare it `final class`, and make every field `final` with type
 `Int`, `Float`, `Bool`, or another struct. The compiler then emits a plain

@@ -19,12 +19,10 @@ impl C {
     }
 
     pub fn get_x(self_: &crate::HxRefCell<C>) -> i32 {
-        let __hx_this: crate::HxRef<crate::c::C> = self_.self_ref();
         crate::c::C::__hx_super_b_get_x(&*self_) + 100
     }
 
     pub fn set_x(self_: &crate::HxRefCell<C>, v: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::c::C> = self_.self_ref();
         crate::c::C::__hx_super_b_set_x(&*self_, v + 100)
     }
 
@@ -33,17 +31,14 @@ impl C {
     }
 
     pub fn call_super_sound(self_: &crate::HxRefCell<C>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::c::C> = self_.self_ref();
         hxrt::string::HxString::from(crate::c::C::__hx_super_b_sound(&*self_))
     }
 
     pub fn call_super_foo(self_: &crate::HxRefCell<C>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::c::C> = self_.self_ref();
         hxrt::string::HxString::from(crate::c::C::__hx_super_a_foo(&*self_))
     }
 
     pub fn inc_super_x(self_: &crate::HxRefCell<C>) -> i32 {
-        let __hx_this: crate::HxRef<crate::c::C> = self_.self_ref();
         crate::c::C::__hx_super_b_set_x(&*self_, crate::c::C::__hx_super_b_get_x(&*self_) + 1);
         crate::c::C::__hx_super_b_get_x(&*self_)
     }
@@ -57,12 +52,10 @@ impl C {
     }
 
     fn __hx_super_b_get_x(self_: &crate::HxRefCell<C>) -> i32 {
-        let __hx_this: crate::HxRef<crate::c::C> = self_.self_ref();
         crate::c::C::__hx_super_a_get_x(&*self_) + 10
     }
 
     fn __hx_super_b_set_x(self_: &crate::HxRefCell<C>, v: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::c::C> = self_.self_ref();
         crate::c::C::__hx_super_a_set_x(&*self_, v + 10)
     }
 
@@ -71,18 +64,16 @@ impl C {
     }
 
     fn __hx_super_a_get_x(self_: &crate::HxRefCell<C>) -> i32 {
-        let __hx_this: crate::HxRef<crate::c::C> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._x
         }
     }
 
     fn __hx_super_a_set_x(self_: &crate::HxRefCell<C>, v: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::c::C> = self_.self_ref();
         {
             let __tmp = v;
-            __hx_this.borrow_mut()._x = __tmp;
+            self_.borrow_mut()._x = __tmp;
             __tmp
         };
         v

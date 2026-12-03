@@ -16,32 +16,29 @@ impl StringBuf {
     }
 
     pub fn add(self_: &crate::HxRefCell<StringBuf>, x: hxrt::dynamic::Dynamic) {
-        let __hx_this: crate::HxRef<crate::string_buf::StringBuf> = self_.self_ref();
         let text: hxrt::string::HxString = hxrt::string::HxString::from(x.to_haxe_string());
         {
-            let __tmp = hxrt::string::HxString::from(format!("{}{}", &__hx_this.borrow().b, &text));
-            __hx_this.borrow_mut().b = hxrt::string::HxString::from(__tmp.clone());
+            let __tmp = hxrt::string::HxString::from(format!("{}{}", &self_.borrow().b, &text));
+            self_.borrow_mut().b = hxrt::string::HxString::from(__tmp.clone());
             __tmp
         };
     }
 
     pub fn add_char(self_: &crate::HxRefCell<StringBuf>, c: i32) {
-        let __hx_this: crate::HxRef<crate::string_buf::StringBuf> = self_.self_ref();
         {
             let __tmp = hxrt::string::HxString::from(format!(
                 "{}{}",
-                &__hx_this.borrow().b,
+                &self_.borrow().b,
                 hxrt::string::from_char_code(c)
             ));
-            __hx_this.borrow_mut().b = hxrt::string::HxString::from(__tmp.clone());
+            self_.borrow_mut().b = hxrt::string::HxString::from(__tmp.clone());
             __tmp
         };
     }
 
     pub fn to_string(self_: &crate::HxRefCell<StringBuf>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::string_buf::StringBuf> = self_.self_ref();
         hxrt::string::HxString::from({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.b.clone()
         })
     }

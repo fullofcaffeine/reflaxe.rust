@@ -81,11 +81,9 @@ impl MysqlConnection {
     }
 
     pub fn close(self_: &crate::HxRefCell<MysqlConnection>) {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_connection::MysqlConnection> =
-            self_.self_ref();
         crate::db_mysql_driver::close_handle(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
         );
@@ -95,11 +93,9 @@ impl MysqlConnection {
         self_: &crate::HxRefCell<MysqlConnection>,
         sql: hxrt::string::HxString,
     ) -> crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_connection::MysqlConnection> =
-            self_.self_ref();
         let res: crate::HxRef<hxrt::db::QueryResult> = crate::db_mysql_driver::request(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             &sql,
@@ -133,13 +129,11 @@ impl MysqlConnection {
         self_: &crate::HxRefCell<MysqlConnection>,
         s: hxrt::string::HxString,
     ) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_connection::MysqlConnection> =
-            self_.self_ref();
         hxrt::string::HxString::from(format!(
             "{}{}{}",
             "'",
             crate::sys_db_mysql_mysql_connection::MysqlConnection::escape(
-                &*__hx_this,
+                self_,
                 hxrt::string::HxString::from(s)
             ),
             "'"
@@ -162,10 +156,8 @@ impl MysqlConnection {
     }
 
     pub fn last_insert_id(self_: &crate::HxRefCell<MysqlConnection>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_connection::MysqlConnection> =
-            self_.self_ref();
         crate::sys_db_mysql_mysql_connection::MysqlConnection::request(
-            &*__hx_this,
+            self_,
             hxrt::string::HxString::from("SELECT LAST_INSERT_ID()"),
         )
         .get_int_result(0)
@@ -176,28 +168,22 @@ impl MysqlConnection {
     }
 
     pub fn start_transaction(self_: &crate::HxRefCell<MysqlConnection>) {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_connection::MysqlConnection> =
-            self_.self_ref();
         crate::sys_db_mysql_mysql_connection::MysqlConnection::request(
-            &*__hx_this,
+            self_,
             hxrt::string::HxString::from("START TRANSACTION"),
         );
     }
 
     pub fn commit(self_: &crate::HxRefCell<MysqlConnection>) {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_connection::MysqlConnection> =
-            self_.self_ref();
         crate::sys_db_mysql_mysql_connection::MysqlConnection::request(
-            &*__hx_this,
+            self_,
             hxrt::string::HxString::from("COMMIT"),
         );
     }
 
     pub fn rollback(self_: &crate::HxRefCell<MysqlConnection>) {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_connection::MysqlConnection> =
-            self_.self_ref();
         crate::sys_db_mysql_mysql_connection::MysqlConnection::request(
-            &*__hx_this,
+            self_,
             hxrt::string::HxString::from("ROLLBACK"),
         );
     }

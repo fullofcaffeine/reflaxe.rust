@@ -19,15 +19,12 @@ impl StringKeyValueIterator {
     }
 
     pub fn has_next(self_: &crate::HxRefCell<StringKeyValueIterator>) -> bool {
-        let __hx_this: crate::HxRef<
-            crate::haxe_iterators_string_key_value_iterator::StringKeyValueIterator,
-        > = self_.self_ref();
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.offset
         }) < hxrt::string::len(
             ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.s.clone()
             })
             .as_str(),
@@ -37,9 +34,6 @@ impl StringKeyValueIterator {
     pub fn next(
         self_: &crate::HxRefCell<StringKeyValueIterator>,
     ) -> crate::HxRef<hxrt::anon::Anon> {
-        let __hx_this: crate::HxRef<
-            crate::haxe_iterators_string_key_value_iterator::StringKeyValueIterator,
-        > = self_.self_ref();
         {
             let __o = crate::HxRef::new(hxrt::anon::Anon::new());
             {
@@ -47,7 +41,7 @@ impl StringKeyValueIterator {
                 __b.set_dyn(
                     "key",
                     hxrt::dynamic::from({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.offset
                     }),
                 );
@@ -55,7 +49,7 @@ impl StringKeyValueIterator {
                     "value",
                     hxrt::dynamic::from(crate::string_tools::StringTools::fast_code_at(
                         hxrt::string::HxString::from({
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.s.clone()
                         }),
                         {
