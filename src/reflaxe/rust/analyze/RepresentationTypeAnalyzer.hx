@@ -581,7 +581,7 @@ class RepresentationTypeAnalyzer {
 		return switch (classify(type, nullableStringCompat, classHasSubclasses)) {
 			case SourceString | SourceNullableStringCompat | SourceScalar | SourceDynamic:
 				false;
-			case SourceValueStruct:
+			case SourceValueStruct | SourceCloneValueStruct:
 				// A `@:rustStruct` value is formatted by calling its own `toString` (the struct validator
 				// rejects string conversion of a struct without one), never through Dynamic.
 				false;
@@ -1033,7 +1033,8 @@ class RepresentationTypeAnalyzer {
 						case _ if (isNativeHandle(path) || isNativeHandle(classType.module)): SourceNativeHandle;
 						case _ if (isNativeOwned(classType, path)): SourceNativeOwned;
 						case _ if (classType.isInterface || (classHasSubclasses != null && classHasSubclasses(classType))): SourcePolymorphicReference;
-						case _ if (!classType.isExtern && RustStructPolicy.isRustStruct(classType)): SourceValueStruct;
+						case _ if (!classType.isExtern && RustStructPolicy.isRustStruct(classType)):
+							RustStructPolicy.isCloneStruct(classType) ? SourceCloneValueStruct : SourceValueStruct;
 						case _ if (!classType.isExtern): SourceClassReference;
 						case _: null;
 					}

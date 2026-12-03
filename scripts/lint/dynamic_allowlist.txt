@@ -44,7 +44,7 @@ src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:313
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:320
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:383
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:390
-src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:589
+src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:595
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:135
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:368
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:636
@@ -91,7 +91,7 @@ std/rust/_std/sys/Http.hx:370
 std/rust/_std/sys/Http.hx:373
 test/negative/dynamic_field_assignop/Main.hx:3
 test/negative/dynamic_field_unop/Main.hx:3
-test/compiler/RustRepresentationPlanContract.hx:141
+test/compiler/RustRepresentationPlanContract.hx:152
 test/compiler/RustRepresentationTypeContractMacro.hx # FILE_SCOPE_JUSTIFICATION: Compiler contract deliberately constructs and rejects Dynamic crossing plans, so every Dynamic mention belongs to the boundary under test.
 test/compiler/RustRepresentationTypeFixture.hx # FILE_SCOPE_JUSTIFICATION: Typed fixture deliberately supplies Dynamic fields, arguments, and results for representation-analysis contracts.
 test/negative/representation_borrow_dynamic_unsupported/GenericBorrow.hx # FILE_SCOPE_JUSTIFICATION: Negative fixture deliberately asks an unbounded borrowed generic value to cross into Dynamic and checks the exact compiler error.

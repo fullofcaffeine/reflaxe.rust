@@ -22,6 +22,10 @@ import haxe.macro.TypeTools;
 	  nothing can tell a copy from a shared reference (haxe_rust-bvhj, "inferred value structs"):
 	  `RustStructValidator.infer` checks the same rules, rejects a class instead of failing the build,
 	  and saves the accepted classes here for the rest of the compilation.
+	- An inferred class may also hold Strings, enum abstracts, plain enums, and other such classes
+	  (haxe_rust-weqr). Those values are immutable and have no identity either, but Rust cannot copy
+	  them bit for bit, so such a class is a `Clone` struct instead of a `Copy` struct (`isCloneStruct`):
+	  it moves on its last use and is cloned where Haxe reads it again, and its methods borrow `&self`.
 
 	What
 	- One predicate, `isRustStruct`, used by the representation classifier and by lowering, so both
@@ -48,6 +52,14 @@ class RustStructPolicy {
 	static var inferredPaths:Map<String, Bool> = [];
 
 	static var anyInferred = false;
+
+	/**
+		Type paths of the inferred classes in `inferredPaths` that hold a value Rust cannot copy bit for bit
+		(a String, an enum abstract over String, a Haxe enum, or another such class), so they lower to a
+		`Clone` struct, not a `Copy` struct (haxe_rust-weqr). `setInferred` computes it from field types.
+		Explicit `@:rustStruct` classes are always `Copy`: their declaration rules allow only Copy fields.
+	**/
+	static var clonePaths:Map<String, Bool> = [];
 
 	/**
 		Type paths of every `@:rustStruct` class of this compilation, once `setExplicit` has run; null
@@ -97,6 +109,126 @@ class RustStructPolicy {
 	public static function setInferred(classes:Array<ClassType>):Void {
 		inferredPaths = [for (classType in classes) classKey(classType) => true];
 		anyInferred = classes.length > 0;
+		clonePaths = [];
+		for (classType in classes)
+			if (holdsCloneValue(classType, []))
+				clonePaths.set(classKey(classType), true);
+	}
+
+	/**
+		Whether `classType` is an inferred value struct that lowers to a `Clone` (not `Copy`) struct because a
+		field holds a String, an enum abstract over String, a Haxe enum, or another Clone struct.
+	**/
+	public static function isCloneStruct(classType:Null<ClassType>):Bool {
+		return classType != null && anyInferred && clonePaths.exists(classKey(classType));
+	}
+
+	/** Whether `type` (after typedefs and `Null<T>`) is a value struct that lowers to a `Clone` struct. **/
+	public static function isCloneStructType(type:Null<Type>):Bool {
+		var classType = structClassOf(type);
+		return classType != null && isCloneStruct(classType);
+	}
+
+	/** Whether `type` (after typedefs and `Null<T>`) is a value struct that lowers to a `Copy` struct. **/
+	public static function isCopyStructType(type:Null<Type>):Bool {
+		var classType = structClassOf(type);
+		return classType != null && !isCloneStruct(classType);
+	}
+
+	/** Whether a stored field of `classType`, or of a struct it holds, has a type that is not Rust `Copy`. **/
+	static function holdsCloneValue(classType:ClassType, visiting:Map<String, Bool>):Bool {
+		var key = classKey(classType);
+		if (visiting.exists(key))
+			return false;
+		var nextVisiting = visiting.copy();
+		nextVisiting.set(key, true);
+		for (field in storedFields(classType))
+			if (!isCopyFieldType(field.type, nextVisiting))
+				return true;
+		return false;
+	}
+
+	/**
+		Whether a value-struct field of this type is Rust `Copy`: Int, Float, Bool, an enum abstract over one of
+		them, or a value struct whose fields are all `Copy`. Strings, enum abstracts over String, Haxe enums, and
+		Clone structs are not.
+	**/
+	static function isCopyFieldType(type:Type, visiting:Map<String, Bool>):Bool {
+		return switch (TypeTools.follow(type)) {
+			case TAbstract(abstractRef, []):
+				var abstractType = abstractRef.get();
+				if (abstractType.pack.length == 0 && (abstractType.name == "Int" || abstractType.name == "Float" || abstractType.name == "Bool"))
+					true;
+				else
+					isEnumAbstract(abstractType) && isCopyFieldType(abstractType.type, visiting);
+			case TInst(classRef, []) if (isRustStructRef(classRef)):
+				!holdsCloneValue(classRef.get(), visiting);
+			case _: false;
+		};
+	}
+
+	/** Whether `abstractType` is an `enum abstract` (Haxe marks those with `@:enum`). **/
+	public static function isEnumAbstract(abstractType:AbstractType):Bool {
+		return abstractType.meta != null && abstractType.meta.has(":enum") && abstractType.params.length == 0;
+	}
+
+	/**
+		The constructor of `enumType` that a side-effect-free placeholder value uses, or null when there is
+		none (haxe_rust-weqr).
+
+		Why / What / How
+		- A value struct has a generated `__hx_zeroed()` placeholder, which an owning class stores before
+		  its constructor assigns the real value. A Haxe enum has no default value, so the placeholder uses
+		  the first constructor, in declaration order, whose arguments can all be zeroed: a scalar, String,
+		  or enum abstract argument becomes its default, and an enum argument uses this rule again.
+		- An argument whose enum is already being zeroed on the current path is skipped, so the placeholder
+		  never needs a `Box`. An enum without such a constructor has no placeholder; value struct
+		  inference rejects fields of that enum. Inference also rejects every recursive enum, direct or
+		  through another enum (`RustStructValidator.isValueEnum`), before this rule is asked.
+	**/
+	public static function zeroConstructor(enumType:EnumType, ?path:Map<String, Bool>):Null<EnumField> {
+		var key = enumType.pack.concat([enumType.name]).join(".");
+		var nextPath = path == null ? new Map<String, Bool>() : path.copy();
+		nextPath.set(key, true);
+		for (name in enumType.names) {
+			var constructor = enumType.constructs.get(name);
+			var zeroable = true;
+			switch (TypeTools.follow(constructor.type)) {
+				case TFun(args, _):
+					for (arg in args)
+						switch (TypeTools.follow(arg.t)) {
+							case TEnum(argEnumRef, _):
+								var argEnum = argEnumRef.get();
+								if (nextPath.exists(argEnum.pack.concat([argEnum.name]).join(".")) || zeroConstructor(argEnum, nextPath) == null)
+									zeroable = false;
+							case _:
+						}
+				case _:
+			}
+			if (zeroable)
+				return constructor;
+		}
+		return null;
+	}
+
+	/** The stored (physical) instance fields of a class; computed `(get, never)` properties have no storage. **/
+	public static function storedFields(classType:ClassType):Array<ClassField> {
+		var out:Array<ClassField> = [];
+		for (field in classType.fields.get())
+			switch (field.kind) {
+				case FVar(read, write) if (!isComputedProperty(field, read, write)):
+					out.push(field);
+				case _:
+			}
+		return out;
+	}
+
+	/**
+		Whether a property has no storage: without `@:isVar`, a property whose read goes through a getter and
+		whose write is absent or goes through a setter (Haxe forbids direct field access in those accessors).
+	**/
+	public static function isComputedProperty(field:ClassField, read:VarAccess, write:VarAccess):Bool {
+		return !field.meta.has(":isVar") && read.match(AccCall) && (write.match(AccNever) || write.match(AccNo) || write.match(AccCall));
 	}
 
 	/**

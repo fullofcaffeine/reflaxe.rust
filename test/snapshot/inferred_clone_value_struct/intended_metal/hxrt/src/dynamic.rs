@@ -1,0 +1,1834 @@
+use std::any::Any;
+use std::collections::BTreeMap;
+
+use crate::array::Array;
+use crate::cell::{HxCell, HxDynRef, HxRef};
+use crate::exception;
+use crate::hxref;
+
+pub trait AnyClone: Any + Send + Sync {
+    fn clone_box(&self) -> Box<dyn AnyClone>;
+    fn as_any(&self) -> &dyn Any;
+}
+
+impl<T> AnyClone for T
+where
+    T: Any + Clone + Send + Sync + 'static,
+{
+    #[inline]
+    fn clone_box(&self) -> Box<dyn AnyClone> {
+        Box::new(self.clone())
+    }
+
+    #[inline]
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+impl Clone for Box<dyn AnyClone> {
+    #[inline]
+    fn clone(&self) -> Self {
+        (**self).clone_box()
+    }
+}
+
+/// Haxe-style dynamic value.
+///
+/// This is intentionally small but **semantics-focused**:
+///
+/// Why
+/// - Many Haxe APIs accept `Dynamic` (e.g. `Sys.println`, thrown exception payloads).
+/// - We need predictable, platform-style stringification (`Std.string`, `trace`, printing).
+///
+/// What
+/// - Stores a boxed `Any` so the runtime can downcast to common primitives/containers.
+/// - Provides a Haxe-style stringification method `to_haxe_string()`.
+///
+/// How
+/// - `to_haxe_string()` handles common primitives and a few common `Option<T>` / `Array<T>` cases.
+/// - Every other payload is formatted by the `ToHaxeStringFn` stored when the value was boxed. A class
+///   instance boxed by `from_ref_with_type_id` calls its `toString` (see `HxToString`); a payload boxed
+///   without a known Haxe text keeps a stable type-name marker (`<Dynamic:...>`), not a pointer address.
+/// - Optional `type_id` metadata preserves Haxe class/enum RTTI across unavoidable `Dynamic` boundaries.
+pub struct Dynamic(
+    Option<Box<dyn AnyClone>>,
+    ToHaxeStringFn,
+    usize,
+    Option<u32>,
+);
+
+/// Formats the payload of one `Dynamic` (passed as `&dyn Any`) as Haxe text.
+///
+/// Why
+/// - `Std.string`, `Sys.println`, and string concatenation of a `Dynamic` that holds a class instance
+///   must call the instance's `toString`, a method of generated code. hxrt cannot name generated types,
+///   so it cannot downcast to them.
+///
+/// What
+/// - A plain function pointer, chosen once at the boxing call where the payload type is still known.
+///   It replaces the earlier `&'static str` type name and makes `Dynamic` 8 bytes smaller.
+///
+/// How
+/// - `from_ref_with_type_id::<T>` stores `typed_to_string::<T>`, which downcasts back to `T` and calls
+///   `HxToString`. Every other constructor stores `marker_to_string::<T>`, which prints the old marker.
+type ToHaxeStringFn = fn(&dyn Any) -> String;
+
+/// Formatter for a payload boxed without a known Haxe text: the stable `<Dynamic:type>` marker.
+fn marker_to_string<T: 'static>(_: &dyn Any) -> String {
+    format!("<Dynamic:{}>", std::any::type_name::<T>())
+}
+
+/// Formatter for `Dynamic::null()`. `to_haxe_string` answers `null` before it reads the formatter.
+fn null_to_string(_: &dyn Any) -> String {
+    String::from("null")
+}
+
+/// Formatter for a payload whose type implements `HxToString`: downcast and call it.
+fn typed_to_string<T: HxToString + 'static>(value: &dyn Any) -> String {
+    match value.downcast_ref::<T>() {
+        Some(v) => v.__hx_to_string(),
+        None => marker_to_string::<T>(value),
+    }
+}
+
+/// Haxe's string conversion (`Std.string`) of a typed value.
+///
+/// Why
+/// - A `Dynamic` that holds a class instance must print what Haxe prints: the result of the object's
+///   `toString`, or its class path when it has none. Only generated code knows the class.
+///
+/// What
+/// - `__hx_to_string` returns the Haxe text of `self`. hxrt implements it for scalars, strings,
+///   `Option<T>` (`None` is `null`), `Array<T>`, `Dynamic`, and the reference carriers of class
+///   instances: `HxCell<T>`, `HxRef<T>` (null is `null`), `Arc<T>` (shared trait objects), and
+///   `HxDynRef<T>` (nullable trait objects).
+/// - Generated crates make every class trait and interface trait extend this trait, so a value typed as
+///   a base class or an interface (`Arc<dyn BaseTrait>`) dispatches to the run-time class.
+///
+/// How
+/// - The method name has the `__hx_` prefix so it cannot collide with a Haxe method such as `toString`
+///   (generated as `to_string`).
+pub trait HxToString {
+    fn __hx_to_string(&self) -> String;
+}
+
+/// Implemented by generated code for each Haxe class that lives behind `HxRef<C>`.
+///
+/// Why
+/// - Rust's orphan rule forbids a generated crate from implementing the hxrt trait `HxToString` for the
+///   hxrt type `HxCell<C>`, even though `C` is local. A trait on the local type `C` itself is allowed.
+///
+/// What
+/// - `__hx_to_string(this)` returns the Haxe text of the instance in `this`: its own or inherited
+///   `toString`, or its dotted class path (`Plain`, `pack.Thing`, `_Main.Hidden`) when it has none.
+///
+/// How
+/// - hxrt turns this into `HxToString` for `HxCell<C>` and `HxRef<C>` with blanket impls. The method
+///   takes the cell, the same receiver that generated instance methods take.
+pub trait HxObject: Sized {
+    fn __hx_to_string(this: &HxCell<Self>) -> String;
+}
+
+impl<T: HxObject> HxToString for HxCell<T> {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        T::__hx_to_string(self)
+    }
+}
+
+impl<T: HxObject> HxToString for HxRef<T> {
+    fn __hx_to_string(&self) -> String {
+        match self.as_arc_opt() {
+            Some(cell) => T::__hx_to_string(cell),
+            None => String::from("null"),
+        }
+    }
+}
+
+impl<T: ?Sized + HxToString> HxToString for std::sync::Arc<T> {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        (**self).__hx_to_string()
+    }
+}
+
+impl<T: ?Sized + HxToString> HxToString for HxDynRef<T> {
+    fn __hx_to_string(&self) -> String {
+        match self.as_arc_opt() {
+            Some(value) => value.__hx_to_string(),
+            None => String::from("null"),
+        }
+    }
+}
+
+impl<T: HxToString> HxToString for Option<T> {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Some(value) => value.__hx_to_string(),
+            None => String::from("null"),
+        }
+    }
+}
+
+/// `[a,b]`, as Haxe prints arrays. The elements are copied out first, so an element's `toString` runs
+/// without the array's lock held (it may read or change the same array).
+impl<T: HxToString + Clone> HxToString for Array<T> {
+    fn __hx_to_string(&self) -> String {
+        if self.is_null() {
+            return String::from("null");
+        }
+        let parts: Vec<String> = self
+            .to_vec()
+            .iter()
+            .map(|item| item.__hx_to_string())
+            .collect();
+        format!("[{}]", parts.join(","))
+    }
+}
+
+impl HxToString for Dynamic {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        self.to_haxe_string()
+    }
+}
+
+impl HxToString for crate::string::HxString {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        self.to_haxe_string()
+    }
+}
+
+/// Scalars and native strings print like `to_haxe_string` prints them inside a `Dynamic`.
+macro_rules! display_to_haxe_string {
+    ($($t:ty),*) => {$(
+        impl HxToString for $t {
+            #[inline]
+            fn __hx_to_string(&self) -> String {
+                self.to_string()
+            }
+        }
+    )*};
+}
+display_to_haxe_string!(i32, i64, f64, bool, String);
+
+/// `{a: 1, b: x}`, as Haxe prints an anonymous or dynamic object. Callers pass entries they have
+/// already copied out of the object, so a field's `toString` runs without the object's lock held.
+pub(crate) fn object_fields_to_haxe_string(entries: Vec<(String, Dynamic)>) -> String {
+    let parts: Vec<String> = entries
+        .iter()
+        .map(|(key, value)| format!("{}: {}", key, value.to_haxe_string()))
+        .collect();
+    format!("{{{}}}", parts.join(", "))
+}
+
+impl Clone for Dynamic {
+    #[inline]
+    fn clone(&self) -> Self {
+        Dynamic(self.0.clone(), self.1, self.2, self.3)
+    }
+}
+
+impl Default for Dynamic {
+    #[inline]
+    fn default() -> Self {
+        Dynamic::null()
+    }
+}
+
+impl Dynamic {
+    #[inline]
+    pub fn null() -> Dynamic {
+        Dynamic(None, null_to_string, 0, None)
+    }
+
+    #[inline]
+    pub fn is_null(&self) -> bool {
+        self.0.is_none()
+    }
+
+    #[inline]
+    pub fn from<T>(value: T) -> Dynamic
+    where
+        T: Any + Clone + Send + Sync + 'static,
+    {
+        Dynamic(Some(Box::new(value)), marker_to_string::<T>, 0, None)
+    }
+
+    #[inline]
+    pub fn from_ref<T>(value: T) -> Dynamic
+    where
+        T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+    {
+        let ptr = value.ptr_usize();
+        Dynamic(Some(Box::new(value)), marker_to_string::<T>, ptr, None)
+    }
+
+    /// Box a value into `Dynamic` while attaching a stable target-level type id.
+    ///
+    /// Why
+    /// - `Std.isOfType(value:Dynamic, SomeClass)` needs runtime type checks for class/enum values.
+    /// - A plain Rust `Any` downcast is not enough for subtype checks.
+    ///
+    /// What
+    /// - Stores the same payload as `from(...)`, plus `Some(type_id)`.
+    ///
+    /// How
+    /// - The compiler computes stable ids and passes them at the dynamic boundary.
+    #[inline]
+    pub fn from_with_type_id<T>(value: T, type_id: u32) -> Dynamic
+    where
+        T: Any + Clone + Send + Sync + 'static,
+    {
+        Dynamic(
+            Some(Box::new(value)),
+            marker_to_string::<T>,
+            0,
+            Some(type_id),
+        )
+    }
+
+    /// Reference-style `Dynamic` boxing variant with attached stable type id metadata.
+    ///
+    /// Why
+    /// - Class instances are represented as shared references (`HxRef` / `HxRc`) and must retain:
+    ///   - pointer identity (for `Dynamic` equality semantics),
+    ///   - runtime type id (for `Std.isOfType` subtype checks through `Dynamic`).
+    /// - Haxe prints a class instance with its `toString` (or its class path), which only the
+    ///   instance's type knows, so this is also where its formatter is chosen.
+    ///
+    /// What
+    /// - Equivalent to `from_ref(...)`, with `Some(type_id)` metadata and a typed formatter.
+    ///
+    /// How
+    /// - Stores pointer identity via `HxRefLike::ptr_usize()`.
+    /// - Stores compiler-provided type id metadata in the dynamic header.
+    /// - Stores `typed_to_string::<T>` as the formatter. Generated code makes `T: HxToString` hold for
+    ///   every class reference it passes here (`HxRef<C>`, `Arc<dyn BaseTrait>`, `HxDynRef<dyn Iface>`).
+    #[inline]
+    pub fn from_ref_with_type_id<T>(value: T, type_id: u32) -> Dynamic
+    where
+        T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+    {
+        let ptr = value.ptr_usize();
+        Dynamic(
+            Some(Box::new(value)),
+            typed_to_string::<T>,
+            ptr,
+            Some(type_id),
+        )
+    }
+
+    /// Pointer identity for Haxe reference-like values boxed into `Dynamic`.
+    ///
+    /// This is `0` for:
+    /// - `null`
+    /// - non-reference values boxed via `Dynamic::from`
+    #[inline]
+    pub fn ptr_usize(&self) -> usize {
+        self.2
+    }
+
+    /// Return optional stable runtime type-id metadata carried across dynamic boundaries.
+    ///
+    /// Why
+    /// - `Std.isOfType` on `Dynamic` class/enum values needs backend-stable ids at runtime.
+    ///
+    /// What
+    /// - `Some(id)` when the compiler boxed the value through `*_with_type_id`.
+    /// - `None` for payloads that do not carry class/enum RTTI metadata.
+    #[inline]
+    pub fn type_id(&self) -> Option<u32> {
+        self.3
+    }
+
+    pub fn to_haxe_string(&self) -> String {
+        if self.0.is_none() {
+            return String::from("null");
+        }
+
+        if let Some(v) = self.downcast_ref::<crate::string::HxString>() {
+            return v.to_haxe_string();
+        }
+        if let Some(v) = self.downcast_ref::<String>() {
+            return v.clone();
+        }
+        if let Some(v) = self.downcast_ref::<i32>() {
+            return v.to_string();
+        }
+        if let Some(v) = self.downcast_ref::<f64>() {
+            return v.to_string();
+        }
+        if let Some(v) = self.downcast_ref::<i64>() {
+            return v.to_string();
+        }
+        if let Some(v) = self.downcast_ref::<bool>() {
+            return v.to_string();
+        }
+
+        // Common `Null<T>` representations (lowered to `Option<T>`).
+        if let Some(v) = self.downcast_ref::<Option<i32>>() {
+            return match v {
+                Some(x) => x.to_string(),
+                None => String::from("null"),
+            };
+        }
+        if let Some(v) = self.downcast_ref::<Option<f64>>() {
+            return match v {
+                Some(x) => x.to_string(),
+                None => String::from("null"),
+            };
+        }
+        if let Some(v) = self.downcast_ref::<Option<bool>>() {
+            return match v {
+                Some(x) => x.to_string(),
+                None => String::from("null"),
+            };
+        }
+        if let Some(v) = self.downcast_ref::<Option<String>>() {
+            return match v {
+                Some(x) => x.clone(),
+                None => String::from("null"),
+            };
+        }
+
+        // Common `Array<T>` instantiations (kept concrete so we can downcast).
+        if let Some(v) = self.downcast_ref::<crate::array::Array<i32>>() {
+            return v.toString();
+        }
+        if let Some(v) = self.downcast_ref::<crate::array::Array<f64>>() {
+            return v.toString();
+        }
+        if let Some(v) = self.downcast_ref::<crate::array::Array<bool>>() {
+            return v.toString();
+        }
+        if let Some(v) = self.downcast_ref::<crate::array::Array<String>>() {
+            return v.toString();
+        }
+        if let Some(v) = self.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
+            return v.toString();
+        }
+
+        if let Some(v) = self.downcast_ref::<crate::io::Error>() {
+            return v.to_haxe_string();
+        }
+
+        // Containers that reach `Dynamic` through untyped boxing (`Array<Dynamic>` literals,
+        // object literals, `Json.parse`, `sys.db` rows). Their elements are `Dynamic` themselves.
+        if let Some(v) = self.downcast_ref::<crate::array::Array<Dynamic>>() {
+            return v.__hx_to_string();
+        }
+        // A native `haxe.Int64` array or nullable value boxed as Dynamic (haxe_rust-88cu).
+        if let Some(v) = self.downcast_ref::<crate::array::Array<i64>>() {
+            return v.__hx_to_string();
+        }
+        if let Some(v) = self.downcast_ref::<Option<i64>>() {
+            return v.__hx_to_string();
+        }
+        if let Some(v) = self.downcast_ref::<HxRef<crate::anon::Anon>>() {
+            return v.__hx_to_string();
+        }
+        if let Some(v) = self.downcast_ref::<HxRef<DynObject>>() {
+            return v.__hx_to_string();
+        }
+
+        match self.0.as_ref() {
+            Some(payload) => (self.1)(payload.as_ref().as_any()),
+            None => String::from("null"),
+        }
+    }
+
+    #[inline]
+    pub fn downcast_ref<T: Any + 'static>(&self) -> Option<&T> {
+        let any = self.0.as_ref()?.as_ref().as_any();
+        any.downcast_ref::<T>()
+    }
+
+    #[inline]
+    pub fn downcast<T: Any + Clone + 'static>(self) -> Result<Box<T>, Dynamic> {
+        match self.0 {
+            None => Err(self),
+            Some(b) => {
+                let any = b.as_ref().as_any();
+                if let Some(v) = any.downcast_ref::<T>() {
+                    Ok(Box::new(v.clone()))
+                } else {
+                    Err(Dynamic(Some(b), self.1, self.2, self.3))
+                }
+            }
+        }
+    }
+}
+
+impl hxref::HxRefLike for Dynamic {
+    fn ptr_usize(&self) -> usize {
+        self.2
+    }
+}
+
+impl std::fmt::Debug for Dynamic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.to_haxe_string())
+    }
+}
+
+impl std::fmt::Display for Dynamic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.to_haxe_string())
+    }
+}
+
+#[inline]
+pub fn from<T>(value: T) -> Dynamic
+where
+    T: Any + Clone + Send + Sync + 'static,
+{
+    Dynamic::from(value)
+}
+
+#[inline]
+pub fn from_ref<T>(value: T) -> Dynamic
+where
+    T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+{
+    Dynamic::from_ref(value)
+}
+
+#[inline]
+pub fn from_with_type_id<T>(value: T, type_id: u32) -> Dynamic
+where
+    T: Any + Clone + Send + Sync + 'static,
+{
+    Dynamic::from_with_type_id(value, type_id)
+}
+
+#[inline]
+pub fn from_ref_with_type_id<T>(value: T, type_id: u32) -> Dynamic
+where
+    T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+{
+    Dynamic::from_ref_with_type_id(value, type_id)
+}
+
+/// Runtime-backed "dynamic object" with string keys.
+///
+/// Why
+/// - Haxe `Dynamic` values support field reads/writes at runtime (`obj.field` when `obj:Dynamic`).
+/// - Some sys APIs (notably `sys.db.ResultSet.next()`) return dynamic rows whose column names are
+///   only known at runtime.
+///
+/// What
+/// - A mutable, string-keyed map `String -> Dynamic`.
+/// - Stored behind `HxRef` so assignment/aliasing semantics match Haxe objects.
+///
+/// How
+/// - `sys.db` builds row objects as `HxRef<DynObject>` and boxes them into `Dynamic`.
+/// - The compiler lowers `TField(_, FDynamic(name))` into `hxrt::dynamic::field_get/field_set`.
+#[derive(Clone, Debug, Default)]
+pub struct DynObject {
+    fields: BTreeMap<String, Dynamic>,
+}
+
+impl DynObject {
+    #[inline]
+    pub fn new() -> Self {
+        Self {
+            fields: BTreeMap::new(),
+        }
+    }
+
+    #[inline]
+    pub fn keys(&self) -> Array<String> {
+        Array::from_vec(self.fields.keys().cloned().collect())
+    }
+}
+
+/// `{name: value}`, as Haxe prints a dynamic object (for example a `sys.db` row).
+impl HxObject for DynObject {
+    fn __hx_to_string(this: &HxCell<Self>) -> String {
+        let entries: Vec<(String, Dynamic)> = this
+            .borrow()
+            .fields
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        object_fields_to_haxe_string(entries)
+    }
+}
+
+#[inline]
+pub fn dyn_object_new() -> HxRef<DynObject> {
+    HxRef::new(DynObject::new())
+}
+
+#[inline]
+pub fn dyn_object_set(obj: &HxRef<DynObject>, key: &str, value: Dynamic) {
+    obj.borrow_mut().fields.insert(key.to_string(), value);
+}
+
+#[inline]
+pub fn dyn_object_get(obj: &HxRef<DynObject>, key: &str) -> Dynamic {
+    obj.borrow()
+        .fields
+        .get(key)
+        .cloned()
+        .unwrap_or_else(Dynamic::null)
+}
+
+#[inline]
+fn map_string_array<S>(values: Array<String>) -> Array<S>
+where
+    S: From<String> + Clone,
+{
+    Array::from_vec(values.to_vec().into_iter().map(S::from).collect())
+}
+
+#[inline]
+pub fn dyn_object_keys<S>(obj: &HxRef<DynObject>) -> Array<S>
+where
+    S: From<String> + Clone,
+{
+    map_string_array(obj.borrow().keys())
+}
+
+/// Return the current field count for a dynamic object.
+///
+/// Why
+/// - JSON serialization wants an accurate map-length hint for `serde` without first cloning all
+///   entries into an owned buffer.
+///
+/// What
+/// - A tiny helper that reads the current `BTreeMap` length under a short-lived borrow.
+///
+/// How
+/// - Keeps the borrow scope local so callers can compose it with later borrowed iteration.
+#[inline]
+pub fn dyn_object_len(obj: &HxRef<DynObject>) -> usize {
+    obj.borrow().fields.len()
+}
+
+/// Visit dynamic-object entries under a single read borrow.
+///
+/// Why
+/// - The plain JSON stringify fast path wants to serialize fields directly without cloning a full
+///   `(String, Dynamic)` vector first.
+/// - The older `dyn_object_entries` helper intentionally clones because reflection-style callers
+///   should not keep borrows alive across arbitrary code.
+///
+/// What
+/// - A narrowly-scoped traversal helper for runtime code that can prove the callback is a
+///   serialization-style walk, not an arbitrary mutation boundary.
+///
+/// How
+/// - Holds one read borrow for the duration of the visit and passes borrowed `&str` / `&Dynamic`
+///   views into the callback.
+/// - Returns `Result` so callers like `serde::SerializeMap` can propagate errors directly.
+#[inline]
+pub fn dyn_object_try_for_each_entry<E, F>(obj: &HxRef<DynObject>, mut f: F) -> Result<(), E>
+where
+    F: FnMut(&str, &Dynamic) -> Result<(), E>,
+{
+    let borrow = obj.borrow();
+    for (key, value) in borrow.fields.iter() {
+        f(key.as_str(), value)?;
+    }
+    Ok(())
+}
+
+/// Return a cloned list of `(key, value)` entries for a `DynObject`.
+///
+/// This is intentionally cloning: `DynObject` is stored behind interior mutability, and callers
+/// (JSON, reflection helpers) should not hold borrows across arbitrary code.
+#[inline]
+pub fn dyn_object_entries(obj: &HxRef<DynObject>) -> Vec<(String, Dynamic)> {
+    obj.borrow()
+        .fields
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+/// Return field names for a `Dynamic` receiver when it is a dynamic object.
+///
+/// Semantics:
+/// - If `obj` is a boxed `HxRef<DynObject>`: returns its keys.
+/// - If `obj` is a boxed `HxRef<anon::Anon>`: returns its keys.
+/// - Otherwise: returns an empty array.
+#[inline]
+pub fn field_names<S>(obj: &Dynamic) -> Array<S>
+where
+    S: From<String> + Clone,
+{
+    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
+        return dyn_object_keys(o);
+    }
+    if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
+        return map_string_array(crate::anon::anon_keys(a));
+    }
+    Array::<S>::new()
+}
+
+/// Read a dynamic field from a `Dynamic` receiver.
+///
+/// Semantics:
+/// - If `obj` is a boxed `HxRef<DynObject>`: returns the field value or `null` if missing.
+/// - Otherwise: returns `null`.
+#[inline]
+pub fn field_get(obj: &Dynamic, key: &str) -> Dynamic {
+    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
+        return dyn_object_get(o, key);
+    }
+    if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
+        return crate::anon::anon_get(a, key);
+    }
+    // `length` of a string or array held in `Dynamic` (for example a `Json.parse` result).
+    if key == "length" {
+        if let Some(s) = as_str(obj) {
+            return Dynamic::from(crate::string::len(s));
+        }
+        if let Some(n) = array_len(obj) {
+            return Dynamic::from(n);
+        }
+    }
+    Dynamic::null()
+}
+
+/// The text of a `Dynamic` that holds a Haxe `String`: a native `String` (metal, `Json.parse`) or a
+/// non-null `HxString` (portable). `None` for any other payload, including null.
+pub fn as_str(value: &Dynamic) -> Option<&str> {
+    if let Some(s) = value.downcast_ref::<String>() {
+        return Some(s.as_str());
+    }
+    if let Some(s) = value.downcast_ref::<crate::string::HxString>() {
+        return s.as_deref();
+    }
+    None
+}
+
+/// The length of an array held in `Dynamic`, for the element types that can reach `Dynamic` without a
+/// class type: `Json.parse` arrays (`Dynamic` elements) and primitive or string arrays.
+fn array_len(value: &Dynamic) -> Option<i32> {
+    if let Some(a) = value.downcast_ref::<crate::array::Array<Dynamic>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<i32>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<f64>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<bool>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<String>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
+        return Some(a.len() as i32);
+    }
+    None
+}
+
+/// Calls a Haxe `String` instance method on the text of a `Dynamic` string receiver.
+///
+/// Why
+/// - `d.toUpperCase()` on a `Dynamic` that holds a string (for example a `Json.parse` field) is decided
+///   at run time: the compiler knows the method name but not the payload. Without this, the generic
+///   dynamic call found no function and threw `Null Access`.
+///
+/// What
+/// - Implements `toUpperCase`, `toLowerCase`, `toString`, `charAt`, `charCodeAt`, `indexOf`,
+///   `lastIndexOf`, `split`, `substr`, and `substring` with the same semantics as the typed lowering.
+///   String results are boxed as `S`, the profile's string type, and `split` boxes `Array<S>`, so a
+///   later typed cast finds the profile's representation. `charCodeAt` out of range gives `null`.
+/// - An `Int` argument accepts `Int` or `Float` (truncated); an optional argument that is missing or
+///   `null` counts as omitted. A wrong argument type, a wrong count, or an unknown name throws a
+///   catchable Haxe string.
+///
+/// How
+/// - The compiler calls this only for those ten method names, after it has checked with `as_str` that
+///   the receiver holds a string; every other receiver keeps the ordinary dynamic call.
+pub fn call_string_method<S>(s: &str, name: &str, args: &[Dynamic]) -> Dynamic
+where
+    S: From<String> + Clone + Send + Sync + 'static,
+{
+    fn fail<S: From<String> + Clone + Send + Sync + 'static>(message: String) -> ! {
+        crate::exception::throw(Dynamic::from(S::from(message)))
+    }
+    fn arity<S: From<String> + Clone + Send + Sync + 'static>(
+        name: &str,
+        args: &[Dynamic],
+        min: usize,
+        max: usize,
+    ) {
+        if args.len() < min || args.len() > max {
+            fail::<S>(format!(
+                "String.{} expects {} to {} arguments, got {}",
+                name,
+                min,
+                max,
+                args.len()
+            ));
+        }
+    }
+    fn int_arg<S: From<String> + Clone + Send + Sync + 'static>(
+        name: &str,
+        args: &[Dynamic],
+        index: usize,
+    ) -> Option<i32> {
+        let value = args.get(index)?;
+        if value.is_null() {
+            return None;
+        }
+        if let Some(v) = value.downcast_ref::<i32>() {
+            return Some(*v);
+        }
+        if let Some(v) = value.downcast_ref::<Option<i32>>() {
+            return *v;
+        }
+        if let Some(v) = value.downcast_ref::<f64>() {
+            return Some(v.trunc() as i32);
+        }
+        fail::<S>(format!(
+            "String.{}: argument {} must be an Int",
+            name,
+            index + 1
+        ))
+    }
+    fn required_int<S: From<String> + Clone + Send + Sync + 'static>(
+        name: &str,
+        args: &[Dynamic],
+        index: usize,
+    ) -> i32 {
+        match int_arg::<S>(name, args, index) {
+            Some(v) => v,
+            None => fail::<S>(format!(
+                "String.{}: argument {} must be an Int",
+                name,
+                index + 1
+            )),
+        }
+    }
+    fn str_arg<S: From<String> + Clone + Send + Sync + 'static>(
+        name: &str,
+        args: &[Dynamic],
+        index: usize,
+    ) -> String {
+        match args.get(index).and_then(as_str) {
+            Some(v) => v.to_string(),
+            None => fail::<S>(format!(
+                "String.{}: argument {} must be a String",
+                name,
+                index + 1
+            )),
+        }
+    }
+    let text = |value: String| Dynamic::from(S::from(value));
+    match name {
+        "toUpperCase" => {
+            arity::<S>(name, args, 0, 0);
+            text(s.to_uppercase())
+        }
+        "toLowerCase" => {
+            arity::<S>(name, args, 0, 0);
+            text(crate::string::to_lower_case(s))
+        }
+        "toString" => {
+            arity::<S>(name, args, 0, 0);
+            text(s.to_string())
+        }
+        "charAt" => {
+            arity::<S>(name, args, 1, 1);
+            text(crate::string::char_at(s, required_int::<S>(name, args, 0)))
+        }
+        "charCodeAt" => {
+            arity::<S>(name, args, 1, 1);
+            match crate::string::char_code_at(s, required_int::<S>(name, args, 0)) {
+                Some(code) => Dynamic::from(code),
+                None => Dynamic::null(),
+            }
+        }
+        "indexOf" => {
+            arity::<S>(name, args, 1, 2);
+            let sub = str_arg::<S>(name, args, 0);
+            Dynamic::from(crate::string::index_of(
+                s,
+                &sub,
+                int_arg::<S>(name, args, 1),
+            ))
+        }
+        "lastIndexOf" => {
+            arity::<S>(name, args, 1, 2);
+            let sub = str_arg::<S>(name, args, 0);
+            Dynamic::from(crate::string::last_index_of(
+                s,
+                &sub,
+                int_arg::<S>(name, args, 1),
+            ))
+        }
+        "split" => {
+            arity::<S>(name, args, 1, 1);
+            let delim = str_arg::<S>(name, args, 0);
+            let parts: Vec<S> = crate::string::split(s, &delim)
+                .to_vec()
+                .into_iter()
+                .map(S::from)
+                .collect();
+            Dynamic::from_ref(crate::array::Array::<S>::from_vec(parts))
+        }
+        "substr" => {
+            arity::<S>(name, args, 1, 2);
+            text(crate::string::substr(
+                s,
+                required_int::<S>(name, args, 0),
+                int_arg::<S>(name, args, 1),
+            ))
+        }
+        "substring" => {
+            arity::<S>(name, args, 1, 2);
+            text(crate::string::substring(
+                s,
+                required_int::<S>(name, args, 0),
+                int_arg::<S>(name, args, 1),
+            ))
+        }
+        _ => fail::<S>(format!("String has no method {}", name)),
+    }
+}
+
+/// Check whether a dynamic field exists on a `Dynamic` receiver.
+///
+/// Semantics:
+/// - If `obj` is a boxed `HxRef<DynObject>`: returns whether the field key exists.
+/// - If `obj` is a boxed `HxRef<anon::Anon>`: returns whether the field key exists.
+/// - Otherwise: returns `false`.
+#[inline]
+pub fn field_has(obj: &Dynamic, key: &str) -> bool {
+    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
+        return o.borrow().fields.contains_key(key);
+    }
+    if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
+        return crate::anon::anon_has(a, key);
+    }
+    false
+}
+
+/// Write a dynamic field into a `Dynamic` receiver.
+///
+/// Semantics:
+/// - If `obj` is a boxed `HxRef<DynObject>`: sets the field value.
+/// - Otherwise: throws (mirrors other targets where setting on non-object is an error).
+#[inline]
+pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
+    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
+        dyn_object_set(o, key, value);
+        return;
+    }
+    if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
+        crate::anon::anon_set(a, key, value);
+        return;
+    }
+    exception::throw(Dynamic::from(format!(
+        "Dynamic field write on unsupported receiver (field: {key})"
+    )));
+}
+
+// Numeric and ordering operators on `Dynamic` values (haxe_rust-d61q).
+//
+// Why
+// - Haxe lets code that handles parsed JSON use `+`, `-`, `<`, `+=`, and `Std.int` on `Dynamic`
+//   values, and decides at run time what the payload is. Rust has no operators on `Dynamic`, so the
+//   compiler lowers these operations to the helpers below.
+//
+// What
+// - `add` and its typed-operand forms: string concatenation when either side holds a String,
+//   wrapping `Int` addition when both hold an Int, wrapping 64-bit addition when one holds a native
+//   `haxe.Int64` and the other an Int or Int64, otherwise `Float` addition.
+// - `sub`, `mul`, `rem` and their typed-operand forms, for `d -= v` on a Dynamic `d`: the same Int,
+//   Int64, and Float rules without the string case, so an Int stays an Int.
+// - `to_f64` and `to_int`: read a Dynamic number as `Float` or `Int`.
+// - `neg`: unary minus; an Int stays an Int.
+// - `order` and its typed-operand forms, tested with `lt`, `le`, `gt`, `ge`: `<`, `<=`, `>`, `>=`.
+//
+// How
+// - Every helper borrows its Dynamic operands, so a Dynamic local stays usable afterwards.
+// - A payload that does not fit the operation throws a Haxe exception (catchable with `try`/`catch`),
+//   never a Rust panic. A null arithmetic operand throws "Null Access", like the other Dynamic-to-number
+//   conversions. A comparison without an order (a null and a value, mixed kinds, NaN) is `false`, as
+//   on the Haxe interpreter.
+
+fn holds_text(value: &Dynamic) -> bool {
+    value.downcast_ref::<String>().is_some()
+        || value.downcast_ref::<crate::string::HxString>().is_some()
+}
+
+fn integer_payload(value: &Dynamic) -> Option<i64> {
+    if let Some(v) = value.downcast_ref::<i32>() {
+        return Some(i64::from(*v));
+    }
+    value.downcast_ref::<i64>().copied()
+}
+
+fn number_payload(value: &Dynamic) -> Option<f64> {
+    if let Some(v) = value.downcast_ref::<f64>() {
+        return Some(*v);
+    }
+    if let Some(v) = value.downcast_ref::<i32>() {
+        return Some(f64::from(*v));
+    }
+    value.downcast_ref::<i64>().map(|v| *v as f64)
+}
+
+fn throw_text(text: String) -> ! {
+    exception::throw(Dynamic::from(text))
+}
+
+/// Haxe `a + b` where an operand is `Dynamic`; see the comment above for the rules. The compiler
+/// converts the result to the expected type afterwards.
+pub fn add(a: &Dynamic, b: &Dynamic) -> Dynamic {
+    if holds_text(a) || holds_text(b) {
+        return Dynamic::from(format!("{}{}", a.to_haxe_string(), b.to_haxe_string()));
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i32>(), b.downcast_ref::<i32>()) {
+        return Dynamic::from(x.wrapping_add(*y));
+    }
+    if a.downcast_ref::<i64>().is_some() || b.downcast_ref::<i64>().is_some() {
+        if let (Some(x), Some(y)) = (integer_payload(a), integer_payload(b)) {
+            return Dynamic::from(x.wrapping_add(y));
+        }
+    }
+    match (number_payload(a), number_payload(b)) {
+        (Some(x), Some(y)) => Dynamic::from(x + y),
+        _ => throw_text(format!(
+            "Invalid operation: {} + {}",
+            a.to_haxe_string(),
+            b.to_haxe_string()
+        )),
+    }
+}
+
+/// `dynamic + int`; see [`add`].
+pub fn add_i32(a: &Dynamic, b: i32) -> Dynamic {
+    add(a, &Dynamic::from(b))
+}
+
+/// `int + dynamic`; see [`add`].
+pub fn i32_add(a: i32, b: &Dynamic) -> Dynamic {
+    add(&Dynamic::from(a), b)
+}
+
+/// `dynamic + float`; see [`add`].
+pub fn add_f64(a: &Dynamic, b: f64) -> Dynamic {
+    add(a, &Dynamic::from(b))
+}
+
+/// `float + dynamic`; see [`add`].
+pub fn f64_add(a: f64, b: &Dynamic) -> Dynamic {
+    add(&Dynamic::from(a), b)
+}
+
+/// `a op b` on two Dynamic numbers: Int with Int gives an Int, an Int64 with an Int or Int64 gives
+/// an Int64 (both when `int`/`long` give a value), anything else numeric gives a Float.
+fn numeric_operation(
+    a: &Dynamic,
+    b: &Dynamic,
+    symbol: &str,
+    int: fn(i32, i32) -> Option<i32>,
+    long: fn(i64, i64) -> Option<i64>,
+    float: fn(f64, f64) -> f64,
+) -> Dynamic {
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i32>(), b.downcast_ref::<i32>()) {
+        if let Some(v) = int(*x, *y) {
+            return Dynamic::from(v);
+        }
+    }
+    if a.downcast_ref::<i64>().is_some() || b.downcast_ref::<i64>().is_some() {
+        if let (Some(x), Some(y)) = (integer_payload(a), integer_payload(b)) {
+            if let Some(v) = long(x, y) {
+                return Dynamic::from(v);
+            }
+        }
+    }
+    match (number_payload(a), number_payload(b)) {
+        (Some(x), Some(y)) => Dynamic::from(float(x, y)),
+        _ if a.is_null() || b.is_null() => throw_text(String::from("Null Access")),
+        _ => throw_text(format!(
+            "Invalid operation: {} {symbol} {}",
+            a.to_haxe_string(),
+            b.to_haxe_string()
+        )),
+    }
+}
+
+/// Haxe `a - b` stored back into a Dynamic (`d -= v`); see [`numeric_operation`].
+pub fn sub(a: &Dynamic, b: &Dynamic) -> Dynamic {
+    numeric_operation(
+        a,
+        b,
+        "-",
+        |x, y| Some(x.wrapping_sub(y)),
+        |x, y| Some(x.wrapping_sub(y)),
+        |x, y| x - y,
+    )
+}
+
+/// Haxe `a * b` stored back into a Dynamic (`d *= v`); see [`numeric_operation`].
+pub fn mul(a: &Dynamic, b: &Dynamic) -> Dynamic {
+    numeric_operation(
+        a,
+        b,
+        "*",
+        |x, y| Some(x.wrapping_mul(y)),
+        |x, y| Some(x.wrapping_mul(y)),
+        |x, y| x * y,
+    )
+}
+
+/// Haxe `a % b` stored back into a Dynamic (`d %= v`); an Int remainder by zero gives NaN as a
+/// Float; see [`numeric_operation`].
+pub fn rem(a: &Dynamic, b: &Dynamic) -> Dynamic {
+    // Only a zero divisor falls back to Float; `MIN % -1` is the Int 0, not an overflow.
+    numeric_operation(
+        a,
+        b,
+        "%",
+        |x, y| (y != 0).then(|| x.wrapping_rem(y)),
+        |x, y| (y != 0).then(|| x.wrapping_rem(y)),
+        |x, y| x % y,
+    )
+}
+
+/// `dynamic - int`; see [`sub`].
+pub fn sub_i32(a: &Dynamic, b: i32) -> Dynamic {
+    sub(a, &Dynamic::from(b))
+}
+
+/// `dynamic - float`; see [`sub`].
+pub fn sub_f64(a: &Dynamic, b: f64) -> Dynamic {
+    sub(a, &Dynamic::from(b))
+}
+
+/// `dynamic * int`; see [`mul`].
+pub fn mul_i32(a: &Dynamic, b: i32) -> Dynamic {
+    mul(a, &Dynamic::from(b))
+}
+
+/// `dynamic * float`; see [`mul`].
+pub fn mul_f64(a: &Dynamic, b: f64) -> Dynamic {
+    mul(a, &Dynamic::from(b))
+}
+
+/// `dynamic % int`; see [`rem`].
+pub fn rem_i32(a: &Dynamic, b: i32) -> Dynamic {
+    rem(a, &Dynamic::from(b))
+}
+
+/// `dynamic % float`; see [`rem`].
+pub fn rem_f64(a: &Dynamic, b: f64) -> Dynamic {
+    rem(a, &Dynamic::from(b))
+}
+
+/// A Dynamic number as a Haxe `Float`. Null throws "Null Access"; a payload that is not a number
+/// throws "Invalid operation".
+pub fn to_f64(value: &Dynamic) -> f64 {
+    if let Some(v) = number_payload(value) {
+        return v;
+    }
+    if value.is_null() {
+        throw_text(String::from("Null Access"));
+    }
+    throw_text(format!(
+        "Invalid operation: {} is not a number",
+        value.to_haxe_string()
+    ))
+}
+
+/// A Dynamic number as a Haxe `Int`: an Int as it is, a Float truncated toward zero as `Std.int`
+/// does, a native Int64 when it fits ("Overflow" otherwise). Null and other payloads throw as in
+/// [`to_f64`].
+pub fn to_int(value: &Dynamic) -> i32 {
+    if let Some(v) = value.downcast_ref::<i32>() {
+        return *v;
+    }
+    if let Some(v) = value.downcast_ref::<i64>() {
+        return i32::try_from(*v).unwrap_or_else(|_| throw_text(String::from("Overflow")));
+    }
+    to_f64(value) as i32
+}
+
+/// Haxe `-value` for a Dynamic number; an Int or Int64 stays an integer.
+pub fn neg(value: &Dynamic) -> Dynamic {
+    if let Some(v) = value.downcast_ref::<i32>() {
+        return Dynamic::from(v.wrapping_neg());
+    }
+    if let Some(v) = value.downcast_ref::<i64>() {
+        return Dynamic::from(v.wrapping_neg());
+    }
+    Dynamic::from(-to_f64(value))
+}
+
+/// The order of two Dynamic values: numbers by value, strings by text, `false` before `true`, and
+/// two nulls or the same object as equal. `None` when they have no order (a null and a value, mixed
+/// kinds, NaN), so every comparison of them is `false`.
+pub fn order(a: &Dynamic, b: &Dynamic) -> Option<std::cmp::Ordering> {
+    if let (Some(x), Some(y)) = (integer_payload(a), integer_payload(b)) {
+        return Some(x.cmp(&y));
+    }
+    if let (Some(x), Some(y)) = (number_payload(a), number_payload(b)) {
+        return x.partial_cmp(&y);
+    }
+    if let (Some(x), Some(y)) = (as_str(a), as_str(b)) {
+        return Some(x.cmp(y));
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<bool>(), b.downcast_ref::<bool>()) {
+        return Some(x.cmp(y));
+    }
+    // Two nulls, or the same object, are equal, so `<=` and `>=` hold, as on the Haxe interpreter.
+    if eq(a, b) {
+        return Some(std::cmp::Ordering::Equal);
+    }
+    None
+}
+
+/// The order of a Dynamic value and a number; see [`order`].
+pub fn order_f64(a: &Dynamic, b: f64) -> Option<std::cmp::Ordering> {
+    number_payload(a).and_then(|x| x.partial_cmp(&b))
+}
+
+/// The order of a number and a Dynamic value; see [`order`].
+pub fn f64_order(a: f64, b: &Dynamic) -> Option<std::cmp::Ordering> {
+    number_payload(b).and_then(|y| a.partial_cmp(&y))
+}
+
+/// `<` from an [`order`] result.
+pub fn lt(order: Option<std::cmp::Ordering>) -> bool {
+    matches!(order, Some(std::cmp::Ordering::Less))
+}
+
+/// `<=` from an [`order`] result.
+pub fn le(order: Option<std::cmp::Ordering>) -> bool {
+    matches!(
+        order,
+        Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+    )
+}
+
+/// `>` from an [`order`] result.
+pub fn gt(order: Option<std::cmp::Ordering>) -> bool {
+    matches!(order, Some(std::cmp::Ordering::Greater))
+}
+
+/// `>=` from an [`order`] result.
+pub fn ge(order: Option<std::cmp::Ordering>) -> bool {
+    matches!(
+        order,
+        Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)
+    )
+}
+
+/// Haxe-style equality for `Dynamic`.
+///
+/// Why
+/// - Haxe allows comparing `Dynamic` values with `==` / `!=`.
+/// - The serializer cache (`haxe.Serializer.serializeRef`) relies on `Dynamic` equality to detect
+///   repeated references.
+///
+/// What
+/// - Compares common primitives by value; an Int, Float, and Int64 compare by numeric value.
+/// - Compares common reference-like values (arrays, anon objects, dyn objects, bytes) by identity.
+///
+/// How
+/// - Uses `downcast_ref` for concrete cases.
+/// - Falls back to `false` for unknown/unsupported dynamic payloads.
+#[inline]
+pub fn eq(a: &Dynamic, b: &Dynamic) -> bool {
+    if a.is_null() && b.is_null() {
+        return true;
+    }
+    if a.is_null() || b.is_null() {
+        return false;
+    }
+
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i32>(), b.downcast_ref::<i32>()) {
+        return x == y;
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<f64>(), b.downcast_ref::<f64>()) {
+        return x == y;
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i64>(), b.downcast_ref::<i64>()) {
+        return x == y;
+    }
+    // A native `haxe.Int64` and an `Int` with the same value are equal, as on Haxe's JVM target.
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i64>(), b.downcast_ref::<i32>()) {
+        return *x == i64::from(*y);
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<i32>(), b.downcast_ref::<i64>()) {
+        return i64::from(*x) == *y;
+    }
+    // An Int and a Float with the same value are equal, as in Haxe (`3 == 3.0`) (haxe_rust-q8m6).
+    if let (Some(x), Some(y)) = (number_payload(a), number_payload(b)) {
+        return x == y;
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<bool>(), b.downcast_ref::<bool>()) {
+        return x == y;
+    }
+    if let (Some(x), Some(y)) = (a.downcast_ref::<String>(), b.downcast_ref::<String>()) {
+        return x == y;
+    }
+    if let (Some(x), Some(y)) = (
+        a.downcast_ref::<crate::string::HxString>(),
+        b.downcast_ref::<crate::string::HxString>(),
+    ) {
+        return x.to_haxe_string() == y.to_haxe_string();
+    }
+
+    // Reference-like values (arrays, objects, bytes, etc.) are identity-equal in Haxe.
+    // When boxed via `Dynamic::from_ref`, we can compare their stored pointer identities.
+    if a.ptr_usize() != 0 && b.ptr_usize() != 0 {
+        return a.ptr_usize() == b.ptr_usize();
+    }
+
+    false
+}
+
+/// Dynamic indexing helper for numeric indices (`obj[index]` where `obj:Dynamic` and `index:Int`).
+///
+/// Haxe semantics:
+/// - Out-of-bounds and negative indices return `null` (not a panic).
+#[inline]
+pub fn index_get_i32(obj: &Dynamic, index: i32) -> Dynamic {
+    if obj.is_null() || index < 0 {
+        return Dynamic::null();
+    }
+    let idx = index as usize;
+
+    if let Some(a) = obj.downcast_ref::<crate::array::Array<Dynamic>>() {
+        return a.get(idx).unwrap_or_else(Dynamic::null);
+    }
+    if let Some(a) = obj.downcast_ref::<crate::array::Array<i32>>() {
+        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
+    }
+    if let Some(a) = obj.downcast_ref::<crate::array::Array<f64>>() {
+        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
+    }
+    if let Some(a) = obj.downcast_ref::<crate::array::Array<bool>>() {
+        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
+    }
+    if let Some(a) = obj.downcast_ref::<crate::array::Array<String>>() {
+        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
+    }
+    // Portable `split` results reached through `Dynamic` (haxe_rust-i39e).
+    if let Some(a) = obj.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
+        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
+    }
+
+    Dynamic::null()
+}
+
+/// Dynamic indexing helper for string keys (`obj["field"]` where `obj:Dynamic` and `field:String`).
+///
+/// Notes
+/// - This is used by some upstream std code as a low-level "field get" on `Dynamic`.
+/// - For arrays, this handles `"length"` specially.
+#[inline]
+pub fn index_get_str(obj: &Dynamic, key: &str) -> Dynamic {
+    if obj.is_null() {
+        return Dynamic::null();
+    }
+
+    // `field_get` answers `length` for strings and arrays.
+    field_get(obj, key)
+}
+
+/// Dynamic indexing helper when the index expression itself is dynamic.
+#[inline]
+pub fn index_get_dyn(obj: &Dynamic, index: &Dynamic) -> Dynamic {
+    if let Some(i) = index.downcast_ref::<i32>() {
+        return index_get_i32(obj, *i);
+    }
+    if let Some(s) = index.downcast_ref::<String>() {
+        return index_get_str(obj, s.as_str());
+    }
+    if let Some(s) = index.downcast_ref::<crate::string::HxString>() {
+        return index_get_str(obj, s.as_str());
+    }
+    Dynamic::null()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::array::Array;
+    use crate::cell::{HxCell, HxDynRef, HxRef};
+
+    use super::{as_str, call_string_method, eq, field_get, index_get_i32};
+    use super::{Dynamic, HxObject, HxToString};
+
+    #[test]
+    fn dynamic_operators_follow_haxe_runtime_rules() {
+        let int = |d: Dynamic| d.downcast_ref::<i32>().copied();
+        let float = |d: Dynamic| d.downcast_ref::<f64>().copied();
+        assert_eq!(
+            int(super::add(&Dynamic::from(2i32), &Dynamic::from(3i32))),
+            Some(5)
+        );
+        assert_eq!(float(super::add_f64(&Dynamic::from(2i32), 0.5)), Some(2.5));
+        assert_eq!(
+            float(super::f64_add(0.5, &Dynamic::from(1.0f64))),
+            Some(1.5)
+        );
+        assert_eq!(
+            super::i32_add(1, &Dynamic::from(String::from("x"))).to_haxe_string(),
+            "1x"
+        );
+        assert_eq!(
+            int(super::add_i32(&Dynamic::from(i32::MAX), 1)),
+            Some(i32::MIN)
+        );
+        assert_eq!(
+            super::add_i32(&Dynamic::from(4_294_967_298i64), 2)
+                .downcast_ref::<i64>()
+                .copied(),
+            Some(4_294_967_300)
+        );
+        assert_eq!(super::to_f64(&Dynamic::from(3i32)), 3.0);
+        assert_eq!(super::to_int(&Dynamic::from(-2.9f64)), -2);
+        assert_eq!(int(super::neg(&Dynamic::from(6i32))), Some(-6));
+        assert!(super::lt(super::order(
+            &Dynamic::from(1i32),
+            &Dynamic::from(1.5f64)
+        )));
+        assert!(super::ge(super::order(
+            &Dynamic::from(String::from("t")),
+            &Dynamic::from(String::from("s"))
+        )));
+        assert!(!super::lt(super::order(
+            &Dynamic::null(),
+            &Dynamic::from(1i32)
+        )));
+        assert!(!super::ge(super::order_f64(
+            &Dynamic::from(String::from("s")),
+            1.0
+        )));
+        assert!(super::gt(super::f64_order(2.0, &Dynamic::from(1i32))));
+        assert!(!super::le(super::f64_order(f64::NAN, &Dynamic::from(1i32))));
+        assert!(super::ge(super::order(&Dynamic::null(), &Dynamic::null())));
+        assert!(super::gt(super::order(
+            &Dynamic::from(true),
+            &Dynamic::from(false)
+        )));
+        assert_eq!(int(super::sub_i32(&Dynamic::from(3i32), 1)), Some(2));
+        assert_eq!(
+            int(super::mul(&Dynamic::from(3i32), &Dynamic::from(4i32))),
+            Some(12)
+        );
+        assert_eq!(float(super::sub_f64(&Dynamic::from(3i32), 0.5)), Some(2.5));
+        assert_eq!(int(super::rem_i32(&Dynamic::from(7i32), 3)), Some(1));
+        assert!(float(super::rem_i32(&Dynamic::from(7i32), 0)).is_some_and(f64::is_nan));
+        assert_eq!(int(super::rem_i32(&Dynamic::from(i32::MIN), -1)), Some(0));
+        assert!(super::eq(&Dynamic::from(3i32), &Dynamic::from(3.0f64)));
+        assert!(!super::eq(&Dynamic::from(3i32), &Dynamic::from(3.5f64)));
+    }
+
+    #[test]
+    fn dynamic_operators_throw_haxe_exceptions_for_wrong_payloads() {
+        let not_number =
+            crate::exception::catch_unwind(|| super::to_f64(&Dynamic::from(String::from("s"))));
+        assert!(not_number
+            .expect_err("a String is not a number")
+            .to_haxe_string()
+            .contains("Invalid operation"));
+        let null = crate::exception::catch_unwind(|| super::to_int(&Dynamic::null()));
+        assert_eq!(
+            null.expect_err("null throws").to_haxe_string(),
+            "Null Access"
+        );
+        let bad_add = crate::exception::catch_unwind(|| super::add_i32(&Dynamic::from(true), 1));
+        assert_eq!(
+            bad_add.expect_err("Bool + Int throws").to_haxe_string(),
+            "Invalid operation: true + 1"
+        );
+    }
+
+    #[test]
+    fn downcast_and_to_haxe_string_work() {
+        let d = Dynamic::from(String::from("hi"));
+        let any = d.0.as_ref().unwrap().as_any();
+        assert!(any.is::<String>(), "expected Any to be String");
+        assert_eq!(any.downcast_ref::<String>().unwrap().as_str(), "hi");
+        assert_eq!(
+            d.0.as_ref()
+                .unwrap()
+                .as_any()
+                .downcast_ref::<String>()
+                .unwrap()
+                .as_str(),
+            "hi"
+        );
+        assert_eq!(d.downcast_ref::<String>().unwrap().as_str(), "hi");
+        assert_eq!(d.to_haxe_string(), "hi");
+
+        let d2 = Dynamic::from(123i32);
+        assert_eq!(d2.to_haxe_string(), "123");
+
+        let dn = Dynamic::null();
+        assert_eq!(dn.to_haxe_string(), "null");
+    }
+
+    #[test]
+    fn owned_downcast_works() {
+        let d = Dynamic::from(String::from("boom"));
+        assert!(
+            d.downcast_ref::<String>().is_some(),
+            "downcast_ref should see String"
+        );
+        assert!(
+            d.0.as_ref().unwrap().as_any().is::<String>(),
+            "as_any().is::<String>() should be true"
+        );
+        let s = d
+            .downcast::<String>()
+            .expect("downcast String should succeed");
+        assert_eq!(s.as_str(), "boom");
+
+        let d2 = Dynamic::from(123i32);
+        assert!(
+            d2.downcast::<String>().is_err(),
+            "downcast wrong type should fail"
+        );
+    }
+
+    #[test]
+    fn owned_downcast_on_null_fails() {
+        let dn = Dynamic::null();
+        assert!(
+            dn.downcast::<String>().is_err(),
+            "downcast on null should fail"
+        );
+    }
+
+    #[test]
+    fn dynamic_eq_primitives_work() {
+        assert!(eq(&Dynamic::null(), &Dynamic::null()));
+        assert!(!eq(&Dynamic::null(), &Dynamic::from(1i32)));
+        assert!(eq(&Dynamic::from(1i32), &Dynamic::from(1i32)));
+        assert!(!eq(&Dynamic::from(1i32), &Dynamic::from(2i32)));
+        assert!(eq(
+            &Dynamic::from(String::from("x")),
+            &Dynamic::from(String::from("x"))
+        ));
+    }
+
+    #[test]
+    fn dynamic_eq_array_identity_works() {
+        let a = Array::<Dynamic>::new();
+        a.push(Dynamic::from(1i32));
+        let b = a.clone();
+        assert!(eq(&Dynamic::from_ref(a), &Dynamic::from_ref(b)));
+    }
+
+    #[test]
+    fn dynamic_eq_hxref_identity_works_for_dyn_object() {
+        let o = HxRef::new(super::DynObject::new());
+        let d1 = Dynamic::from_ref(o.clone());
+        let d2 = Dynamic::from_ref(o);
+        assert!(eq(&d1, &d2));
+    }
+
+    fn text_of(value: &Dynamic) -> String {
+        as_str(value).expect("a string result").to_string()
+    }
+
+    #[test]
+    fn string_methods_on_dynamic_strings_match_haxe() {
+        use crate::string::HxString;
+        for receiver in [
+            Dynamic::from(String::from("a,bA")),
+            Dynamic::from(HxString::from("a,bA")),
+        ] {
+            let s = as_str(&receiver).expect("both carriers expose their text");
+            assert_eq!(
+                field_get(&receiver, "length")
+                    .downcast_ref::<i32>()
+                    .copied(),
+                Some(4)
+            );
+            assert_eq!(
+                text_of(&call_string_method::<HxString>(s, "toUpperCase", &[])),
+                "A,BA"
+            );
+            assert_eq!(
+                text_of(&call_string_method::<String>(s, "toLowerCase", &[])),
+                "a,ba"
+            );
+            assert_eq!(
+                text_of(&call_string_method::<String>(s, "toString", &[])),
+                "a,bA"
+            );
+            assert_eq!(
+                text_of(&call_string_method::<String>(
+                    s,
+                    "charAt",
+                    &[Dynamic::from(1i32)]
+                )),
+                ","
+            );
+            // A Float index is truncated, as on Haxe's interpreter.
+            assert_eq!(
+                text_of(&call_string_method::<String>(
+                    s,
+                    "charAt",
+                    &[Dynamic::from(2.9f64)]
+                )),
+                "b"
+            );
+            let code = call_string_method::<String>(s, "charCodeAt", &[Dynamic::from(1i32)]);
+            assert_eq!(code.downcast_ref::<i32>().copied(), Some(44));
+            assert!(
+                call_string_method::<String>(s, "charCodeAt", &[Dynamic::from(9i32)]).is_null()
+            );
+            let found =
+                call_string_method::<String>(s, "indexOf", &[Dynamic::from(String::from("b"))]);
+            assert_eq!(found.downcast_ref::<i32>().copied(), Some(2));
+            // A null optional argument counts as omitted.
+            let last = call_string_method::<String>(
+                s,
+                "lastIndexOf",
+                &[Dynamic::from(HxString::from("a")), Dynamic::null()],
+            );
+            assert_eq!(last.downcast_ref::<i32>().copied(), Some(0));
+            assert_eq!(
+                text_of(&call_string_method::<String>(
+                    s,
+                    "substr",
+                    &[Dynamic::from(1i32), Dynamic::null()]
+                )),
+                ",bA"
+            );
+            assert_eq!(
+                text_of(&call_string_method::<String>(
+                    s,
+                    "substring",
+                    &[Dynamic::from(3i32), Dynamic::from(1i32)]
+                )),
+                ",b"
+            );
+            let parts =
+                call_string_method::<HxString>(s, "split", &[Dynamic::from(String::from(","))]);
+            assert!(
+                parts.downcast_ref::<Array<HxString>>().is_some(),
+                "split boxes the profile's string array"
+            );
+            assert_eq!(
+                field_get(&parts, "length").downcast_ref::<i32>().copied(),
+                Some(2)
+            );
+        }
+        assert!(as_str(&Dynamic::from(HxString::null())).is_none());
+        assert!(as_str(&Dynamic::from(3i32)).is_none());
+    }
+
+    #[test]
+    fn string_method_with_a_wrong_argument_throws_a_haxe_string() {
+        let thrown = crate::exception::catch_unwind(|| {
+            call_string_method::<String>("abc", "charAt", &[Dynamic::from(String::from("x"))])
+        });
+        let error = thrown.expect_err("a String argument in an Int slot throws");
+        assert!(error.to_haxe_string().contains("must be an Int"));
+    }
+
+    #[test]
+    fn dynamic_index_get_on_dynamic_array_works() {
+        let a = Array::<Dynamic>::new();
+        a.push(Dynamic::from(1i32));
+        a.push(Dynamic::from(2i32));
+        let d = Dynamic::from(a);
+        assert_eq!(
+            index_get_i32(&d, 0).downcast_ref::<i32>().unwrap().clone(),
+            1
+        );
+        assert_eq!(
+            index_get_i32(&d, 1).downcast_ref::<i32>().unwrap().clone(),
+            2
+        );
+        assert!(index_get_i32(&d, 999).is_null());
+        assert!(index_get_i32(&d, -1).is_null());
+    }
+
+    #[test]
+    fn dynamic_type_id_metadata_roundtrips() {
+        let tagged = Dynamic::from_with_type_id(7i32, 0x1234_abcd);
+        assert_eq!(tagged.type_id(), Some(0x1234_abcd));
+        assert_eq!(tagged.clone().type_id(), Some(0x1234_abcd));
+
+        let plain = Dynamic::from(7i32);
+        assert_eq!(plain.type_id(), None);
+
+        let obj = HxRef::new(super::DynObject::new());
+        let tagged_ref = Dynamic::from_ref_with_type_id(obj.clone(), 0xabcd_9876);
+        assert_eq!(tagged_ref.type_id(), Some(0xabcd_9876));
+        assert!(tagged_ref.ptr_usize() != 0);
+        assert_eq!(tagged_ref.ptr_usize(), Dynamic::from_ref(obj).ptr_usize());
+    }
+
+    /// Stands in for a generated class with a Haxe `toString` that reads a field.
+    struct Solo {
+        n: i32,
+    }
+
+    impl HxObject for Solo {
+        fn __hx_to_string(this: &HxCell<Self>) -> String {
+            format!("Solo({})", this.borrow().n)
+        }
+    }
+
+    /// Stands in for a generated base-class trait, which extends `HxToString`.
+    trait BaseTrait: Send + Sync + HxToString {}
+
+    impl BaseTrait for HxCell<Solo> {}
+
+    #[test]
+    fn class_instance_boxed_with_type_id_prints_its_to_string() {
+        let solo = HxRef::new(Solo { n: 1 });
+        let boxed = Dynamic::from_ref_with_type_id(solo.clone(), 7);
+        assert_eq!(boxed.to_haxe_string(), "Solo(1)");
+        // The formatter survives clones and a failed owned downcast.
+        assert_eq!(boxed.clone().to_haxe_string(), "Solo(1)");
+        let back = boxed.downcast::<String>().expect_err("not a String");
+        assert_eq!(format!("{}", back), "Solo(1)");
+        // The formatter runs at print time, so it sees later field writes.
+        solo.borrow_mut().n = 2;
+        assert_eq!(back.to_haxe_string(), "Solo(2)");
+        // Untyped boxing keeps the marker.
+        assert!(Dynamic::from_ref(solo)
+            .to_haxe_string()
+            .starts_with("<Dynamic:"));
+    }
+
+    #[test]
+    fn null_class_instance_prints_null() {
+        let none = HxRef::<Solo>::null();
+        let boxed = Dynamic::from_ref_with_type_id(none, 7);
+        assert!(
+            !boxed.is_null(),
+            "a typed null reference is still a boxed payload"
+        );
+        assert_eq!(boxed.to_haxe_string(), "null");
+        let no_trait: HxDynRef<dyn BaseTrait> = HxDynRef::null();
+        assert_eq!(no_trait.__hx_to_string(), "null");
+    }
+
+    #[test]
+    fn trait_object_dispatches_to_the_run_time_class() {
+        let solo = HxRef::new(Solo { n: 3 });
+        let base: std::sync::Arc<dyn BaseTrait> = solo.as_arc_opt().unwrap().clone();
+        assert_eq!(
+            Dynamic::from_ref_with_type_id(base.clone(), 7).to_haxe_string(),
+            "Solo(3)"
+        );
+        let nullable: HxDynRef<dyn BaseTrait> = HxDynRef::new(base);
+        assert_eq!(
+            Dynamic::from_ref_with_type_id(nullable, 7).to_haxe_string(),
+            "Solo(3)"
+        );
+    }
+
+    #[test]
+    fn dynamic_array_prints_its_elements() {
+        let values = Array::<Dynamic>::new();
+        values.push(Dynamic::from_ref_with_type_id(HxRef::new(Solo { n: 1 }), 7));
+        values.push(Dynamic::from(1i32));
+        values.push(Dynamic::from(crate::string::HxString::from("x")));
+        values.push(Dynamic::from(1.5f64));
+        values.push(Dynamic::from(true));
+        values.push(Dynamic::null());
+        let inner = Array::<Dynamic>::new();
+        inner.push(Dynamic::from(4i32));
+        values.push(Dynamic::from_ref(inner));
+        assert_eq!(
+            Dynamic::from_ref(values).to_haxe_string(),
+            "[Solo(1),1,x,1.5,true,null,[4]]"
+        );
+        assert_eq!(
+            Dynamic::from_ref(Array::<Dynamic>::null()).to_haxe_string(),
+            "null"
+        );
+    }
+
+    #[test]
+    fn element_to_string_may_change_its_own_array() {
+        // A `toString` that changes the array holding the object must not wait for the array's lock.
+        struct Grower {
+            owner: Array<Dynamic>,
+        }
+        impl HxObject for Grower {
+            fn __hx_to_string(this: &HxCell<Self>) -> String {
+                let owner = this.borrow().owner.clone();
+                owner.push(Dynamic::from(0i32));
+                format!("len={}", owner.len())
+            }
+        }
+        let values = Array::<Dynamic>::new();
+        values.push(Dynamic::from_ref_with_type_id(
+            HxRef::new(Grower {
+                owner: values.clone(),
+            }),
+            9,
+        ));
+        assert_eq!(
+            Dynamic::from_ref(values.clone()).to_haxe_string(),
+            "[len=2]"
+        );
+        assert_eq!(values.len(), 2);
+        // `join` and `toString` on the array itself also format without holding its lock.
+        assert_eq!(values.join(","), "len=3,0");
+    }
+
+    #[test]
+    fn native_int64_values_print_and_compare_as_numbers() {
+        // haxe_rust-88cu: a boxed `haxe.Int64` is a value, as on Haxe's JVM target.
+        let big = Dynamic::from(4_294_967_298i64);
+        assert_eq!(big.to_haxe_string(), "4294967298");
+        assert!(eq(&big, &Dynamic::from(4_294_967_298i64)));
+        assert!(eq(&Dynamic::from(5i64), &Dynamic::from(5i32)));
+        assert!(eq(&Dynamic::from(5i32), &Dynamic::from(5i64)));
+        assert!(!eq(&Dynamic::from(4_294_967_301i64), &Dynamic::from(5i32)));
+        let values = Array::<i64>::new();
+        values.push(1);
+        values.push(4_294_967_298);
+        assert_eq!(Dynamic::from_ref(values).to_haxe_string(), "[1,4294967298]");
+        assert_eq!(Dynamic::from(Some(7i64)).to_haxe_string(), "7");
+        assert_eq!(Dynamic::from(None::<i64>).to_haxe_string(), "null");
+    }
+
+    #[test]
+    fn anonymous_and_dynamic_objects_print_their_fields() {
+        let anon = HxRef::new(crate::anon::Anon::new());
+        anon.borrow_mut().set_dyn(
+            "a",
+            Dynamic::from_ref_with_type_id(HxRef::new(Solo { n: 1 }), 7),
+        );
+        assert_eq!(
+            Dynamic::from_ref(anon.clone()).to_haxe_string(),
+            "{a: Solo(1)}"
+        );
+        anon.borrow_mut().set_dyn("b", Dynamic::from(2i32));
+        assert_eq!(
+            Dynamic::from_ref(anon).to_haxe_string(),
+            "{a: Solo(1), b: 2}"
+        );
+        assert_eq!(
+            Dynamic::from_ref(HxRef::new(crate::anon::Anon::new())).to_haxe_string(),
+            "{}"
+        );
+
+        let row = super::dyn_object_new();
+        super::dyn_object_set(&row, "id", Dynamic::from(5i32));
+        assert_eq!(Dynamic::from_ref(row).to_haxe_string(), "{id: 5}");
+        assert_eq!(
+            Dynamic::from_ref(HxRef::<crate::anon::Anon>::null()).to_haxe_string(),
+            "null"
+        );
+    }
+}

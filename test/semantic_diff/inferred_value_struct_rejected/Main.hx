@@ -9,6 +9,11 @@
 	a struct array cannot hold the `null` gap that Haxe creates past the end; `ShrinkPoint` shows that a
 	read-modify-write stops being safe when an array of the class is shortened.
 
+	Classes with enum fields (`Mood*`) would become Clone structs (haxe_rust-weqr); the same rules keep
+	each one a shared class, and `MoodHolder` holds a rejected `MoodIdentity`. Classes that hold a String
+	(`Contact`, `ChannelOnly` over an enum abstract over String, `Annotated` with a String enum payload) stay
+	shared because a String clone allocates, and `ContactHolder` holds one of them.
+
 	Not here: a constant-name `Type.resolveClass` lives in this fixture, but a computed name (which
 	rejects every class of the program) has its own fixture, `inferred_value_struct_reflection_name`.
 **/
@@ -252,6 +257,154 @@ enum Marker {
 	At(p:PayloadPoint);
 }
 
+enum Mood {
+	Calm;
+	Angry(level:Int);
+}
+
+enum abstract Channel(String) to String {
+	var Email = "email";
+	var Sms = "sms";
+}
+
+enum Note {
+	Empty;
+	Text(body:String);
+}
+
+/** An enum field (a Clone struct candidate) compared by identity. **/
+class MoodIdentity {
+	public final mood:Mood;
+	public final weight:Int;
+
+	public function new(mood:Mood, weight:Int) {
+		this.mood = mood;
+		this.weight = weight;
+	}
+}
+
+/** Holds a class that stays shared, so it stays shared too. **/
+class MoodHolder {
+	public final inner:MoodIdentity;
+	public final mood:Mood;
+
+	public function new(inner:MoodIdentity, mood:Mood) {
+		this.inner = inner;
+		this.mood = mood;
+	}
+}
+
+/** Assigned `null`. **/
+class MoodNull {
+	public final mood:Mood;
+
+	public function new(mood:Mood) {
+		this.mood = mood;
+	}
+}
+
+/** Stored as Dynamic. **/
+class MoodDynamic {
+	public final mood:Mood;
+
+	public function new(mood:Mood) {
+		this.mood = mood;
+	}
+}
+
+/** Named by reflection. **/
+class MoodReflect {
+	public final mood:Mood;
+
+	public function new(mood:Mood) {
+		this.mood = mood;
+	}
+}
+
+/** Written past the end of a local array. **/
+class MoodGap {
+	public final mood:Mood;
+
+	public function new(mood:Mood) {
+		this.mood = mood;
+	}
+}
+
+/** Stored as a `Map` value. **/
+class MoodMap {
+	public final mood:Mood;
+
+	public function new(mood:Mood) {
+		this.mood = mood;
+	}
+}
+
+/**
+	Classes that hold a String stay shared (haxe_rust-weqr): a String clone allocates, so a struct copy would
+	cost more than sharing one object. Each is used in ways that would otherwise be accepted.
+**/
+class Contact {
+	public final name:String;
+	public final email:String;
+
+	public function new(name:String, email:String) {
+		this.name = name;
+		this.email = email;
+	}
+
+	public function display():String {
+		return name + " <" + email + ">";
+	}
+
+	public function withName(newName:String):Contact {
+		return new Contact(newName, email);
+	}
+
+	public function toString():String {
+		return "Contact(" + name + ")";
+	}
+}
+
+/** An enum abstract over String. **/
+class ChannelOnly {
+	public final channel:Channel;
+	public final count:Int;
+
+	public function new(channel:Channel, count:Int) {
+		this.channel = channel;
+		this.count = count;
+	}
+}
+
+/** An enum with a String payload. **/
+class Annotated {
+	public final note:Note;
+	public final id:Int;
+
+	public function new(note:Note, id:Int) {
+		this.note = note;
+		this.id = id;
+	}
+
+	public function text():String {
+		return switch (note) {
+			case Empty: "-";
+			case Text(body): body;
+		}
+	}
+}
+
+/** Holds a String-holding class. **/
+class ContactHolder {
+	public final contact:Contact;
+	public final priority:Int;
+
+	public function new(contact:Contact, priority:Int) {
+		this.contact = contact;
+		this.priority = priority;
+	}
+}
+
 class Main {
 	static function count<T>(items:Array<T>):Int {
 		return items.length;
@@ -259,6 +412,13 @@ class Main {
 
 	static function same(a:Dynamic, b:Dynamic):Bool { // dynamic-usage-guard: allow fixture: a Dynamic round trip must keep the class a shared reference
 		return a == b;
+	}
+
+	static function moodName(m:Mood):String {
+		return switch (m) {
+			case Calm: "calm";
+			case Angry(level): "angry " + level;
+		}
 	}
 
 	static function readPoint(record:{point:AnonymousPoint}):Int {
@@ -360,5 +520,46 @@ class Main {
 		shrinking[0] = shrinking[0].bump();
 		shrinking.pop();
 		Sys.println("shrink: " + shrinking.length + " " + shrinking[0].x);
+
+		var mood = new MoodIdentity(Calm, 1);
+		var moodAlias = mood;
+		Sys.println("mood identity: " + (mood == moodAlias) + " " + (mood == new MoodIdentity(Calm, 1)) + " " + mood.weight);
+		var moodHolder = new MoodHolder(mood, Angry(2));
+		Sys.println("mood holder: " + moodHolder.inner.weight + " " + moodName(moodHolder.mood));
+
+		var moodNull:MoodNull = null;
+		Sys.println("mood null: " + (moodNull == null));
+		moodNull = new MoodNull(Angry(3));
+		Sys.println("mood not null: " + moodName(moodNull.mood));
+
+		var moodDyn:Dynamic = new MoodDynamic(Angry(4)); // dynamic-usage-guard: allow fixture: a Dynamic round trip must keep the class a shared reference
+		var moodBack:MoodDynamic = moodDyn;
+		Sys.println("mood dynamic: " + same(moodDyn, moodBack) + " " + switch (moodBack.mood) {
+			case Calm: "calm";
+			case Angry(level): "angry " + level;
+		});
+
+		var reflected = new MoodReflect(Calm);
+		Sys.println("mood reflect: " + Type.getClassName(MoodReflect) + " " + moodName(reflected.mood));
+
+		var gaps = [new MoodGap(Calm)];
+		gaps[2] = new MoodGap(Angry(5));
+		Sys.println("mood gap: " + gaps.length + " " + moodName(gaps[2].mood));
+
+		var moods = new Map<Int, MoodMap>();
+		moods.set(1, new MoodMap(Angry(6)));
+		Sys.println("mood map: " + moodName(moods.get(1).mood));
+
+		var ada = new Contact("Ada", "ada@example.com");
+		var contacts = [ada, new Contact("Bob", "bob@example.com")];
+		var renamed = contacts.map(c -> c.withName(c.name + "!"));
+		Sys.println("contact: " + ada.display() + " " + renamed[1].name + " " + contacts[0] + " " + Std.string(renamed[0]));
+		var channels = [new ChannelOnly(Email, 1), new ChannelOnly(Sms, 2)];
+		Sys.println("channel: " + channels[1].channel + " " + (channels[0].channel == Email) + " " + channels[0].count);
+		var notes = [new Annotated(Text("hello"), 1), new Annotated(Empty, 2)];
+		for (n in notes)
+			Sys.println("annotated: " + n.id + " " + n.text());
+		var holder = new ContactHolder(ada, 3);
+		Sys.println("contact holder: " + holder.contact.display() + " " + holder.priority);
 	}
 }

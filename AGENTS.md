@@ -610,6 +610,20 @@ A change that makes compilation or generated programs slower needs a measured re
     Index writes (`a[i] = v`) on arrays holding a candidate reject it, because Haxe fills a gap past
     the end with `null`; only a local read-modify-write or an append is allowed, and only while no array
     of the class is shortened anywhere.
+  - inferred Clone structs (haxe_rust-weqr): an inferred class may also hold enum abstract and
+    value-enum fields (`RustStructValidator.isValuePayloadType`). `RustStructPolicy.isCloneStruct` then
+    says it is a `Clone` struct, not `Copy` (source kind `clone_value_struct`: owned value, moved on its
+    last use, cloned when Haxe reads it again). Never read `isRustStruct` as "is Copy": shape predicates
+    that copy use `isCopyStructType`. Its methods take `&self`, so receivers go through
+    `compileCloneStructBorrow` and field reads through `compileCloneStructFieldRead` (a field of a place
+    is cloned, a field of a temporary moves out). A lowering path written for String fields of `HxRef`
+    classes (`&recv.borrow().field`, as in `format!` arguments) must check for a struct owner first.
+    String limit: a class with a field that holds a String (directly, through an enum abstract over
+    String, or in an enum payload) stays shared (`RustStructValidator.holdsString`), because `HxString`
+    is `Option<String>` and every clone allocates; measured 2-3x slower than the shared class for
+    shared-array reads and reused values (`docs/value-structs.md`). The lowering for String fields stays
+    in place, so lifting the limit (once String clones are cheap) touches only `holdsString`. Explicit
+    `@:rustStruct` keeps the Copy-only field rule.
 - For field assignment on `HxRef` (`obj.field = rhs`), evaluate `rhs` first, then take `borrow_mut()` (otherwise `RefCell` will panic at runtime when `rhs` reads other fields).
 - Borrowed `this` gotcha (haxe_rust-epo4): an instance method or super thunk lowers `this` to its
   borrowed `self_: &HxRefCell<T>` argument. It emits `let __hx_this = self_.self_ref()` only when
