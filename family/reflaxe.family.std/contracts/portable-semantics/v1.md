@@ -46,7 +46,11 @@ Conformance fixtures:
 ### 3) Core dispatch and mutable-lvalue semantics
 
 1. Base-typed values must dispatch overridden methods from derived implementations.
-2. Calls from base methods into overridable methods must preserve dynamic dispatch behavior.
+2. Calls from base methods into overridable methods must preserve dynamic dispatch behavior. This
+   includes the abstract methods of an abstract class, whether the call comes from the class's own
+   methods, from code holding the base type, or through an interface whose method the abstract class
+   leaves to its subclasses. The abstract class gets a stub that throws; it is never reached, because
+   an abstract class has no instances and each concrete subclass implements the method.
 3. A concrete or multi-level generic superclass instantiation must specialize inherited storage,
    constructor behavior, method signatures, and base-typed dispatch without leaking free type
    parameters into generated Rust.
@@ -103,6 +107,7 @@ Conformance fixtures:
 
 Conformance fixtures:
 
+- `test/semantic_diff/abstract_class_methods`
 - `test/semantic_diff/generic_base_specialization`
 - `test/semantic_diff/generic_interface_specialization`
 - `test/semantic_diff/array_index_updates`

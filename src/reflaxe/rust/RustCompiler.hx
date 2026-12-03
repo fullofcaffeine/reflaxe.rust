@@ -4460,8 +4460,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					continue;
 				if (f.field.getHaxeName() == "new")
 					continue;
-				if (f.expr == null)
+				if (f.expr == null) {
+					if (isAbstractMethod(f.field))
+						implFunctions.push(compileAbstractMethodStub(classType, f));
 					continue;
+				}
 				// Inherited shims need `super` resolution based on the class that defined the body.
 				var owner = inheritedOwnerById.exists(f.id) ? inheritedOwnerById.get(f.id) : classType;
 				if (isDynamicMethodField(f.field)) {
@@ -8911,6 +8914,42 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			args: args,
 			ret: rustReturnTypeForField(f.field, f.ret, f.field.pos),
 			body: body
+		};
+	}
+
+	/** Whether `field` is an `abstract` method of an abstract class (declared without a body). **/
+	inline function isAbstractMethod(field:ClassField):Bool {
+		return field.isAbstract;
+	}
+
+	/**
+		An inherent function for an abstract method of an abstract class (haxe_rust-vdm6).
+
+		Why / What / How
+		- The abstract class's own methods call `Shape::name(&*__hx_this)` like any other method on `this`,
+		  and its polymorphism trait forwards to the same function, so Rust needs it to exist.
+		- It can never run: an abstract class cannot be instantiated, and every concrete subclass
+		  re-emits the inherited callers with its own implementation and implements the trait method
+		  itself. The body therefore throws a Haxe exception instead of guessing a value.
+	**/
+	function compileAbstractMethodStub(classType:ClassType, f:ClassFuncData):reflaxe.rust.ast.RustAST.RustFunction {
+		var args:Array<reflaxe.rust.ast.RustAST.RustFnArg> = [{name: "_self_", ty: rustBorrowedRefCellClassInstType(classType)}];
+		// Positional names: the body never reads them, and a Haxe name could collide with `_self_`.
+		for (index in 0...f.args.length)
+			args.push({name: "_arg" + index, ty: toRustType(f.args[index].type, f.field.pos)});
+		var message = 'Abstract method ${classType.name}.${f.field.name} has no implementation';
+		var isPub = f.field.isPublic || isAccessorForPublicPropertyInstance(classType, f.field);
+		return {
+			name: rustMethodName(classType, f.field),
+			isPub: isPub,
+			vis: (!isPub && needsCrateVisibility(classType, f.field)) ? RustVisibility.VPubCrate : null,
+			generics: rustGenericParamsForFunction(f),
+			args: args,
+			ret: rustReturnTypeForField(f.field, f.ret, f.field.pos),
+			body: {
+				stmts: [],
+				tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("abstract-method-call", message)])
+			}
 		};
 	}
 
@@ -20929,7 +20968,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			associated.push(borrowedAssociatedMethod(rustSetterName(classType, field), [RustFunctionParameter.named("v", rustType)], null, null));
 		}
 		for (f in funcFields) {
-			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null)
+			// Abstract methods are part of the trait: subclasses implement them (haxe_rust-vdm6).
+			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
 				continue;
 			var arguments = structuralClassMethodArguments(f);
 			associated.push(borrowedAssociatedMethod(rustMethodName(classType, f.field), arguments.parameters, toRustType(f.ret, f.field.pos), null,
@@ -20985,7 +21025,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				structuralFieldSetter(classType, field, fieldType)));
 		}
 		for (f in funcFields) {
-			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null)
+			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
 				continue;
 			var arguments = structuralClassMethodArguments(f);
 			var rustName = rustMethodName(classType, f.field);
@@ -21042,7 +21082,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ifaceTypeParams:Array<Type>, classGenerics:RustGenericParameters):RustImpl {
 		var classByKey:Map<String, ClassFuncData> = [];
 		for (f in effectiveFuncFields) {
-			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null)
+			// An abstract class's interface method left to subclasses forwards to its stub (haxe_rust-vdm6).
+			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
 				continue;
 			var argumentCount = f.args != null ? f.args.length : 0;
 			classByKey.set(f.field.getHaxeName() + "/" + argumentCount, f);
@@ -21134,7 +21175,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				continue;
 			if (f.field.getHaxeName() == "new")
 				continue;
-			if (f.expr == null)
+			// An abstract subclass forwards a still-abstract method to its own stub (haxe_rust-vdm6).
+			if (f.expr == null && !isAbstractMethod(f.field))
 				continue;
 			subMethodsByKey.set(f.field.getHaxeName() + "/" + f.args.length, f);
 		}
@@ -21169,8 +21211,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var key = cf.getHaxeName() + "/" + argc;
 					if (baseTraitSeen.exists(key))
 						return;
-					// Only include methods that actually have bodies; abstract/extern methods are not part of base traits yet.
-					if (cf.expr() == null)
+					// Methods with bodies and abstract methods (implemented by the subclass, haxe_rust-vdm6) are
+					// part of base traits; extern methods are not.
+					if (cf.expr() == null && !isAbstractMethod(cf))
 						return;
 					baseTraitSeen.set(key, true);
 					baseTraitMethods.push({owner: owner, field: cf});
@@ -21471,12 +21514,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				continue;
 			if (f.field.getHaxeName() == "new")
 				continue;
-			if (f.expr == null)
+			// The class's own abstract redeclaration (`abstract override`) already provides the stub.
+			if (f.expr == null && !isAbstractMethod(f.field))
 				continue;
 			implemented.set(f.field.getHaxeName() + "/" + f.args.length, true);
 		}
 
-		function buildFrom(owner:ClassType, cf:ClassField, body:TypedExpr):Null<{owner:ClassType, f:ClassFuncData}> {
+		function buildFrom(owner:ClassType, cf:ClassField, body:Null<TypedExpr>):Null<{owner:ClassType, f:ClassFuncData}> {
 			var ft = followType(specializeAncestorType(classType, owner, cf.type));
 			var sig = switch (ft) {
 				case TFun(args, ret): {args: args, ret: ret};
@@ -21508,6 +21552,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var built = buildFrom(source.owner, source.field, source.body);
 			if (built != null)
 				out.push(built);
+		}
+
+		// An abstract class that leaves an inherited abstract method unimplemented still calls it from
+		// its inherited bodies and still declares it in its trait, so it gets a body-less entry that
+		// becomes the throwing stub (haxe_rust-vdm6). A concrete class implements every one.
+		if (classType.isAbstract) {
+			var current = classType.superClass == null ? null : classType.superClass.t.get();
+			while (current != null) {
+				for (field in current.fields.get()) {
+					var key = instanceMethodBodyKey(field);
+					if (key == null || implemented.exists(key) || !isAbstractMethod(field))
+						continue;
+					implemented.set(key, true);
+					var built = buildFrom(current, field, null);
+					if (built != null)
+						out.push(built);
+				}
+				current = current.superClass == null ? null : current.superClass.t.get();
+			}
 		}
 
 		return out;

@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 74,
+    "portableSemanticDiffCases": 75,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 160,
     "bucketsByClass": {
@@ -52,6 +52,7 @@
   },
   "discoveredCases": {
     "portableSemanticDiff": [
+      "abstract_class_methods",
       "analyzer_split_array_locals",
       "anon_field_operand_order",
       "anonymous_iterator_aliasing",
