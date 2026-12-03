@@ -14,6 +14,8 @@
   builds a native binary from it.
 - **Who it is for:** Haxe teams that want native Rust binaries and Rust crates, and Rust-aware teams
   that want to write typed Haxe against Rust-first APIs.
+- **What it aims for:** near-instant compilation; `metal` code that runs like handwritten Rust; and
+  portable code that the compiler optimizes automatically toward the same Rust.
 - **How mature it is:** pre-1.0. It is usable in production only on the paths that your own
   application tests. See [Maturity](#maturity).
 - **Fastest first run:** three commands, in [Quick start](#quick-start).

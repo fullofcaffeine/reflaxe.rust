@@ -118,6 +118,16 @@ Agent policy:
 - Requirements + architecture: `prd.md`
 - Target: **Haxe 4.3.7 → Rust** via Reflaxe
 
+## Top Priority Goals
+
+The owner set these as the top priorities on 2026-12-02. They come before new features. Judge them by measurements, not by inspection alone.
+
+1. **Fast compilation.** Compiling Haxe to Rust should feel almost instant. The Haxe step must never dominate the edit-build loop. Treat a compile-time regression as a bug.
+2. **Metal runs like Rust.** Metal is Rust with a Haxe surface. A metal program should match idiomatic handwritten Rust in speed, memory use, and shape. A runtime fallback in metal code (`HxRef`, locks, `Dynamic`, avoidable clones) is a defect: report it and remove it.
+3. **Portable runs as fast as the compiler can make it.** Portable keeps Haxe semantics, and the compiler optimizes automatically. When it can prove that a value is never shared, aliased, null, or reflected, it lowers that value the way metal would (plain structs, `Vec`, owned values, direct calls). The aim is for portable code to lower to metal code, so that portable Haxe produces Rust that an experienced Rust programmer could have written by hand.
+
+A change that makes compilation or generated programs slower needs a measured reason. When choosing between equal fixes, pick the one whose generated Rust is closer to handwritten Rust.
+
 ## Strategic Goal
 
 - Primary long-term goal: make `reflaxe.rust` the best way to write production Rust outside of writing raw Rust directly, by combining Haxe ergonomics with Rust-level performance, safety, and readability, while preserving an explicit portable path through Haxe when users want cross-target portability.
