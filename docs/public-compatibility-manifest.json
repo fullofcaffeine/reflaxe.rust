@@ -3288,7 +3288,7 @@
       "name": "haxe.Int64",
       "source": "std/rust/_std/haxe/Int64.hx",
       "kind": "abstract",
-      "signature": "@:transitive abstract Int64 (__Int64) from __Int64 to __Int64",
+      "signature": "@:transitive @:notNull abstract Int64 (__Int64) from __Int64 to __Int64",
       "contract": "portable-core",
       "evidenceIds": [
         "test:public-compatibility"
@@ -3366,7 +3366,7 @@
           "id": "function:is",
           "kind": "function",
           "name": "is",
-          "signature": "@:deprecated (\"haxe.Int64.is() is deprecated. Use haxe.Int64.isInt64() instead\") inline public static function is (val : Dynamic) : Bool",
+          "signature": "@:deprecated ('haxe.Int64.is() is deprecated. Use haxe.Int64.isInt64() instead') inline public static function is (val : Dynamic) : Bool",
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
@@ -3561,51 +3561,6 @@
           "typeReferences": []
         },
         {
-          "id": "function:add",
-          "kind": "function",
-          "name": "add",
-          "signature": "@:op (A + B) public static inline function add (a : Int64, b : Int64) : Int64",
-          "contract": "portable-core",
-          "evidenceIds": [
-            "file:test/semantic_diff/int64_parity",
-            "test:public-compatibility"
-          ],
-          "proofEvidenceIds": [
-            "file:test/semantic_diff/int64_parity"
-          ],
-          "typeReferences": []
-        },
-        {
-          "id": "function:sub",
-          "kind": "function",
-          "name": "sub",
-          "signature": "@:op (A - B) public static inline function sub (a : Int64, b : Int64) : Int64",
-          "contract": "portable-core",
-          "evidenceIds": [
-            "file:test/semantic_diff/int64_parity",
-            "test:public-compatibility"
-          ],
-          "proofEvidenceIds": [
-            "file:test/semantic_diff/int64_parity"
-          ],
-          "typeReferences": []
-        },
-        {
-          "id": "function:mul",
-          "kind": "function",
-          "name": "mul",
-          "signature": "@:op (A * B) public static inline function mul (a : Int64, b : Int64) : Int64",
-          "contract": "portable-core",
-          "evidenceIds": [
-            "file:test/semantic_diff/int64_parity",
-            "test:public-compatibility"
-          ],
-          "proofEvidenceIds": [
-            "file:test/semantic_diff/int64_parity"
-          ],
-          "typeReferences": []
-        },
-        {
           "id": "function:div",
           "kind": "function",
           "name": "div",
@@ -3654,47 +3609,6 @@
           "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
-          ],
-          "typeReferences": []
-        },
-        {
-          "id": "function:and",
-          "kind": "function",
-          "name": "and",
-          "signature": "@:op (A & B) public static inline function and (a : Int64, b : Int64) : Int64",
-          "contract": "portable-core",
-          "evidenceIds": [
-            "file:test/semantic_diff/int64_parity",
-            "test:public-compatibility"
-          ],
-          "proofEvidenceIds": [
-            "file:test/semantic_diff/int64_parity"
-          ],
-          "typeReferences": []
-        },
-        {
-          "id": "function:or",
-          "kind": "function",
-          "name": "or",
-          "signature": "@:op (A | B) public static inline function or (a : Int64, b : Int64) : Int64",
-          "contract": "portable-core",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": []
-        },
-        {
-          "id": "function:xor",
-          "kind": "function",
-          "name": "xor",
-          "signature": "@:op (A ^ B) public static inline function xor (a : Int64, b : Int64) : Int64",
-          "contract": "portable-core",
-          "evidenceIds": [
-            "file:test/semantic_diff/int64_parity",
-            "test:public-compatibility"
-          ],
-          "proofEvidenceIds": [
-            "file:test/semantic_diff/int64_parity"
           ],
           "typeReferences": []
         },
@@ -3776,6 +3690,92 @@
           "typeReferences": [
             "haxe.Int32"
           ]
+        },
+        {
+          "id": "function:add",
+          "kind": "function",
+          "name": "add",
+          "signature": "@:op (A + B) public static inline function add (a : Int64, b : Int64) : Int64",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:sub",
+          "kind": "function",
+          "name": "sub",
+          "signature": "@:op (A - B) public static inline function sub (a : Int64, b : Int64) : Int64",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:mul",
+          "kind": "function",
+          "name": "mul",
+          "signature": "@:op (A * B) public static inline function mul (a : Int64, b : Int64) : Int64",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:and",
+          "kind": "function",
+          "name": "and",
+          "signature": "@:op (A & B) public static inline function and (a : Int64, b : Int64) : Int64",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:or",
+          "kind": "function",
+          "name": "or",
+          "signature": "@:op (A | B) public static inline function or (a : Int64, b : Int64) : Int64",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:xor",
+          "kind": "function",
+          "name": "xor",
+          "signature": "@:op (A ^ B) public static inline function xor (a : Int64, b : Int64) : Int64",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "file:test/semantic_diff/int64_parity",
+            "test:public-compatibility"
+          ],
+          "proofEvidenceIds": [
+            "file:test/semantic_diff/int64_parity"
+          ],
+          "typeReferences": []
         }
       ]
     },

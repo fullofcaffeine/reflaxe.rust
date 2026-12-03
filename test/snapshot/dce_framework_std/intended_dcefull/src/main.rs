@@ -13,10 +13,9 @@ mod copier;
 mod greeter;
 mod haxe_ds_string_map;
 mod haxe_i_map;
-mod haxe_int64_int64;
 mod haxe_int64_int64_impl_;
 mod hello;
-mod int32_tools;
+mod int64_tools;
 mod kept_by_name;
 mod kept_marker;
 mod set_only;
@@ -141,13 +140,12 @@ fn main() {
     }));
     crate::sys::Sys::println({
         let __hx_box_string = {
-            let x: crate::HxRef<crate::haxe_int64_int64::Int64> = {
-                let x_2: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                    crate::haxe_int64_int64::Int64::new(1, 2);
-                let this1: crate::HxRef<crate::haxe_int64_int64::Int64> = x_2;
+            let x: i64 = {
+                let x_2: i64 = crate::int64_tools::Int64Tools::make(1, 2);
+                let this1: i64 = x_2;
                 this1
             };
-            crate::haxe_int64_int64_impl_::Int64Impl::to_string(x.clone())
+            crate::haxe_int64_int64_impl_::Int64Impl::to_string(x)
         };
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()

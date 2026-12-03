@@ -2251,6 +2251,40 @@ run_rust_struct_no_hxrt_case() {
 	finish_policy_case "$failure_label" "$case_start"
 }
 
+run_int64_no_hxrt_case() {
+	local fixture_rel="$1"
+	local failure_label="$2"
+	local case_start="$SECONDS"
+	local fixture_dir="$root_dir/$fixture_rel"
+	local out_dir="$fixture_dir/out_int64"
+	local log_file="$fixture_dir/.compile_int64.log"
+	echo "[metal-policy] case: ${failure_label}"
+
+	rm -rf "$out_dir"
+	rm -f "$log_file"
+	set +e
+	(cd "$fixture_dir" && haxe compile.hxml -D rust_output=out_int64) >"$log_file" 2>&1
+	local status=$?
+	set -e
+	if [[ "$status" -ne 0 ]]; then
+		echo "[metal-policy] error: expected compile success for ${failure_label}."
+		sed "s|$root_dir|.|g" "$log_file"
+		exit 1
+	fi
+	if match_regex 'hxrt[[:space:]]*=' "$out_dir/Cargo.toml" || [[ -d "$out_dir/hxrt" ]] || tree_code_match_regex 'hxrt::' "$out_dir/src"; then
+		echo "[metal-policy] error: Int64 no-hxrt fixture depends on the runtime crate for ${failure_label}."
+		exit 1
+	fi
+	if ! tree_code_match_regex '(^|[^[:alnum:]_])i64([^[:alnum:]_]|$)' "$out_dir/src"; then
+		echo "[metal-policy] error: Int64 no-hxrt fixture did not lower haxe.Int64 to i64 for ${failure_label}."
+		exit 1
+	fi
+	assert_generated_crate_compiles "$out_dir" "$failure_label"
+	rm -rf "$out_dir"
+	rm -f "$log_file"
+	finish_policy_case "$failure_label" "$case_start"
+}
+
 run_socket_addr_output_shape_case() {
 	local fixture_rel="$1"
 	local hxml_file="$2"
@@ -3717,6 +3751,8 @@ run_socket_addr_output_shape_case "test/positive/metal_no_hxrt_socket_addr" "com
 	'rust.net.SocketAddr emits direct std::net no-hxrt output'
 run_rust_struct_no_hxrt_case "test/positive/metal_no_hxrt_struct" \
 	'@:rustStruct emits plain Copy structs with no runtime crate under metal + rust_no_hxrt'
+run_int64_no_hxrt_case "test/positive/metal_no_hxrt_int64" \
+	'haxe.Int64 lowers to plain i64 with no runtime crate under metal + rust_no_hxrt'
 run_current_process_binary_io_case "test/positive/metal_no_hxrt_current_process" "compile.hxml" \
 	'rust.process.CurrentProcess emits safe direct binary standard IO'
 run_current_process_error_only_case "test/positive/metal_no_hxrt_current_process_error_only" "compile.hxml" \

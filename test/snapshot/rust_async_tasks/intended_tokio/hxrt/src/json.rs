@@ -22,7 +22,7 @@ const VALUE_KIND_ARRAY: i32 = 5;
 const VALUE_KIND_OBJECT: i32 = 6;
 
 fn dynamic_json_number_kind(v: &Dynamic) -> Option<i32> {
-    if v.downcast_ref::<i32>().is_some() {
+    if v.downcast_ref::<i32>().is_some() || v.downcast_ref::<i64>().is_some() {
         return Some(VALUE_KIND_INT);
     }
     if v.downcast_ref::<f64>().is_some() {
@@ -140,6 +140,23 @@ impl Serialize for DynamicJson<'_> {
         }
         if let Some(v) = value.downcast_ref::<i32>() {
             return serializer.serialize_i32(*v);
+        }
+        // A native `haxe.Int64` is a JSON number, as on Haxe's JVM target (haxe_rust-88cu).
+        if let Some(v) = value.downcast_ref::<i64>() {
+            return serializer.serialize_i64(*v);
+        }
+        if let Some(v) = value.downcast_ref::<Option<i64>>() {
+            return match v {
+                Some(x) => serializer.serialize_i64(*x),
+                None => serializer.serialize_unit(),
+            };
+        }
+        if let Some(arr) = value.downcast_ref::<Array<i64>>() {
+            let mut seq = serializer.serialize_seq(Some(arr.len()))?;
+            for item in arr.iter_borrowed() {
+                seq.serialize_element(&item)?;
+            }
+            return seq.end();
         }
         if let Some(v) = value.downcast_ref::<f64>() {
             return if v.is_finite() {

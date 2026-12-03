@@ -57,7 +57,7 @@ The default policy is to reuse the existing
 | Byte/string codec loops | `bytes` | Use for buffer mutation/access, encode/decode, and zero-copy pressure. |
 | JSON parse/validate/stringify | `json` | Use for dynamic boundary and schema validation work; keep future work tied to the JSON contract. |
 | Haxe array/reference semantics | `array` | Use when Haxe array reference behavior is part of the measured surface. |
-| Portable `haxe.Int64` semantics | `int64` | Warning-only portability-cost tracker, not a near-native KPI. |
+| Native `haxe.Int64` (`i64`) | `int64` | Warning-only until the fixture has opaque inputs and an observable result (haxe_rust-ttld); then a near-native budget. |
 | Runtime-free metal subset | `hot_loop_no_hxrt` | Lower-bound signal for `metal + rust_no_hxrt`. |
 | Process/thread/async/example spread | `chat` style profile spread until stabilized | Warning-only unless an in-process, low-noise harness is added. |
 

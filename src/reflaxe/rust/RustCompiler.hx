@@ -7935,6 +7935,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// IMPORTANT: this is not the same as `defaultValueForType`:
 	// - defaults are used for local/field initialization and may prefer `new(...)` for std types
 	// - array growth must prefer the "null" representation for reference-like types
+	/** Whether `t` is `haxe.Int64`, which lowers to a native Rust `i64` (haxe_rust-88cu). **/
+	static function isNativeInt64Type(t:Type):Bool {
+		return switch (TypeTools.followWithAbstracts(t)) {
+			case TAbstract(abstractRef, []):
+				var abstractType = abstractRef.get();
+				abstractType != null && abstractType.module == "haxe.Int64" && abstractType.name == "__Int64";
+			case _:
+				false;
+		};
+	}
+
 	function nullFillExprForType(t:Type, pos:haxe.macro.Expr.Position):RustExpr {
 		// `Null<T>` fill value: `None` when represented as `Option<T>`, otherwise the inner type's null value.
 		switch (t) {
@@ -7992,6 +8003,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ELitInt(0);
 		if (TypeHelper.isFloat(t))
 			return ELitFloat(0.0);
+		// A native `haxe.Int64` (`i64`, haxe_rust-88cu) fills with 0, as on Haxe's JVM target.
+		if (isNativeInt64Type(t))
+			return ELitInt(0);
 		if (isStringType(t))
 			return stringNullExpr();
 		if (isDynamicType(t))
@@ -18146,15 +18160,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										return unsupported(fullExpr, "Bytes.getInt64 args");
 									var bytesExpr = compileExpr(obj);
 									var posExpr = compileExpr(args[0]);
+									// The bytes are borrowed, so the receiver local stays usable afterwards. The value is built
+									// inline (high word shifted up, low word zero-extended), so it needs no helper module.
 									return EBlock({
 										stmts: [
-											RLet("__bytes", false, null, bytesExpr),
+											RLet("__bytes", false, null, EUnary("&", bytesExpr)),
 											RLet("__pos", false, null, posExpr),
-											RLet("__low", false, null, ECall(rustRelativeExpr(["hxrt", "bytes", "get_i32"]), [EUnary("&", rustSingleExpr("__bytes")), rustSingleExpr("__pos")])),
+											RLet("__low", false, null, ECall(rustRelativeExpr(["hxrt", "bytes", "get_i32"]), [rustSingleExpr("__bytes"), rustSingleExpr("__pos")])),
 											RLet("__high", false, null,
-												ECall(rustRelativeExpr(["hxrt", "bytes", "get_i32"]), [EUnary("&", rustSingleExpr("__bytes")), EBinary("+", rustSingleExpr("__pos"), ELitInt(4))]))
+												ECall(rustRelativeExpr(["hxrt", "bytes", "get_i32"]), [rustSingleExpr("__bytes"), EBinary("+", rustSingleExpr("__pos"), ELitInt(4))]))
 										],
-										tail: ECall(rustCrateExpr(["haxe_int64_int64", "Int64", "new"]), [rustSingleExpr("__high"), rustSingleExpr("__low")])
+										tail: EBinary("|", ECall(rustField(ECast(rustSingleExpr("__high"), rustNamedType("i64")), "wrapping_shl"), [ELitInt(32)]),
+											ECast(ECast(rustSingleExpr("__low"), rustNamedType("u32")), rustNamedType("i64")))
 									});
 								}
 							case "setInt64": {
@@ -18165,18 +18182,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									var valueExpr = compileExpr(args[1]);
 									return EBlock({
 										stmts: [
-											RLet("__bytes", false, null, bytesExpr),
+											RLet("__bytes", false, null, EUnary("&", bytesExpr)),
 											RLet("__pos", false, null, posExpr),
 											RLet("__value", false, null, valueExpr),
-											RLet("__value_b", false, null, ECall(rustField(rustSingleExpr("__value"), "borrow"), [])),
 											RExpr(ECall(rustRelativeExpr(["hxrt", "bytes", "set_i32"]),
-												[EUnary("&", rustSingleExpr("__bytes")), rustSingleExpr("__pos"), rustField(rustSingleExpr("__value_b"), "low")]),
+												[rustSingleExpr("__bytes"), rustSingleExpr("__pos"), ECast(rustSingleExpr("__value"), RI32)]),
 												true)
 										],
 										tail: ECall(rustRelativeExpr(["hxrt", "bytes", "set_i32"]), [
-											EUnary("&", rustSingleExpr("__bytes")),
+											rustSingleExpr("__bytes"),
 											EBinary("+", rustSingleExpr("__pos"), ELitInt(4)),
-											rustField(rustSingleExpr("__value_b"), "high")
+											ECast(EBinary(">>", rustSingleExpr("__value"), ELitInt(32)), RI32)
 										])
 									});
 								}
@@ -23235,6 +23251,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return rustDynamicType();
 							case _:
 						}
+						if (abs.module == "haxe.Int64" && abs.name == "__Int64")
+							return rustNamedType("i64");
 						if (key == "haxe.io.BytesData") {
 							// Target-private storage type backing `haxe.io.Bytes`.
 							// For Rust we treat it as a plain byte vector.

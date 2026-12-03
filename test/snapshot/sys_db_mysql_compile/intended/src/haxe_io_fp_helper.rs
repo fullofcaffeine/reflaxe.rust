@@ -14,13 +14,12 @@ impl FPHelper {
         crate::fp_helper::FPHelper::i32ToFloat(v)
     }
 
-    pub fn double_to_i64(v: f64) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
+    pub fn double_to_i64(v: f64) -> i64 {
         let high: i32 = crate::fp_helper::FPHelper::doubleToI64High(v);
         let low: i32 = crate::fp_helper::FPHelper::doubleToI64Low(v);
         {
-            let x: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                crate::haxe_int64_int64::Int64::new(high, low);
-            let this1: crate::HxRef<crate::haxe_int64_int64::Int64> = x;
+            let x: i64 = crate::int64_tools::Int64Tools::make(high, low);
+            let this1: i64 = x;
             this1
         }
     }

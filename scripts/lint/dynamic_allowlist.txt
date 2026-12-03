@@ -65,7 +65,7 @@ src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:326
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:331
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:335
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:337
-src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:881
+src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:883
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:118
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:149
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153
@@ -84,8 +84,9 @@ std/rust/_std/haxe/BoundaryTypes.hx:34
 std/rust/_std/haxe/BoundaryTypes.hx:35
 std/rust/_std/haxe/BoundaryTypes.hx:36
 std/rust/_std/haxe/BoundaryTypes.hx:37
-std/rust/_std/haxe/Int64.hx:59
-std/rust/_std/haxe/Int64.hx:63
+std/rust/_std/haxe/Int64.hx:45
+std/rust/_std/haxe/Int64.hx:46
+std/rust/_std/haxe/Int64.hx:176
 std/rust/_std/sys/Http.hx:370
 std/rust/_std/sys/Http.hx:373
 test/negative/dynamic_field_assignop/Main.hx:3

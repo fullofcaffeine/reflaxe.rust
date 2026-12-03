@@ -6,22 +6,21 @@ pub const __HX_TYPE_ID: u32 = 0xd8066f14u32;
 pub struct Int64Helper {}
 
 impl Int64Helper {
-    pub fn parse_string(
-        s_param: hxrt::string::HxString,
-    ) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
-        let base_high: i32 = 0;
-        let base_low: i32 = 10;
-        let mut current: crate::HxRef<crate::haxe_int64_int64::Int64> = {
-            let x: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                crate::haxe_int64_int64::Int64::new(0, 0);
-            let this1: crate::HxRef<crate::haxe_int64_int64::Int64> = x;
+    pub fn parse_string(s_param: hxrt::string::HxString) -> i64 {
+        let base: i64 = {
+            let x: i64 = crate::int64_tools::Int64Tools::of_int(10);
+            let this1: i64 = x;
             this1
         };
-        let mut multiplier: crate::HxRef<crate::haxe_int64_int64::Int64> = {
-            let x_2: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                crate::haxe_int64_int64::Int64::new(0, 1);
-            let this1_2: crate::HxRef<crate::haxe_int64_int64::Int64> = x_2;
+        let mut current: i64 = {
+            let x_2: i64 = crate::int64_tools::Int64Tools::of_int(0);
+            let this1_2: i64 = x_2;
             this1_2
+        };
+        let mut multiplier: i64 = {
+            let x_3: i64 = crate::int64_tools::Int64Tools::of_int(1);
+            let this1_3: i64 = x_3;
+            this1_3
         };
         let mut s_is_negative: bool = false;
         let mut s: hxrt::string::HxString = hxrt::string::HxString::from(
@@ -55,217 +54,41 @@ impl Int64Helper {
                     )));
                 }
                 if digit_int != 0 {
-                    let digit_high: i32 = digit_int >> 31;
-                    let digit_low: i32 = digit_int;
+                    let digit: i64 = {
+                        let x_4: i64 = crate::int64_tools::Int64Tools::of_int(digit_int);
+                        let this1_4: i64 = x_4;
+                        this1_4
+                    };
                     if s_is_negative {
                         current = {
-                            let mask: i32 = 65535;
-                            let al: i32 = ({
-                                let __b = multiplier.borrow();
-                                __b.low.clone()
-                            }) & mask;
-                            let ah: i32 = (({
-                                let __b = multiplier.borrow();
-                                __b.low.clone()
-                            }) as u32
-                                >> 16) as i32;
-                            let bl: i32 = digit_low & mask;
-                            let bh: i32 = (digit_low as u32 >> 16) as i32;
-                            let p00: i32 = al * bl;
-                            let mut p10: i32 = ah * bl;
-                            let mut p01: i32 = al * bh;
-                            let p11: i32 = ah * bh;
-                            let mut low: i32 = p00;
-                            let mut high: i32 =
-                                p11 + (p01 as u32 >> 16) as i32 + (p10 as u32 >> 16) as i32;
-                            {
-                                p01 = p01 << 16;
+                            let b: i64 = {
+                                let x_5: i64 =
+                                    crate::int64_tools::Int64Tools::mul(multiplier, digit);
+                                let this1_5: i64 = x_5;
+                                this1_5
                             };
-                            {
-                                low = low + p01;
-                            };
-                            if crate::int32_tools::Int32Tools::ucompare(low, p01) < 0 {
-                                high = high + 1;
-                            }
-                            {
-                                p10 = p10 << 16;
-                            };
-                            {
-                                low = low + p10;
-                            };
-                            if crate::int32_tools::Int32Tools::ucompare(low, p10) < 0 {
-                                high = high + 1;
-                            }
-                            high = {
-                                let b: i32 = {
-                                    let a: i32 = {
-                                        let a_2: i32 = {
-                                            let __b = multiplier.borrow();
-                                            __b.low.clone()
-                                        };
-                                        let b_2: i32 = digit_high;
-                                        crate::int32_tools::Int32Tools::wrapping_mul(a_2, b_2)
-                                            as i32
-                                    };
-                                    let b_3: i32 = {
-                                        let a_3: i32 = {
-                                            let __b = multiplier.borrow();
-                                            __b.high.clone()
-                                        };
-                                        let b_4: i32 = digit_low;
-                                        crate::int32_tools::Int32Tools::wrapping_mul(a_3, b_4)
-                                            as i32
-                                    };
-                                    crate::int32_tools::Int32Tools::wrapping_add(a, b_3) as i32
-                                };
-                                crate::int32_tools::Int32Tools::wrapping_add(high, b) as i32
-                            };
-                            let b_high: i32 = high;
-                            let b_low: i32 = low;
-                            let mut high_2: i32 = {
-                                let a_4: i32 = {
-                                    let __b = current.borrow();
-                                    __b.high.clone()
-                                };
-                                let b_5: i32 = b_high;
-                                crate::int32_tools::Int32Tools::wrapping_sub(a_4, b_5) as i32
-                            };
-                            let low_2: i32 = {
-                                let a_5: i32 = {
-                                    let __b = current.borrow();
-                                    __b.low.clone()
-                                };
-                                let b_6: i32 = b_low;
-                                crate::int32_tools::Int32Tools::wrapping_sub(a_5, b_6) as i32
-                            };
-                            if ({
-                                let a_6: i32 = {
-                                    let __b = current.borrow();
-                                    __b.low.clone()
-                                };
-                                let b_7: i32 = b_low;
-                                crate::int32_tools::Int32Tools::ucompare(a_6, b_7)
-                            }) < 0
-                            {
-                                high_2 = high_2 - 1;
-                            }
-                            let x_3: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                                crate::haxe_int64_int64::Int64::new(high_2, low_2);
-                            let this1_3: crate::HxRef<crate::haxe_int64_int64::Int64> = x_3.clone();
-                            this1_3
+                            let x_6: i64 = crate::int64_tools::Int64Tools::sub(current, b);
+                            let this1_6: i64 = x_6;
+                            this1_6
                         };
-                        if (({
-                            let __b = current.borrow();
-                            __b.high.clone()
-                        }) as i32)
-                            >= 0
-                        {
+                        if !crate::int64_tools::Int64Tools::is_neg(current) {
                             hxrt::exception::throw(hxrt::dynamic::from(
                                 hxrt::string::HxString::from("NumberFormatError: Underflow"),
                             ));
                         }
                     } else {
                         current = {
-                            let mask_2: i32 = 65535;
-                            let al_2: i32 = ({
-                                let __b = multiplier.borrow();
-                                __b.low.clone()
-                            }) & mask_2;
-                            let ah_2: i32 = (({
-                                let __b = multiplier.borrow();
-                                __b.low.clone()
-                            }) as u32
-                                >> 16) as i32;
-                            let bl_2: i32 = digit_low & mask_2;
-                            let bh_2: i32 = (digit_low as u32 >> 16) as i32;
-                            let p00_2: i32 = al_2 * bl_2;
-                            let mut p10_2: i32 = ah_2 * bl_2;
-                            let mut p01_2: i32 = al_2 * bh_2;
-                            let p11_2: i32 = ah_2 * bh_2;
-                            let mut low_3: i32 = p00_2;
-                            let mut high_3: i32 =
-                                p11_2 + (p01_2 as u32 >> 16) as i32 + (p10_2 as u32 >> 16) as i32;
-                            {
-                                p01_2 = p01_2 << 16;
+                            let b_2: i64 = {
+                                let x_7: i64 =
+                                    crate::int64_tools::Int64Tools::mul(multiplier, digit);
+                                let this1_7: i64 = x_7;
+                                this1_7
                             };
-                            {
-                                low_3 = low_3 + p01_2;
-                            };
-                            if crate::int32_tools::Int32Tools::ucompare(low_3, p01_2) < 0 {
-                                high_3 = high_3 + 1;
-                            }
-                            {
-                                p10_2 = p10_2 << 16;
-                            };
-                            {
-                                low_3 = low_3 + p10_2;
-                            };
-                            if crate::int32_tools::Int32Tools::ucompare(low_3, p10_2) < 0 {
-                                high_3 = high_3 + 1;
-                            }
-                            high_3 = {
-                                let b_8: i32 = {
-                                    let a_7: i32 = {
-                                        let a_8: i32 = {
-                                            let __b = multiplier.borrow();
-                                            __b.low.clone()
-                                        };
-                                        let b_9: i32 = digit_high;
-                                        crate::int32_tools::Int32Tools::wrapping_mul(a_8, b_9)
-                                            as i32
-                                    };
-                                    let b_10: i32 = {
-                                        let a_9: i32 = {
-                                            let __b = multiplier.borrow();
-                                            __b.high.clone()
-                                        };
-                                        let b_11: i32 = digit_low;
-                                        crate::int32_tools::Int32Tools::wrapping_mul(a_9, b_11)
-                                            as i32
-                                    };
-                                    crate::int32_tools::Int32Tools::wrapping_add(a_7, b_10) as i32
-                                };
-                                crate::int32_tools::Int32Tools::wrapping_add(high_3, b_8) as i32
-                            };
-                            let b_high_2: i32 = high_3;
-                            let b_low_2: i32 = low_3;
-                            let mut high_4: i32 = {
-                                let a_10: i32 = {
-                                    let __b = current.borrow();
-                                    __b.high.clone()
-                                };
-                                let b_12: i32 = b_high_2;
-                                crate::int32_tools::Int32Tools::wrapping_add(a_10, b_12) as i32
-                            };
-                            let low_4: i32 = {
-                                let a_11: i32 = {
-                                    let __b = current.borrow();
-                                    __b.low.clone()
-                                };
-                                let b_13: i32 = b_low_2;
-                                crate::int32_tools::Int32Tools::wrapping_add(a_11, b_13) as i32
-                            };
-                            if ({
-                                let b_14: i32 = {
-                                    let __b = current.borrow();
-                                    __b.low.clone()
-                                };
-                                crate::int32_tools::Int32Tools::ucompare(low_4, b_14)
-                            }) < 0
-                            {
-                                high_4 = high_4 + 1;
-                            }
-                            let x_4: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                                crate::haxe_int64_int64::Int64::new(high_4, low_4);
-                            let this1_4: crate::HxRef<crate::haxe_int64_int64::Int64> = x_4.clone();
-                            this1_4
+                            let x_8: i64 = crate::int64_tools::Int64Tools::add(current, b_2);
+                            let this1_8: i64 = x_8;
+                            this1_8
                         };
-                        if (({
-                            let __b = current.borrow();
-                            __b.high.clone()
-                        }) as i32)
-                            < 0
-                        {
+                        if crate::int64_tools::Int64Tools::is_neg(current) {
                             hxrt::exception::throw(hxrt::dynamic::from(
                                 hxrt::string::HxString::from("NumberFormatError: Overflow"),
                             ));
@@ -273,76 +96,16 @@ impl Int64Helper {
                     }
                 }
                 multiplier = {
-                    let mask_3: i32 = 65535;
-                    let al_3: i32 = ({
-                        let __b = multiplier.borrow();
-                        __b.low.clone()
-                    }) & mask_3;
-                    let ah_3: i32 = (({
-                        let __b = multiplier.borrow();
-                        __b.low.clone()
-                    }) as u32
-                        >> 16) as i32;
-                    let bl_3: i32 = base_low & mask_3;
-                    let bh_3: i32 = (base_low as u32 >> 16) as i32;
-                    let p00_3: i32 = al_3 * bl_3;
-                    let mut p10_3: i32 = ah_3 * bl_3;
-                    let mut p01_3: i32 = al_3 * bh_3;
-                    let p11_3: i32 = ah_3 * bh_3;
-                    let mut low_5: i32 = p00_3;
-                    let mut high_5: i32 =
-                        p11_3 + (p01_3 as u32 >> 16) as i32 + (p10_3 as u32 >> 16) as i32;
-                    {
-                        p01_3 = p01_3 << 16;
-                    };
-                    {
-                        low_5 = low_5 + p01_3;
-                    };
-                    if crate::int32_tools::Int32Tools::ucompare(low_5, p01_3) < 0 {
-                        high_5 = high_5 + 1;
-                    }
-                    {
-                        p10_3 = p10_3 << 16;
-                    };
-                    {
-                        low_5 = low_5 + p10_3;
-                    };
-                    if crate::int32_tools::Int32Tools::ucompare(low_5, p10_3) < 0 {
-                        high_5 = high_5 + 1;
-                    }
-                    high_5 = {
-                        let b_15: i32 = {
-                            let a_12: i32 = {
-                                let a_13: i32 = {
-                                    let __b = multiplier.borrow();
-                                    __b.low.clone()
-                                };
-                                let b_16: i32 = base_high;
-                                crate::int32_tools::Int32Tools::wrapping_mul(a_13, b_16) as i32
-                            };
-                            let b_17: i32 = {
-                                let a_14: i32 = {
-                                    let __b = multiplier.borrow();
-                                    __b.high.clone()
-                                };
-                                let b_18: i32 = base_low;
-                                crate::int32_tools::Int32Tools::wrapping_mul(a_14, b_18) as i32
-                            };
-                            crate::int32_tools::Int32Tools::wrapping_add(a_12, b_17) as i32
-                        };
-                        crate::int32_tools::Int32Tools::wrapping_add(high_5, b_15) as i32
-                    };
-                    let x_5: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                        crate::haxe_int64_int64::Int64::new(high_5, low_5);
-                    let this1_5: crate::HxRef<crate::haxe_int64_int64::Int64> = x_5.clone();
-                    this1_5
+                    let x_9: i64 = crate::int64_tools::Int64Tools::mul(multiplier, base);
+                    let this1_9: i64 = x_9;
+                    this1_9
                 };
             }
         }
         current
     }
 
-    pub fn from_float(f: f64) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
+    pub fn from_float(f: f64) -> i64 {
         if f64::is_nan(f) || !f64::is_finite(f) {
             hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                 "Number is NaN or Infinite",
@@ -359,10 +122,9 @@ impl Int64Helper {
                 "Conversion underflow",
             )));
         }
-        let mut result: crate::HxRef<crate::haxe_int64_int64::Int64> = {
-            let x: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                crate::haxe_int64_int64::Int64::new(0, 0);
-            let this1: crate::HxRef<crate::haxe_int64_int64::Int64> = x;
+        let mut result: i64 = {
+            let x: i64 = crate::int64_tools::Int64Tools::of_int(0);
+            let this1: i64 = x;
             this1
         };
         let neg: bool = no_fractions < (0 as f64);
@@ -373,100 +135,28 @@ impl Int64Helper {
             rest = rest / 2 as f64;
             if curr >= (1 as f64) {
                 result = {
-                    let b: crate::HxRef<crate::haxe_int64_int64::Int64> = {
-                        let a_high: i32 = 0;
-                        let a_low: i32 = 1;
-                        let mut b_2: i32 = i;
-                        {
-                            b_2 = b_2 & 63;
-                        };
-                        if b_2 == 0 {
-                            let high: i32 = a_high;
-                            let low: i32 = a_low;
-                            let x_2: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                                crate::haxe_int64_int64::Int64::new(high, low);
-                            let this1_2: crate::HxRef<crate::haxe_int64_int64::Int64> = x_2.clone();
+                    let b: i64 = {
+                        let a: i64 = {
+                            let x_2: i64 = crate::int64_tools::Int64Tools::of_int(1);
+                            let this1_2: i64 = x_2;
                             this1_2
-                        } else {
-                            if b_2 < 32 {
-                                let high_2: i32 = a_high << (b_2 & 31)
-                                    | (a_low as u32 >> ((32 - b_2) & 31)) as i32;
-                                let low_2: i32 = a_low << (b_2 & 31);
-                                let x_3: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                                    crate::haxe_int64_int64::Int64::new(high_2, low_2);
-                                let this1_3: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                                    x_3.clone();
-                                this1_3
-                            } else {
-                                let high_3: i32 = a_low << ((b_2 - 32) & 31);
-                                let x_4: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                                    crate::haxe_int64_int64::Int64::new(high_3, 0);
-                                let this1_4: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                                    x_4.clone();
-                                this1_4
-                            }
-                        }
+                        };
+                        let x_3: i64 = crate::int64_tools::Int64Tools::shl(a, i);
+                        let this1_3: i64 = x_3;
+                        this1_3
                     };
-                    let mut high_4: i32 = {
-                        let a: i32 = {
-                            let __b = result.borrow();
-                            __b.high.clone()
-                        };
-                        let b_3: i32 = {
-                            let __b = b.borrow();
-                            __b.high.clone()
-                        };
-                        crate::int32_tools::Int32Tools::wrapping_add(a, b_3) as i32
-                    };
-                    let low_3: i32 = {
-                        let a_2: i32 = {
-                            let __b = result.borrow();
-                            __b.low.clone()
-                        };
-                        let b_4: i32 = {
-                            let __b = b.borrow();
-                            __b.low.clone()
-                        };
-                        crate::int32_tools::Int32Tools::wrapping_add(a_2, b_4) as i32
-                    };
-                    if ({
-                        let b_5: i32 = {
-                            let __b = result.borrow();
-                            __b.low.clone()
-                        };
-                        crate::int32_tools::Int32Tools::ucompare(low_3, b_5)
-                    }) < 0
-                    {
-                        high_4 = high_4 + 1;
-                    }
-                    let x_5: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                        crate::haxe_int64_int64::Int64::new(high_4, low_3);
-                    let this1_5: crate::HxRef<crate::haxe_int64_int64::Int64> = x_5.clone();
-                    this1_5
+                    let x_4: i64 = crate::int64_tools::Int64Tools::add(result, b);
+                    let this1_4: i64 = x_4;
+                    this1_4
                 };
             }
             i = i + 1;
         }
         if neg {
             result = {
-                let mut high_5: i32 = !({
-                    let __b = result.borrow();
-                    __b.high.clone()
-                });
-                let low_4: i32 = {
-                    let a_3: i32 = {
-                        let __b = result.borrow();
-                        __b.low.clone()
-                    };
-                    crate::int32_tools::Int32Tools::wrapping_neg(a_3) as i32
-                };
-                if low_4 == 0 {
-                    high_5 = high_5 + 1;
-                }
-                let x_6: crate::HxRef<crate::haxe_int64_int64::Int64> =
-                    crate::haxe_int64_int64::Int64::new(high_5, low_4);
-                let this1_6: crate::HxRef<crate::haxe_int64_int64::Int64> = x_6;
-                this1_6
+                let x_5: i64 = crate::int64_tools::Int64Tools::neg(result);
+                let this1_5: i64 = x_5;
+                this1_5
             };
         }
         result

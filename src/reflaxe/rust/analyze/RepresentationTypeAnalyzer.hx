@@ -878,6 +878,8 @@ class RepresentationTypeAnalyzer {
 					case _:
 				}
 				if (abstractType.meta != null && abstractType.meta.has(":coreType")) {
+					if (abstractType.module == "haxe.Int64" && abstractType.name == "__Int64")
+						return SourceScalar;
 					if (abstractType.module == "StdTypes" && abstractType.name == "Dynamic")
 						return SourceDynamic;
 					if ((abstractType.name == "Class" || abstractType.name == "Enum")

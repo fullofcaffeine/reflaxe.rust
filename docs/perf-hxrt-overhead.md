@@ -81,7 +81,8 @@ The script benchmarks eleven cases:
 9. `int64`:
    - `test/perf/int64` across `portable`, `metal`
    - hand-written pure Rust `i64` arithmetic/bitops baseline
-   - used to track `haxe.Int64` abstraction overhead
+   - since haxe_rust-88cu `haxe.Int64` is a native `i64`, so this lane compares native code with
+     handwritten `i64`; the fixture still needs opaque inputs and an observable result (haxe_rust-ttld)
 10. `particles`:
    - `test/perf/particles` across `portable`, `metal`: 10,000 particles advance 1,000 steps with an
      immutable 2D vector (`pos = pos.add(vel.scale(dt))`), then write the truncated coordinate sum as
@@ -283,7 +284,7 @@ Noise policy:
 - PR/nightly hard failures are intentionally narrower than the warning stream:
   - `bytes` runtime ratios stay warning-only because the benchmark is most useful as a trend signal
     and can overstate scheduler/cache effects; hard gates still enforce bytes size.
-  - `int64` stays warning-only because it is a portability-cost tracker, not a near-native KPI.
+  - `int64` stays warning-only until its fixture has opaque inputs and an observable result (haxe_rust-ttld).
   - `chat` stays warning-only because it is a startup-weighted example spread metric and is too sensitive to runner granularity to be a trustworthy release blocker.
 
 This model keeps runtime warnings actionable while avoiding startup-noise churn.
@@ -355,11 +356,11 @@ When reading ratios (`x vs pure`):
   - The repaired fixture makes its inputs opaque and writes an independently checked checksum.
     Review optimized output and fresh samples before making a performance claim.
 - `int64`
-  - This benchmark is intentionally measuring the cost of portable `haxe.Int64` semantics against raw
-    Rust `i64`, not a near-native parity lane.
-  - Use it as a portability-cost tracker and regression guard for the current `haxe.Int64`
-    representation, not as evidence that portable `Int64` should already match handwritten `i64`.
-  - Keep it in artifacts and warnings, but do not use it as a PR hard-fail gate.
+  - Since haxe_rust-88cu, `haxe.Int64` is a native Rust `i64` in both profiles, so this lane now
+    compares native code with handwritten `i64`. Before that it measured the cost of the emulated
+    two-`Int32` representation (about 221x).
+  - The fixture still has constant inputs and no observable result (haxe_rust-ttld); until that is
+    fixed, keep it in artifacts and warnings, and do not use it as a PR hard-fail gate.
 - `chat`
   - Treat this as example-level profile spread visibility, not as a release-blocking microbench.
   - Keep it in artifacts and warnings, but do not use its startup-weighted spread as a PR hard-fail gate.
@@ -386,9 +387,9 @@ These historical interpretations need the hot-loop correction described above:
   - The last warning cleared under the hardened protocol, so reopening it now would be benchmark
     churn rather than evidence-backed optimization work.
 - `int64`
-  - Keep treating this as a portability-cost tracker and regression guard for `haxe.Int64`
-    semantics.
-  - Do not convert it into a near-native KPI; that would misstate what the benchmark is measuring.
+  - `haxe.Int64` is now a native `i64` (haxe_rust-88cu), so a near-native budget (about 1.5x) is the
+    right target once the fixture has opaque inputs and an observable result (haxe_rust-ttld). Until
+    then it stays warning-only.
 
 Decision rule:
 
