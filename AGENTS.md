@@ -961,6 +961,10 @@ A change that makes compilation or generated programs slower needs a measured re
   It also fails on stale naming artifacts (`idiomatic_profile`, `async_preview_retry`, `profile_contract.*`, `hxrt_plan.*`)
   to enforce hard-cutover naming.
 - Runtime gotcha: snapshots embed `runtime/hxrt/**` into `test/snapshot/**/intended/hxrt/`, so any change under `runtime/hxrt/` requires `bash test/run-snapshots.sh --update` to keep goldens in sync.
+- Portable string gotcha: `hxrt::string::HxString` is shared immutable text (`Option<Arc<str>>`), so a
+  clone is a reference-count increment. Build one from a `&str` directly (`HxString::from(slice)`);
+  `HxString::from(slice.to_string())` copies the text twice. Converting an owned `String` copies once.
+  Measure string changes with the `strings` perf case (`test/perf/strings`, per-case by name).
 - Source-map freshness gotcha: `rust-source-map.json` describes the compiler-emitted UTF-8 bytes and
   is guarded by the complete generated filename, byte length, and SHA-256. `cargo fmt`, `-D rustfmt`,
   or a manual `.rs` edit intentionally makes exact lookup fail. Never repair this by basename/line
@@ -1019,7 +1023,7 @@ A change that makes compilation or generated programs slower needs a measured re
   - `guard:stdlib-candidates` (parity-gap check; weekly + main CI upload `portable-stdlib-candidates` artifact)
   - `guard:stdlib-candidate-gap` (weekly hard budget check; keep default budget at 0 unless an approved transition explicitly sets an override)
   - `scripts/ci/package-smoke.sh` validates the packaged artifact via isolated local `haxelib` install + Rust build (including symlink-cwd alias regression).
-  - `scripts/ci/perf-hxrt-overhead.sh` benchmarks HXRT overhead (`hello`/`array`/`hot_loop`/`hot_loop_inproc`/`hot_loop_no_hxrt`/`bytes`/`json`/`json_schema_validate`/`int64`/`particles` vs pure Rust baselines + chat profile spread) and emits soft-budget warnings + artifacts.
+  - `scripts/ci/perf-hxrt-overhead.sh` benchmarks HXRT overhead (`hello`/`array`/`hot_loop`/`hot_loop_inproc`/`hot_loop_no_hxrt`/`bytes`/`json`/`json_schema_validate`/`int64`/`particles`/`strings` vs pure Rust baselines + chat profile spread) and emits soft-budget warnings + artifacts.
   - `scripts/ci/template-smoke.sh` scaffolds `templates/basic` via `scripts/dev/new-project.sh` and executes the full task-HXML matrix (`compile.build`, `compile`, `compile.run`, `compile.release`, `compile.release.run`).
   - CI shell-tooling compatibility: scripts must not hard-require `rg`; always keep a `grep`/`find` fallback.
     - Fallback test knob: set `REFLAXE_NO_RG=1` to force non-`rg` paths during local validation.

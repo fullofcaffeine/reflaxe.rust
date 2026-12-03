@@ -32,6 +32,7 @@ Environment:
   HXRT_PERF_JSON_INPROC_RUNS Process-batch sample count for json and json_schema_validate binaries (default: 60)
   HXRT_PERF_INT64_INPROC_RUNS Process-batch sample count for int64 microbench binaries (default: 20)
   HXRT_PERF_PARTICLES_INPROC_RUNS Process-batch sample count for particles binaries (default: 15)
+  HXRT_PERF_STRINGS_INPROC_RUNS Process-batch sample count for strings binaries (default: 15)
   HXRT_PERF_CHAT_ITERS      Startup loop count for chat headless case (default: 40)
   HXRT_PERF_PORTABLE_METAL_ARRAY_MAX
                             Runtime ratio budget for portable-vs-metal array convergence (default: 1.08)
@@ -707,6 +708,215 @@ fn main() {
 }
 EOF
 }
+# Strings (haxe_rust-j7q4): the handwritten reference for test/perf/strings. Idiomatic Rust: owned
+# `String` fields cloned when a record is copied, `&str` borrows for reads, local copies, arguments, and
+# split fields, `push_str` accumulators, and an `Arc<Vec<String>>` shared by the reader threads. It
+# writes the same four-byte checksum (and accepts the same optional case name);
+# perf-strings-observability.test.js checks both against an independent replay.
+write_pure_strings_crate() {
+  local crate_dir="$1"
+  mkdir -p "$crate_dir/src"
+  cat > "$crate_dir/Cargo.toml" <<'EOF'
+[package]
+name = "pure_strings"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+EOF
+  cat > "$crate_dir/src/main.rs" <<'EOF'
+use std::collections::HashMap;
+use std::hint::black_box;
+use std::io::Write;
+use std::sync::Arc;
+
+#[derive(Clone)]
+struct Contact {
+    name: String,
+    email: String,
+}
+
+fn mix(acc: i32, value: i32) -> i32 {
+    (acc * 33 + value) & 0xFF_FFFF
+}
+
+fn len(s: &str) -> i32 {
+    s.chars().count() as i32
+}
+
+fn dto_copy(contacts: &[Contact], rounds: i32) -> i32 {
+    let mut acc = 0;
+    for round in 0..rounds {
+        let copies: Vec<Contact> = contacts.iter().cloned().collect();
+        let sample = &copies[round as usize % copies.len()];
+        acc = mix(acc, copies.len() as i32 + len(&sample.name) + len(&sample.email) + round);
+    }
+    acc
+}
+
+fn dto_read(contacts: &[Contact], rounds: i32) -> i32 {
+    let mut acc = 0;
+    for round in 0..rounds {
+        for contact in contacts {
+            acc = mix(acc, len(&contact.name) + len(&contact.email) + round);
+        }
+    }
+    acc
+}
+
+fn pair_length(left: &str, right: &str) -> i32 {
+    len(left) + len(right)
+}
+
+fn copies(words: &[String], rounds: i32) -> i32 {
+    let mut acc = 0;
+    for round in 0..rounds {
+        for word in words {
+            let first: &str = word;
+            let second = first;
+            acc = mix(acc, pair_length(first, second));
+            acc = mix(acc, len(first) + round);
+        }
+    }
+    acc
+}
+
+fn map_counts(words: &[String], rounds: i32) -> i32 {
+    let mut counts: HashMap<String, i32> = HashMap::new();
+    for _ in 0..rounds {
+        for word in words {
+            match counts.get_mut(word.as_str()) {
+                Some(seen) => *seen += 1,
+                None => {
+                    counts.insert(word.clone(), 1);
+                }
+            }
+        }
+    }
+    words.iter().fold(0, |acc, word| mix(acc, counts[word.as_str()]))
+}
+
+fn concat(words: &[String], rounds: i32) -> i32 {
+    let mut acc = 0;
+    for _ in 0..rounds {
+        for pair in words.windows(2) {
+            let joined = format!("{}/{}", pair[0], pair[1]);
+            acc = mix(acc, len(&joined));
+        }
+    }
+    acc
+}
+
+fn interpolate(words: &[String], rounds: i32) -> i32 {
+    let mut acc = 0;
+    for _ in 0..rounds {
+        for pair in words.windows(2) {
+            let label = format!("{}={};", pair[0], pair[1]);
+            acc = mix(acc, len(&label));
+        }
+    }
+    acc
+}
+
+fn append(words: &[String], rounds: i32, pieces: i32) -> i32 {
+    let mut acc = 0;
+    for round in 0..rounds {
+        let mut text = String::new();
+        for i in 0..pieces {
+            text.push_str(&words[((i + round) as usize) % words.len()]);
+        }
+        acc = mix(acc, len(&text));
+    }
+    acc
+}
+
+fn buffer(words: &[String], rounds: i32, pieces: i32) -> i32 {
+    let mut acc = 0;
+    for round in 0..rounds {
+        let mut buf = String::new();
+        for i in 0..pieces {
+            buf.push_str(&words[((i + round) as usize) % words.len()]);
+            buf.push(',');
+        }
+        acc = mix(acc, len(&buf));
+    }
+    acc
+}
+
+fn split_join(words: &[String], rounds: i32, pieces: i32) -> i32 {
+    let line = words[..pieces as usize].join(",");
+    let mut acc = 0;
+    for round in 0..rounds {
+        let fields: Vec<&str> = line.split(',').collect();
+        let back = fields.join(";");
+        acc = mix(acc, fields.len() as i32 + len(&back) + round);
+    }
+    acc
+}
+
+fn threads(words: &Arc<Vec<String>>, thread_count: i32, rounds: i32) -> i32 {
+    let handles: Vec<_> = (0..thread_count)
+        .map(|t| {
+            let words = Arc::clone(words);
+            std::thread::spawn(move || {
+                let mut local = 0;
+                for _ in 0..rounds {
+                    for i in 0..words.len() {
+                        let word = &words[(i + t as usize * 7) % words.len()];
+                        local = mix(local, len(word) + t);
+                    }
+                }
+                local
+            })
+        })
+        .collect();
+    handles
+        .into_iter()
+        .fold(0, |sum, handle| (sum + handle.join().expect("reader thread")) & 0xFF_FFFF)
+}
+
+fn run_case(name: &str, words: &Arc<Vec<String>>, contacts: &[Contact]) -> i32 {
+    match name {
+        "dto_copy" => dto_copy(contacts, black_box(80)),
+        "dto_read" => dto_read(contacts, black_box(300)),
+        "copies" => copies(words, black_box(240)),
+        "map" => map_counts(words, black_box(100)),
+        "concat" => concat(words, black_box(120)),
+        "interp" => interpolate(words, black_box(120)),
+        "append" => append(words, black_box(160), black_box(400)),
+        "buf" => buffer(words, black_box(160), black_box(400)),
+        "split_join" => split_join(words, black_box(240), black_box(200)),
+        "threads" => threads(words, black_box(4), black_box(80)),
+        _ => -1,
+    }
+}
+
+const CASES: [&str; 10] = [
+    "dto_copy", "dto_read", "copies", "map", "concat", "interp", "append", "buf", "split_join", "threads",
+];
+
+fn main() {
+    let count = black_box(2_000i32);
+    let words: Arc<Vec<String>> = Arc::new(
+        (0..count)
+            .map(|i| format!("w{}{}", (i * 7919) % 10007, if i % 3 == 0 { "-x" } else { "" }))
+            .collect(),
+    );
+    let contacts: Vec<Contact> = (0..count)
+        .map(|i| Contact { name: format!("name-{}", i), email: format!("user{}@example.com", i) })
+        .collect();
+    let only = std::env::args().nth(1);
+    let mut acc = 0;
+    for name in CASES {
+        if only.as_deref().map_or(true, |selected| selected == name) {
+            acc = mix(acc, run_case(name, &words, &contacts));
+        }
+    }
+    std::io::stdout().write_all(&acc.to_le_bytes()).expect("write checksum");
+}
+EOF
+}
+
 # Particles (haxe_rust-jdio): 10,000 2D particles advanced 1,000 steps with value-returning vector
 # methods. Two handwritten references bracket the Haxe @:rustStruct lanes: idiomatic Rust (a Copy
 # struct in a Vec, the speed of light) and a fair object model (every vector a separate
@@ -885,6 +1095,7 @@ bytes_inproc_runs="${HXRT_PERF_BYTES_INPROC_RUNS:-60}"
 json_inproc_runs="${HXRT_PERF_JSON_INPROC_RUNS:-60}"
 int64_inproc_runs="${HXRT_PERF_INT64_INPROC_RUNS:-20}"
 particles_inproc_runs="${HXRT_PERF_PARTICLES_INPROC_RUNS:-15}"
+strings_inproc_runs="${HXRT_PERF_STRINGS_INPROC_RUNS:-15}"
 chat_iters="${HXRT_PERF_CHAT_ITERS:-40}"
 pr_size_fail_pct="${HXRT_PERF_PR_SIZE_FAIL_PCT:-20}"
 pr_runtime_fail_pct="${HXRT_PERF_PR_RUNTIME_FAIL_PCT:-25}"
@@ -1006,6 +1217,10 @@ record_metric_inproc() {
     particles)
       # Analytic oracle (truncated coordinate sum 37,647,249): perf-particles-observability.test.js.
       expected_stdout_hex="91733e02"
+      ;;
+    strings)
+      # Independent JavaScript replay of every case: perf-strings-observability.test.js.
+      expected_stdout_hex="b8149500"
       ;;
   esac
 
@@ -1379,6 +1594,40 @@ CARGO_TARGET_DIR="$particles_rc_target" "$cargo_bin" build --manifest-path "$par
 record_metric_inproc "particles_pure_rust_rc" "particles" "pure_rc" "pure_rust" \
   "$particles_rc_target/release/pure_particles_rc" "$particles_inproc_runs" "$particles_rc_dir/inproc.out"
 
+# Strings (haxe_rust-j7q4): one binary per lane runs all ten cases. The binary also takes one case name
+# for per-case timing (docs/perf-hxrt-overhead.md); the harness records the whole workload.
+for profile in "${profiles[@]}"; do
+  log "strings case ($profile)"
+  case_dir="$work_dir/strings/$profile"
+  out_dir="$case_dir/out"
+  target_dir="$case_dir/target"
+  mkdir -p "$case_dir"
+  # Expanded with ${array[@]+...} below: Bash 3.2 (macOS /bin/bash) rejects an empty array under set -u.
+  profile_defines=()
+  if [[ "$profile" == "metal" ]]; then
+    profile_defines=(-D rust_metal_allow_fallback)
+  fi
+  "$haxe_bin" -cp "$root_dir/test/perf/strings" -lib reflaxe.rust \
+    -D "reflaxe_rust_profile=$profile" \
+    ${profile_defines[@]+"${profile_defines[@]}"} \
+    -D "rust_output=$out_dir" \
+    -D rust_no_build \
+    -main Main >/dev/null
+  CARGO_TARGET_DIR="$target_dir" "$cargo_bin" build --manifest-path "$out_dir/Cargo.toml" --release -q
+  package_name="$(extract_package_name "$out_dir/Cargo.toml")"
+  [[ -n "$package_name" ]] || fail "unable to parse package name in $(display_path "$out_dir/Cargo.toml")"
+  record_metric_inproc "strings_haxe_${profile}" "strings" "$profile" "haxe" \
+    "$target_dir/release/$package_name" "$strings_inproc_runs" "$case_dir/inproc.out"
+done
+
+log "strings pure rust baseline"
+strings_pure_dir="$work_dir/strings/pure"
+strings_pure_target="$strings_pure_dir/target"
+write_pure_strings_crate "$strings_pure_dir"
+CARGO_TARGET_DIR="$strings_pure_target" "$cargo_bin" build --manifest-path "$strings_pure_dir/Cargo.toml" --release -q
+record_metric_inproc "strings_pure_rust" "strings" "pure" "pure_rust" \
+  "$strings_pure_target/release/pure_strings" "$strings_inproc_runs" "$strings_pure_dir/inproc.out"
+
 for profile in "${profiles[@]}"; do
   log "chat case ($profile)"
   case_dir="$work_dir/chat/$profile"
@@ -1441,6 +1690,7 @@ HXRT_PERF_BYTES_INPROC_RUNS="$bytes_inproc_runs" \
 HXRT_PERF_JSON_INPROC_RUNS="$json_inproc_runs" \
 HXRT_PERF_INT64_INPROC_RUNS="$int64_inproc_runs" \
 HXRT_PERF_PARTICLES_INPROC_RUNS="$particles_inproc_runs" \
+HXRT_PERF_STRINGS_INPROC_RUNS="$strings_inproc_runs" \
 HXRT_PERF_CHAT_ITERS="$chat_iters" \
 HXRT_PERF_HAXE_VERSION="$haxe_version" \
 HXRT_PERF_RUSTC_VERSION="$rustc_version" \
@@ -1483,6 +1733,7 @@ const bytesInprocRuns = Number(process.env.HXRT_PERF_BYTES_INPROC_RUNS || "60");
 const jsonInprocRuns = Number(process.env.HXRT_PERF_JSON_INPROC_RUNS || "60");
 const int64InprocRuns = Number(process.env.HXRT_PERF_INT64_INPROC_RUNS || "20");
 const particlesInprocRuns = Number(process.env.HXRT_PERF_PARTICLES_INPROC_RUNS || "15");
+const stringsInprocRuns = Number(process.env.HXRT_PERF_STRINGS_INPROC_RUNS || "15");
 const chatIters = Number(process.env.HXRT_PERF_CHAT_ITERS || "40");
 const portableMetalArrayMax = Number(process.env.HXRT_PERF_PORTABLE_METAL_ARRAY_MAX || "1.08");
 const portableMetalHotLoopInprocMax = Number(process.env.HXRT_PERF_PORTABLE_METAL_HOT_LOOP_INPROC_MAX || "1.05");
@@ -1581,6 +1832,8 @@ const particlesRcModelRatios = Object.fromEntries(profiles.map((profile) => {
     runtimeRatio: ratio(metric.runtime_metric_ms, particlesPureRc.runtime_metric_ms),
   }];
 }));
+// Strings (haxe_rust-j7q4) compare all ten string cases with idiomatic handwritten Rust.
+const stringsOverheadRatios = buildCaseOverhead("strings");
 
 const chatMetrics = Object.fromEntries(
   profiles.map((profile) => [profile, requireMetric(`chat_haxe_${profile}`)])
@@ -1649,6 +1902,11 @@ const runtimeStats = {
     classPortable: metricRuntimeStats("particles_class_haxe_portable"),
     classMetal: metricRuntimeStats("particles_class_haxe_metal"),
     pureRc: metricRuntimeStats("particles_pure_rust_rc"),
+  },
+  strings: {
+    portable: metricRuntimeStats("strings_haxe_portable"),
+    metal: metricRuntimeStats("strings_haxe_metal"),
+    pure: metricRuntimeStats("strings_pure_rust"),
   },
 };
 
@@ -1729,6 +1987,7 @@ const current = {
     json_schema_validate: jsonInprocRuns,
     int64: int64InprocRuns,
     particles: particlesInprocRuns,
+    strings: stringsInprocRuns,
     chat: chatIters,
   },
   runtimeStats,
@@ -1745,6 +2004,7 @@ const current = {
     int64OverheadRatios,
     particlesOverheadRatios,
     particlesRcModelRatios,
+    stringsOverheadRatios,
     chatRelativeToMin,
     portableVsMetalConvergence,
   },
@@ -1917,6 +2177,10 @@ if (!updateBaseline) {
     });
     // Particles (haxe_rust-jdio) are report-only until a reviewed baseline exists: warnings, never a gate.
     compareOptionalBaselineGroup("particles_overhead", current.derived.particlesOverheadRatios, baselineDerived.particlesOverheadRatios, {
+      includeRuntime: true,
+    });
+    // Strings (haxe_rust-j7q4) are report-only on the same terms.
+    compareOptionalBaselineGroup("strings_overhead", current.derived.stringsOverheadRatios, baselineDerived.stringsOverheadRatios, {
       includeRuntime: true,
     });
     compareGroup("chat_relative", current.derived.chatRelativeToMin, baselineDerived.chatRelativeToMin, { includeRuntime: true });
@@ -2169,6 +2433,7 @@ summaryLines.push(ratioTable("JSON Schema Validate Overhead (x vs pure Rust pars
 summaryLines.push(ratioTable("Int64 Overhead (x vs pure Rust int64 microbench throughput)", current.derived.int64OverheadRatios));
 summaryLines.push(ratioTable("Particles @:rustStruct Overhead (x vs idiomatic Rust Copy structs; report-only)", current.derived.particlesOverheadRatios));
 summaryLines.push(ratioTable("Particles ordinary class vs handwritten Rc<RefCell> object model (report-only)", current.derived.particlesRcModelRatios));
+summaryLines.push(ratioTable("Strings Overhead (x vs idiomatic Rust String code over ten string cases; report-only)", current.derived.stringsOverheadRatios));
 summaryLines.push(ratioTable("Chat Profile Spread (x vs fastest/smallest chat profile in this run; startup-weighted)", current.derived.chatRelativeToMin));
 
 summaryLines.push("### Process-Batch Runtime Stats (median/MAD)");
@@ -2195,6 +2460,10 @@ summaryLines.push(`- particles pure: mean=${current.runtimeStats.particles.pure.
 summaryLines.push(`- particles class portable: mean=${current.runtimeStats.particles.classPortable.meanMs.toFixed(3)}ms, median=${current.runtimeStats.particles.classPortable.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.particles.classPortable.madMs.toFixed(3)}ms, n=${current.runtimeStats.particles.classPortable.iterations}`);
 summaryLines.push(`- particles class metal: mean=${current.runtimeStats.particles.classMetal.meanMs.toFixed(3)}ms, median=${current.runtimeStats.particles.classMetal.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.particles.classMetal.madMs.toFixed(3)}ms, n=${current.runtimeStats.particles.classMetal.iterations}`);
 summaryLines.push(`- particles pure Rc model: mean=${current.runtimeStats.particles.pureRc.meanMs.toFixed(3)}ms, median=${current.runtimeStats.particles.pureRc.medianMs.toFixed(3)}ms, mad=${current.runtimeStats.particles.pureRc.madMs.toFixed(3)}ms, n=${current.runtimeStats.particles.pureRc.iterations}`);
+for (const lane of ["portable", "metal", "pure"]) {
+  const stats = current.runtimeStats.strings[lane];
+  summaryLines.push(`- strings ${lane}: mean=${stats.meanMs.toFixed(3)}ms, median=${stats.medianMs.toFixed(3)}ms, mad=${stats.madMs.toFixed(3)}ms, n=${stats.iterations}`);
+}
 summaryLines.push("");
 
 summaryLines.push("### Portable vs Metal Convergence");
