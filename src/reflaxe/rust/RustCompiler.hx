@@ -13519,8 +13519,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var valueExpr = f.expr;
 						var declaredType = declaredFields.get(f.name);
 						var compiled = declaredType == null ? compileExpr(valueExpr) : compileExprWithExpectedFunction(valueExpr, declaredType);
-						var compiledVal = coerceExprToExpected(compiled, valueExpr, haxeDynamicBoundaryType(), true,
-							preserveAnonymousStorageCarrier(declaredType, valueExpr.pos));
+						var compiledVal = anonymousFieldStorageValue(compiled, valueExpr, declaredType, true);
 						innerStmts.push(RSemi(ECall(rustField(rustSingleExpr("__b"), "set_dyn"), [ELitString(f.name), compiledVal])));
 					}
 					stmts.push(RSemi(EBlock({stmts: innerStmts, tail: null})));
@@ -14109,6 +14108,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Both throw a catchable Haxe exception for other payloads instead of panicking (haxe_rust-rj12).
 		if (type == RF64 || type == RI32)
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", type == RF64 ? "to_f64" : "to_int"]), [EUnary("&", rustSingleExpr(dynamicVarName))]);
+		// A Dynamic string holds a Rust `String` (from `Json.parse` and other runtime code) or an `HxString`;
+		// either converts to the other, as the Dynamic-to-String coercion already accepts (haxe_rust-10zy).
+		var nullableString = rustTypeIsNullableStringCarrier(type);
+		if (nullableString || type == RString) {
+			var hxStringType = rustRelativeType(["hxrt", "string", "HxString"]);
+			var other = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(nullableString ? RString : hxStringType)]),
+				[]);
+			var otherValue = ECall(rustField(rustSingleExpr("__hx_other"), nullableString ? "clone" : "to_haxe_string"), []);
+			var converted = nullableString ? ECall(rustRelativeExpr(["hxrt", "string", "HxString", "from"]), [otherValue]) : otherValue;
+			// Neither payload (a number in a String slot): a catchable Haxe error, as the Dynamic-to-String
+			// coercion throws, rather than a Rust panic.
+			var same = EMatch(ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(type)]), []), [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_same")]), expr: ECall(rustField(rustSingleExpr("__hx_same"), "clone"), [])},
+				{
+					pat: PPath(RustPath.single("None")),
+					expr: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
+						[boxCompilerGeneratedStringLiteral("dynamic-string-downcast", "Null Access")])
+				}
+			]);
+			return EMatch(other, [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_other")]), expr: converted},
+				{pat: PPath(RustPath.single("None")), expr: same}
+			]);
+		}
 		var downcastRef = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(type)]), []);
 		var unwrapCall = ECall(rustField(downcastRef, "unwrap"), []);
 		return ECall(rustField(unwrapCall, "clone"), []);
@@ -15329,6 +15352,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				EClosure([], {stmts: [], tail: callMethod("__hx_next_src", next)}, true)
 			])
 		});
+	}
+
+	/**
+		The Dynamic value stored for one typed anonymous-object field, in the carrier its reads expect.
+
+		Why / What / How
+		- A field read takes the stored payload back as the field's own carrier (`Option<f64>` for
+		  `?score:Float`) and panics on any other payload. A value that is already Dynamic (`data.n` from
+		  parsed JSON) was stored unchanged, so `record.score = data.n` stored an `i32` and the next read
+		  panicked with "anon field has wrong type" (haxe_rust-10zy).
+		- For a Dynamic value and a field of type Int, Float, Bool, or String (optional or not), the value
+		  is first converted to the field's type, as a typed local would convert it (Int to Float, null to
+		  `None` for an optional field), and that carrier is boxed. Other values keep the ordinary boxing.
+		- The re-box has no Haxe expression of its own to own a saved decision, so it goes through a labeled
+		  compiler box like the other lowering-created values.
+	**/
+	function anonymousFieldStorageValue(compiled:RustExpr, valueExpr:TypedExpr, declaredType:Null<Type>, cloneDynamicDirectValue:Bool):RustExpr {
+		var carrier = dynamicAnonymousFieldCarrier(compiled, valueExpr, declaredType);
+		if (carrier != null)
+			return boxAnonymousFieldCarrier(carrier);
+		return coerceExprToExpected(compiled, valueExpr, haxeDynamicBoundaryType(), cloneDynamicDirectValue,
+			preserveAnonymousStorageCarrier(declaredType, valueExpr.pos));
+	}
+
+	/** The field-typed carrier of a Dynamic value bound for a convertible field, or `null` when no conversion applies. **/
+	function dynamicAnonymousFieldCarrier(compiled:RustExpr, valueExpr:TypedExpr, declaredType:Null<Type>):Null<RustExpr> {
+		if (!preserveAnonymousStorageCarrier(declaredType, valueExpr.pos) || !mapsToRustDynamic(valueExpr.t, valueExpr.pos)
+			|| !isDynamicConvertibleFieldType(declaredType, valueExpr.pos))
+			return null;
+		return coerceExprToExpected(compiled, valueExpr, declaredType);
+	}
+
+	/** Boxes a converted field carrier; no Haxe expression owns this box, so it is a labeled compiler box. **/
+	function boxAnonymousFieldCarrier(carrier:RustExpr):RustExpr {
+		return compilerGeneratedDynamicBox("compiler-anon-field|dynamic-to-field-type", carrier);
+	}
+
+	/** Whether a field of `type` (or `Null<type>`) is Int, Float, Bool, or String, which a Dynamic converts to directly. **/
+	function isDynamicConvertibleFieldType(type:Type, pos:haxe.macro.Expr.Position):Bool {
+		var inner = nullOptionInnerType(type, pos);
+		var core = followType(inner != null ? inner : type);
+		if (isStringType(core))
+			return true;
+		return switch (core) {
+			case TAbstract(abstractRef, []):
+				var abstractType = abstractRef.get();
+				abstractType.pack.length == 0 && (abstractType.name == "Int" || abstractType.name == "Float" || abstractType.name == "Bool");
+			case _: false;
+		};
 	}
 
 	/**
@@ -22056,10 +22128,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							if (optionalInner != null && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)
 								&& !mapsToRustDynamic(rightOperand.t, rightOperand.pos))
 								rhsVal = ECall(rustSingleExpr("Some"), [coerceExprToExpected(rhsVal, rightOperand, optionalInner)]);
-							var assigned = coerceExprToExpected(rhsVal, rightOperand, haxeDynamicBoundaryType(), false,
-								preserveAnonymousStorageCarrier(cf.type, rightOperand.pos));
-
 							var borrowed = ECall(rustField(rustSingleExpr("__obj"), "borrow_mut"), []);
+							// A converted Dynamic value is also the assignment's result, typed as the field.
+							var carrier = dynamicAnonymousFieldCarrier(rhsVal, rightOperand, cf.type);
+							if (carrier != null) {
+								stmts.push(RLet("__hx_field_value", false, null, carrier));
+								var stored = rustSingleExpr("__hx_field_value");
+								var fieldCore = nullOptionInnerType(cf.type, rightOperand.pos);
+								if (isStringType(followType(fieldCore != null ? fieldCore : cf.type)))
+									stored = ECall(rustField(stored, "clone"), []);
+								stmts.push(RSemi(ECall(rustField(borrowed, "set_dyn"), [ELitString(cf.getHaxeName()), boxAnonymousFieldCarrier(stored)])));
+								return EBlock({stmts: stmts, tail: rustSingleExpr("__hx_field_value")});
+							}
+							var assigned = anonymousFieldStorageValue(rhsVal, rightOperand, cf.type, false);
 							var setCall = ECall(rustField(borrowed, "set_dyn"), [ELitString(cf.getHaxeName()), assigned]);
 							stmts.push(RSemi(setCall));
 
