@@ -30,3 +30,9 @@ impl<T: Clone + Send + Sync> crate::i_get::IGet<T> for crate::HxRefCell<Box<T>> 
         crate::box_::__HX_TYPE_ID
     }
 }
+
+impl<T: Clone + Send + Sync> hxrt::dynamic::HxObject for Box<T> {
+    fn __hx_to_string(_this: &crate::HxRefCell<Box<T>>) -> String {
+        String::from("Box")
+    }
+}

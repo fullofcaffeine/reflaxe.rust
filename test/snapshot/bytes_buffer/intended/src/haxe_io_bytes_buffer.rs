@@ -178,3 +178,9 @@ impl BytesBuffer {
         out
     }
 }
+
+impl hxrt::dynamic::HxObject for BytesBuffer {
+    fn __hx_to_string(_this: &crate::HxRefCell<BytesBuffer>) -> String {
+        String::from("haxe.io.BytesBuffer")
+    }
+}

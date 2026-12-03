@@ -107,7 +107,45 @@ class RustSourceMapContract {
 		return result;
 	}
 
+	/**
+		`RustContentDigest.sha256Hex` must give exactly the digest of `haxe.crypto.Sha256`: source maps
+		and support-crate records publish it as SHA-256 (haxe_rust-sz3l). Lengths 0-200 cross both
+		padding boundaries (55/56 and 119/120 bytes), the FIPS vectors pin the published values, and a
+		100 KB input covers many blocks.
+	**/
+	static function checkContentDigest():Void {
+		var seed = 20261201;
+		for (length in 0...201) {
+			var bytes = haxe.io.Bytes.alloc(length);
+			for (index in 0...length) {
+				seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+				bytes.set(index, seed >> 16);
+			}
+			expect(reflaxe.rust.RustContentDigest.sha256Hex(bytes) == haxe.crypto.Sha256.make(bytes).toHex(),
+				'content digest differs from SHA-256 for a $length-byte input');
+		}
+		expect(reflaxe.rust.RustContentDigest.sha256Hex(haxe.io.Bytes.ofString("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+			"content digest differs from the FIPS 180-4 `abc` vector");
+		expect(reflaxe.rust.RustContentDigest.sha256Hex(haxe.io.Bytes.alloc(0)) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"content digest differs from the empty-input vector");
+		expect(reflaxe.rust.RustContentDigest.sha256Hex(haxe.io.Bytes.ofString("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))
+			== "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+			"content digest differs from the FIPS 180-4 56-byte vector");
+		expect(reflaxe.rust.RustContentDigest.sha256Hex(haxe.io.Bytes.ofString("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"))
+			== "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1",
+			"content digest differs from the FIPS 180-4 112-byte vector");
+		var large = haxe.io.Bytes.alloc(100003);
+		for (index in 0...large.length)
+			large.set(index, (index * 31 + 7) & 0xff);
+		expect(reflaxe.rust.RustContentDigest.sha256Hex(large) == haxe.crypto.Sha256.make(large).toHex(),
+			"content digest differs from SHA-256 for a multi-block input");
+		var text = haxe.io.Bytes.ofString("fn main() { println!(\"é ✓ 𝄞\"); }\n");
+		expect(reflaxe.rust.RustContentDigest.sha256Hex(text) == haxe.crypto.Sha256.make(text).toHex(),
+			"content digest differs from SHA-256 for multi-byte UTF-8 text");
+	}
+
 	public static function run():Void {
+		checkContentDigest();
 		var itemPos = sourcePosition("SOURCE_MAP_ITEM_ORIGIN");
 		var statementPos = sourcePosition("SOURCE_MAP_STATEMENT_ORIGIN");
 		var expressionPos = sourcePosition("SOURCE_MAP_EXPRESSION_ORIGIN");

@@ -143,30 +143,36 @@ fn main() {
         }
         __hx_array_output
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
-        "",
-        hxrt::dynamic::from(iterated).to_haxe_string(),
-        ":",
-        ({
-            let __hx_opt = shifted;
-            match __hx_opt {
-                Some(__v) => hxrt::dynamic::from(__v),
-                None => hxrt::dynamic::Dynamic::null(),
-            }
-        })
-        .to_haxe_string(),
-        ":",
-        hxrt::dynamic::from(mapped.get_unchecked(0 as usize)).to_haxe_string(),
-        ":",
-        hxrt::dynamic::from(filtered.get_unchecked(0 as usize)).to_haxe_string(),
-        ":",
-        &joined,
-        ":",
-        &filtered_string,
-        ":",
-        live_mapped.join(hxrt::string::HxString::from(",")),
-        ":",
-        live_filtered.join(hxrt::string::HxString::from(","))
-    ))));
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from({
+        let __hx_concat_5 = hxrt::dynamic::from(mapped.get_unchecked(0 as usize)).to_haxe_string();
+        let __hx_concat_7 =
+            hxrt::dynamic::from(filtered.get_unchecked(0 as usize)).to_haxe_string();
+        let __hx_concat_13 = live_mapped.join(hxrt::string::HxString::from(","));
+        format!(
+            "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+            "",
+            hxrt::dynamic::from(iterated).to_haxe_string(),
+            ":",
+            ({
+                let __hx_opt = shifted;
+                match __hx_opt {
+                    Some(__v) => hxrt::dynamic::from(__v),
+                    None => hxrt::dynamic::Dynamic::null(),
+                }
+            })
+            .to_haxe_string(),
+            ":",
+            &__hx_concat_5,
+            ":",
+            &__hx_concat_7,
+            ":",
+            &joined,
+            ":",
+            &filtered_string,
+            ":",
+            &__hx_concat_13,
+            ":",
+            live_filtered.join(hxrt::string::HxString::from(","))
+        )
+    })));
 }

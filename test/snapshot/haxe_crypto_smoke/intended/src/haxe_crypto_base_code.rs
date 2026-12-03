@@ -71,11 +71,9 @@ impl BaseCode {
             while curbits < nbits {
                 {
                     curbits = curbits + 8;
-                    curbits
                 };
                 {
                     buf = buf << 8;
-                    buf
                 };
                 {
                     buf = buf
@@ -83,12 +81,10 @@ impl BaseCode {
                             let __next = pin + 1;
                             std::mem::replace(&mut pin, __next)
                         });
-                    buf
                 };
             }
             {
                 curbits = curbits - nbits;
-                curbits
             };
             out.borrow_mut().set(
                 {
@@ -108,5 +104,11 @@ impl BaseCode {
             );
         }
         out
+    }
+}
+
+impl hxrt::dynamic::HxObject for BaseCode {
+    fn __hx_to_string(_this: &crate::HxRefCell<BaseCode>) -> String {
+        String::from("haxe.crypto.BaseCode")
     }
 }

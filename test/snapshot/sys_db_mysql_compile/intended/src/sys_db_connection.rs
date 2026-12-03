@@ -2,7 +2,7 @@
 
 // Haxe interface -> Rust trait
 
-pub trait Connection: Send + Sync {
+pub trait Connection: Send + Sync + hxrt::dynamic::HxToString {
     fn request(
         &self,
         s: hxrt::string::HxString,

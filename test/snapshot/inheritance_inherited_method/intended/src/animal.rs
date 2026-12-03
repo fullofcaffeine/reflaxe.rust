@@ -21,7 +21,7 @@ impl Animal {
     }
 }
 
-pub trait AnimalTrait: Send + Sync {
+pub trait AnimalTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn sound(&self) -> hxrt::string::HxString;
     fn speak(&self) -> hxrt::string::HxString;
     fn __hx_type_id(&self) -> u32;
@@ -36,5 +36,11 @@ impl crate::animal::AnimalTrait for crate::HxRefCell<Animal> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::animal::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Animal {
+    fn __hx_to_string(_this: &crate::HxRefCell<Animal>) -> String {
+        String::from("Animal")
     }
 }

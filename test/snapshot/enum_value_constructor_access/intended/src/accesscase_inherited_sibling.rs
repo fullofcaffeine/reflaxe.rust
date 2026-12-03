@@ -32,3 +32,9 @@ impl crate::accesscase_inherited_base::InheritedBaseTrait for crate::HxRefCell<I
         crate::accesscase_inherited_sibling::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for InheritedSibling {
+    fn __hx_to_string(_this: &crate::HxRefCell<InheritedSibling>) -> String {
+        String::from("accesscase.InheritedSibling")
+    }
+}

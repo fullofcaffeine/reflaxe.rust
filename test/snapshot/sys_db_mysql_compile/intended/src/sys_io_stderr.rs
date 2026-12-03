@@ -66,11 +66,9 @@ impl Stderr {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -88,11 +86,9 @@ impl Stderr {
             let k: i32 = crate::sys_io_stderr::Stderr::write_bytes(&*__hx_this, s.clone(), p, l);
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -271,11 +267,9 @@ impl Stderr {
                 }
                 {
                     p = p + k;
-                    p
                 };
                 {
                     len = len - k;
-                    len
                 };
             }
         }) {
@@ -377,5 +371,11 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Stderr> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_io_stderr::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Stderr {
+    fn __hx_to_string(_this: &crate::HxRefCell<Stderr>) -> String {
+        String::from("sys.io.Stderr")
     }
 }

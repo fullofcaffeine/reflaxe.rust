@@ -28,3 +28,9 @@ impl<T: std::fmt::Display + Clone + Send + Sync> std::fmt::Display for BoundedBo
         write!(f, "BoundedBox({})", self.value)
     }
 }
+
+impl<T: std::fmt::Display + Clone + Send + Sync> hxrt::dynamic::HxObject for BoundedBox<T> {
+    fn __hx_to_string(_this: &crate::HxRefCell<BoundedBox<T>>) -> String {
+        String::from("BoundedBox")
+    }
+}

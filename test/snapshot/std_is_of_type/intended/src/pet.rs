@@ -2,6 +2,6 @@
 
 // Haxe interface -> Rust trait
 
-pub trait Pet: Send + Sync {
+pub trait Pet: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }

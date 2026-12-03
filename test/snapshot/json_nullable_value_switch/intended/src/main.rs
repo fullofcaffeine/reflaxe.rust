@@ -87,8 +87,15 @@ fn read_optional_field(
     name: hxrt::string::HxString,
 ) -> Option<crate::haxe_json_value::Value> {
     for field in fields.iter_borrowed() {
-        if field.borrow().get::<hxrt::string::HxString>("name") == name {
-            return Some(field.borrow().get::<crate::haxe_json_value::Value>("value"));
+        if ({
+            let __hx_value = field.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        }) == name
+        {
+            return Some({
+                let __hx_value = field.borrow().get::<crate::haxe_json_value::Value>("value");
+                __hx_value
+            });
         }
     }
     None

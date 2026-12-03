@@ -2,7 +2,7 @@ package reflaxe.rust.emit;
 
 #if macro
 import haxe.Exception;
-import haxe.crypto.Sha256;
+import reflaxe.rust.RustContentDigest;
 import haxe.io.Bytes;
 import reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan;
 import reflaxe.rust.SupportCrateManifestRenderer;
@@ -156,7 +156,7 @@ final class SupportCrateProjectEmitter {
 				sourceSize: sourceBytes.length,
 				sourceSha256: source.sha256,
 				emittedSize: emittedBytes.length,
-				emittedSha256: Sha256.make(emittedBytes).toHex(),
+				emittedSha256: RustContentDigest.sha256Hex(emittedBytes),
 				content: content
 			});
 		}
@@ -194,7 +194,7 @@ final class SupportCrateProjectEmitter {
 			addDigestField(framed, Std.string(file.emittedSize));
 			addDigestField(framed, file.emittedSha256);
 		}
-		return Sha256.make(Bytes.ofString(framed.toString())).toHex();
+		return RustContentDigest.sha256Hex(Bytes.ofString(framed.toString()));
 	}
 
 	static function addDigestField(output:StringBuf, value:String):Void {
@@ -250,7 +250,7 @@ final class SupportCrateProjectEmitter {
 			output.add('      "version": ' + jsonString(dependency.version) + ',\n');
 			output.add('      "license": ' + jsonString(dependency.license) + ',\n');
 			output.add('      "outputRoot": ' + jsonString(dependency.outputRoot()) + ',\n');
-			output.add('      "manifestSha256": ' + jsonString(Sha256.make(manifest).toHex()) + ',\n');
+			output.add('      "manifestSha256": ' + jsonString(RustContentDigest.sha256Hex(manifest)) + ',\n');
 			output.add("      \"files\": [");
 			var files = dependency.files();
 			for (fileIndex in 0...files.length) {

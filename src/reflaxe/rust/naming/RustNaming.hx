@@ -97,8 +97,11 @@ class RustNaming {
 	}
 
 	public static function isValidIdent(name:String):Bool {
-		return ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(name);
+		return VALID_IDENT.match(name);
 	}
+
+	/** Compiled once: every structural Rust identifier is checked here (haxe_rust-sz3l). **/
+	static final VALID_IDENT = ~/^[A-Za-z_][A-Za-z0-9_]*$/;
 
 	public static function escapeKeyword(name:String):String {
 		return isKeyword(name) ? (name + "_") : name;

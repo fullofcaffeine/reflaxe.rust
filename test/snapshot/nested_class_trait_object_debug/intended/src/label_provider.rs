@@ -28,3 +28,9 @@ impl LabelProvider {
         )
     }
 }
+
+impl hxrt::dynamic::HxObject for LabelProvider {
+    fn __hx_to_string(_this: &crate::HxRefCell<LabelProvider>) -> String {
+        String::from("LabelProvider")
+    }
+}

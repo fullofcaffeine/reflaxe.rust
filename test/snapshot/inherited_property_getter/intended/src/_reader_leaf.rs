@@ -10,7 +10,7 @@ pub struct Leaf {
 impl Leaf {
     pub fn new() -> crate::HxRef<crate::_reader_leaf::Leaf> {
         let self_: crate::HxRef<crate::_reader_leaf::Leaf> = crate::HxRef::new(Leaf { value: 0 });
-        let __hx_super_0_0: i32 = 0;
+        let __hx_super_0_0: i32 = 42;
         {
             let __tmp = __hx_super_0_0;
             self_.borrow_mut().value = __tmp;
@@ -35,5 +35,11 @@ impl crate::_reader_branch::BranchTrait for crate::HxRefCell<Leaf> {
 impl crate::_reader_root::RootTrait for crate::HxRefCell<Leaf> {
     fn __hx_type_id(&self) -> u32 {
         crate::_reader_leaf::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Leaf {
+    fn __hx_to_string(_this: &crate::HxRefCell<Leaf>) -> String {
+        String::from("_Reader.Leaf")
     }
 }

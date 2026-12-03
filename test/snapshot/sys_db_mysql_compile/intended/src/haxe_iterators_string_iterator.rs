@@ -49,3 +49,9 @@ impl StringIterator {
         }
     }
 }
+
+impl hxrt::dynamic::HxObject for StringIterator {
+    fn __hx_to_string(_this: &crate::HxRefCell<StringIterator>) -> String {
+        String::from("haxe.iterators.StringIterator")
+    }
+}

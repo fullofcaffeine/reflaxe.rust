@@ -46,11 +46,15 @@ class Exception {
 		return __native;
 	}
 
+	/**
+		Wraps a thrown value that is not an `Exception`, so `catch (e:haxe.Exception)` catches every thrown
+		value as Haxe specifies (haxe_rust-875u). The message is `Std.string(value)`, as for Haxe's
+		`ValueException`; the thrown value stays available as `native`. Rust lowering calls this from the
+		`haxe.Exception` catch, so it is kept exactly when the program uses `haxe.Exception`.
+	**/
+	@:ifFeature("haxe.Exception.*")
 	static private function caught(value:Any):Exception {
-		// Minimal, deterministic semantics:
-		// - Avoid `Std.string(value)` because its null checks become untyped-null comparisons on this target.
-		// - Keep the thrown value accessible via `.native`.
-		return new Exception("Exception", null, value);
+		return new Exception(Std.string(value), null, value);
 	}
 
 	static private function thrown(value:Any):Any {

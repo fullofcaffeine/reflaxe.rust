@@ -64,14 +64,24 @@ fn forward(seed: i32) -> crate::HxRef<hxrt::anon::Anon> {
 }
 
 fn describe(p: crate::HxRef<hxrt::anon::Anon>) -> hxrt::string::HxString {
-    return hxrt::string::HxString::from(format!(
+    hxrt::string::HxString::from(format!(
         "{}{}{}{}{}",
-        p.borrow().get::<hxrt::string::HxString>("label"),
+        {
+            let __hx_value = p.borrow().get::<hxrt::string::HxString>("label");
+            __hx_value
+        },
         ":",
-        p.borrow().get::<hxrt::string::HxString>("mode"),
+        {
+            let __hx_value = p.borrow().get::<hxrt::string::HxString>("mode");
+            __hx_value
+        },
         ":",
-        hxrt::dynamic::from(p.borrow().get::<i32>("functionNumber")).to_haxe_string()
-    ));
+        hxrt::dynamic::from({
+            let __hx_value = p.borrow().get::<i32>("functionNumber");
+            __hx_value
+        })
+        .to_haxe_string()
+    ))
 }
 
 fn optional_field(
@@ -288,9 +298,15 @@ fn make_binding_from_json_value() -> crate::HxRef<crate::binding::Binding> {
 
 fn main() {
     let p: crate::HxRef<hxrt::anon::Anon> = forward(4);
-    crate::sys::Sys::println(hxrt::dynamic::from(p.borrow().get::<bool>("enabled")));
+    crate::sys::Sys::println(hxrt::dynamic::from({
+        let __hx_value = p.borrow().get::<bool>("enabled");
+        __hx_value
+    }));
     crate::sys::Sys::println({
-        let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("label");
+        let __hx_box_string = {
+            let __hx_value = p.borrow().get::<hxrt::string::HxString>("label");
+            __hx_value
+        };
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {
@@ -298,16 +314,25 @@ fn main() {
         }
     });
     crate::sys::Sys::println({
-        let __hx_box_string = p.borrow().get::<hxrt::string::HxString>("mode");
+        let __hx_box_string = {
+            let __hx_value = p.borrow().get::<hxrt::string::HxString>("mode");
+            __hx_value
+        };
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {
             hxrt::dynamic::from(__hx_box_string)
         }
     });
-    crate::sys::Sys::println(hxrt::dynamic::from(p.borrow().get::<i32>("functionNumber")));
+    crate::sys::Sys::println(hxrt::dynamic::from({
+        let __hx_value = p.borrow().get::<i32>("functionNumber");
+        __hx_value
+    }));
     crate::sys::Sys::println(hxrt::dynamic::from(
-        p.borrow().get::<i32>("functionNumber") + 1,
+        ({
+            let __hx_value = p.borrow().get::<i32>("functionNumber");
+            __hx_value
+        }) + 1,
     ));
     crate::sys::Sys::println({
         let __hx_box_string = describe(p.clone());

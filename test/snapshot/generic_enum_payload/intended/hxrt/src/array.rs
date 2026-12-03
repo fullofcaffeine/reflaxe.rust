@@ -463,13 +463,14 @@ impl<T> Array<T> {
         });
     }
 
+    /// Haxe `Array.join`. The elements are copied out before they are formatted, so an element's
+    /// `toString` can change this array without waiting for its lock (haxe_rust-f3dc).
     pub fn join<S>(&self, sep: S) -> String
     where
         S: AsRef<str>,
-        T: ToString,
+        T: ToString + Clone,
     {
-        self.inner
-            .borrow()
+        self.to_vec()
             .iter()
             .map(|x| x.to_string())
             .collect::<Vec<_>>()
@@ -479,7 +480,7 @@ impl<T> Array<T> {
     #[allow(non_snake_case)]
     pub fn toString(&self) -> String
     where
-        T: ToString,
+        T: ToString + Clone,
     {
         format!("[{}]", self.join(String::from(",")))
     }

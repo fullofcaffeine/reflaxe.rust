@@ -48,3 +48,9 @@ impl Date {
         crate::date::Date::from_time(t)
     }
 }
+
+impl hxrt::dynamic::HxObject for Date {
+    fn __hx_to_string(_this: &crate::HxRefCell<Date>) -> String {
+        String::from("Date")
+    }
+}

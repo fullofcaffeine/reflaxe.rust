@@ -140,7 +140,7 @@ impl Socket {
     }
 }
 
-pub trait SocketTrait: Send + Sync {
+pub trait SocketTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_input(&self) -> crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>;
     fn __hx_set_input(&self, v: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>);
     fn __hx_get_output(&self) -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>;
@@ -194,5 +194,11 @@ impl crate::sys_net_socket::SocketTrait for crate::HxRefCell<Socket> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_net_socket::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Socket {
+    fn __hx_to_string(_this: &crate::HxRefCell<Socket>) -> String {
+        String::from("sys.net.Socket")
     }
 }

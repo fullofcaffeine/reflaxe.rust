@@ -116,7 +116,11 @@ impl EnumValueMapStorageTools {
     >(
         map: crate::HxRef<crate::haxe_ds_enum_value_map::EnumValueMap<K, V>>,
     ) -> String {
-        format!("{:?}", map.borrow().values_map)
+        {
+            // Copied out first: a value's formatting may use this map (haxe_rust-f3dc).
+            let snapshot = map.borrow().values_map.clone();
+            format!("{:?}", snapshot)
+        }
     }
 
     pub fn enumValueMapClear<

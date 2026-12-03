@@ -36,31 +36,24 @@ fn main() {
     let mut c: i32 = 1;
     {
         c = c + 2;
-        c
     };
     {
         c = c % 2;
-        c
     };
     {
         c = c | 4;
-        c
     };
     {
         c = c & 7;
-        c
     };
     {
         c = c ^ 3;
-        c
     };
     {
         c = c << 1;
-        c
     };
     {
         c = c >> 1;
-        c
     };
     crate::sys::Sys::println(hxrt::dynamic::from(c));
 }

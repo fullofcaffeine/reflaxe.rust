@@ -179,7 +179,11 @@ class ReflectionRegistryPlan {
 		return fields.map(field -> field.name);
 	}
 
-	static inline function runtimeName(pack:Array<String>, name:String):String {
+	/**
+		The dotted Haxe path of a type (`Plain`, `pack.Thing`, `_Main.Hidden` for a module-private
+		class), as `Type.getClassName` returns it and as Haxe prints an instance without `toString`.
+	**/
+	public static inline function runtimeName(pack:Array<String>, name:String):String {
 		return pack.length == 0 ? name : pack.join(".") + "." + name;
 	}
 

@@ -70,3 +70,9 @@ impl StringKeyValueIterator {
         }
     }
 }
+
+impl hxrt::dynamic::HxObject for StringKeyValueIterator {
+    fn __hx_to_string(_this: &crate::HxRefCell<StringKeyValueIterator>) -> String {
+        String::from("haxe.iterators.StringKeyValueIterator")
+    }
+}

@@ -114,16 +114,20 @@ pub fn print<T>(value: T)
 where
     T: std::fmt::Display,
 {
+    // Formatted before stdout is locked: formatting may run user `toString` code (haxe_rust-f3dc).
+    let text = value.to_string();
     let mut stdout = std::io::stdout().lock();
-    PortableFailure::Stream("Sys.print").resolve(write!(stdout, "{value}"));
+    PortableFailure::Stream("Sys.print").resolve(write!(stdout, "{text}"));
 }
 
 pub fn println<T>(value: T)
 where
     T: std::fmt::Display,
 {
+    // Formatted before stdout is locked: formatting may run user `toString` code (haxe_rust-f3dc).
+    let text = value.to_string();
     let mut stdout = std::io::stdout().lock();
-    PortableFailure::Stream("Sys.println").resolve(writeln!(stdout, "{value}"));
+    PortableFailure::Stream("Sys.println").resolve(writeln!(stdout, "{text}"));
 }
 
 pub fn args<S>() -> Array<S>

@@ -1,0 +1,29 @@
+4
+A,BA
+a,ba
+a,bA
+,
+44
+null
+2
+-1
+0
+-1
+2
+,b
+,bA
+,b
+b
+1
+4
+bA
+bA
+a
+[a,bA]
+2
+ADA
+3
+3
+da
+null receiver throws
+wrong argument throws

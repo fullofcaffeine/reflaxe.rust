@@ -40,3 +40,9 @@ impl Mutex {
         .release();
     }
 }
+
+impl hxrt::dynamic::HxObject for Mutex {
+    fn __hx_to_string(_this: &crate::HxRefCell<Mutex>) -> String {
+        String::from("sys.thread.Mutex")
+    }
+}

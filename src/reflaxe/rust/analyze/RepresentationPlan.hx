@@ -535,6 +535,9 @@ class RustDecisionOrigin {
 		this.modulePath = modulePath;
 	}
 
+	/** Module paths already validated by `at`; validity depends only on the string. **/
+	static final validModulePaths:Map<String, Bool> = [];
+
 	/**
 		Builds one path-private, half-open source origin.
 
@@ -547,8 +550,11 @@ class RustDecisionOrigin {
 		var stableFile = RustSourcePath.requireRelativePath(sourceFile, "Representation source file");
 		if (startByte < 0 || endByte < startByte)
 			throw "Representation source origin requires a valid half-open byte range";
-		if (modulePath == null || !~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(modulePath))
-			throw 'Representation source origin has an invalid Haxe module path: $modulePath';
+		if (modulePath == null || !validModulePaths.exists(modulePath)) {
+			if (modulePath == null || !~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(modulePath))
+				throw 'Representation source origin has an invalid Haxe module path: $modulePath';
+			validModulePaths.set(modulePath, true);
+		}
 		return new RustDecisionOrigin(stableFile, startByte, endByte, modulePath);
 	}
 }
@@ -594,6 +600,9 @@ class RustRepresentationFacts {
 		this.origin = origin;
 	}
 
+	/** Compiled once: every representation decision's subject id is checked here (haxe_rust-sz3l). **/
+	static final SUBJECT_ID = ~/^[^\x00-\x1f\x7f]+$/;
+
 	/**
 		Validates the normalized facts for one typed value at one real boundary.
 
@@ -606,7 +615,7 @@ class RustRepresentationFacts {
 	public static function of(subjectId:String, sourceKind:RustSourceValueKind, identity:RustIdentityFact, mutation:RustMutationFact,
 			escape:RustEscapeFact, surface:RustSurfaceFact, nullability:RustNullabilityFact, boundary:RustBoundaryKind,
 			origin:RustDecisionOrigin):RustRepresentationFacts {
-		if (subjectId == null || !~/^[^\x00-\x1f\x7f]+$/.match(subjectId))
+		if (subjectId == null || !SUBJECT_ID.match(subjectId))
 			throw "Representation subject id must be a non-empty value without control characters";
 		if (sourceKind == null || identity == null || mutation == null || escape == null || surface == null || nullability == null || boundary == null)
 			throw "Representation facts cannot contain null enum values";
@@ -754,9 +763,18 @@ class RustRepresentationDecision {
 		return bounds.copy();
 	}
 
+	/**
+		The unique, sortable identity of this decision. Every input is final, so the text is built once:
+		sorting a whole crate's decisions asks for it about twice per comparison (haxe_rust-sz3l).
+	**/
 	public function canonicalKey():String {
-		return subjectId + "\u0000" + origin.sourceFile + "\u0000" + origin.startByte + "\u0000" + origin.endByte + "\u0000" + boundary.id();
+		if (canonicalKeyText == null)
+			canonicalKeyText = subjectId + "\u0000" + origin.sourceFile + "\u0000" + origin.startByte + "\u0000" + origin.endByte + "\u0000"
+				+ boundary.id();
+		return canonicalKeyText;
 	}
+
+	var canonicalKeyText:Null<String> = null;
 }
 
 /**

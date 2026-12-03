@@ -26,3 +26,9 @@ impl DefaultResolver {
         crate::__hx_resolve_enum_name(name.as_str())
     }
 }
+
+impl hxrt::dynamic::HxObject for DefaultResolver {
+    fn __hx_to_string(_this: &crate::HxRefCell<DefaultResolver>) -> String {
+        String::from("haxe._Unserializer.DefaultResolver")
+    }
+}

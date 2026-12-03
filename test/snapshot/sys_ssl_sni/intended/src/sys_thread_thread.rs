@@ -66,3 +66,9 @@ impl Thread {
         hxrt::string::HxString::null()
     }
 }
+
+impl hxrt::dynamic::HxObject for Thread {
+    fn __hx_to_string(_this: &crate::HxRefCell<Thread>) -> String {
+        String::from("sys.thread.Thread")
+    }
+}

@@ -34,3 +34,9 @@ impl Tracker {
         }
     }
 }
+
+impl hxrt::dynamic::HxObject for Tracker {
+    fn __hx_to_string(_this: &crate::HxRefCell<Tracker>) -> String {
+        String::from("Tracker")
+    }
+}

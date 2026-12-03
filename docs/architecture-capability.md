@@ -392,7 +392,7 @@ The registry names evidence authorities; it intentionally does not copy their ch
 
 - Class: `executable`
 - Purpose: Origin-wrapped Rust items, statements, expressions, and classified raw fragments survive the production pass pipeline and emit a repeatable, path-private, content-hashed map with exact typed lookup and no basename fallback.
-- Paths: [`src/reflaxe/rust/RustSourceMap.hx`](../src/reflaxe/rust/RustSourceMap.hx), [`docs/rust-source-maps.md`](rust-source-maps.md), [`docs/schemas/rust-source-map-v1.schema.json`](schemas/rust-source-map-v1.schema.json), [`test/scripts/rust-source-map.test.js`](../test/scripts/rust-source-map.test.js)
+- Paths: [`src/reflaxe/rust/RustSourceMap.hx`](../src/reflaxe/rust/RustSourceMap.hx), [`src/reflaxe/rust/RustContentDigest.hx`](../src/reflaxe/rust/RustContentDigest.hx), [`docs/rust-source-maps.md`](rust-source-maps.md), [`docs/schemas/rust-source-map-v1.schema.json`](schemas/rust-source-map-v1.schema.json), [`test/scripts/rust-source-map.test.js`](../test/scripts/rust-source-map.test.js)
 - Commands: `npm run test:rust-source-map`
 
 ### contract:typed-rust-ir

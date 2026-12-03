@@ -29,3 +29,9 @@ impl Thread {
         crate::sys_thread_thread::Thread::new(id)
     }
 }
+
+impl hxrt::dynamic::HxObject for Thread {
+    fn __hx_to_string(_this: &crate::HxRefCell<Thread>) -> String {
+        String::from("sys.thread.Thread")
+    }
+}

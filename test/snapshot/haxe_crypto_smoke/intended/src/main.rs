@@ -269,6 +269,9 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "unser.b=",
-        unser.borrow().get::<hxrt::string::HxString>("b")
+        {
+            let __hx_value = unser.borrow().get::<hxrt::string::HxString>("b");
+            __hx_value
+        }
     ))));
 }

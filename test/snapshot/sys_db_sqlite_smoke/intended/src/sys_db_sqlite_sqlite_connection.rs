@@ -90,3 +90,9 @@ impl crate::sys_db_connection::Connection for crate::HxRefCell<SqliteConnection>
         crate::sys_db_sqlite_sqlite_connection::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for SqliteConnection {
+    fn __hx_to_string(_this: &crate::HxRefCell<SqliteConnection>) -> String {
+        String::from("sys.db._Sqlite.SqliteConnection")
+    }
+}

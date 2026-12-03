@@ -2,7 +2,7 @@ use std::any::Any;
 use std::collections::BTreeMap;
 
 use crate::array::Array;
-use crate::cell::HxRef;
+use crate::cell::{HxCell, HxDynRef, HxRef};
 use crate::exception;
 use crate::hxref;
 
@@ -47,9 +47,182 @@ impl Clone for Box<dyn AnyClone> {
 ///
 /// How
 /// - `to_haxe_string()` handles common primitives and a few common `Option<T>` / `Array<T>` cases.
-/// - Unknown values fall back to a stable type-name marker (`<Dynamic:...>`), not a pointer address.
+/// - Every other payload is formatted by the `ToHaxeStringFn` stored when the value was boxed. A class
+///   instance boxed by `from_ref_with_type_id` calls its `toString` (see `HxToString`); a payload boxed
+///   without a known Haxe text keeps a stable type-name marker (`<Dynamic:...>`), not a pointer address.
 /// - Optional `type_id` metadata preserves Haxe class/enum RTTI across unavoidable `Dynamic` boundaries.
-pub struct Dynamic(Option<Box<dyn AnyClone>>, &'static str, usize, Option<u32>);
+pub struct Dynamic(
+    Option<Box<dyn AnyClone>>,
+    ToHaxeStringFn,
+    usize,
+    Option<u32>,
+);
+
+/// Formats the payload of one `Dynamic` (passed as `&dyn Any`) as Haxe text.
+///
+/// Why
+/// - `Std.string`, `Sys.println`, and string concatenation of a `Dynamic` that holds a class instance
+///   must call the instance's `toString`, a method of generated code. hxrt cannot name generated types,
+///   so it cannot downcast to them.
+///
+/// What
+/// - A plain function pointer, chosen once at the boxing call where the payload type is still known.
+///   It replaces the earlier `&'static str` type name and makes `Dynamic` 8 bytes smaller.
+///
+/// How
+/// - `from_ref_with_type_id::<T>` stores `typed_to_string::<T>`, which downcasts back to `T` and calls
+///   `HxToString`. Every other constructor stores `marker_to_string::<T>`, which prints the old marker.
+type ToHaxeStringFn = fn(&dyn Any) -> String;
+
+/// Formatter for a payload boxed without a known Haxe text: the stable `<Dynamic:type>` marker.
+fn marker_to_string<T: 'static>(_: &dyn Any) -> String {
+    format!("<Dynamic:{}>", std::any::type_name::<T>())
+}
+
+/// Formatter for `Dynamic::null()`. `to_haxe_string` answers `null` before it reads the formatter.
+fn null_to_string(_: &dyn Any) -> String {
+    String::from("null")
+}
+
+/// Formatter for a payload whose type implements `HxToString`: downcast and call it.
+fn typed_to_string<T: HxToString + 'static>(value: &dyn Any) -> String {
+    match value.downcast_ref::<T>() {
+        Some(v) => v.__hx_to_string(),
+        None => marker_to_string::<T>(value),
+    }
+}
+
+/// Haxe's string conversion (`Std.string`) of a typed value.
+///
+/// Why
+/// - A `Dynamic` that holds a class instance must print what Haxe prints: the result of the object's
+///   `toString`, or its class path when it has none. Only generated code knows the class.
+///
+/// What
+/// - `__hx_to_string` returns the Haxe text of `self`. hxrt implements it for scalars, strings,
+///   `Option<T>` (`None` is `null`), `Array<T>`, `Dynamic`, and the reference carriers of class
+///   instances: `HxCell<T>`, `HxRef<T>` (null is `null`), `Arc<T>` (shared trait objects), and
+///   `HxDynRef<T>` (nullable trait objects).
+/// - Generated crates make every class trait and interface trait extend this trait, so a value typed as
+///   a base class or an interface (`Arc<dyn BaseTrait>`) dispatches to the run-time class.
+///
+/// How
+/// - The method name has the `__hx_` prefix so it cannot collide with a Haxe method such as `toString`
+///   (generated as `to_string`).
+pub trait HxToString {
+    fn __hx_to_string(&self) -> String;
+}
+
+/// Implemented by generated code for each Haxe class that lives behind `HxRef<C>`.
+///
+/// Why
+/// - Rust's orphan rule forbids a generated crate from implementing the hxrt trait `HxToString` for the
+///   hxrt type `HxCell<C>`, even though `C` is local. A trait on the local type `C` itself is allowed.
+///
+/// What
+/// - `__hx_to_string(this)` returns the Haxe text of the instance in `this`: its own or inherited
+///   `toString`, or its dotted class path (`Plain`, `pack.Thing`, `_Main.Hidden`) when it has none.
+///
+/// How
+/// - hxrt turns this into `HxToString` for `HxCell<C>` and `HxRef<C>` with blanket impls. The method
+///   takes the cell, the same receiver that generated instance methods take.
+pub trait HxObject: Sized {
+    fn __hx_to_string(this: &HxCell<Self>) -> String;
+}
+
+impl<T: HxObject> HxToString for HxCell<T> {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        T::__hx_to_string(self)
+    }
+}
+
+impl<T: HxObject> HxToString for HxRef<T> {
+    fn __hx_to_string(&self) -> String {
+        match self.as_arc_opt() {
+            Some(cell) => T::__hx_to_string(cell),
+            None => String::from("null"),
+        }
+    }
+}
+
+impl<T: ?Sized + HxToString> HxToString for std::sync::Arc<T> {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        (**self).__hx_to_string()
+    }
+}
+
+impl<T: ?Sized + HxToString> HxToString for HxDynRef<T> {
+    fn __hx_to_string(&self) -> String {
+        match self.as_arc_opt() {
+            Some(value) => value.__hx_to_string(),
+            None => String::from("null"),
+        }
+    }
+}
+
+impl<T: HxToString> HxToString for Option<T> {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Some(value) => value.__hx_to_string(),
+            None => String::from("null"),
+        }
+    }
+}
+
+/// `[a,b]`, as Haxe prints arrays. The elements are copied out first, so an element's `toString` runs
+/// without the array's lock held (it may read or change the same array).
+impl<T: HxToString + Clone> HxToString for Array<T> {
+    fn __hx_to_string(&self) -> String {
+        if self.is_null() {
+            return String::from("null");
+        }
+        let parts: Vec<String> = self
+            .to_vec()
+            .iter()
+            .map(|item| item.__hx_to_string())
+            .collect();
+        format!("[{}]", parts.join(","))
+    }
+}
+
+impl HxToString for Dynamic {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        self.to_haxe_string()
+    }
+}
+
+impl HxToString for crate::string::HxString {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        self.to_haxe_string()
+    }
+}
+
+/// Scalars and native strings print like `to_haxe_string` prints them inside a `Dynamic`.
+macro_rules! display_to_haxe_string {
+    ($($t:ty),*) => {$(
+        impl HxToString for $t {
+            #[inline]
+            fn __hx_to_string(&self) -> String {
+                self.to_string()
+            }
+        }
+    )*};
+}
+display_to_haxe_string!(i32, f64, bool, String);
+
+/// `{a: 1, b: x}`, as Haxe prints an anonymous or dynamic object. Callers pass entries they have
+/// already copied out of the object, so a field's `toString` runs without the object's lock held.
+pub(crate) fn object_fields_to_haxe_string(entries: Vec<(String, Dynamic)>) -> String {
+    let parts: Vec<String> = entries
+        .iter()
+        .map(|(key, value)| format!("{}: {}", key, value.to_haxe_string()))
+        .collect();
+    format!("{{{}}}", parts.join(", "))
+}
 
 impl Clone for Dynamic {
     #[inline]
@@ -68,7 +241,7 @@ impl Default for Dynamic {
 impl Dynamic {
     #[inline]
     pub fn null() -> Dynamic {
-        Dynamic(None, "null", 0, None)
+        Dynamic(None, null_to_string, 0, None)
     }
 
     #[inline]
@@ -81,7 +254,7 @@ impl Dynamic {
     where
         T: Any + Clone + Send + Sync + 'static,
     {
-        Dynamic(Some(Box::new(value)), std::any::type_name::<T>(), 0, None)
+        Dynamic(Some(Box::new(value)), marker_to_string::<T>, 0, None)
     }
 
     #[inline]
@@ -90,7 +263,7 @@ impl Dynamic {
         T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
     {
         let ptr = value.ptr_usize();
-        Dynamic(Some(Box::new(value)), std::any::type_name::<T>(), ptr, None)
+        Dynamic(Some(Box::new(value)), marker_to_string::<T>, ptr, None)
     }
 
     /// Box a value into `Dynamic` while attaching a stable target-level type id.
@@ -111,7 +284,7 @@ impl Dynamic {
     {
         Dynamic(
             Some(Box::new(value)),
-            std::any::type_name::<T>(),
+            marker_to_string::<T>,
             0,
             Some(type_id),
         )
@@ -123,22 +296,26 @@ impl Dynamic {
     /// - Class instances are represented as shared references (`HxRef` / `HxRc`) and must retain:
     ///   - pointer identity (for `Dynamic` equality semantics),
     ///   - runtime type id (for `Std.isOfType` subtype checks through `Dynamic`).
+    /// - Haxe prints a class instance with its `toString` (or its class path), which only the
+    ///   instance's type knows, so this is also where its formatter is chosen.
     ///
     /// What
-    /// - Equivalent to `from_ref(...)`, with `Some(type_id)` metadata.
+    /// - Equivalent to `from_ref(...)`, with `Some(type_id)` metadata and a typed formatter.
     ///
     /// How
     /// - Stores pointer identity via `HxRefLike::ptr_usize()`.
     /// - Stores compiler-provided type id metadata in the dynamic header.
+    /// - Stores `typed_to_string::<T>` as the formatter. Generated code makes `T: HxToString` hold for
+    ///   every class reference it passes here (`HxRef<C>`, `Arc<dyn BaseTrait>`, `HxDynRef<dyn Iface>`).
     #[inline]
     pub fn from_ref_with_type_id<T>(value: T, type_id: u32) -> Dynamic
     where
-        T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+        T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
     {
         let ptr = value.ptr_usize();
         Dynamic(
             Some(Box::new(value)),
-            std::any::type_name::<T>(),
+            typed_to_string::<T>,
             ptr,
             Some(type_id),
         )
@@ -227,12 +404,30 @@ impl Dynamic {
         if let Some(v) = self.downcast_ref::<crate::array::Array<String>>() {
             return v.toString();
         }
+        if let Some(v) = self.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
+            return v.toString();
+        }
 
         if let Some(v) = self.downcast_ref::<crate::io::Error>() {
             return v.to_haxe_string();
         }
 
-        format!("<Dynamic:{}>", self.1)
+        // Containers that reach `Dynamic` through untyped boxing (`Array<Dynamic>` literals,
+        // object literals, `Json.parse`, `sys.db` rows). Their elements are `Dynamic` themselves.
+        if let Some(v) = self.downcast_ref::<crate::array::Array<Dynamic>>() {
+            return v.__hx_to_string();
+        }
+        if let Some(v) = self.downcast_ref::<HxRef<crate::anon::Anon>>() {
+            return v.__hx_to_string();
+        }
+        if let Some(v) = self.downcast_ref::<HxRef<DynObject>>() {
+            return v.__hx_to_string();
+        }
+
+        match self.0.as_ref() {
+            Some(payload) => (self.1)(payload.as_ref().as_any()),
+            None => String::from("null"),
+        }
     }
 
     #[inline]
@@ -302,7 +497,7 @@ where
 #[inline]
 pub fn from_ref_with_type_id<T>(value: T, type_id: u32) -> Dynamic
 where
-    T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+    T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
 {
     Dynamic::from_ref_with_type_id(value, type_id)
 }
@@ -337,6 +532,19 @@ impl DynObject {
     #[inline]
     pub fn keys(&self) -> Array<String> {
         Array::from_vec(self.fields.keys().cloned().collect())
+    }
+}
+
+/// `{name: value}`, as Haxe prints a dynamic object (for example a `sys.db` row).
+impl HxObject for DynObject {
+    fn __hx_to_string(this: &HxCell<Self>) -> String {
+        let entries: Vec<(String, Dynamic)> = this
+            .borrow()
+            .fields
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        object_fields_to_haxe_string(entries)
     }
 }
 
@@ -465,7 +673,219 @@ pub fn field_get(obj: &Dynamic, key: &str) -> Dynamic {
     if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
         return crate::anon::anon_get(a, key);
     }
+    // `length` of a string or array held in `Dynamic` (for example a `Json.parse` result).
+    if key == "length" {
+        if let Some(s) = as_str(obj) {
+            return Dynamic::from(crate::string::len(s));
+        }
+        if let Some(n) = array_len(obj) {
+            return Dynamic::from(n);
+        }
+    }
     Dynamic::null()
+}
+
+/// The text of a `Dynamic` that holds a Haxe `String`: a native `String` (metal, `Json.parse`) or a
+/// non-null `HxString` (portable). `None` for any other payload, including null.
+pub fn as_str(value: &Dynamic) -> Option<&str> {
+    if let Some(s) = value.downcast_ref::<String>() {
+        return Some(s.as_str());
+    }
+    if let Some(s) = value.downcast_ref::<crate::string::HxString>() {
+        return s.as_deref();
+    }
+    None
+}
+
+/// The length of an array held in `Dynamic`, for the element types that can reach `Dynamic` without a
+/// class type: `Json.parse` arrays (`Dynamic` elements) and primitive or string arrays.
+fn array_len(value: &Dynamic) -> Option<i32> {
+    if let Some(a) = value.downcast_ref::<crate::array::Array<Dynamic>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<i32>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<f64>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<bool>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<String>>() {
+        return Some(a.len() as i32);
+    }
+    if let Some(a) = value.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
+        return Some(a.len() as i32);
+    }
+    None
+}
+
+/// Calls a Haxe `String` instance method on the text of a `Dynamic` string receiver.
+///
+/// Why
+/// - `d.toUpperCase()` on a `Dynamic` that holds a string (for example a `Json.parse` field) is decided
+///   at run time: the compiler knows the method name but not the payload. Without this, the generic
+///   dynamic call found no function and threw `Null Access`.
+///
+/// What
+/// - Implements `toUpperCase`, `toLowerCase`, `toString`, `charAt`, `charCodeAt`, `indexOf`,
+///   `lastIndexOf`, `split`, `substr`, and `substring` with the same semantics as the typed lowering.
+///   String results are boxed as `S`, the profile's string type, and `split` boxes `Array<S>`, so a
+///   later typed cast finds the profile's representation. `charCodeAt` out of range gives `null`.
+/// - An `Int` argument accepts `Int` or `Float` (truncated); an optional argument that is missing or
+///   `null` counts as omitted. A wrong argument type, a wrong count, or an unknown name throws a
+///   catchable Haxe string.
+///
+/// How
+/// - The compiler calls this only for those ten method names, after it has checked with `as_str` that
+///   the receiver holds a string; every other receiver keeps the ordinary dynamic call.
+pub fn call_string_method<S>(s: &str, name: &str, args: &[Dynamic]) -> Dynamic
+where
+    S: From<String> + Clone + Send + Sync + 'static,
+{
+    fn fail<S: From<String> + Clone + Send + Sync + 'static>(message: String) -> ! {
+        crate::exception::throw(Dynamic::from(S::from(message)))
+    }
+    fn arity<S: From<String> + Clone + Send + Sync + 'static>(
+        name: &str,
+        args: &[Dynamic],
+        min: usize,
+        max: usize,
+    ) {
+        if args.len() < min || args.len() > max {
+            fail::<S>(format!(
+                "String.{} expects {} to {} arguments, got {}",
+                name,
+                min,
+                max,
+                args.len()
+            ));
+        }
+    }
+    fn int_arg<S: From<String> + Clone + Send + Sync + 'static>(
+        name: &str,
+        args: &[Dynamic],
+        index: usize,
+    ) -> Option<i32> {
+        let value = args.get(index)?;
+        if value.is_null() {
+            return None;
+        }
+        if let Some(v) = value.downcast_ref::<i32>() {
+            return Some(*v);
+        }
+        if let Some(v) = value.downcast_ref::<Option<i32>>() {
+            return *v;
+        }
+        if let Some(v) = value.downcast_ref::<f64>() {
+            return Some(v.trunc() as i32);
+        }
+        fail::<S>(format!(
+            "String.{}: argument {} must be an Int",
+            name,
+            index + 1
+        ))
+    }
+    fn required_int<S: From<String> + Clone + Send + Sync + 'static>(
+        name: &str,
+        args: &[Dynamic],
+        index: usize,
+    ) -> i32 {
+        match int_arg::<S>(name, args, index) {
+            Some(v) => v,
+            None => fail::<S>(format!(
+                "String.{}: argument {} must be an Int",
+                name,
+                index + 1
+            )),
+        }
+    }
+    fn str_arg<S: From<String> + Clone + Send + Sync + 'static>(
+        name: &str,
+        args: &[Dynamic],
+        index: usize,
+    ) -> String {
+        match args.get(index).and_then(as_str) {
+            Some(v) => v.to_string(),
+            None => fail::<S>(format!(
+                "String.{}: argument {} must be a String",
+                name,
+                index + 1
+            )),
+        }
+    }
+    let text = |value: String| Dynamic::from(S::from(value));
+    match name {
+        "toUpperCase" => {
+            arity::<S>(name, args, 0, 0);
+            text(s.to_uppercase())
+        }
+        "toLowerCase" => {
+            arity::<S>(name, args, 0, 0);
+            text(crate::string::to_lower_case(s))
+        }
+        "toString" => {
+            arity::<S>(name, args, 0, 0);
+            text(s.to_string())
+        }
+        "charAt" => {
+            arity::<S>(name, args, 1, 1);
+            text(crate::string::char_at(s, required_int::<S>(name, args, 0)))
+        }
+        "charCodeAt" => {
+            arity::<S>(name, args, 1, 1);
+            match crate::string::char_code_at(s, required_int::<S>(name, args, 0)) {
+                Some(code) => Dynamic::from(code),
+                None => Dynamic::null(),
+            }
+        }
+        "indexOf" => {
+            arity::<S>(name, args, 1, 2);
+            let sub = str_arg::<S>(name, args, 0);
+            Dynamic::from(crate::string::index_of(
+                s,
+                &sub,
+                int_arg::<S>(name, args, 1),
+            ))
+        }
+        "lastIndexOf" => {
+            arity::<S>(name, args, 1, 2);
+            let sub = str_arg::<S>(name, args, 0);
+            Dynamic::from(crate::string::last_index_of(
+                s,
+                &sub,
+                int_arg::<S>(name, args, 1),
+            ))
+        }
+        "split" => {
+            arity::<S>(name, args, 1, 1);
+            let delim = str_arg::<S>(name, args, 0);
+            let parts: Vec<S> = crate::string::split(s, &delim)
+                .to_vec()
+                .into_iter()
+                .map(S::from)
+                .collect();
+            Dynamic::from_ref(crate::array::Array::<S>::from_vec(parts))
+        }
+        "substr" => {
+            arity::<S>(name, args, 1, 2);
+            text(crate::string::substr(
+                s,
+                required_int::<S>(name, args, 0),
+                int_arg::<S>(name, args, 1),
+            ))
+        }
+        "substring" => {
+            arity::<S>(name, args, 1, 2);
+            text(crate::string::substring(
+                s,
+                required_int::<S>(name, args, 0),
+                int_arg::<S>(name, args, 1),
+            ))
+        }
+        _ => fail::<S>(format!("String has no method {}", name)),
+    }
 }
 
 /// Check whether a dynamic field exists on a `Dynamic` receiver.
@@ -582,6 +1002,10 @@ pub fn index_get_i32(obj: &Dynamic, index: i32) -> Dynamic {
     if let Some(a) = obj.downcast_ref::<crate::array::Array<String>>() {
         return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
     }
+    // Portable `split` results reached through `Dynamic` (haxe_rust-i39e).
+    if let Some(a) = obj.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
+        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
+    }
 
     Dynamic::null()
 }
@@ -597,24 +1021,7 @@ pub fn index_get_str(obj: &Dynamic, key: &str) -> Dynamic {
         return Dynamic::null();
     }
 
-    if key == "length" {
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<Dynamic>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<i32>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<f64>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<bool>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-        if let Some(a) = obj.downcast_ref::<crate::array::Array<String>>() {
-            return Dynamic::from(a.len() as i32);
-        }
-    }
-
+    // `field_get` answers `length` for strings and arrays.
     field_get(obj, key)
 }
 
@@ -636,10 +1043,10 @@ pub fn index_get_dyn(obj: &Dynamic, index: &Dynamic) -> Dynamic {
 #[cfg(test)]
 mod tests {
     use crate::array::Array;
-    use crate::cell::HxRef;
+    use crate::cell::{HxCell, HxDynRef, HxRef};
 
-    use super::Dynamic;
-    use super::{eq, index_get_i32};
+    use super::{as_str, call_string_method, eq, field_get, index_get_i32};
+    use super::{Dynamic, HxObject, HxToString};
 
     #[test]
     fn downcast_and_to_haxe_string_work() {
@@ -726,6 +1133,108 @@ mod tests {
         assert!(eq(&d1, &d2));
     }
 
+    fn text_of(value: &Dynamic) -> String {
+        as_str(value).expect("a string result").to_string()
+    }
+
+    #[test]
+    fn string_methods_on_dynamic_strings_match_haxe() {
+        use crate::string::HxString;
+        for receiver in [
+            Dynamic::from(String::from("a,bA")),
+            Dynamic::from(HxString::from("a,bA")),
+        ] {
+            let s = as_str(&receiver).expect("both carriers expose their text");
+            assert_eq!(
+                field_get(&receiver, "length")
+                    .downcast_ref::<i32>()
+                    .copied(),
+                Some(4)
+            );
+            assert_eq!(
+                text_of(&call_string_method::<HxString>(s, "toUpperCase", &[])),
+                "A,BA"
+            );
+            assert_eq!(
+                text_of(&call_string_method::<String>(s, "toLowerCase", &[])),
+                "a,ba"
+            );
+            assert_eq!(
+                text_of(&call_string_method::<String>(s, "toString", &[])),
+                "a,bA"
+            );
+            assert_eq!(
+                text_of(&call_string_method::<String>(
+                    s,
+                    "charAt",
+                    &[Dynamic::from(1i32)]
+                )),
+                ","
+            );
+            // A Float index is truncated, as on Haxe's interpreter.
+            assert_eq!(
+                text_of(&call_string_method::<String>(
+                    s,
+                    "charAt",
+                    &[Dynamic::from(2.9f64)]
+                )),
+                "b"
+            );
+            let code = call_string_method::<String>(s, "charCodeAt", &[Dynamic::from(1i32)]);
+            assert_eq!(code.downcast_ref::<i32>().copied(), Some(44));
+            assert!(
+                call_string_method::<String>(s, "charCodeAt", &[Dynamic::from(9i32)]).is_null()
+            );
+            let found =
+                call_string_method::<String>(s, "indexOf", &[Dynamic::from(String::from("b"))]);
+            assert_eq!(found.downcast_ref::<i32>().copied(), Some(2));
+            // A null optional argument counts as omitted.
+            let last = call_string_method::<String>(
+                s,
+                "lastIndexOf",
+                &[Dynamic::from(HxString::from("a")), Dynamic::null()],
+            );
+            assert_eq!(last.downcast_ref::<i32>().copied(), Some(0));
+            assert_eq!(
+                text_of(&call_string_method::<String>(
+                    s,
+                    "substr",
+                    &[Dynamic::from(1i32), Dynamic::null()]
+                )),
+                ",bA"
+            );
+            assert_eq!(
+                text_of(&call_string_method::<String>(
+                    s,
+                    "substring",
+                    &[Dynamic::from(3i32), Dynamic::from(1i32)]
+                )),
+                ",b"
+            );
+            let parts =
+                call_string_method::<HxString>(s, "split", &[Dynamic::from(String::from(","))]);
+            assert!(
+                parts.downcast_ref::<Array<HxString>>().is_some(),
+                "split boxes the profile's string array"
+            );
+            assert_eq!(
+                field_get(&parts, "length").downcast_ref::<i32>().copied(),
+                Some(2)
+            );
+        }
+        assert!(as_str(&Dynamic::from(HxString::null())).is_none());
+        assert!(as_str(&Dynamic::from(3i32)).is_none());
+    }
+
+    #[test]
+    fn string_method_with_a_wrong_argument_throws_a_haxe_string() {
+        let thrown = crate::exception::catch_unwind(|| {
+            call_string_method::<String>("abc", "charAt", &[Dynamic::from(String::from("x"))])
+        });
+        let error = thrown.expect_err("a String argument in an Int slot throws");
+        assert!(error.to_haxe_string().contains("must be an Int"));
+    }
+
     #[test]
     fn dynamic_index_get_on_dynamic_array_works() {
         let a = Array::<Dynamic>::new();
@@ -758,5 +1267,148 @@ mod tests {
         assert_eq!(tagged_ref.type_id(), Some(0xabcd_9876));
         assert!(tagged_ref.ptr_usize() != 0);
         assert_eq!(tagged_ref.ptr_usize(), Dynamic::from_ref(obj).ptr_usize());
+    }
+
+    /// Stands in for a generated class with a Haxe `toString` that reads a field.
+    struct Solo {
+        n: i32,
+    }
+
+    impl HxObject for Solo {
+        fn __hx_to_string(this: &HxCell<Self>) -> String {
+            format!("Solo({})", this.borrow().n)
+        }
+    }
+
+    /// Stands in for a generated base-class trait, which extends `HxToString`.
+    trait BaseTrait: Send + Sync + HxToString {}
+
+    impl BaseTrait for HxCell<Solo> {}
+
+    #[test]
+    fn class_instance_boxed_with_type_id_prints_its_to_string() {
+        let solo = HxRef::new(Solo { n: 1 });
+        let boxed = Dynamic::from_ref_with_type_id(solo.clone(), 7);
+        assert_eq!(boxed.to_haxe_string(), "Solo(1)");
+        // The formatter survives clones and a failed owned downcast.
+        assert_eq!(boxed.clone().to_haxe_string(), "Solo(1)");
+        let back = boxed.downcast::<String>().expect_err("not a String");
+        assert_eq!(format!("{}", back), "Solo(1)");
+        // The formatter runs at print time, so it sees later field writes.
+        solo.borrow_mut().n = 2;
+        assert_eq!(back.to_haxe_string(), "Solo(2)");
+        // Untyped boxing keeps the marker.
+        assert!(Dynamic::from_ref(solo)
+            .to_haxe_string()
+            .starts_with("<Dynamic:"));
+    }
+
+    #[test]
+    fn null_class_instance_prints_null() {
+        let none = HxRef::<Solo>::null();
+        let boxed = Dynamic::from_ref_with_type_id(none, 7);
+        assert!(
+            !boxed.is_null(),
+            "a typed null reference is still a boxed payload"
+        );
+        assert_eq!(boxed.to_haxe_string(), "null");
+        let no_trait: HxDynRef<dyn BaseTrait> = HxDynRef::null();
+        assert_eq!(no_trait.__hx_to_string(), "null");
+    }
+
+    #[test]
+    fn trait_object_dispatches_to_the_run_time_class() {
+        let solo = HxRef::new(Solo { n: 3 });
+        let base: std::sync::Arc<dyn BaseTrait> = solo.as_arc_opt().unwrap().clone();
+        assert_eq!(
+            Dynamic::from_ref_with_type_id(base.clone(), 7).to_haxe_string(),
+            "Solo(3)"
+        );
+        let nullable: HxDynRef<dyn BaseTrait> = HxDynRef::new(base);
+        assert_eq!(
+            Dynamic::from_ref_with_type_id(nullable, 7).to_haxe_string(),
+            "Solo(3)"
+        );
+    }
+
+    #[test]
+    fn dynamic_array_prints_its_elements() {
+        let values = Array::<Dynamic>::new();
+        values.push(Dynamic::from_ref_with_type_id(HxRef::new(Solo { n: 1 }), 7));
+        values.push(Dynamic::from(1i32));
+        values.push(Dynamic::from(crate::string::HxString::from("x")));
+        values.push(Dynamic::from(1.5f64));
+        values.push(Dynamic::from(true));
+        values.push(Dynamic::null());
+        let inner = Array::<Dynamic>::new();
+        inner.push(Dynamic::from(4i32));
+        values.push(Dynamic::from_ref(inner));
+        assert_eq!(
+            Dynamic::from_ref(values).to_haxe_string(),
+            "[Solo(1),1,x,1.5,true,null,[4]]"
+        );
+        assert_eq!(
+            Dynamic::from_ref(Array::<Dynamic>::null()).to_haxe_string(),
+            "null"
+        );
+    }
+
+    #[test]
+    fn element_to_string_may_change_its_own_array() {
+        // A `toString` that changes the array holding the object must not wait for the array's lock.
+        struct Grower {
+            owner: Array<Dynamic>,
+        }
+        impl HxObject for Grower {
+            fn __hx_to_string(this: &HxCell<Self>) -> String {
+                let owner = this.borrow().owner.clone();
+                owner.push(Dynamic::from(0i32));
+                format!("len={}", owner.len())
+            }
+        }
+        let values = Array::<Dynamic>::new();
+        values.push(Dynamic::from_ref_with_type_id(
+            HxRef::new(Grower {
+                owner: values.clone(),
+            }),
+            9,
+        ));
+        assert_eq!(
+            Dynamic::from_ref(values.clone()).to_haxe_string(),
+            "[len=2]"
+        );
+        assert_eq!(values.len(), 2);
+        // `join` and `toString` on the array itself also format without holding its lock.
+        assert_eq!(values.join(","), "len=3,0");
+    }
+
+    #[test]
+    fn anonymous_and_dynamic_objects_print_their_fields() {
+        let anon = HxRef::new(crate::anon::Anon::new());
+        anon.borrow_mut().set_dyn(
+            "a",
+            Dynamic::from_ref_with_type_id(HxRef::new(Solo { n: 1 }), 7),
+        );
+        assert_eq!(
+            Dynamic::from_ref(anon.clone()).to_haxe_string(),
+            "{a: Solo(1)}"
+        );
+        anon.borrow_mut().set_dyn("b", Dynamic::from(2i32));
+        assert_eq!(
+            Dynamic::from_ref(anon).to_haxe_string(),
+            "{a: Solo(1), b: 2}"
+        );
+        assert_eq!(
+            Dynamic::from_ref(HxRef::new(crate::anon::Anon::new())).to_haxe_string(),
+            "{}"
+        );
+
+        let row = super::dyn_object_new();
+        super::dyn_object_set(&row, "id", Dynamic::from(5i32));
+        assert_eq!(Dynamic::from_ref(row).to_haxe_string(), "{id: 5}");
+        assert_eq!(
+            Dynamic::from_ref(HxRef::<crate::anon::Anon>::null()).to_haxe_string(),
+            "null"
+        );
     }
 }

@@ -27,3 +27,9 @@ impl Key {
         ))
     }
 }
+
+impl hxrt::dynamic::HxObject for Key {
+    fn __hx_to_string(this: &crate::HxRefCell<Key>) -> String {
+        crate::key::Key::to_string(this).to_haxe_string()
+    }
+}

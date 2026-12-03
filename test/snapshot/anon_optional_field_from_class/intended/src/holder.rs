@@ -33,3 +33,9 @@ impl Holder {
         })
     }
 }
+
+impl hxrt::dynamic::HxObject for Holder {
+    fn __hx_to_string(_this: &crate::HxRefCell<Holder>) -> String {
+        String::from("Holder")
+    }
+}

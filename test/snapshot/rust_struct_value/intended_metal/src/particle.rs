@@ -39,3 +39,9 @@ impl Particle {
         };
     }
 }
+
+impl hxrt::dynamic::HxObject for Particle {
+    fn __hx_to_string(_this: &crate::HxRefCell<Particle>) -> String {
+        String::from("Particle")
+    }
+}

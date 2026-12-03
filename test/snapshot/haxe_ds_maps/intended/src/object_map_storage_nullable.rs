@@ -124,7 +124,11 @@ impl ObjectMapStorageTools {
     >(
         map: crate::HxRef<crate::haxe_ds_object_map::ObjectMap<K, V>>,
     ) -> String {
-        format!("{:?}", map.borrow().values_map)
+        {
+            // Copied out first: a value's formatting may use this map (haxe_rust-f3dc).
+            let snapshot = map.borrow().values_map.clone();
+            format!("{:?}", snapshot)
+        }
     }
 
     pub fn objectMapClear<

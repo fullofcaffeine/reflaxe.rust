@@ -12,14 +12,23 @@ impl Parent {
         let self_: crate::HxRef<crate::parent::Parent> = crate::HxRef::new(Parent {
             child: crate::HxRef::null(),
         });
-        let provided: crate::HxRef<crate::child::Child> = fields
-            .borrow()
-            .get::<crate::HxRef<crate::child::Child>>("child");
+        let provided: crate::HxRef<crate::child::Child> = {
+            let __hx_value = fields
+                .borrow()
+                .get::<crate::HxRef<crate::child::Child>>("child");
+            __hx_value
+        };
         {
             let __tmp = provided;
             self_.borrow_mut().child = __tmp.clone();
             __tmp
         };
         return self_;
+    }
+}
+
+impl hxrt::dynamic::HxObject for Parent {
+    fn __hx_to_string(_this: &crate::HxRefCell<Parent>) -> String {
+        String::from("Parent")
     }
 }

@@ -68,7 +68,10 @@ fn run_request(
         0,
     );
     server.listen(1);
-    let port: i32 = server.host().borrow().get::<i32>("port");
+    let port: i32 = {
+        let __hx_value = server.host().borrow().get::<i32>("port");
+        __hx_value
+    };
     let capture: crate::HxRef<hxrt::anon::Anon> = {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
@@ -102,7 +105,10 @@ fn run_request(
             let request: crate::HxRef<hxrt::anon::Anon> = read_request(client.clone());
             {
                 let __obj = capture_for_thread.clone();
-                let __tmp = request.borrow().get::<hxrt::string::HxString>("method");
+                let __tmp = {
+                    let __hx_value = request.borrow().get::<hxrt::string::HxString>("method");
+                    __hx_value
+                };
                 __obj
                     .borrow_mut()
                     .set_dyn("method", hxrt::dynamic::from(__tmp.clone()));
@@ -110,9 +116,12 @@ fn run_request(
             };
             {
                 let __obj = capture_for_thread.clone();
-                let __tmp = request
-                    .borrow()
-                    .get::<hxrt::string::HxString>("contentType");
+                let __tmp = {
+                    let __hx_value = request
+                        .borrow()
+                        .get::<hxrt::string::HxString>("contentType");
+                    __hx_value
+                };
                 __obj
                     .borrow_mut()
                     .set_dyn("contentType", hxrt::dynamic::from(__tmp.clone()));
@@ -120,7 +129,10 @@ fn run_request(
             };
             {
                 let __obj = capture_for_thread.clone();
-                let __tmp = request.borrow().get::<hxrt::string::HxString>("body");
+                let __tmp = {
+                    let __hx_value = request.borrow().get::<hxrt::string::HxString>("body");
+                    __hx_value
+                };
                 __obj
                     .borrow_mut()
                     .set_dyn("body", hxrt::dynamic::from(__tmp.clone()));
@@ -146,10 +158,13 @@ fn run_request(
     let response_data: crate::HxRef<hxrt::string::HxString> =
         crate::HxRef::new(hxrt::string::HxString::from(""));
     {
-        let __hx_obj = built
-            .borrow()
-            .get::<crate::HxRef<crate::sys_http::Http>>("http")
-            .clone();
+        let __hx_obj = ({
+            let __hx_value = built
+                .borrow()
+                .get::<crate::HxRef<crate::sys_http::Http>>("http");
+            __hx_value
+        })
+        .clone();
         let __tmp = {
             let response_data = response_data.clone();
             let __rc: crate::HxRc<dyn Fn(hxrt::string::HxString) + Send + Sync> =
@@ -166,10 +181,13 @@ fn run_request(
         __tmp
     };
     {
-        let __hx_obj = built
-            .borrow()
-            .get::<crate::HxRef<crate::sys_http::Http>>("http")
-            .clone();
+        let __hx_obj = ({
+            let __hx_value = built
+                .borrow()
+                .get::<crate::HxRef<crate::sys_http::Http>>("http");
+            __hx_value
+        })
+        .clone();
         let __tmp = {
             let __rc: crate::HxRc<dyn Fn(hxrt::string::HxString) + Send + Sync> =
                 crate::HxRc::new(move |msg: hxrt::string::HxString| {
@@ -201,9 +219,12 @@ fn run_request(
             __b.set_dyn(
                 "http",
                 hxrt::dynamic::from_ref_with_type_id(
-                    built
-                        .borrow()
-                        .get::<crate::HxRef<crate::sys_http::Http>>("http"),
+                    {
+                        let __hx_value = built
+                            .borrow()
+                            .get::<crate::HxRef<crate::sys_http::Http>>("http");
+                        __hx_value
+                    },
                     0x76d977f8u32,
                 ),
             );
@@ -411,36 +432,58 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "formMethod=",
-        form.borrow()
-            .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
+        {
+            let __hx_value = ({
+                let __hx_value = form
+                    .borrow()
+                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                __hx_value
+            })
             .borrow()
-            .get::<hxrt::string::HxString>("method")
+            .get::<hxrt::string::HxString>("method");
+            __hx_value
+        }
     ))));
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "formType=",
-        stringify_null(hxrt::string::HxString::from(
-            form.borrow()
-                .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                .borrow()
-                .get::<hxrt::string::HxString>("contentType")
-        ))
+        stringify_null(hxrt::string::HxString::from({
+            let __hx_value = ({
+                let __hx_value = form
+                    .borrow()
+                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                __hx_value
+            })
+            .borrow()
+            .get::<hxrt::string::HxString>("contentType");
+            __hx_value
+        }))
     ))));
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "formBody=",
-        form.borrow()
-            .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
+        {
+            let __hx_value = ({
+                let __hx_value = form
+                    .borrow()
+                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                __hx_value
+            })
             .borrow()
-            .get::<hxrt::string::HxString>("body")
+            .get::<hxrt::string::HxString>("body");
+            __hx_value
+        }
     ))));
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "cookies=",
         join_header_values(crate::sys_http::Http::get_response_header_values(
-            &*form
-                .borrow()
-                .get::<crate::HxRef<crate::sys_http::Http>>("http"),
+            &*({
+                let __hx_value = form
+                    .borrow()
+                    .get::<crate::HxRef<crate::sys_http::Http>>("http");
+                __hx_value
+            }),
             hxrt::string::HxString::from("Set-Cookie")
         ))
     ))));
@@ -448,9 +491,12 @@ fn main() {
         "{}{}",
         "missingWasNull=",
         crate::sys_http::Http::get_response_header_values(
-            &*form
-                .borrow()
-                .get::<crate::HxRef<crate::sys_http::Http>>("http"),
+            &*({
+                let __hx_value = form
+                    .borrow()
+                    .get::<crate::HxRef<crate::sys_http::Http>>("http");
+                __hx_value
+            }),
             hxrt::string::HxString::from("X-Missing")
         )
         .is_null()
@@ -459,7 +505,10 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "formResponse=",
-        form.borrow().get::<hxrt::string::HxString>("responseData")
+        {
+            let __hx_value = form.borrow().get::<hxrt::string::HxString>("responseData");
+            __hx_value
+        }
     ))));
     let multipart: crate::HxRef<hxrt::anon::Anon> = run_request(
         {
@@ -525,53 +574,79 @@ fn main() {
         hxrt::string::HxString::from("upload-ok"),
     );
     let boundary: hxrt::string::HxString =
-        hxrt::string::HxString::from(extract_boundary(hxrt::string::HxString::from(
-            multipart
-                .borrow()
-                .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                .borrow()
-                .get::<hxrt::string::HxString>("contentType"),
-        )));
+        hxrt::string::HxString::from(extract_boundary(hxrt::string::HxString::from({
+            let __hx_value = ({
+                let __hx_value = multipart
+                    .borrow()
+                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                __hx_value
+            })
+            .borrow()
+            .get::<hxrt::string::HxString>("contentType");
+            __hx_value
+        })));
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "multipartMethod=",
-        multipart
+        {
+            let __hx_value = ({
+                let __hx_value = multipart
+                    .borrow()
+                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                __hx_value
+            })
             .borrow()
-            .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-            .borrow()
-            .get::<hxrt::string::HxString>("method")
+            .get::<hxrt::string::HxString>("method");
+            __hx_value
+        }
     ))));
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "multipartType=",
-        stringify_null(hxrt::string::HxString::from(
-            multipart
-                .borrow()
-                .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                .borrow()
-                .get::<hxrt::string::HxString>("contentType")
-        ))
+        stringify_null(hxrt::string::HxString::from({
+            let __hx_value = ({
+                let __hx_value = multipart
+                    .borrow()
+                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                __hx_value
+            })
+            .borrow()
+            .get::<hxrt::string::HxString>("contentType");
+            __hx_value
+        }))
     ))));
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "multipartHasToken=",
         (hxrt::string::index_of(
-            multipart
+            ({
+                let __hx_value = ({
+                    let __hx_value = multipart
+                        .borrow()
+                        .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                    __hx_value
+                })
                 .borrow()
-                .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                .borrow()
-                .get::<hxrt::string::HxString>("body")
-                .as_str(),
+                .get::<hxrt::string::HxString>("body");
+                __hx_value
+            })
+            .as_str(),
             hxrt::string::HxString::from("name=\"token\"").as_str(),
             None
         ) >= 0
             && hxrt::string::index_of(
-                multipart
+                ({
+                    let __hx_value = ({
+                        let __hx_value = multipart
+                            .borrow()
+                            .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                        __hx_value
+                    })
                     .borrow()
-                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                    .borrow()
-                    .get::<hxrt::string::HxString>("body")
-                    .as_str(),
+                    .get::<hxrt::string::HxString>("body");
+                    __hx_value
+                })
+                .as_str(),
                 hxrt::string::HxString::from("\r\n\r\nabc\r\n").as_str(),
                 None
             ) >= 0)
@@ -581,22 +656,34 @@ fn main() {
         "{}{}",
         "multipartHasFile=",
         (hxrt::string::index_of(
-            multipart
+            ({
+                let __hx_value = ({
+                    let __hx_value = multipart
+                        .borrow()
+                        .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                    __hx_value
+                })
                 .borrow()
-                .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                .borrow()
-                .get::<hxrt::string::HxString>("body")
-                .as_str(),
+                .get::<hxrt::string::HxString>("body");
+                __hx_value
+            })
+            .as_str(),
             hxrt::string::HxString::from("name=\"upload\"; filename=\"note.txt\"").as_str(),
             None
         ) >= 0
             && hxrt::string::index_of(
-                multipart
+                ({
+                    let __hx_value = ({
+                        let __hx_value = multipart
+                            .borrow()
+                            .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                        __hx_value
+                    })
                     .borrow()
-                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                    .borrow()
-                    .get::<hxrt::string::HxString>("body")
-                    .as_str(),
+                    .get::<hxrt::string::HxString>("body");
+                    __hx_value
+                })
+                .as_str(),
                 hxrt::string::HxString::from("file-body").as_str(),
                 None
             ) >= 0)
@@ -607,13 +694,17 @@ fn main() {
         "multipartHasClosingBoundary=",
         (!boundary.is_null()
             && crate::string_tools::StringTools::ends_with(
-                hxrt::string::HxString::from(
-                    multipart
-                        .borrow()
-                        .get::<crate::HxRef<hxrt::anon::Anon>>("capture")
-                        .borrow()
-                        .get::<hxrt::string::HxString>("body")
-                ),
+                hxrt::string::HxString::from({
+                    let __hx_value = ({
+                        let __hx_value = multipart
+                            .borrow()
+                            .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                        __hx_value
+                    })
+                    .borrow()
+                    .get::<hxrt::string::HxString>("body");
+                    __hx_value
+                }),
                 hxrt::string::HxString::from(format!("{}{}{}", "--", &boundary, "--"))
             ))
         .to_string()
@@ -621,8 +712,11 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",
         "multipartResponse=",
-        multipart
-            .borrow()
-            .get::<hxrt::string::HxString>("responseData")
+        {
+            let __hx_value = multipart
+                .borrow()
+                .get::<hxrt::string::HxString>("responseData");
+            __hx_value
+        }
     ))));
 }

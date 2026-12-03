@@ -20,7 +20,7 @@ impl<T: Clone + Send + Sync> Base<T> {
     }
 }
 
-pub trait BaseTrait<T: Clone + Send + Sync>: Send + Sync {
+pub trait BaseTrait<T: Clone + Send + Sync>: Send + Sync + hxrt::dynamic::HxToString {
     fn id(&self, x: T) -> T;
     fn __hx_type_id(&self) -> u32;
 }
@@ -31,5 +31,11 @@ impl<T: Clone + Send + Sync> crate::base::BaseTrait<T> for crate::HxRefCell<Base
     }
     fn __hx_type_id(&self) -> u32 {
         crate::base::__HX_TYPE_ID
+    }
+}
+
+impl<T: Clone + Send + Sync> hxrt::dynamic::HxObject for Base<T> {
+    fn __hx_to_string(_this: &crate::HxRefCell<Base<T>>) -> String {
+        String::from("Base")
     }
 }

@@ -85,11 +85,9 @@ impl SocketInput {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -152,5 +150,11 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<SocketInput> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_net_socket_input::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for SocketInput {
+    fn __hx_to_string(_this: &crate::HxRefCell<SocketInput>) -> String {
+        String::from("sys.net.SocketInput")
     }
 }

@@ -99,13 +99,16 @@ impl Worker {
 
     fn loop_(worker: crate::HxRef<crate::sys_thread_elastic_thread_pool_worker::Worker>) {
         match hxrt::exception::catch_unwind(|| {
-            while crate::sys_thread_lock::Lock::wait(&*({
-                let __b = worker.borrow();
-                __b.waiter.clone()
-            }), Some({
-                let __b = worker.borrow();
-                __b.timeout
-            })) {
+            while crate::sys_thread_lock::Lock::wait(
+                &*({
+                    let __b = worker.borrow();
+                    __b.waiter.clone()
+                }),
+                Some({
+                    let __b = worker.borrow();
+                    __b.timeout
+                }),
+            ) {
                 {
                     let _g: crate::HxDynRef<dyn Fn() + Send + Sync> = {
                         let __b = worker.borrow();
@@ -125,10 +128,13 @@ impl Worker {
                             loop {
                                 {
                                     let _g_2: crate::HxDynRef<dyn Fn() + Send + Sync> = {
-                                        let __hx_opt = crate::sys_thread_deque::Deque::pop(&*({
-                                            let __b = worker.borrow();
-                                            __b.queue.clone()
-                                        }), false);
+                                        let __hx_opt = crate::sys_thread_deque::Deque::pop(
+                                            &*({
+                                                let __b = worker.borrow();
+                                                __b.queue.clone()
+                                            }),
+                                            false,
+                                        );
                                         match __hx_opt {
                                             Some(__v) => __v,
                                             None => crate::HxDynRef::null(),
@@ -137,7 +143,8 @@ impl Worker {
                                     if _g_2.is_null() {
                                         break;
                                     } else {
-                                        let fn_2: crate::HxDynRef<dyn Fn() + Send + Sync> = _g_2.clone();
+                                        let fn_2: crate::HxDynRef<dyn Fn() + Send + Sync> =
+                                            _g_2.clone();
                                         fn_2();
                                     }
                                 }
@@ -151,14 +158,18 @@ impl Worker {
                     }
                 }
             }
-            crate::sys_thread_mutex::Mutex::acquire(&*({
-                let __b = worker.borrow();
-                __b.death_mutex.clone()
-            }));
+            crate::sys_thread_mutex::Mutex::acquire(
+                &*({
+                    let __b = worker.borrow();
+                    __b.death_mutex.clone()
+                }),
+            );
             if !({
                 let __b = worker.borrow();
                 __b.task.clone()
-            }).is_null() {
+            })
+            .is_null()
+            {
                 crate::sys_thread_elastic_thread_pool_worker::Worker::start(worker.clone());
             } else {
                 {
@@ -167,110 +178,57 @@ impl Worker {
                     __tmp
                 };
             }
-            crate::sys_thread_mutex::Mutex::release(&*({
-                let __b = worker.borrow();
-                __b.death_mutex.clone()
-            }));
+            crate::sys_thread_mutex::Mutex::release(
+                &*({
+                    let __b = worker.borrow();
+                    __b.death_mutex.clone()
+                }),
+            );
         }) {
             Ok(__hx_ok) => __hx_ok,
-            Err(__hx_ex) => match __hx_ex.type_id() {
-                Some(__actual_type_id) => if crate::__hx_is_subtype_type_id(__actual_type_id, 0xad5d98ceu32) { if __actual_type_id == 0xad5d98ceu32 { match __hx_ex.downcast::<crate::HxRef<crate::haxe_exception::Exception>>() {
-                    Ok(__hx_box) => {
-                        let e: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> = {
+            Err(__hx_ex) => {
+                let e: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> = match __hx_ex.downcast::<crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>>() {
+                    Ok(__hx_box) => *__hx_box,
+                    Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRef<crate::haxe_exception::Exception>>() {
+                        Ok(__hx_box) => {
                             let __tmp = *__hx_box;
                             let __up: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> = match __tmp.as_arc_opt() {
                                 Some(__rc) => __rc.clone(),
                                 None => hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))),
                             };
                             __up
-                        };
-                        {
-                            let __tmp = crate::HxDynRef::<dyn Fn() + Send + Sync>::null();
-                            worker.borrow_mut().task = __tmp.clone();
-                            __tmp
-                        };
-                        crate::sys_thread_elastic_thread_pool_worker::Worker::start(worker.clone());
-                        hxrt::exception::throw({
-                            let __hx_box = e;
-                            let __hx_box_type_id = __hx_box.__hx_type_id();
-                            hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
-                        });
-                    }
-                    Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>>() {
-                        Ok(__hx_box) => {
-                            let e: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> = *__hx_box;
-                            {
-                                let __tmp = crate::HxDynRef::<dyn Fn() + Send + Sync>::null();
-                                worker.borrow_mut().task = __tmp.clone();
-                                __tmp
-                            };
-                            crate::sys_thread_elastic_thread_pool_worker::Worker::start(worker.clone());
-                            hxrt::exception::throw({
-                                let __hx_box = e;
-                                let __hx_box_type_id = __hx_box.__hx_type_id();
-                                hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
-                            });
                         }
-                        Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
+                        Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException>>() {
+                            Ok(__hx_box) => {
+                                let __tmp = *__hx_box;
+                                let __up: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> = match __tmp.as_arc_opt() {
+                                    Some(__rc) => __rc.clone(),
+                                    None => hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))),
+                                };
+                                __up
+                            }
+                            Err(__hx_ex) => crate::haxe_exception::Exception::caught(__hx_ex),
+                        },
                     },
-                } } else { if __actual_type_id == 0x06e5ab1du32 { match __hx_ex.downcast::<crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException>>() {
-                    Ok(__hx_box) => {
-                        let e: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> = {
-                            let __tmp = *__hx_box;
-                            let __up: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> = match __tmp.as_arc_opt() {
-                                Some(__rc) => __rc.clone(),
-                                None => hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))),
-                            };
-                            __up
-                        };
-                        {
-                            let __tmp = crate::HxDynRef::<dyn Fn() + Send + Sync>::null();
-                            worker.borrow_mut().task = __tmp.clone();
-                            __tmp
-                        };
-                        crate::sys_thread_elastic_thread_pool_worker::Worker::start(worker.clone());
-                        hxrt::exception::throw({
-                            let __hx_box = e;
-                            let __hx_box_type_id = __hx_box.__hx_type_id();
-                            hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
-                        });
-                    }
-                    Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>>() {
-                        Ok(__hx_box) => {
-                            let e: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> = *__hx_box;
-                            {
-                                let __tmp = crate::HxDynRef::<dyn Fn() + Send + Sync>::null();
-                                worker.borrow_mut().task = __tmp.clone();
-                                __tmp
-                            };
-                            crate::sys_thread_elastic_thread_pool_worker::Worker::start(worker.clone());
-                            hxrt::exception::throw({
-                                let __hx_box = e;
-                                let __hx_box_type_id = __hx_box.__hx_type_id();
-                                hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
-                            });
-                        }
-                        Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-                    },
-                } } else { hxrt::exception::rethrow(__hx_ex) } } } else { hxrt::exception::rethrow(__hx_ex) },
-                None => match __hx_ex.downcast::<crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>>() {
-                    Ok(__hx_box) => {
-                        let e: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> = *__hx_box;
-                        {
-                            let __tmp = crate::HxDynRef::<dyn Fn() + Send + Sync>::null();
-                            worker.borrow_mut().task = __tmp.clone();
-                            __tmp
-                        };
-                        crate::sys_thread_elastic_thread_pool_worker::Worker::start(worker.clone());
-                        hxrt::exception::throw({
-                            let __hx_box = e;
-                            let __hx_box_type_id = __hx_box.__hx_type_id();
-                            hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
-                        });
-                    }
-                    Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-                },
-            },
+                };
+                {
+                    let __tmp = crate::HxDynRef::<dyn Fn() + Send + Sync>::null();
+                    worker.borrow_mut().task = __tmp.clone();
+                    __tmp
+                };
+                crate::sys_thread_elastic_thread_pool_worker::Worker::start(worker.clone());
+                hxrt::exception::throw({
+                    let __hx_box = e;
+                    let __hx_box_type_id = __hx_box.__hx_type_id();
+                    hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
+                });
+            }
         };
+    }
+}
+
+impl hxrt::dynamic::HxObject for Worker {
+    fn __hx_to_string(_this: &crate::HxRefCell<Worker>) -> String {
+        String::from("sys.thread._ElasticThreadPool.Worker")
     }
 }

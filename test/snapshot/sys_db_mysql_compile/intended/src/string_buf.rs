@@ -28,12 +28,9 @@ impl StringBuf {
 
     pub fn add(self_: &crate::HxRefCell<StringBuf>, x: hxrt::dynamic::Dynamic) {
         let __hx_this: crate::HxRef<crate::string_buf::StringBuf> = self_.self_ref();
+        let text: hxrt::string::HxString = hxrt::string::HxString::from(x.to_haxe_string());
         {
-            let __tmp = hxrt::string::HxString::from(format!(
-                "{}{}",
-                &__hx_this.borrow().b,
-                x.to_haxe_string()
-            ));
+            let __tmp = hxrt::string::HxString::from(format!("{}{}", &__hx_this.borrow().b, &text));
             __hx_this.borrow_mut().b = hxrt::string::HxString::from(__tmp.clone());
             __tmp
         };
@@ -80,5 +77,11 @@ impl StringBuf {
             let __b = __hx_this.borrow();
             __b.b.clone()
         })
+    }
+}
+
+impl hxrt::dynamic::HxObject for StringBuf {
+    fn __hx_to_string(this: &crate::HxRefCell<StringBuf>) -> String {
+        crate::string_buf::StringBuf::to_string(this).to_haxe_string()
     }
 }

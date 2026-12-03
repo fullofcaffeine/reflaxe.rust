@@ -31,9 +31,28 @@ impl Exception {
             __b._message.clone()
         })
     }
+
+    pub(crate) fn caught(
+        value: hxrt::dynamic::Dynamic,
+    ) -> crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> {
+        {
+            let __tmp = crate::haxe_exception::Exception::new(
+                hxrt::string::HxString::from(if value.is_null() {
+                    hxrt::string::HxString::from("null")
+                } else {
+                    hxrt::string::HxString::from(value.to_haxe_string())
+                }),
+                crate::HxDynRef::<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>::null(),
+                value.clone(),
+            );
+            let __up: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> =
+                __tmp.as_arc_opt().unwrap().clone();
+            __up
+        }
+    }
 }
 
-pub trait ExceptionTrait: Send + Sync {
+pub trait ExceptionTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_u1_message(&self) -> hxrt::string::HxString;
     fn __hx_set_u1_message(&self, v: hxrt::string::HxString);
     fn __hx_get_u1_previous(
@@ -86,5 +105,11 @@ impl crate::haxe_exception::ExceptionTrait for crate::HxRefCell<Exception> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_exception::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Exception {
+    fn __hx_to_string(this: &crate::HxRefCell<Exception>) -> String {
+        crate::haxe_exception::Exception::to_string(this).to_haxe_string()
     }
 }

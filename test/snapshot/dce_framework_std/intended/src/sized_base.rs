@@ -23,7 +23,7 @@ impl SizedBase {
     }
 }
 
-pub trait SizedBaseTrait: Send + Sync {
+pub trait SizedBaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_base(&self) -> i32;
     fn __hx_set_base(&self, v: i32);
     fn get_base(&self) -> i32;
@@ -42,5 +42,11 @@ impl crate::sized_base::SizedBaseTrait for crate::HxRefCell<SizedBase> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sized_base::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for SizedBase {
+    fn __hx_to_string(_this: &crate::HxRefCell<SizedBase>) -> String {
+        String::from("SizedBase")
     }
 }

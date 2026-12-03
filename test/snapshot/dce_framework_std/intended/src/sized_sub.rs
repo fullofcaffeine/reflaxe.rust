@@ -51,3 +51,9 @@ impl crate::sized_base::SizedBaseTrait for crate::HxRefCell<SizedSub> {
         crate::sized_sub::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for SizedSub {
+    fn __hx_to_string(_this: &crate::HxRefCell<SizedSub>) -> String {
+        String::from("SizedSub")
+    }
+}

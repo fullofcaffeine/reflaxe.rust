@@ -124,11 +124,9 @@ impl Input {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -150,11 +148,9 @@ impl Input {
             }
             {
                 p = p + k;
-                p
             };
             {
                 remaining = remaining - k;
-                remaining
             };
         }
         s
@@ -348,7 +344,7 @@ impl Input {
     }
 }
 
-pub trait InputTrait: Send + Sync {
+pub trait InputTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_big_endian(&self) -> bool;
     fn __hx_set_big_endian(&self, v: bool);
     fn read_byte(&self) -> i32;
@@ -443,5 +439,11 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<Input> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_io_input::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Input {
+    fn __hx_to_string(_this: &crate::HxRefCell<Input>) -> String {
+        String::from("haxe.io.Input")
     }
 }

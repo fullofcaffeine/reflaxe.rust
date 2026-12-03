@@ -31,3 +31,9 @@ impl Accumulator {
         })
     }
 }
+
+impl hxrt::dynamic::HxObject for Accumulator {
+    fn __hx_to_string(_this: &crate::HxRefCell<Accumulator>) -> String {
+        String::from("Accumulator")
+    }
+}

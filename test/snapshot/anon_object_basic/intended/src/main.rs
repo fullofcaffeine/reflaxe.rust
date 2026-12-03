@@ -38,7 +38,6 @@ fn main() {
     println!("{}", hxrt::dynamic::from(o2_x));
     {
         o2_x = o2_x + 3;
-        o2_x
     };
     println!("{}", hxrt::dynamic::from(o2_x));
     println!(

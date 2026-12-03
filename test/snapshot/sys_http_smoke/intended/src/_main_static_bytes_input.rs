@@ -105,7 +105,6 @@ impl StaticBytesInput {
             let __rhs = count;
             let __tmp = __current + __rhs;
             self_.borrow_mut().position = __tmp;
-            __tmp
         };
         count
     }
@@ -135,11 +134,9 @@ impl StaticBytesInput {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -204,5 +201,11 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<StaticBytesInput> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::_main_static_bytes_input::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for StaticBytesInput {
+    fn __hx_to_string(_this: &crate::HxRefCell<StaticBytesInput>) -> String {
+        String::from("_Main.StaticBytesInput")
     }
 }

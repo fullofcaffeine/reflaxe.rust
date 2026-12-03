@@ -80,11 +80,9 @@ impl BytesOutput {
                 crate::haxe_io_bytes_output::BytesOutput::write_bytes(&*__hx_this, s.clone(), p, l);
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -133,5 +131,11 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<BytesOutput> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_io_bytes_output::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for BytesOutput {
+    fn __hx_to_string(_this: &crate::HxRefCell<BytesOutput>) -> String {
+        String::from("haxe.io.BytesOutput")
     }
 }

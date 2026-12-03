@@ -37,12 +37,18 @@ impl MysqlConnection {
             })
             .unwrap()
         };
-        let host: hxrt::string::HxString =
-            hxrt::string::HxString::from(params.borrow().get::<hxrt::string::HxString>("host"));
-        let user: hxrt::string::HxString =
-            hxrt::string::HxString::from(params.borrow().get::<hxrt::string::HxString>("user"));
-        let pass: hxrt::string::HxString =
-            hxrt::string::HxString::from(params.borrow().get::<hxrt::string::HxString>("pass"));
+        let host: hxrt::string::HxString = hxrt::string::HxString::from({
+            let __hx_value = params.borrow().get::<hxrt::string::HxString>("host");
+            __hx_value
+        });
+        let user: hxrt::string::HxString = hxrt::string::HxString::from({
+            let __hx_value = params.borrow().get::<hxrt::string::HxString>("user");
+            __hx_value
+        });
+        let pass: hxrt::string::HxString = hxrt::string::HxString::from({
+            let __hx_value = params.borrow().get::<hxrt::string::HxString>("pass");
+            __hx_value
+        });
         let socket: hxrt::string::HxString = hxrt::string::HxString::from({
             let __b = params.borrow();
             if __b.has_key("socket") {
@@ -237,5 +243,11 @@ impl crate::sys_db_connection::Connection for crate::HxRefCell<MysqlConnection> 
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_db_mysql_mysql_connection::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for MysqlConnection {
+    fn __hx_to_string(_this: &crate::HxRefCell<MysqlConnection>) -> String {
+        String::from("sys.db._Mysql.MysqlConnection")
     }
 }

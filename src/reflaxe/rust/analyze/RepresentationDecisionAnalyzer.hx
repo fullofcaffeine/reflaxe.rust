@@ -10,6 +10,7 @@ import reflaxe.rust.RustDiagnostic;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
 import reflaxe.rust.RustSourcePosition;
 import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
+import reflaxe.rust.analyze.DynamicBuiltinMethodPolicy;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
 import reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact;
@@ -537,7 +538,17 @@ class RepresentationDecisionAnalyzer {
 						var declaredCallOwner:Null<ClassType> = null;
 						var declaredCallField:Null<ClassField> = null;
 						var declaredCallIsStatic = false;
+						// `super(...)`: the parent constructor whose declared defaults omitted or null slots take.
+						var superConstructorOwner:Null<ClassType> = null;
+						var superConstructorArguments:Array<Type> = [];
 						switch (callableTarget.expr) {
+							case TConst(TSuper):
+								switch (TypeTools.follow(callTarget.t)) {
+									case TInst(superRef, superParameters):
+										superConstructorOwner = superRef.get();
+										superConstructorArguments = constructorArgumentTypes(superRef, superParameters);
+									case _:
+								}
 							case TField(_, FStatic(ownerRef, fieldRef)):
 								intrinsicOwner = ownerRef.get();
 								intrinsicField = fieldRef.get();
@@ -608,7 +619,9 @@ class RepresentationDecisionAnalyzer {
 						// remain call syntax rather than stored function values. Visit the structural target itself
 						// with suppression so recursive traversal cannot re-materialize the wrapped constructor.
 						visit(directCallableTarget ? callableTarget : callTarget, false, directCallableTarget, false, expectedReturn);
-						var expectedArguments = functionArgumentTypes(callTarget.t);
+						// `super` is typed as the parent class, not a function: its arguments take the parent
+						// constructor's parameter types.
+						var expectedArguments = superConstructorOwner != null ? superConstructorArguments : functionArgumentTypes(callTarget.t);
 						var defaultExpressions:Array<Null<TypedExpr>> = [];
 						if (declaredCallOwner != null && declaredCallField != null) {
 							switch (declaredCallField.kind) {
@@ -617,6 +630,34 @@ class RepresentationDecisionAnalyzer {
 									if (functionData != null && functionData.args != null)
 										defaultExpressions = [for (argument in functionData.args) argument.expr];
 								case _:
+							}
+						} else if (superConstructorOwner != null && superConstructorOwner.constructor != null) {
+							var superConstructor = superConstructorOwner.constructor.get();
+							var functionData = superConstructor == null ? null : superConstructor.findFuncData(superConstructorOwner, false);
+							if (functionData != null && functionData.args != null)
+								defaultExpressions = [for (argument in functionData.args) argument.expr];
+						}
+						// Saves the representation actions of the default that slot `index` takes (omitted or a
+						// literal null), under the replay family lowering uses for that default.
+						function registerCallDefault(index:Int):Void {
+							var defaultExpression = defaultExpressions[index];
+							var defaultType:Null<Type> = superConstructorOwner != null
+								? (index < superConstructorArguments.length ? superConstructorArguments[index] : null)
+								: (index < expectedArguments.length ? expectedArguments[index] : null);
+							if (defaultType == null)
+								return;
+							var defaultOwner = superConstructorOwner != null ? superConstructorOwner : declaredCallOwner;
+							if (defaultOwner == null || (superConstructorOwner == null && declaredCallField == null))
+								return;
+							var family = superConstructorOwner != null ? TypedExprReplayFamily.constructorDefault(superConstructorOwner, index) : TypedExprReplayFamily.methodDefault(declaredCallOwner,
+								declaredCallField, index);
+							var definitionModulePath = moduleName(defaultOwner.module, defaultOwner.pack, defaultOwner.name);
+							var label = superConstructorOwner != null ? "constructor-default-" : "function-default-";
+							if (beginReplayedDefinition(definitionModulePath, family, defaultExpression)) {
+								withReplayFamily(family, () -> {
+									addCrossing(definitionModulePath, label + index + "-boundary", defaultExpression, defaultType);
+									scanExpr(definitionModulePath, defaultExpression, false);
+								});
 							}
 						}
 						for (index in 0...arguments.length) {
@@ -643,6 +684,12 @@ class RepresentationDecisionAnalyzer {
 							// Rust trace lowering consumes the source position directly and never constructs that record.
 							if (traceCall && index > 0)
 								continue;
+							// A literal `null` in a slot with a call-site-safe default (a skipped optional argument)
+							// takes the default, exactly as an omitted one does.
+							if (index < defaultExpressions.length && TypedExprEmissionPolicy.slotTakesDefault(argument, defaultExpressions[index])) {
+								registerCallDefault(index);
+								continue;
+							}
 							var directReflectReceiver = index == 0 && (directReflectField != null
 								&& (reflectOperation == "field" || reflectOperation == "setField")
 								|| reflectOperation == "hasField" && constantReflectName && hasStaticReflectFields(arguments[0]));
@@ -655,6 +702,13 @@ class RepresentationDecisionAnalyzer {
 							var needsSavedCrossing = !stdIsOfTypeCall && !directReflectReceiver && !directReflectValue && (!stdStringCall
 								|| RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(argument.t, nullableStringCompat, classHasSubclasses))
 								&& !directReflectCompare;
+							// `Std.string(obj)` and `trace(obj)` call the value's `toString` directly, so the value is
+							// visited without its implicit cast to Dynamic and saves no boxing decision.
+							var formattedValue = (stdStringCall || traceCall) && index == 0 ? RepresentationTypeAnalyzer.toStringFormattedValue(argument) : null;
+							if (formattedValue != null) {
+								visit(formattedValue, false, false, true, expectedReturn);
+								continue;
+							}
 							if (index < expectedArguments.length && needsSavedCrossing)
 								addCrossing(modulePath, "call-argument-" + index + "-boundary", argument, expectedArguments[index], relatedModulePath);
 							// A direct argument is a materialized value even when its syntax is a control
@@ -662,21 +716,20 @@ class RepresentationDecisionAnalyzer {
 							// though every branch has a more concrete type.
 							visit(argument, false, false, true, expectedReturn);
 						}
-						for (index in arguments.length...expectedArguments.length) {
+						// `d.method(args)` on a Dynamic receiver with a String method name: lowering boxes each
+						// argument to Dynamic for the run-time String dispatcher (DynamicBuiltinMethodPolicy).
+						switch (callableTarget.expr) {
+							case TField(_, FDynamic(dynamicName)) if (DynamicBuiltinMethodPolicy.isStringMethod(dynamicName)):
+								for (index in 0...arguments.length)
+									addCrossing(modulePath, "dynamic-string-method-argument-" + index + "-boundary", arguments[index],
+										Context.getType("Dynamic"), relatedModulePath); // dynamic-usage-guard: allow the boundary type of a Dynamic String method argument
+							case _:
+						}
+						var slotCount = superConstructorOwner != null ? superConstructorArguments.length : expectedArguments.length;
+						for (index in arguments.length...slotCount) {
 							var defaultExpression = index < defaultExpressions.length ? defaultExpressions[index] : null;
-							if (defaultExpression == null || !TypedExprEmissionPolicy.defaultArgumentIsCallsiteSafe(defaultExpression))
-								continue;
-							if (declaredCallOwner == null || declaredCallField == null)
-								continue;
-							var family = TypedExprReplayFamily.methodDefault(declaredCallOwner, declaredCallField, index);
-							var definitionModulePath = moduleName(declaredCallOwner.module, declaredCallOwner.pack, declaredCallOwner.name);
-							if (beginReplayedDefinition(definitionModulePath, family, defaultExpression)) {
-								withReplayFamily(family, () -> {
-									addCrossing(definitionModulePath, "function-default-" + index + "-boundary", defaultExpression,
-										expectedArguments[index]);
-									scanExpr(definitionModulePath, defaultExpression, false);
-								});
-							}
+							if (TypedExprEmissionPolicy.slotTakesDefault(null, defaultExpression))
+								registerCallDefault(index);
 						}
 						return;
 					case TNew(classRef, typeParameters, arguments):
@@ -689,18 +742,10 @@ class RepresentationDecisionAnalyzer {
 							if (functionData != null && functionData.args != null)
 								defaultExpressions = [for (argument in functionData.args) argument.expr];
 						}
-						for (index in 0...arguments.length) {
-							var argument = arguments[index];
-							if (index < expectedArguments.length)
-								addCrossing(modulePath, "constructor-argument-" + index + "-boundary", argument, expectedArguments[index]);
-							visit(argument, false, false, true, expectedReturn);
-						}
-						for (index in arguments.length...expectedArguments.length) {
-							var defaultExpression = index < defaultExpressions.length ? defaultExpressions[index] : null;
-							if (defaultExpression == null || !TypedExprEmissionPolicy.defaultArgumentIsCallsiteSafe(defaultExpression))
-								continue;
-							if (constructedClass == null)
-								continue;
+						function registerConstructorDefault(index:Int):Void {
+							var defaultExpression = defaultExpressions[index];
+							if (constructedClass == null || index >= expectedArguments.length)
+								return;
 							var family = TypedExprReplayFamily.constructorDefault(constructedClass, index);
 							var definitionModulePath = moduleName(constructedClass.module, constructedClass.pack, constructedClass.name);
 							if (beginReplayedDefinition(definitionModulePath, family, defaultExpression)) {
@@ -710,6 +755,22 @@ class RepresentationDecisionAnalyzer {
 									scanExpr(definitionModulePath, defaultExpression, false);
 								});
 							}
+						}
+						for (index in 0...arguments.length) {
+							var argument = arguments[index];
+							// A literal `null` in a slot with a call-site-safe default takes the default.
+							if (index < defaultExpressions.length && TypedExprEmissionPolicy.slotTakesDefault(argument, defaultExpressions[index])) {
+								registerConstructorDefault(index);
+								continue;
+							}
+							if (index < expectedArguments.length)
+								addCrossing(modulePath, "constructor-argument-" + index + "-boundary", argument, expectedArguments[index]);
+							visit(argument, false, false, true, expectedReturn);
+						}
+						for (index in arguments.length...expectedArguments.length) {
+							var defaultExpression = index < defaultExpressions.length ? defaultExpressions[index] : null;
+							if (TypedExprEmissionPolicy.slotTakesDefault(null, defaultExpression))
+								registerConstructorDefault(index);
 						}
 						return;
 					case TVar(variable, initializer):
@@ -789,13 +850,14 @@ class RepresentationDecisionAnalyzer {
 							for (value in values)
 								addCrossing(modulePath, "array-element-boundary", value, elementType);
 					case TBinop(OpAdd, left, right) if (isStringFamily(current.t) || isStringFamily(left.t) || isStringFamily(right.t)):
-						if (!isStringFamily(left.t))
+						// A side with `toString` is formatted by calling it, never through Dynamic.
+						if (!isStringFamily(left.t) && !RepresentationTypeAnalyzer.formatsWithToString(left))
 							addCrossing(modulePath, "string-concat-left-boundary", left, Context.getType("Dynamic"));
-						if (!isStringFamily(right.t))
+						if (!isStringFamily(right.t) && !RepresentationTypeAnalyzer.formatsWithToString(right))
 							addCrossing(modulePath, "string-concat-right-boundary", right, Context.getType("Dynamic"));
 					case TBinop(OpAssignOp(OpAdd), left, right)
 						if (isStringFamily(current.t) || isStringFamily(left.t) || isStringFamily(right.t)):
-						if (!isStringFamily(right.t))
+						if (!isStringFamily(right.t) && !RepresentationTypeAnalyzer.formatsWithToString(right))
 							addCrossing(modulePath, "string-append-boundary", right, Context.getType("Dynamic"));
 					case TReturn(value) if (value != null && expectedReturn != null):
 						addCrossing(modulePath, "return-boundary", value, expectedReturn);
@@ -880,6 +942,11 @@ class RepresentationDecisionAnalyzer {
 							addCrossing(modulePath, "field-initializer-" + field.name + "-boundary", expression, field.type);
 						if (constructorKey != null && fieldKey(field) == constructorKey) {
 							var family = TypedExprReplayFamily.constructorBody(owner);
+							withReplayFamily(family, () -> scanExpr(modulePath, expression, method));
+						} else if (method && owner != null && !staticFieldKeys.exists(fieldKey(field))
+							&& TypedExprReplayFamily.instanceMethodBodyFor(owner, field) != null) {
+							// Every emitted copy of an instance method body replays these decisions.
+							var family = TypedExprReplayFamily.instanceMethodBodyFor(owner, field);
 							withReplayFamily(family, () -> scanExpr(modulePath, expression, method));
 						} else {
 							scanExpr(modulePath, expression, method);

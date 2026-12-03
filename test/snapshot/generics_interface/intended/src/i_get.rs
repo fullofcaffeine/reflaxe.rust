@@ -2,7 +2,7 @@
 
 // Haxe interface -> Rust trait
 
-pub trait IGet<T: Clone + Send + Sync>: Send + Sync {
+pub trait IGet<T: Clone + Send + Sync>: Send + Sync + hxrt::dynamic::HxToString {
     fn get(&self) -> T;
     fn __hx_type_id(&self) -> u32;
 }

@@ -115,8 +115,8 @@ Declaration errors use `HXRS-RUST-STRUCT-SHAPE`.
 
 Mutable fields and `&mut self` methods (haxe_rust-pfb4), traits, operator overloading, and abstracts
 over a struct (haxe_rust-ps8c), generic structs, enum payloads (haxe_rust-bnmn), `Null<T>` as
-`Option<T>`, `UInt` and `enum abstract` fields, and `Math` functions such as `Math.sqrt`
-(haxe_rust-hx8t, a general compiler gap).
+`Option<T>`, and `UInt` and `enum abstract` fields. Struct methods can call `Math` functions, also
+with `rust_no_hxrt` (except `Math.random`, which uses the runtime).
 
 Evidence: `test/snapshot/rust_struct_value` (portable and metal, output equal to `haxe --interp`),
 `test/semantic_diff/rust_struct_value` (enforces the interpreter comparison),

@@ -41,3 +41,9 @@ impl Certificate {
         crate::sys_ssl_certificate::Certificate::new(h.clone())
     }
 }
+
+impl hxrt::dynamic::HxObject for Certificate {
+    fn __hx_to_string(_this: &crate::HxRefCell<Certificate>) -> String {
+        String::from("sys.ssl.Certificate")
+    }
+}

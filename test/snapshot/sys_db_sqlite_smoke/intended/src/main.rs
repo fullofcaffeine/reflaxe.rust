@@ -129,41 +129,78 @@ fn main() {
             hxrt::string::HxString::from(fields.join(hxrt::string::HxString::from(",")))
         }
     ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}",
-        "len0=",
-        hxrt::dynamic::from(rs.get_length()).to_haxe_string(),
-        " nf=",
-        hxrt::dynamic::from(rs.get_nfields()).to_haxe_string()
-    ))));
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from({
+        let __hx_concat_1 = hxrt::dynamic::from(rs.get_length()).to_haxe_string();
+        format!(
+            "{}{}{}{}",
+            "len0=",
+            &__hx_concat_1,
+            " nf=",
+            hxrt::dynamic::from(rs.get_nfields()).to_haxe_string()
+        )
+    })));
     let r1: crate::HxRef<hxrt::anon::Anon> = decode_todo(rs.next());
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}{}{}{}{}{}{}",
-        "len1=",
-        hxrt::dynamic::from(rs.get_length()).to_haxe_string(),
-        " row1=",
-        hxrt::dynamic::from(r1.borrow().get::<i32>("id")).to_haxe_string(),
-        ",",
-        r1.borrow().get::<hxrt::string::HxString>("name"),
-        ",",
-        hxrt::dynamic::from(r1.borrow().get::<i32>("done")).to_haxe_string(),
-        " get0=",
-        hxrt::dynamic::from(rs.get_int_result(0)).to_haxe_string()
-    ))));
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from({
+        let __hx_concat_1 = hxrt::dynamic::from(rs.get_length()).to_haxe_string();
+        let __hx_concat_3 = hxrt::dynamic::from({
+            let __hx_value = r1.borrow().get::<i32>("id");
+            __hx_value
+        })
+        .to_haxe_string();
+        let __hx_concat_5 = {
+            let __hx_value = r1.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        };
+        let __hx_concat_7 = hxrt::dynamic::from({
+            let __hx_value = r1.borrow().get::<i32>("done");
+            __hx_value
+        })
+        .to_haxe_string();
+        format!(
+            "{}{}{}{}{}{}{}{}{}{}",
+            "len1=",
+            &__hx_concat_1,
+            " row1=",
+            &__hx_concat_3,
+            ",",
+            &__hx_concat_5,
+            ",",
+            &__hx_concat_7,
+            " get0=",
+            hxrt::dynamic::from(rs.get_int_result(0)).to_haxe_string()
+        )
+    })));
     let r2: crate::HxRef<hxrt::anon::Anon> = decode_todo(rs.next());
-    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
-        "{}{}{}{}{}{}{}{}{}{}",
-        "len2=",
-        hxrt::dynamic::from(rs.get_length()).to_haxe_string(),
-        " row2=",
-        hxrt::dynamic::from(r2.borrow().get::<i32>("id")).to_haxe_string(),
-        ",",
-        r2.borrow().get::<hxrt::string::HxString>("name"),
-        ",",
-        hxrt::dynamic::from(r2.borrow().get::<i32>("done")).to_haxe_string(),
-        " get1=",
-        rs.get_result(1)
-    ))));
+    crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from({
+        let __hx_concat_1 = hxrt::dynamic::from(rs.get_length()).to_haxe_string();
+        let __hx_concat_3 = hxrt::dynamic::from({
+            let __hx_value = r2.borrow().get::<i32>("id");
+            __hx_value
+        })
+        .to_haxe_string();
+        let __hx_concat_5 = {
+            let __hx_value = r2.borrow().get::<hxrt::string::HxString>("name");
+            __hx_value
+        };
+        let __hx_concat_7 = hxrt::dynamic::from({
+            let __hx_value = r2.borrow().get::<i32>("done");
+            __hx_value
+        })
+        .to_haxe_string();
+        format!(
+            "{}{}{}{}{}{}{}{}{}{}",
+            "len2=",
+            &__hx_concat_1,
+            " row2=",
+            &__hx_concat_3,
+            ",",
+            &__hx_concat_5,
+            ",",
+            &__hx_concat_7,
+            " get1=",
+            rs.get_result(1)
+        )
+    })));
     let r3: hxrt::dynamic::Dynamic = rs.next();
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
         "{}{}",

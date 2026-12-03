@@ -184,7 +184,6 @@ impl StringTools {
                     bytes.push(hi << 4 | lo);
                     {
                         i = i + 3;
-                        i
                     };
                     continue;
                 }

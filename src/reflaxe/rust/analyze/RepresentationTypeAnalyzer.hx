@@ -5,7 +5,6 @@ import haxe.macro.Context;
 import haxe.macro.Expr.Position;
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
-import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
 import reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact;
@@ -584,6 +583,127 @@ class RepresentationTypeAnalyzer {
 	}
 
 	/**
+		Returns the `toString():String` method that Haxe's string conversion calls for a value of `type`, or
+		`null`.
+
+		Why / What / How
+		- Haxe's `Std.string`, string concatenation, and `trace` call an object's `toString`. Formatting a
+		  class instance through Dynamic printed a Rust type marker instead (haxe_rust-4uuz).
+		- Applies to ordinary (non-extern) classes, searching the class and its ancestors, and to interfaces
+		  that declare `toString` themselves. `@:rustStruct` values have their own rule.
+		- The representation analysis and Rust lowering both ask this, so a formatting site that calls
+		  `toString` directly never saves a Dynamic boxing decision that would go unused.
+		- `toStringFormattedValue` finds that value inside a `Std.string` or `trace` argument. Haxe types
+		  the argument as Dynamic through an implicit cast (and rewrites `"text" + obj` as
+		  `"text" + Std.string(obj)`), so it looks through metadata, parentheses, and implicit casts.
+	**/
+	public static function toStringFormattedValue(argument:TypedExpr):Null<TypedExpr> {
+		var current = argument;
+		while (current != null) {
+			switch (current.expr) {
+				case TMeta(_, inner) | TParenthesis(inner) | TCast(inner, null):
+					current = inner;
+				case _:
+					break;
+			}
+		}
+		return current != null && formatsWithToString(current) ? current : null;
+	}
+
+	/**
+		Reports whether string formatting of `value` calls its `toString` directly. An explicit cast
+		(`cast(k, Kid)`) is excluded: its Rust value can still be the parent's trait object.
+	**/
+	public static function formatsWithToString(value:TypedExpr):Bool {
+		var current = value;
+		while (current != null) {
+			switch (current.expr) {
+				case TMeta(_, inner) | TParenthesis(inner):
+					current = inner;
+				case TCast(_, _):
+					return false;
+				case _:
+					break;
+			}
+		}
+		return current != null && instanceToStringMethod(current.t) != null;
+	}
+
+	/**
+		Reports whether `field` is an instance `toString():String` that string formatting calls. A
+		`Null<String>` result is excluded (its metal carrier is `Option<String>`).
+	**/
+	public static function isFormattingToString(field:ClassField):Bool {
+		if (field == null || field.name != "toString" || !field.kind.match(FMethod(_)) || field.params.length > 0)
+			return false;
+		return switch (TypeTools.follow(field.type)) {
+			case TFun([], result) if (!isNullWrapped(result)):
+				switch (TypeTools.follow(result)) {
+					case TInst(stringRef, []): stringRef.get().name == "String" && stringRef.get().pack.length == 0;
+					case _: false;
+				}
+			case _: false;
+		};
+	}
+
+	static function isNullWrapped(type:Type):Bool {
+		return switch (type) {
+			case TAbstract(abstractRef, _): abstractRef.get().name == "Null" && abstractRef.get().pack.length == 0;
+			case TMono(ref): ref.get() != null && isNullWrapped(ref.get());
+			case TLazy(resolve): isNullWrapped(resolve());
+			case TType(_, _): isNullWrapped(TypeTools.follow(type, true));
+			case _: false;
+		};
+	}
+
+	public static function instanceToStringMethod(type:Type):Null<{owner:ClassType, field:ClassField}> {
+		if (type == null)
+			return null;
+		var classType = switch (TypeTools.follow(type)) {
+			case TInst(classRef, _): classRef.get();
+			case _: null;
+		};
+		return classToStringMethod(classType);
+	}
+
+	/**
+		The `toString():String` that Haxe's string conversion calls on an instance of `classType`: its
+		own or the nearest inherited one, or null when there is none (or the class is extern, a
+		`@:rustStruct`, or not an ordinary class). An interface counts only its own declaration.
+	**/
+	public static function classToStringMethod(classType:Null<ClassType>):Null<{owner:ClassType, field:ClassField}> {
+		if (classType == null || classType.isExtern || RustStructPolicy.isRustStruct(classType))
+			return null;
+		switch (classType.kind) {
+			case KNormal | KGenericInstance(_, _):
+			case _:
+				return null;
+		}
+		function declaredToString(owner:ClassType):Null<ClassField> {
+			for (field in owner.fields.get())
+				if (isFormattingToString(field))
+					return field;
+			return null;
+		}
+		// Only a `toString` declared on the interface itself: an inherited interface method is not
+		// callable on the generated trait.
+		if (classType.isInterface) {
+			var found = declaredToString(classType);
+			return found == null ? null : {owner: classType, field: found};
+		}
+		var current = classType;
+		while (current != null) {
+			if (current.isExtern)
+				return null;
+			var found = declaredToString(current);
+			if (found != null)
+				return {owner: current, field: found};
+			current = current.superClass == null ? null : current.superClass.t.get();
+		}
+		return null;
+	}
+
+	/**
 		Builds a crossing decision from an expression whose outer Haxe type may already be contextual.
 
 		Why / What / How
@@ -723,10 +843,14 @@ class RepresentationTypeAnalyzer {
 			?state:RustTypeTraversalState):Null<RustSourceValueKind> {
 		if (state == null)
 			state = new RustTypeTraversalState();
-		if (TypeHelper.isBool(type) || TypeHelper.isInt(type) || TypeHelper.isFloat(type))
-			return SourceScalar;
-		if (isString(type))
-			return nullableStringCompat ? SourceNullableStringCompat : SourceString;
+		var stringKind = nullableStringCompat ? SourceNullableStringCompat : SourceString;
+		switch (type) {
+			case TAbstract(_, _) | TInst(_, _):
+				// Classified below from the declaration their branch fetches anyway (one `ref.get()`).
+			case _:
+				if (primitiveKind(type) == PRIMITIVE_STRING)
+					return stringKind;
+		}
 
 		switch (type) {
 			case TDynamic(_):
@@ -735,6 +859,13 @@ class RepresentationTypeAnalyzer {
 				var abstractType = abstractRef.get();
 				if (abstractType == null)
 					return null;
+				switch (abstractPrimitiveKind(abstractType, parameters.length)) {
+					case PRIMITIVE_SCALAR:
+						return SourceScalar;
+					case PRIMITIVE_STRING:
+						return stringKind;
+					case _:
+				}
 				var path = typePath(abstractType.pack, abstractType.name);
 				switch (path) {
 					case "Map" | "haxe.ds.Map": return SourceClassReference;
@@ -781,6 +912,8 @@ class RepresentationTypeAnalyzer {
 				var classType = classRef.get();
 				if (classType == null) {
 					null;
+				} else if (classPrimitiveKind(classType, parameters.length) == PRIMITIVE_STRING) {
+					stringKind;
 				} else {
 					var path = typePath(classType.pack, classType.name);
 					switch (classType.kind) {
@@ -1297,18 +1430,62 @@ class RepresentationTypeAnalyzer {
 		};
 	}
 
-	static function isString(type:Type):Bool {
-		if (TypeHelper.isString(type))
-			return true;
+	static inline final PRIMITIVE_OTHER = 0;
+	static inline final PRIMITIVE_SCALAR = 1;
+	static inline final PRIMITIVE_STRING = 2;
+
+	/**
+		Classifies `type` as a scalar (`Bool`, `Int`, `Float`), as `String`, or as neither.
+
+		Why
+		- `sourceKind` runs for every representation decision (about 250,000 times in a large crate).
+		  It used to ask reflaxe's `TypeHelper.isBool`, `isInt`, `isFloat`, `isString` and then its own String test,
+		  and each one fetched the declaration with `ref.get()`, which copies the whole declaration on
+		  the macro interpreter. The String test also printed every other type to text twice
+		  (haxe_rust-sz3l).
+
+		What
+		- The same answers as those tests together: a scalar is a parameterless `StdTypes` Bool, Int or
+		  Float; a String is the top-level `String` class (or the `@:native` + `@:coreApi` String class),
+		  a parameterless `StdTypes.String` abstract, or any other type that prints as `String` or
+		  `StdTypes.String`.
+
+		How
+		- One `ref.get()` for a class or abstract. Functions, anonymous structures and `Dynamic` can
+		  never print as `String`, and neither can a class or abstract with type parameters, so only
+		  the remaining forms (enums, monomorphs, lazy types, typedefs) are printed, once.
+	**/
+	static function primitiveKind(type:Type):Int {
 		return switch (type) {
-			case TInst(classRef, []):
-				var classType = classRef.get();
-				classType != null && classType.pack.length == 0 && classType.name == "String";
-			case TAbstract(abstractRef, []):
-				var abstractType = abstractRef.get();
-				abstractType != null && abstractType.module == "StdTypes" && abstractType.name == "String";
-			case _: TypeTools.toString(type) == "String" || TypeTools.toString(type) == "StdTypes.String";
+			case TAbstract(abstractRef, parameters):
+				abstractPrimitiveKind(abstractRef.get(), parameters.length);
+			case TInst(classRef, parameters):
+				classPrimitiveKind(classRef.get(), parameters.length);
+			case TFun(_, _) | TAnonymous(_) | TDynamic(_):
+				PRIMITIVE_OTHER;
+			case _:
+				var printed = TypeTools.toString(type);
+				printed == "String" || printed == "StdTypes.String" ? PRIMITIVE_STRING : PRIMITIVE_OTHER;
 		};
+	}
+
+	/** `primitiveKind` for an abstract whose declaration the caller already holds. **/
+	static function abstractPrimitiveKind(abstractType:Null<AbstractType>, parameterCount:Int):Int {
+		if (abstractType == null || parameterCount != 0 || abstractType.module != "StdTypes")
+			return PRIMITIVE_OTHER;
+		return switch (abstractType.name) {
+			case "Bool" | "Int" | "Float": PRIMITIVE_SCALAR;
+			case "String": PRIMITIVE_STRING;
+			case _: PRIMITIVE_OTHER;
+		};
+	}
+
+	/** `primitiveKind` for a class whose declaration the caller already holds: only String qualifies. **/
+	static function classPrimitiveKind(classType:Null<ClassType>, parameterCount:Int):Int {
+		if (classType == null || parameterCount != 0 || classType.pack.length != 0)
+			return PRIMITIVE_OTHER;
+		return classType.name == "String"
+			|| classType.module == "String" && classType.meta.has(":native") && classType.meta.has(":coreApi") ? PRIMITIVE_STRING : PRIMITIVE_OTHER;
 	}
 
 	static function isIteratorAnonymous(anonymous:AnonType):Bool {

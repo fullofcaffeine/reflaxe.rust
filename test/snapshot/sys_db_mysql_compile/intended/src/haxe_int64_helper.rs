@@ -80,22 +80,18 @@ impl Int64Helper {
                                 p11 + (p01 as u32 >> 16) as i32 + (p10 as u32 >> 16) as i32;
                             {
                                 p01 = p01 << 16;
-                                p01
                             };
                             {
                                 low = low + p01;
-                                low
                             };
                             if crate::int32_tools::Int32Tools::ucompare(low, p01) < 0 {
                                 high = high + 1;
                             }
                             {
                                 p10 = p10 << 16;
-                                p10
                             };
                             {
                                 low = low + p10;
-                                low
                             };
                             if crate::int32_tools::Int32Tools::ucompare(low, p10) < 0 {
                                 high = high + 1;
@@ -191,22 +187,18 @@ impl Int64Helper {
                                 p11_2 + (p01_2 as u32 >> 16) as i32 + (p10_2 as u32 >> 16) as i32;
                             {
                                 p01_2 = p01_2 << 16;
-                                p01_2
                             };
                             {
                                 low_3 = low_3 + p01_2;
-                                low_3
                             };
                             if crate::int32_tools::Int32Tools::ucompare(low_3, p01_2) < 0 {
                                 high_3 = high_3 + 1;
                             }
                             {
                                 p10_2 = p10_2 << 16;
-                                p10_2
                             };
                             {
                                 low_3 = low_3 + p10_2;
-                                low_3
                             };
                             if crate::int32_tools::Int32Tools::ucompare(low_3, p10_2) < 0 {
                                 high_3 = high_3 + 1;
@@ -302,22 +294,18 @@ impl Int64Helper {
                         p11_3 + (p01_3 as u32 >> 16) as i32 + (p10_3 as u32 >> 16) as i32;
                     {
                         p01_3 = p01_3 << 16;
-                        p01_3
                     };
                     {
                         low_5 = low_5 + p01_3;
-                        low_5
                     };
                     if crate::int32_tools::Int32Tools::ucompare(low_5, p01_3) < 0 {
                         high_5 = high_5 + 1;
                     }
                     {
                         p10_3 = p10_3 << 16;
-                        p10_3
                     };
                     {
                         low_5 = low_5 + p10_3;
-                        low_5
                     };
                     if crate::int32_tools::Int32Tools::ucompare(low_5, p10_3) < 0 {
                         high_5 = high_5 + 1;
@@ -355,7 +343,7 @@ impl Int64Helper {
     }
 
     pub fn from_float(f: f64) -> crate::HxRef<crate::haxe_int64_int64::Int64> {
-        if f.is_nan() || !f.is_finite() {
+        if f64::is_nan(f) || !f64::is_finite(f) {
             hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
                 "Number is NaN or Infinite",
             )));
@@ -391,7 +379,6 @@ impl Int64Helper {
                         let mut b_2: i32 = i;
                         {
                             b_2 = b_2 & 63;
-                            b_2
                         };
                         if b_2 == 0 {
                             let high: i32 = a_high;

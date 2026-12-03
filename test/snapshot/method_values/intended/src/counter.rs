@@ -23,7 +23,6 @@ impl Counter {
             let __rhs = x;
             let __tmp = __current + __rhs;
             self_.borrow_mut().n = __tmp;
-            __tmp
         };
         {
             let __b = __hx_this.borrow();
@@ -61,5 +60,11 @@ impl Counter {
             });
             crate::HxDynRef::new(__rc)
         }
+    }
+}
+
+impl hxrt::dynamic::HxObject for Counter {
+    fn __hx_to_string(_this: &crate::HxRefCell<Counter>) -> String {
+        String::from("Counter")
     }
 }

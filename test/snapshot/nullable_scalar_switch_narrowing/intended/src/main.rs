@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod haxe_exception;
+mod haxe_stack_item;
 
 /// Runtime subtype check for stable Haxe class type ids.
 ///
@@ -40,12 +41,8 @@ fn narrow_read(value: Option<i32>) -> i32 {
     }) {
         Ok(__hx_ok) => __hx_ok,
         Err(__hx_ex) => {
-            match __hx_ex.downcast::<crate::HxRef<crate::haxe_exception::Exception>>() {
-                Ok(_) => {
-                    return -2;
-                }
-                Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-            }
+            let _ = __hx_ex;
+            return -2;
         }
     }
 }

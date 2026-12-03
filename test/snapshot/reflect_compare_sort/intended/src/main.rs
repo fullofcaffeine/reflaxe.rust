@@ -70,8 +70,14 @@ fn main() {
         > = crate::HxRc::new(
             move |left: crate::HxRef<hxrt::anon::Anon>, right: crate::HxRef<hxrt::anon::Anon>| {
                 let by_model: i32 = {
-                    let __lhs = left.borrow().get::<hxrt::string::HxString>("modelId");
-                    let __rhs = right.borrow().get::<hxrt::string::HxString>("modelId");
+                    let __lhs = {
+                        let __hx_value = left.borrow().get::<hxrt::string::HxString>("modelId");
+                        __hx_value
+                    };
+                    let __rhs = {
+                        let __hx_value = right.borrow().get::<hxrt::string::HxString>("modelId");
+                        __hx_value
+                    };
                     if __lhs == __rhs {
                         0
                     } else {
@@ -85,8 +91,14 @@ fn main() {
                 return if by_model != 0 {
                     by_model
                 } else {
-                    let __lhs = left.borrow().get::<i32>("rank");
-                    let __rhs = right.borrow().get::<i32>("rank");
+                    let __lhs = {
+                        let __hx_value = left.borrow().get::<i32>("rank");
+                        __hx_value
+                    };
+                    let __rhs = {
+                        let __hx_value = right.borrow().get::<i32>("rank");
+                        __hx_value
+                    };
                     if __lhs == __rhs {
                         0
                     } else {
@@ -104,9 +116,16 @@ fn main() {
     for item in items.iter_borrowed() {
         crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(format!(
             "{}{}{}",
-            item.borrow().get::<hxrt::string::HxString>("modelId"),
+            {
+                let __hx_value = item.borrow().get::<hxrt::string::HxString>("modelId");
+                __hx_value
+            },
             ":",
-            hxrt::dynamic::from(item.borrow().get::<i32>("rank")).to_haxe_string()
+            hxrt::dynamic::from({
+                let __hx_value = item.borrow().get::<i32>("rank");
+                __hx_value
+            })
+            .to_haxe_string()
         ))));
     }
 }

@@ -68,11 +68,9 @@ impl Output {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -90,11 +88,9 @@ impl Output {
             let k: i32 = crate::haxe_io_output::Output::write_bytes(&*__hx_this, s.clone(), p, l);
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -273,11 +269,9 @@ impl Output {
                 }
                 {
                     p = p + k;
-                    p
                 };
                 {
                     len = len - k;
-                    len
                 };
             }
         }) {
@@ -308,7 +302,7 @@ impl Output {
     }
 }
 
-pub trait OutputTrait: Send + Sync {
+pub trait OutputTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_big_endian(&self) -> bool;
     fn __hx_set_big_endian(&self, v: bool);
     fn write_byte(&self, _c: i32) -> ();
@@ -411,5 +405,11 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Output> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_io_output::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Output {
+    fn __hx_to_string(_this: &crate::HxRefCell<Output>) -> String {
+        String::from("haxe.io.Output")
     }
 }

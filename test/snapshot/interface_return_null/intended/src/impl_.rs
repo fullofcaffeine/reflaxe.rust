@@ -24,3 +24,9 @@ impl crate::service::Service for crate::HxRefCell<Impl> {
         crate::impl_::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for Impl {
+    fn __hx_to_string(_this: &crate::HxRefCell<Impl>) -> String {
+        String::from("Impl")
+    }
+}

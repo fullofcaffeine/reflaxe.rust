@@ -109,6 +109,7 @@
       "description": "Origin-wrapped Rust items, statements, expressions, and classified raw fragments survive the production pass pipeline and emit a repeatable, path-private, content-hashed map with exact typed lookup and no basename fallback.",
       "paths": [
         "src/reflaxe/rust/RustSourceMap.hx",
+        "src/reflaxe/rust/RustContentDigest.hx",
         "docs/rust-source-maps.md",
         "docs/schemas/rust-source-map-v1.schema.json",
         "test/scripts/rust-source-map.test.js"

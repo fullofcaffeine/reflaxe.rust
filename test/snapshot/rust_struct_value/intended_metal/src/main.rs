@@ -61,13 +61,15 @@ fn drop_last(points: hxrt::array::Array<crate::vec2::Vec2>) {
 fn count_tree(tree: crate::HxRef<hxrt::anon::Anon>) -> i32 {
     let mut count: i32 = 1;
     {
-        let _g1: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> =
-            tree.borrow()
+        let _g1: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> = {
+            let __hx_value = tree
+                .borrow()
                 .get::<hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>>("children");
+            __hx_value
+        };
         for child in _g1.iter_borrowed() {
             {
                 count = count + count_tree(child.clone());
-                count
             };
         }
     }
@@ -189,12 +191,15 @@ fn main() {
         .get_unchecked(4 as usize),
     )));
     let half: crate::ratio::Ratio = crate::ratio::Ratio::new(1, 2);
-    crate::sys::Sys::println(hxrt::dynamic::from(format!(
-        "{}{}{}",
-        crate::ratio::Ratio::to_string(half),
-        " = ",
-        hxrt::dynamic::from(crate::ratio::Ratio::get_value(half)).to_haxe_string()
-    )));
+    crate::sys::Sys::println(hxrt::dynamic::from({
+        let __hx_concat_0 = crate::ratio::Ratio::to_string(half);
+        format!(
+            "{}{}{}",
+            &__hx_concat_0,
+            " = ",
+            hxrt::dynamic::from(crate::ratio::Ratio::get_value(half)).to_haxe_string()
+        )
+    }));
     match hxrt::exception::catch_unwind(|| {
         crate::ratio::Ratio::new(1, 0);
     }) {

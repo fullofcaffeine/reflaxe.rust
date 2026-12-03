@@ -64,3 +64,9 @@ impl OptionalPrimitiveDefaults {
         ));
     }
 }
+
+impl hxrt::dynamic::HxObject for OptionalPrimitiveDefaults {
+    fn __hx_to_string(_this: &crate::HxRefCell<OptionalPrimitiveDefaults>) -> String {
+        String::from("OptionalPrimitiveDefaults")
+    }
+}

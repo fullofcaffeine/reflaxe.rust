@@ -99,3 +99,10 @@ impl crate::haxe_exception::ExceptionTrait for crate::HxRefCell<ThreadPoolExcept
         crate::sys_thread_thread_pool_exception::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for ThreadPoolException {
+    fn __hx_to_string(this: &crate::HxRefCell<ThreadPoolException>) -> String {
+        crate::sys_thread_thread_pool_exception::ThreadPoolException::to_string(this)
+            .to_haxe_string()
+    }
+}

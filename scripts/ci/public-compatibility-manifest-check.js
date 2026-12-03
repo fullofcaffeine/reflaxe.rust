@@ -154,7 +154,8 @@ const haxeCompilerOwnedDefines = new Set(['target.name', 'dce'])
 function discoverDefines() {
   const names = new Set()
   const definedCall = /Context\.defined(?:Value)?\(\s*["']([A-Za-z0-9_.-]+)["']/g
-  const indirectDefineCall = /\bhasDefine\(\s*["']([A-Za-z0-9_.-]+)["']/g
+  // `hasDefine` and RustCompiler's per-compilation `compileFlag` cache read a define by its literal name.
+  const indirectDefineCall = /\b(?:hasDefine|compileFlag)\(\s*["']([A-Za-z0-9_.-]+)["']/g
   const conditional = /^\s*#(?:if|elseif)\s+([A-Za-z_][A-Za-z0-9_]*)/gm
   for (const file of filesUnder(sourceRoot, '.hx')) {
     const source = fs.readFileSync(file, 'utf8')

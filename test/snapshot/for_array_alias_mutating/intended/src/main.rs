@@ -32,11 +32,9 @@ fn main() {
             let x: i32 = xs.get_unchecked(_g as usize);
             {
                 _g = _g + 1;
-                _g
             };
             {
                 sum = sum + x;
-                sum
             };
             if x == 2 {
                 ys.push(9);

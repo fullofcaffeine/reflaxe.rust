@@ -37,3 +37,9 @@ impl ChannelOwner {
         )
     }
 }
+
+impl hxrt::dynamic::HxObject for ChannelOwner {
+    fn __hx_to_string(_this: &crate::HxRefCell<ChannelOwner>) -> String {
+        String::from("ChannelOwner")
+    }
+}

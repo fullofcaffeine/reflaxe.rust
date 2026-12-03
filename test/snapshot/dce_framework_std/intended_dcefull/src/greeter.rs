@@ -2,7 +2,7 @@
 
 // Haxe interface -> Rust trait
 
-pub trait Greeter: Send + Sync {
+pub trait Greeter: Send + Sync + hxrt::dynamic::HxToString {
     fn greet(&self) -> hxrt::string::HxString;
     fn __hx_type_id(&self) -> u32;
 }

@@ -284,3 +284,9 @@ impl crate::sys_net_socket::SocketTrait for crate::HxRefCell<Socket> {
         crate::sys_ssl_socket::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for Socket {
+    fn __hx_to_string(_this: &crate::HxRefCell<Socket>) -> String {
+        String::from("sys.ssl.Socket")
+    }
+}

@@ -69,11 +69,9 @@ impl SocketOutput {
             );
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -116,5 +114,11 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<SocketOutput> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_net_socket_output::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for SocketOutput {
+    fn __hx_to_string(_this: &crate::HxRefCell<SocketOutput>) -> String {
+        String::from("sys.net.SocketOutput")
     }
 }

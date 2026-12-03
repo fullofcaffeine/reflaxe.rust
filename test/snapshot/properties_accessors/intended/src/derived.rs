@@ -78,3 +78,9 @@ impl crate::base::BaseTrait for crate::HxRefCell<Derived> {
         crate::derived::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for Derived {
+    fn __hx_to_string(_this: &crate::HxRefCell<Derived>) -> String {
+        String::from("Derived")
+    }
+}

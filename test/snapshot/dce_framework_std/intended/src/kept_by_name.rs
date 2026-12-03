@@ -11,3 +11,9 @@ impl KeptByName {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for KeptByName {
+    fn __hx_to_string(_this: &crate::HxRefCell<KeptByName>) -> String {
+        String::from("KeptByName")
+    }
+}

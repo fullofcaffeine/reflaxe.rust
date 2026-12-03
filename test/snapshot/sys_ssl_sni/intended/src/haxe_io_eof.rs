@@ -11,7 +11,13 @@ impl Eof {
         return self_;
     }
 
-    fn to_string(_self_: &crate::HxRefCell<Eof>) -> hxrt::string::HxString {
+    pub(crate) fn to_string(_self_: &crate::HxRefCell<Eof>) -> hxrt::string::HxString {
         hxrt::string::HxString::from("Eof")
+    }
+}
+
+impl hxrt::dynamic::HxObject for Eof {
+    fn __hx_to_string(this: &crate::HxRefCell<Eof>) -> String {
+        crate::haxe_io_eof::Eof::to_string(this).to_haxe_string()
     }
 }

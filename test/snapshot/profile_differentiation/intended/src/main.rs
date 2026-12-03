@@ -32,7 +32,6 @@ fn main() {
     for n in numbers.iter().copied() {
         {
             total = total + n;
-            total
         };
     }
     println!("{}", {

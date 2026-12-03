@@ -33,3 +33,9 @@ impl crate::label_source::LabelSource for crate::HxRefCell<FixedLabelSource> {
         crate::fixed_label_source::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for FixedLabelSource {
+    fn __hx_to_string(_this: &crate::HxRefCell<FixedLabelSource>) -> String {
+        String::from("FixedLabelSource")
+    }
+}

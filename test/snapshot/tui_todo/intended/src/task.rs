@@ -56,3 +56,9 @@ impl Task {
         ));
     }
 }
+
+impl hxrt::dynamic::HxObject for Task {
+    fn __hx_to_string(_this: &crate::HxRefCell<Task>) -> String {
+        String::from("Task")
+    }
+}

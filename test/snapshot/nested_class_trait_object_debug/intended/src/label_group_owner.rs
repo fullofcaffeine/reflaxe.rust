@@ -28,3 +28,9 @@ impl LabelGroupOwner {
         ))
     }
 }
+
+impl hxrt::dynamic::HxObject for LabelGroupOwner {
+    fn __hx_to_string(_this: &crate::HxRefCell<LabelGroupOwner>) -> String {
+        String::from("LabelGroupOwner")
+    }
+}

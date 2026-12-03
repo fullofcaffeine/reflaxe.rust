@@ -28,3 +28,9 @@ impl<T: Clone + Send + Sync> crate::base::BaseTrait<T> for crate::HxRefCell<Sub<
         crate::sub::__HX_TYPE_ID
     }
 }
+
+impl<T: Clone + Send + Sync> hxrt::dynamic::HxObject for Sub<T> {
+    fn __hx_to_string(_this: &crate::HxRefCell<Sub<T>>) -> String {
+        String::from("Sub")
+    }
+}

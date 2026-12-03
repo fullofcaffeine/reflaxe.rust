@@ -33,7 +33,6 @@ fn count_if(
             let _ = it.get_unchecked(_g as usize);
             {
                 _g = _g + 1;
-                _g
             };
             n = n + 1;
         }
@@ -43,7 +42,6 @@ fn count_if(
             let x: i32 = it.get_unchecked(_g_2 as usize);
             {
                 _g_2 = _g_2 + 1;
-                _g_2
             };
             if pred(x) {
                 n = n + 1;

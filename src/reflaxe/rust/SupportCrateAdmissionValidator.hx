@@ -2,7 +2,6 @@ package reflaxe.rust;
 
 #if macro
 import haxe.Exception;
-import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionAccepted;
 import reflaxe.rust.SupportCrateAdmissionProtocol.SupportCrateAdmissionTreeEntry;
@@ -92,7 +91,7 @@ final class SupportCrateAdmissionValidator {
 						|| bytes.length > SupportCrateAdmissionProtocol.MAX_FILE_BYTES
 						|| sourceBytes > SupportCrateAdmissionProtocol.MAX_CRATE_BYTES)
 						fail();
-					files.push(new SupportCrateSourceFile(relativePath, bytes, Sha256.make(bytes).toHex()));
+					files.push(new SupportCrateSourceFile(relativePath, bytes, RustContentDigest.sha256Hex(bytes)));
 			}
 		}
 		if (manifest == null || !hasLibrary || !directories.exists('src')

@@ -2,7 +2,6 @@ package reflaxe.rust;
 
 #if macro
 import haxe.Exception;
-import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import sys.FileSystem;
 import eval.luv.Buffer;
@@ -206,7 +205,7 @@ final class SupportCrateAdmissionRunner {
 				case Ok(_): true;
 				case Error(_): false;
 			};
-			if (!closed || bytes == null || Sha256.make(bytes).toHex() != location.expectedSha256)
+			if (!closed || bytes == null || RustContentDigest.sha256Hex(bytes) != location.expectedSha256)
 				return null;
 
 			var special = LuvFile.testMode([ISUID], stat.mode) || LuvFile.testMode([ISGID], stat.mode)

@@ -3,7 +3,6 @@ package reflaxe.rust;
 #if macro
 import haxe.Exception;
 import haxe.Json;
-import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -208,7 +207,7 @@ final class SupportCrateExecutionPlanner {
 	**/
 	static function toolDigest(path:String):String {
 		if (Sys.systemName() != "Mac" || !executableFile("/usr/bin/shasum"))
-			return Sha256.make(File.getBytes(path)).toHex();
+			return RustContentDigest.sha256Hex(File.getBytes(path));
 		var environment:Map<String, String> = [];
 		environment.set("LANG", "C");
 		environment.set("LC_ALL", "C");
@@ -427,7 +426,7 @@ final class SupportCrateExecutionPlanner {
 				var relative = canonical.substr(canonicalRoot.length + 1);
 				if (!inputs.exists(relative)) {
 					var bytes = File.getBytes(canonical);
-					inputs.set(relative, {path: relative, size: bytes.length, sha256: Sha256.make(bytes).toHex()});
+					inputs.set(relative, {path: relative, size: bytes.length, sha256: RustContentDigest.sha256Hex(bytes)});
 				}
 			}
 		}
@@ -515,8 +514,8 @@ final class SupportCrateExecutionPlanner {
 		output.add("  \"rustcSha256\": " + jsonString(tools.rustcSha256) + ",\n");
 		output.add("  \"target\": " + jsonString(target) + ",\n");
 		output.add("  \"offline\": true,\n  \"locked\": true,\n");
-		output.add("  \"workspaceManifestSha256\": " + jsonString(Sha256.make(Bytes.ofString(rootManifest)).toHex()) + ",\n");
-		output.add("  \"lockSha256\": " + jsonString(Sha256.make(lockBytes).toHex()) + ",\n");
+		output.add("  \"workspaceManifestSha256\": " + jsonString(RustContentDigest.sha256Hex(Bytes.ofString(rootManifest))) + ",\n");
+		output.add("  \"lockSha256\": " + jsonString(RustContentDigest.sha256Hex(lockBytes)) + ",\n");
 		output.add("  \"packages\": [");
 		for (index in 0...packages.length) {
 			var value = packages[index];

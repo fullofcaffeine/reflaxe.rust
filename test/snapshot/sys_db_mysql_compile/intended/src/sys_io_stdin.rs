@@ -118,11 +118,9 @@ impl Stdin {
             }
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -144,11 +142,9 @@ impl Stdin {
             }
             {
                 p = p + k;
-                p
             };
             {
                 remaining = remaining - k;
-                remaining
             };
         }
         s
@@ -409,5 +405,11 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<Stdin> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_io_stdin::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Stdin {
+    fn __hx_to_string(_this: &crate::HxRefCell<Stdin>) -> String {
+        String::from("sys.io.Stdin")
     }
 }

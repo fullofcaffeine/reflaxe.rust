@@ -13,3 +13,9 @@ impl C {
         return self_;
     }
 }
+
+impl hxrt::dynamic::HxObject for C {
+    fn __hx_to_string(_this: &crate::HxRefCell<C>) -> String {
+        String::from("C")
+    }
+}

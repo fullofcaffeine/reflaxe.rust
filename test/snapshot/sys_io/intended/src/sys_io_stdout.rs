@@ -50,11 +50,9 @@ impl Stdout {
             let k: i32 = crate::sys_io_stdout::Stdout::write_bytes(&*__hx_this, s.clone(), p, l);
             {
                 p = p + k;
-                p
             };
             {
                 l = l - k;
-                l
             };
         }
     }
@@ -100,5 +98,11 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Stdout> {
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_io_stdout::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Stdout {
+    fn __hx_to_string(_this: &crate::HxRefCell<Stdout>) -> String {
+        String::from("sys.io.Stdout")
     }
 }

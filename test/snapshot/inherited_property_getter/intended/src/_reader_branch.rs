@@ -20,7 +20,7 @@ impl Branch {
     }
 }
 
-pub trait BranchTrait: Send + Sync {
+pub trait BranchTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_get_value(&self) -> i32;
     fn __hx_set_value(&self, v: i32);
     fn __hx_type_id(&self) -> u32;
@@ -41,5 +41,11 @@ impl crate::_reader_branch::BranchTrait for crate::HxRefCell<Branch> {
 impl crate::_reader_root::RootTrait for crate::HxRefCell<Branch> {
     fn __hx_type_id(&self) -> u32 {
         crate::_reader_branch::__HX_TYPE_ID
+    }
+}
+
+impl hxrt::dynamic::HxObject for Branch {
+    fn __hx_to_string(_this: &crate::HxRefCell<Branch>) -> String {
+        String::from("_Reader.Branch")
     }
 }

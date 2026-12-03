@@ -24,3 +24,9 @@ impl crate::i_channel::IChannel for crate::HxRefCell<Channel> {
         crate::channel::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for Channel {
+    fn __hx_to_string(_this: &crate::HxRefCell<Channel>) -> String {
+        String::from("Channel")
+    }
+}

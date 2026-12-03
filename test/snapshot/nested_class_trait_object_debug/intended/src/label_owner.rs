@@ -25,3 +25,9 @@ impl LabelOwner {
         ))
     }
 }
+
+impl hxrt::dynamic::HxObject for LabelOwner {
+    fn __hx_to_string(_this: &crate::HxRefCell<LabelOwner>) -> String {
+        String::from("LabelOwner")
+    }
+}

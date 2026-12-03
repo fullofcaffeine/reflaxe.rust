@@ -61,13 +61,25 @@ fn main() {
     };
     println!("{}", hxrt::dynamic::from(true));
     println!("{}", hxrt::dynamic::from(false));
-    println!("{}", hxrt::dynamic::from(o.borrow().get::<i32>("x")));
+    println!(
+        "{}",
+        hxrt::dynamic::from({
+            let __hx_value = o.borrow().get::<i32>("x");
+            __hx_value
+        })
+    );
     {
         let __obj = o.clone();
         let __val = hxrt::dynamic::from(2);
         __obj.borrow_mut().set_dyn("x", __val);
     };
-    println!("{}", hxrt::dynamic::from(o.borrow().get::<i32>("x")));
+    println!(
+        "{}",
+        hxrt::dynamic::from({
+            let __hx_value = o.borrow().get::<i32>("x");
+            __hx_value
+        })
+    );
     let functions: crate::HxRef<hxrt::anon::Anon> = {
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
@@ -127,7 +139,13 @@ fn main() {
     };
     println!(
         "{}",
-        hxrt::dynamic::from(dynamic_fields.borrow().get_dyn("value").is_null())
+        hxrt::dynamic::from(
+            ({
+                let __hx_value = dynamic_fields.borrow().get_dyn("value");
+                __hx_value
+            })
+            .is_null()
+        )
     );
     let parsed: hxrt::dynamic::Dynamic =
         crate::haxe_json::Json::parse(hxrt::string::HxString::from("{\"label\":\"ok\",\"n\":3}"));

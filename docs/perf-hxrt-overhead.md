@@ -17,15 +17,17 @@ Its native-import warning is expected and must not be presented as warning-clean
 The independent checksum regression and the timing-output regression run through `npm run test:perf:contract`.
 Optimized-code inspection remains necessary: a correct checksum alone does not prove that the loop survived optimization.
 
-The committed baseline remains historical evidence. Fresh, reviewed measurements are required before renewed hot-loop performance claims.
-Task `haxe_rust-h2ym` tracks this repair. It does not establish performance for larger systems workloads.
+The committed baseline was regenerated with the repaired workload on 2026-11-30 (commit `b4ec4d04`;
+task `haxe_rust-h2ym`, closed). Its hot-loop ratios are about 1.0 in both profiles, measured as
+whole-process time on one host. That is evidence for this small arithmetic loop only. It does not
+establish performance for larger systems workloads. Ratios recorded before that date are not valid.
 
 Reports identify the repaired workload as `opaque-input-checksum-v1` in `protocol.hotLoopWorkload`.
 Reports also identify the timing boundary in `protocol.inprocTimingScope` as
 `whole_process_including_startup_and_output`. Baseline generation copies both fields
 from the current report. PR and nightly gates reject either field when missing or different.
 Soft mode reports the mismatch as a warning. Incompatible hot-loop baseline comparisons are skipped; other families retain their existing checks.
-Current-run portable/metal convergence checks still apply. The historical baseline has not been relabeled or refreshed.
+Current-run portable/metal convergence checks still apply. The committed baseline carries both protocol fields.
 
 It is intentionally lightweight and CI-friendly:
 
@@ -97,6 +99,12 @@ The script benchmarks eleven cases:
      (`test/scripts/perf-particles-observability.test.js`)
    - report-only (`particles_overhead`, `particlesRcModelRatios`); it never fails a gate, and
      `--update-baseline` only records a baseline for its warnings
+   - latest results (2026-11-30, one Apple Silicon machine, after local arrays became a plain `Vec`):
+     the `@:rustStruct` lane is about 1.0 to 1.6 times idiomatic Rust across runs (perf-script
+     medians 12.9 ms portable and 12.6 ms metal against 7.9 ms; direct reruns of the same binaries
+     measured between 0.9 and 1.2 times). Runs this short are dominated by startup and noise. Before
+     the `Vec` change the lane took 175 ms (24 times). The ordinary-class lane is 2.2 to 2.5 times the
+     handwritten `Rc<RefCell<..>>` model (937 to 1,079 ms against 428 ms).
 11. `chat`:
    - `examples/chat_loopback` via `compile.<profile>.ci.hxml` (headless deterministic mode)
    - cross-profile spread only (no pure Rust chat baseline)

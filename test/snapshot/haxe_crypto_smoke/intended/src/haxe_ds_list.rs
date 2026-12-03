@@ -42,3 +42,9 @@ impl<T: Clone + Send + Sync> List<T> {
         })
     }
 }
+
+impl<T: Clone + Send + Sync> hxrt::dynamic::HxObject for List<T> {
+    fn __hx_to_string(_this: &crate::HxRefCell<List<T>>) -> String {
+        String::from("haxe.ds.List")
+    }
+}

@@ -2,7 +2,7 @@
 
 // Haxe interface -> Rust trait
 
-pub trait IThing: Send + Sync {
+pub trait IThing: Send + Sync + hxrt::dynamic::HxToString {
     fn say(&self) -> hxrt::string::HxString;
     fn __hx_type_id(&self) -> u32;
 }

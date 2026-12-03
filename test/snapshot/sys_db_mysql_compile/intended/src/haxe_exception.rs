@@ -79,19 +79,28 @@ impl Exception {
 
     pub fn details(self_: &crate::HxRefCell<Exception>) -> hxrt::string::HxString {
         let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
-        hxrt::string::HxString::from(format!(
-            "{}{}{}",
-            "Exception: ",
-            crate::haxe_exception::Exception::to_string(&*__hx_this),
-            crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
-                crate::haxe_exception::Exception::get_stack(&*__hx_this)
+        hxrt::string::HxString::from({
+            let __hx_concat_1 = crate::haxe_exception::Exception::to_string(&*__hx_this);
+            format!(
+                "{}{}{}",
+                "Exception: ",
+                &__hx_concat_1,
+                crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
+                    crate::haxe_exception::Exception::get_stack(&*__hx_this)
+                )
             )
-        ))
+        })
     }
 
-    fn caught(value: hxrt::dynamic::Dynamic) -> crate::HxRef<crate::haxe_exception::Exception> {
+    pub(crate) fn caught(
+        value: hxrt::dynamic::Dynamic,
+    ) -> crate::HxRef<crate::haxe_exception::Exception> {
         crate::haxe_exception::Exception::new(
-            hxrt::string::HxString::from("Exception"),
+            hxrt::string::HxString::from(if value.is_null() {
+                hxrt::string::HxString::from("null")
+            } else {
+                hxrt::string::HxString::from(value.to_haxe_string())
+            }),
             crate::HxRef::<crate::haxe_exception::Exception>::null(),
             value.clone(),
         )
@@ -99,5 +108,11 @@ impl Exception {
 
     fn thrown(value: hxrt::dynamic::Dynamic) -> hxrt::dynamic::Dynamic {
         value
+    }
+}
+
+impl hxrt::dynamic::HxObject for Exception {
+    fn __hx_to_string(this: &crate::HxRefCell<Exception>) -> String {
+        crate::haxe_exception::Exception::to_string(this).to_haxe_string()
     }
 }

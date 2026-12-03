@@ -21,3 +21,9 @@ impl std::fmt::Display for Foo {
 }
 
 impl std::marker::Unpin for Foo {}
+
+impl hxrt::dynamic::HxObject for Foo {
+    fn __hx_to_string(_this: &crate::HxRefCell<Foo>) -> String {
+        String::from("Foo")
+    }
+}

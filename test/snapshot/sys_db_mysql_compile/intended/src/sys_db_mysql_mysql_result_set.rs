@@ -162,3 +162,9 @@ impl crate::sys_db_result_set::ResultSet for crate::HxRefCell<MysqlResultSet> {
         crate::sys_db_mysql_mysql_result_set::__HX_TYPE_ID
     }
 }
+
+impl hxrt::dynamic::HxObject for MysqlResultSet {
+    fn __hx_to_string(_this: &crate::HxRefCell<MysqlResultSet>) -> String {
+        String::from("sys.db._Mysql.MysqlResultSet")
+    }
+}
