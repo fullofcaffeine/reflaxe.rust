@@ -298,7 +298,7 @@ class StatementCleanupPass implements RustPass {
 									var pending = name == null ? null : findPendingDecl(name);
 									if (name != null && pending != null) {
 										pendingDecls = [for (decl in pendingDecls) if (decl.name != name) decl];
-										var mutable = hasDirectAssignmentAfter(stmts, tail, i + 1, name);
+										var mutable = hasDirectAssignmentAfter(stmts, tail, i + 1, name, pending.ty);
 										var initializer = transferAssignmentOrigins(stmt, expr, rhs);
 										collapsed = RustOriginTools.replaceStatementPreservingOrigins(pending.template,
 											RLet(name, mutable, pending.ty, initializer));
@@ -390,7 +390,7 @@ class StatementCleanupPass implements RustPass {
 			}
 		}
 
-		var mutable = hasDirectAssignmentAfter(stmts, tail, currentIndex + 1, assignment.name);
+		var mutable = hasDirectAssignmentAfter(stmts, tail, currentIndex + 1, assignment.name, pending.ty);
 		var assignmentTail = transferAssignmentOrigins(assignment.statement, assignment.expression, assignment.rhs);
 		var initCore = if (block.stmts.length == 1 && block.tail == null) {
 			assignmentTail;
@@ -420,8 +420,29 @@ class StatementCleanupPass implements RustPass {
 			RustOriginTools.replaceExpressionPreservingOrigins(expression, rhs));
 	}
 
-	function hasDirectAssignmentAfter(stmts:Array<RustStmt>, tail:Null<RustExpr>, startIndex:Int, name:String):Bool {
-		return statementsHaveDirectAssignmentToName(stmts, tail, startIndex, name);
+	/**
+		Whether a folded declaration must be `let mut`: a later statement assigns the local, writes through
+		it (`value.field = x`, `value[i] = x`), or borrows it mutably (`&mut value`). A write through a
+		binding whose declared type is already a reference (`&mut T`) needs no `mut` on the binding.
+	**/
+	function hasDirectAssignmentAfter(stmts:Array<RustStmt>, tail:Null<RustExpr>, startIndex:Int, name:String, ?declaredType:RustType):Bool {
+		var previous = placeWritesNeedMut;
+		placeWritesNeedMut = declaredType == null || !declaredType.match(RBorrow(_, _, _));
+		var result = statementsHaveDirectAssignmentToName(stmts, tail, startIndex, name);
+		placeWritesNeedMut = previous;
+		return result;
+	}
+
+	/** While scanning a folded declaration: whether writes through the local's places count as needing `mut`. **/
+	var placeWritesNeedMut = true;
+
+	/** The local a place expression (`value`, `value.field`, `value[i].field`) is rooted at, or null. **/
+	function placeRootName(expr:RustExpr):Null<String> {
+		return switch (RustOriginTools.withoutExpressionOrigin(expr)) {
+			case EPath(path): RustPathAnalysis.localIdentifierName(path);
+			case EField(receiver, _) | EIndex(receiver, _): placeWritesNeedMut ? placeRootName(receiver) : null;
+			case _: null;
+		};
 	}
 
 	/**
@@ -484,11 +505,11 @@ class StatementCleanupPass implements RustPass {
 		return switch (expr) {
 			case EOrigin(_, inner): exprHasDirectAssignmentToName(inner, name);
 			case EAssign(lhs, rhs):
-				var directlyAssigned = switch (RustOriginTools.withoutExpressionOrigin(lhs)) {
-					case EPath(path): RustPathAnalysis.localIdentifierName(path) == name;
-					case _: false;
-				};
+				// Assigning the local or writing through one of its places (`value.field = x`, haxe_rust-pfb4).
+				var directlyAssigned = placeRootName(lhs) == name;
 				directlyAssigned || exprHasDirectAssignmentToName(lhs, name) || exprHasDirectAssignmentToName(rhs, name);
+			case EUnary("&mut ", inner) if (placeWritesNeedMut && placeRootName(inner) == name):
+				true;
 			case ECall(func, args): exprHasDirectAssignmentToName(func, name) || anyExprHasDirectAssignmentToName(args, name);
 			case EMacroCall(_, args):
 				anyExprHasDirectAssignmentToName(args, name);

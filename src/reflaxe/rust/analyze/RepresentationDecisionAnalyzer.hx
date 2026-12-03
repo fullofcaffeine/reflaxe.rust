@@ -136,8 +136,11 @@ class RepresentationDecisionAnalyzer {
 			}
 		}
 
+		// Mutating `@:rustStruct` method calls on an element change an owned array (haxe_rust-pfb4).
+		var structMutation = new RustStructMutation();
+
 		function collectOwnedLocalArrays(modulePath:String, body:TypedExpr):Void {
-			var result = LocalArrayOwnershipAnalyzer.analyze(body);
+			var result = LocalArrayOwnershipAnalyzer.analyze(body, structMutation);
 			var keyById:Map<Int, String> = [];
 			var originById:Map<Int, RustDecisionOrigin> = [];
 			for (declaration in result.declarations) {

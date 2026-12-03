@@ -1,6 +1,7 @@
 # Value structs (`@:rustStruct`)
 
-Status: experimental (haxe_rust-s67v). Works in the portable and metal profiles.
+Status: experimental (haxe_rust-s67v). Works in the portable and metal profiles. Mutable fields are
+metal only (haxe_rust-pfb4, see [Mutable fields in metal](#mutable-fields-in-metal)).
 
 ## Why
 
@@ -98,6 +99,89 @@ source position:
 
 Declaration errors use `HXRS-RUST-STRUCT-SHAPE`.
 
+## Mutable fields in metal
+
+In the metal profile, a `@:rustStruct` class can also declare `var` fields:
+
+```haxe
+@:rustStruct final class Particle {
+	public var pos:Vec2;
+	public var vel:Vec2;
+
+	public function new(pos:Vec2, vel:Vec2) {
+		this.pos = pos;
+		this.vel = vel;
+	}
+
+	public function step(dt:Float):Void {
+		pos.x += vel.x * dt;
+		pos.y += vel.y * dt;
+	}
+}
+```
+
+```rust
+impl Particle {
+    pub fn step(&mut self, dt: f64) {
+        (*self).pos.x = (*self).pos.x + (*self).vel.x * dt;
+        (*self).pos.y = (*self).pos.y + (*self).vel.y * dt;
+    }
+}
+
+// ps[i].step(dt) in a loop over a local array:
+crate::particle::Particle::step(&mut ps[i as usize], dt);
+```
+
+A method that changes a field of `this`, directly or through a nested struct field or another
+mutating method, takes `&mut self`. The compiler finds these methods itself. `@:rustMutating` on a
+method is an assertion: the build fails if the method changes nothing.
+
+A write to a copy that is never read again (`var p = ps[0]; p.x = 50;` without storing `p` back)
+makes rustc warn that the value is never read, which usually points at a missing write-back.
+
+**These values follow Rust value semantics, not Haxe reference semantics.** Assigning a struct,
+passing it to a function, returning it, storing it in an array, and reading `array[i]` all make a
+copy, and changing one copy does not change the others:
+
+```haxe
+var a = new Vec2(1, 1);
+var b = a;
+b.x = 99;        // a is still (1, 1); other Haxe targets would print (99, 1)
+var first = ps[0];
+first.x = 50;    // ps[0] is unchanged until you store it back: ps[0] = first;
+```
+
+That is why the portable profile rejects mutable struct fields (`HXRS-RUST-STRUCT-SHAPE`).
+
+You can change a value in place through:
+
+- a struct local (`v.x = 1`, `v.pos.x += 1`, `v.step(dt)`);
+- `this` inside a struct method;
+- an element of a local array that stays a plain `Vec` (see `docs/array.md`): `ps[i].x = 1`,
+  `ps[i].pos.y *= 0.5`, `ps[i].step(dt)`. The index of a `+=`-style update or `++`/`--` must be a
+  local, a constant, or arithmetic on them.
+
+Every other place is rejected with `HXRS-RUST-STRUCT-USE`, because the change would land in a copy
+and be lost:
+
+| Rejected | Do this instead |
+| --- | --- |
+| A struct parameter (`function f(p:Vec2) p.x = 1`) | Copy it into a local: `var q = p;` |
+| The variable of `for (p in ps)` | Index the array: `ps[i].x = 1` |
+| An element of an array that is passed, returned, captured, or has a second name | Copy the element out, change it, and store it back |
+| A struct field of a class instance (`holder.pos.x = 1`) or a static struct field | Assign a whole new value: `holder.pos = new Vec2(...)` |
+| A temporary, such as a call result (`make().x = 1`) | Store it in a local first |
+| A struct local that a closure captures | Copy it into a new local for the closure |
+| A mutating method used as a value (`var f = v.step`) | Call it directly |
+| An `inline` mutating method | Remove `inline`: Haxe would inline it on a copy |
+| A closure that reads `this` inside a mutating method | Copy the fields it needs into locals first |
+| A mutating `toString` | Keep `toString` read-only: string conversion works on a copy |
+| Changing a struct local inside `catch`, or reading one there that the function changes elsewhere | Copy the value into a local before the `try` statement; store the new value after it |
+
+Performance: the metal particles workload with an in-place `ps[i].step(dt)` loop runs within about
+1.1x of the handwritten Rust loop `for p in &mut ps { ... }` (haxe_rust-pfb4). The remaining gap is
+the bounds check of indexed access.
+
 ## Performance notes
 
 - A struct value costs the same as the handwritten Rust struct: no allocation, no lock, no clone.
@@ -109,16 +193,21 @@ Declaration errors use `HXRS-RUST-STRUCT-SHAPE`.
 - In metal, `rust.Vec<Vec2>` stores structs in a native `Vec`: `push`, `isEmpty`, `clone`, and
   `for (p in vec)` (as `vec.iter().copied()`) work. The generic `rust.VecTools` helpers and
   `rust.Vec.of` are not available for structs yet, and `for` over a `rust.Vec` needs the runtime, so
-  it is not available with `rust_no_hxrt`. In-place updates of struct elements are haxe_rust-pfb4.
+  it is not available with `rust_no_hxrt`. In-place updates of `rust.Vec` elements are not available
+  yet; use a local `Array` (a plain `Vec`) for those.
 
 ## Not yet supported
 
-Mutable fields and `&mut self` methods (haxe_rust-pfb4), traits, operator overloading, and abstracts
+Mutable fields outside metal, in-place updates of class-instance fields, shared-array elements, and
+`rust.Vec` elements, an explicit `iter_mut` loop and `rust.MutRef` struct parameters, mutable structs
+in `@:rustMetal` islands of portable builds (all follow-ups of haxe_rust-pfb4), traits, operator overloading, and abstracts
 over a struct (haxe_rust-ps8c), generic structs, enum payloads (haxe_rust-bnmn), `Null<T>` as
 `Option<T>`, and `UInt` and `enum abstract` fields. Struct methods can call `Math` functions, also
 with `rust_no_hxrt` (except `Math.random`, which uses the runtime).
 
 Evidence: `test/snapshot/rust_struct_value` (portable and metal, output equal to `haxe --interp`),
 `test/semantic_diff/rust_struct_value` (enforces the interpreter comparison),
-`test/positive/metal_no_hxrt_struct`, and the `test/negative/rust_struct_*` cases in
+`test/snapshot/rust_struct_mutable` (metal: in-place updates and copy semantics),
+`test/semantic_diff/rust_struct_mutable` (metal, compared with the interpreter),
+`test/positive/metal_no_hxrt_struct`, `test/perf/particles_mutable`, and the `test/negative/rust_struct_*` cases in
 `scripts/ci/check-metal-policy.sh`.
