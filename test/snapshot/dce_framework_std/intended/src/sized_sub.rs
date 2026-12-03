@@ -29,9 +29,8 @@ impl SizedSub {
     }
 
     pub fn get_base(self_: &crate::HxRefCell<SizedSub>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sized_sub::SizedSub> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.base
         }
     }

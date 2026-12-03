@@ -24,11 +24,9 @@ impl SqliteConnection {
         self_: &crate::HxRefCell<SqliteConnection>,
         sql: hxrt::string::HxString,
     ) -> crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_connection::SqliteConnection> =
-            self_.self_ref();
         let res: crate::HxRef<hxrt::db::QueryResult> = crate::db_sqlite_driver::request(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             &sql,
@@ -55,13 +53,11 @@ impl SqliteConnection {
         self_: &crate::HxRefCell<SqliteConnection>,
         s: hxrt::string::HxString,
     ) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_db_sqlite_sqlite_connection::SqliteConnection> =
-            self_.self_ref();
         hxrt::string::HxString::from(format!(
             "{}{}{}",
             "'",
             crate::sys_db_sqlite_sqlite_connection::SqliteConnection::escape(
-                &*__hx_this,
+                self_,
                 hxrt::string::HxString::from(s)
             ),
             "'"

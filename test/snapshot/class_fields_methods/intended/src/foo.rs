@@ -14,21 +14,19 @@ impl Foo {
     }
 
     pub fn inc(self_: &crate::HxRefCell<Foo>) {
-        let __hx_this: crate::HxRef<crate::foo::Foo> = self_.self_ref();
         {
             let __tmp = ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.x
             }) + 1;
-            __hx_this.borrow_mut().x = __tmp;
+            self_.borrow_mut().x = __tmp;
             __tmp
         };
     }
 
     pub fn get_x(self_: &crate::HxRefCell<Foo>) -> i32 {
-        let __hx_this: crate::HxRef<crate::foo::Foo> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.x
         }
     }

@@ -22,12 +22,11 @@ impl Derived {
     }
 
     pub fn describe(self_: &crate::HxRefCell<Derived>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::derived::Derived> = self_.self_ref();
         hxrt::string::HxString::from(format!(
             "{}{}",
             "ratio ",
             crate::ratio::Ratio::to_string({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.ratio
             })
         ))

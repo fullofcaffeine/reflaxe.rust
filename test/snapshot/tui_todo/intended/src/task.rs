@@ -18,19 +18,17 @@ impl Task {
     }
 
     pub fn toggle(self_: &crate::HxRefCell<Task>) {
-        let __hx_this: crate::HxRef<crate::task::Task> = self_.self_ref();
         {
             let __tmp = !({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.done
             });
-            __hx_this.borrow_mut().done = __tmp;
+            self_.borrow_mut().done = __tmp;
             __tmp
         };
     }
 
     pub fn line(self_: &crate::HxRefCell<Task>, selected: bool) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::task::Task> = self_.self_ref();
         let sel: hxrt::string::HxString = hxrt::string::HxString::from(if selected {
             hxrt::string::HxString::from(">")
         } else {
@@ -38,7 +36,7 @@ impl Task {
         });
         let mark: hxrt::string::HxString = hxrt::string::HxString::from(
             if {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.done
             } {
                 hxrt::string::HxString::from("x")
@@ -52,7 +50,7 @@ impl Task {
             "[",
             &mark,
             "] ",
-            &__hx_this.borrow().text
+            &self_.borrow().text
         ));
     }
 }

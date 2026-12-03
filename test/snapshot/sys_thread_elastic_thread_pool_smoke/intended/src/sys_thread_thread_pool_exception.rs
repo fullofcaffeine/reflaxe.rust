@@ -53,10 +53,8 @@ impl ThreadPoolException {
     }
 
     pub fn to_string(self_: &crate::HxRefCell<ThreadPoolException>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_thread_thread_pool_exception::ThreadPoolException> =
-            self_.self_ref();
         hxrt::string::HxString::from({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._message.clone()
         })
     }

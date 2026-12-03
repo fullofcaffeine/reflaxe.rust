@@ -21,7 +21,6 @@ impl Output {
         pos: i32,
         len: i32,
     ) -> i32 {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         if pos < 0 || len < 0 || pos + len > s.borrow().length() {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                 hxrt::io::Error::OutsideBounds,
@@ -31,7 +30,7 @@ impl Output {
         let mut p: i32 = pos;
         let mut k: i32 = len;
         while k > 0 {
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, s.borrow().get(p));
+            crate::haxe_io_output::Output::write_byte(self_, s.borrow().get(p));
             p = p + 1;
             k = k - 1;
         }
@@ -44,11 +43,10 @@ impl Output {
         pos: i32,
         len: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         let mut p: i32 = pos;
         let mut l: i32 = len;
         while l > 0 {
-            let k: i32 = crate::haxe_io_output::Output::write_bytes(&*__hx_this, s.clone(), p, l);
+            let k: i32 = crate::haxe_io_output::Output::write_bytes(self_, s.clone(), p, l);
             {
                 p = p + k;
             };
@@ -63,17 +61,11 @@ impl Output {
         s: hxrt::string::HxString,
         encoding: Option<crate::haxe_io_encoding::Encoding>,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         let b: crate::HxRef<hxrt::bytes::Bytes> = {
             let _ = encoding;
             crate::HxRef::new(hxrt::bytes::Bytes::of_string(s.as_str()))
         };
-        crate::haxe_io_output::Output::write_full_bytes(
-            &*__hx_this,
-            b.clone(),
-            0,
-            b.borrow().length(),
-        );
+        crate::haxe_io_output::Output::write_full_bytes(self_, b.clone(), 0, b.borrow().length());
     }
 }
 

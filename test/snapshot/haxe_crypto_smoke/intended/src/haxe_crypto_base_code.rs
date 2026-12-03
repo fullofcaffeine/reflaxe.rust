@@ -44,13 +44,12 @@ impl BaseCode {
         self_: &crate::HxRefCell<BaseCode>,
         b: crate::HxRef<hxrt::bytes::Bytes>,
     ) -> crate::HxRef<hxrt::bytes::Bytes> {
-        let __hx_this: crate::HxRef<crate::haxe_crypto_base_code::BaseCode> = self_.self_ref();
         let nbits: i32 = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.nbits
         };
         let base: crate::HxRef<hxrt::bytes::Bytes> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.base.clone()
         };
         let size: i32 = ((b.borrow().length() * 8) as f64 / nbits as f64) as i32;

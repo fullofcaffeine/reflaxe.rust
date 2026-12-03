@@ -65,21 +65,20 @@ impl Binding {
     }
 
     pub fn summary(self_: &crate::HxRefCell<Binding>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::binding::Binding> = self_.self_ref();
         return hxrt::string::HxString::from(format!(
             "{}{}{}{}{}{}{}",
-            &__hx_this.borrow().label,
+            &self_.borrow().label,
             ":",
-            &__hx_this.borrow().mode,
+            &self_.borrow().mode,
             ":",
             hxrt::dynamic::from({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.function_number
             })
             .to_haxe_string(),
             ":",
             ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.enabled
             })
             .to_string()

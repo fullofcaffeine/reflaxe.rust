@@ -24,9 +24,8 @@ impl Sized {
     }
 
     pub fn get_size(self_: &crate::HxRefCell<Sized>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sized::Sized> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.size
         }
     }

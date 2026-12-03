@@ -45,10 +45,9 @@ impl Socket {
     }
 
     pub fn close(self_: &crate::HxRefCell<Socket>) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
         crate::socket_native::close(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
         );
@@ -59,10 +58,9 @@ impl Socket {
         host: crate::HxRef<crate::sys_net_host::Host>,
         port: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
         crate::socket_native::connect(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             {
@@ -74,10 +72,9 @@ impl Socket {
     }
 
     pub fn listen(self_: &crate::HxRefCell<Socket>, connections: i32) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
         crate::socket_native::listen(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             connections,
@@ -85,10 +82,9 @@ impl Socket {
     }
 
     pub fn shutdown(self_: &crate::HxRefCell<Socket>, read: bool, write: bool) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
         crate::socket_native::shutdown(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             read,
@@ -101,10 +97,9 @@ impl Socket {
         host: crate::HxRef<crate::sys_net_host::Host>,
         port: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
         crate::socket_native::bind(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             {
@@ -118,10 +113,9 @@ impl Socket {
     pub fn accept(
         self_: &crate::HxRefCell<Socket>,
     ) -> crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
         let h: crate::HxRef<hxrt::net::SocketHandle> = crate::socket_native::accept(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
         );
@@ -160,13 +154,12 @@ impl Socket {
     }
 
     pub fn host(self_: &crate::HxRefCell<Socket>) -> crate::HxRef<hxrt::anon::Anon> {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
         let host: crate::HxRef<crate::sys_net_host::Host> =
             crate::sys_net_host::Host::new(hxrt::string::HxString::from("127.0.0.1"));
         {
             let __tmp = crate::socket_native::host_ip(
                 &({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.handle.clone()
                 }),
             );
@@ -185,7 +178,7 @@ impl Socket {
                     "port",
                     hxrt::dynamic::from(crate::socket_native::host_port(
                         &({
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.handle.clone()
                         }),
                     )),
@@ -196,10 +189,9 @@ impl Socket {
     }
 
     pub fn set_timeout(self_: &crate::HxRefCell<Socket>, timeout: f64) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket::Socket> = self_.self_ref();
         crate::socket_native::set_timeout(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             timeout,

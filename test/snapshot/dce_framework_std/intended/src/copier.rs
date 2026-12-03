@@ -14,9 +14,8 @@ impl Copier {
     }
 
     pub fn get_w(self_: &crate::HxRefCell<Copier>) -> i32 {
-        let __hx_this: crate::HxRef<crate::copier::Copier> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.w
         }
     }

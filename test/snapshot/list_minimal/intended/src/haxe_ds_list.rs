@@ -18,26 +18,24 @@ impl<T: Clone + Send + Sync> List<T> {
     }
 
     pub fn add(self_: &crate::HxRefCell<List<T>>, x: T) {
-        let __hx_this: crate::HxRef<crate::haxe_ds_list::List<T>> = self_.self_ref();
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.items.clone()
         })
         .push(x);
         {
             let __tmp = ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.length
             }) + 1;
-            __hx_this.borrow_mut().length = __tmp;
+            self_.borrow_mut().length = __tmp;
             __tmp
         };
     }
 
     pub fn iterator(self_: &crate::HxRefCell<List<T>>) -> hxrt::iter::Iter<T> {
-        let __hx_this: crate::HxRef<crate::haxe_ds_list::List<T>> = self_.self_ref();
         crate::list_native::ListNative::iterator({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.items.clone()
         })
     }

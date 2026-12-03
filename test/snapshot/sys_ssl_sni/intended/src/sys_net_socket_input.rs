@@ -17,11 +17,9 @@ impl SocketInput {
     }
 
     pub fn read_byte(self_: &crate::HxRefCell<SocketInput>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_net_socket_input::SocketInput> = self_.self_ref();
         let b: crate::HxRef<hxrt::bytes::Bytes> =
             crate::HxRef::new(hxrt::bytes::Bytes::alloc(1 as usize));
-        let n: i32 =
-            crate::sys_net_socket_input::SocketInput::read_bytes(&*__hx_this, b.clone(), 0, 1);
+        let n: i32 = crate::sys_net_socket_input::SocketInput::read_bytes(self_, b.clone(), 0, 1);
         if n == 0 {
             hxrt::exception::throw(hxrt::dynamic::from_ref_with_type_id(
                 crate::haxe_io_eof::Eof::new(),
@@ -37,7 +35,6 @@ impl SocketInput {
         pos: i32,
         len: i32,
     ) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_net_socket_input::SocketInput> = self_.self_ref();
         if pos < 0 || len < 0 || pos + len > s.borrow().length() {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                 hxrt::io::Error::OutsideBounds,
@@ -49,7 +46,7 @@ impl SocketInput {
         }
         let out: i32 = crate::socket_native::read_bytes(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             &s,
@@ -71,12 +68,11 @@ impl SocketInput {
         pos: i32,
         len: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_net_socket_input::SocketInput> = self_.self_ref();
         let mut p: i32 = pos;
         let mut l: i32 = len;
         while l > 0 {
             let k: i32 =
-                crate::sys_net_socket_input::SocketInput::read_bytes(&*__hx_this, s.clone(), p, l);
+                crate::sys_net_socket_input::SocketInput::read_bytes(self_, s.clone(), p, l);
             if k == 0 {
                 hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                     hxrt::io::Error::Blocked,
@@ -97,10 +93,9 @@ impl SocketInput {
         len: i32,
         encoding: Option<crate::haxe_io_encoding::Encoding>,
     ) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_net_socket_input::SocketInput> = self_.self_ref();
         let b: crate::HxRef<hxrt::bytes::Bytes> =
             crate::HxRef::new(hxrt::bytes::Bytes::alloc(len as usize));
-        crate::sys_net_socket_input::SocketInput::read_full_bytes(&*__hx_this, b.clone(), 0, len);
+        crate::sys_net_socket_input::SocketInput::read_full_bytes(self_, b.clone(), 0, len);
         return hxrt::string::HxString::from({
             let _ = encoding;
             hxrt::string::HxString::from(b.borrow().get_string(0, len))

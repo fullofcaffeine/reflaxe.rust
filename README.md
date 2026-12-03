@@ -137,8 +137,10 @@ Speed depends on which Haxe features a program uses.
 
 - Typed arithmetic, `@:rustStruct` values, and local arrays stored as `Vec` compile to plain Rust.
 - An ordinary class instance is a shared, locked reference with its own heap allocation, because Haxe
-  classes have reference semantics. A shared array takes a lock on each element access. `Dynamic`,
-  reflection, and exceptions also go through the runtime.
+  classes have reference semantics. A method that never lets `this` escape works through the reference
+  it was called with, and number or `Bool` field reads of `this` in one expression with no call
+  between them share one lock. A shared array takes a lock on each element access. `Dynamic`, reflection, and exceptions also go
+  through the runtime.
 
 Current measurements, as a ratio of generated-program time to handwritten Rust time:
 

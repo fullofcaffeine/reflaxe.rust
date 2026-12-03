@@ -101,6 +101,7 @@ import reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind;
 import reflaxe.rust.analyze.RepresentationTypeAnalyzer;
 import reflaxe.rust.analyze.RepresentationDecisionAnalyzer;
+import reflaxe.rust.analyze.ThisReceiverUse;
 import reflaxe.rust.analyze.TypedExprControlFlow;
 import reflaxe.rust.analyze.TypedExprEmissionPolicy;
 import reflaxe.rust.analyze.TypedExprReplayFamily;
@@ -405,8 +406,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var warnedUnresolvedMonomorphPos:Map<String, Bool> = [];
 	// Rust identifier to use for Haxe `this` (`TThis`) in the current function body.
 	// - constructors: `"self_"` (a local `HxRef<T>`)
-	// - instance methods/super thunks: `"__hx_this"` (materialized from `&HxRefCell<T>` via `self_ref()`)
+	// - instance methods/super thunks that use `this` as a value: `"__hx_this"` (materialized from
+	//   `&HxRefCell<T>` via `self_ref()`)
+	// - instance methods/super thunks that only access fields of `this` and call its methods: `"self_"`
+	//   (the borrowed `&HxRefCell<T>` argument itself; `currentThisBorrowedCell` is true)
 	var currentThisIdent:Null<String> = null;
+
+	/**
+		True while lowering an instance method body whose `this` is the borrowed `self_: &HxRefCell<T>`
+		argument rather than an owned `HxRef<T>` (haxe_rust-epo4, `ThisReceiverUse.needsOwnedReference`).
+	**/
+	var currentThisBorrowedCell = false;
+
+	/**
+		The read guard local that serves every `this` field read while one is in scope (haxe_rust-epo4).
+		Set only while lowering an expression admitted by `ThisReceiverUse.sharedReadGuardFieldCount`.
+	**/
+	var currentThisFieldGuard:Null<String> = null;
 
 	/** Which `@:rustStruct` methods change their receiver (haxe_rust-pfb4); one instance per compilation. **/
 	final structMutation = new RustStructMutation();
@@ -9098,6 +9114,32 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/**
+		Whether an instance method or super thunk body needs `this` as an owned `HxRef<T>` (haxe_rust-epo4).
+
+		Why / What / How
+		- Recovering the owned handle (`self_.self_ref()`) costs a weak-pointer upgrade and a reference-count
+		  increment and decrement per call. A body that only reads and writes fields of `this` and calls
+		  methods on `this` can use the borrowed `self_: &HxRefCell<T>` argument instead.
+		- `ThisReceiverUse.needsOwnedReference` decides from the typed body. An async body always owns
+		  `this`, because its future outlives the borrowed argument.
+	**/
+	function instanceBodyOwnsThis(selfName:String, body:TypedExpr, isAsync:Bool):Bool {
+		return selfName == "self_" && (isAsync || ThisReceiverUse.needsOwnedReference(body));
+	}
+
+	/** Selects how `this` lowers in the body that follows: owned `__hx_this` or the borrowed `self_` cell. **/
+	function enterInstanceBodyReceiver(selfName:String, ownsThis:Bool):Void {
+		currentThisBorrowedCell = selfName == "self_" && !ownsThis;
+		if (selfName == "self_")
+			currentThisIdent = ownsThis ? "__hx_this" : "self_";
+	}
+
+	/** `let __hx_this: HxRef<C> = self_.self_ref();` for a body that uses `this` as a value. **/
+	function ownedThisDeclaration(classType:ClassType, selfName:String):RustStmt {
+		return RLet("__hx_this", false, rustHxRefClassInstType(classType), ECall(rustField(rustSingleExpr(selfName), "self_ref"), []));
+	}
+
 	function compileInstanceMethod(classType:ClassType, f:ClassFuncData, methodOwner:ClassType):reflaxe.rust.ast.RustAST.RustFunction {
 		var isAsyncMethod = hasAsyncFunctionMeta(f.field.meta);
 		var asyncInnerRet:Null<Type> = null;
@@ -9129,8 +9171,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		withInstanceMethodReplay(methodOwner, f.field, "instance-method-output:" + classKey(classType) + ":" + f.field.name,
 			() -> withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
 			var prevThisIdent = currentThisIdent;
-			if (selfName == "self_")
-				currentThisIdent = "__hx_this";
+			var prevThisBorrowed = currentThisBorrowedCell;
+			var ownsThis = instanceBodyOwnsThis(selfName, f.expr, isAsyncMethod);
+			enterInstanceBodyReceiver(selfName, ownsThis);
 			for (a in f.args) {
 				args.push({
 					name: rustArgIdent(a.getName()),
@@ -9140,22 +9183,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (isAsyncMethod) {
 				var innerBody = compileFunctionBody(f.expr, asyncInnerRet, true, true);
 				var prefix:Array<RustStmt> = [];
-				if (selfName == "self_") {
-					var thisTy = rustHxRefClassInstType(classType);
-					prefix.push(RLet("__hx_this", false, thisTy, ECall(rustField(rustSingleExpr(selfName), "self_ref"), [])));
-				}
+				if (ownsThis)
+					prefix.push(ownedThisDeclaration(classType, selfName));
 				body = {
 					stmts: prefix.concat([RReturn(EPinAsyncMove(innerBody))]),
 					tail: null
 				};
 			} else {
 				body = compileFunctionBody(f.expr, f.ret, true, true);
-				if (selfName == "self_") {
-					var thisTy = rustHxRefClassInstType(classType);
-					body.stmts.unshift(RLet("__hx_this", false, thisTy, ECall(rustField(rustSingleExpr(selfName), "self_ref"), [])));
-				}
+				if (ownsThis)
+					body.stmts.unshift(ownedThisDeclaration(classType, selfName));
 			}
 			currentThisIdent = prevThisIdent;
+			currentThisBorrowedCell = prevThisBorrowed;
 		}, isAsyncMethod));
 		currentMethodOwnerType = prevOwner;
 		currentMethodField = prevField;
@@ -9414,14 +9454,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		withInstanceMethodReplay(owner, cf, "super-thunk-output:" + classKey(classType) + ":" + classKey(owner) + ":" + cf.name,
 			() -> withFunctionContext(bodyExpr, argNames, sig.ret, () -> {
 			var prevThisIdent = currentThisIdent;
-			if (selfName == "self_")
-				currentThisIdent = "__hx_this";
+			var prevThisBorrowed = currentThisBorrowedCell;
+			// An async body always keeps the owned reference, here as in compileInstanceMethod.
+			var ownsThis = instanceBodyOwnsThis(selfName, bodyExpr, hasAsyncFunctionMeta(cf.meta));
+			enterInstanceBodyReceiver(selfName, ownsThis);
 			body = compileFunctionBody(bodyExpr, sig.ret, true, true);
-			if (selfName == "self_") {
-				var thisTy = rustHxRefClassInstType(classType);
-				body.stmts.unshift(RLet("__hx_this", false, thisTy, ECall(rustField(rustSingleExpr(selfName), "self_ref"), [])));
-			}
+			if (ownsThis)
+				body.stmts.unshift(ownedThisDeclaration(classType, selfName));
 			currentThisIdent = prevThisIdent;
+			currentThisBorrowedCell = prevThisBorrowed;
 		}));
 		currentMethodOwnerType = prevOwner;
 		currentMethodField = prevField;
@@ -13332,7 +13373,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				rustSingleExpr(localName);
 
 			case TBinop(op, e1, e2):
-				compileBinop(op, e1, e2, e);
+				canShareThisReadGuard(e) ? compileWithThisReadGuard(() -> compileBinop(op, e1, e2, e)) : compileBinop(op, e1, e2, e);
 
 			case TUnop(op, postFix, expr):
 				compileUnop(op, postFix, expr, e);
@@ -18862,7 +18903,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									[EUnary("&mut ", compileStructPlace(obj, structCallPrelude, args))];
 								} else {
 									var recvExpr = compileExpr(obj);
-									RustStructPolicy.isRustStruct(objCls) ? [recvExpr] : [EUnary("&", EUnary("*", recvExpr))];
+									RustStructPolicy.isRustStruct(objCls) ? [recvExpr] : [classCellReceiverArg(obj, recvExpr)];
 								};
 								var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (TypeTools.follow(cf.type)) {
 									case TFun(params, _): params;
@@ -19843,6 +19884,65 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		});
 	}
 
+	/**
+		The `&HxRefCell<C>` argument of a generated method call on the class receiver `obj`, from its
+		lowered expression. A borrowed `this` (`self_`, haxe_rust-epo4) already is that reference; any other
+		receiver is an `HxRef<C>` that `&*` turns into one.
+	**/
+	function classCellReceiverArg(obj:TypedExpr, compiled:RustExpr):RustExpr {
+		return currentThisBorrowedCell && isThisExpr(obj) ? compiled : EUnary("&", EUnary("*", compiled));
+	}
+
+	/**
+		Whether one read guard on `this` can serve every field read in `e` (haxe_rust-epo4).
+
+		Why
+		- Each `this` field read takes the cell's read lock, so `x * x + y * y` locked `this` four times
+		  even though no other code can run between the reads.
+
+		What
+		- True when `e` is made only of operators, literals, plain scalar locals, and at least two reads
+		  of physical `Int`/`Float`/`Bool` fields of `this` (`ThisReceiverUse.sharedReadGuardFieldCount`
+		  owns that shape). Nothing in such an expression can take a write lock on `this` or run user code
+		  while the guard is held.
+		- Only in instance method bodies of class cells (owned `__hx_this` or borrowed `self_`), outside
+		  async bodies, and never while another shared guard is in scope.
+
+		How
+		- `compileWithThisReadGuard` binds the guard once and `compileInstanceFieldRead` reads each field
+		  through it: `{ let __b = self_.borrow(); __b.x * __b.x + __b.y * __b.y }`. The guard is a block
+		  local, so it ends before the value is used.
+	**/
+	function canShareThisReadGuard(e:TypedExpr):Bool {
+		if (currentThisFieldGuard != null || currentFunctionIsAsync || currentThisIdent == null)
+			return false;
+		if (!currentThisBorrowedCell && currentThisIdent != "__hx_this")
+			return false;
+		return ThisReceiverUse.sharedReadGuardFieldCount(e, (cls, cf) -> varFieldHasPhysicalStorage(cls, cf), isSharedReadGuardPlainLocal) >= 2;
+	}
+
+	/** A local read by name inside a shared `this` read guard: not a captured cell, not substituted, not named like the guard. **/
+	function isSharedReadGuardPlainLocal(v:TVar):Bool {
+		if (isCapturedCellLocal(v) || (inlineLocalSubstitutions != null && inlineLocalSubstitutions.exists(v.name)))
+			return false;
+		var name = rustLocalRefIdent(v);
+		return name != SHARED_THIS_READ_GUARD && !isCapturedCellLocalName(name);
+	}
+
+	static inline final SHARED_THIS_READ_GUARD = "__b";
+
+	/** Lowers `compile()` with one read guard on `this` in scope; see `canShareThisReadGuard`. **/
+	function compileWithThisReadGuard(compile:() -> RustExpr):RustExpr {
+		var receiver = rustSingleExpr(currentThisIdent);
+		currentThisFieldGuard = SHARED_THIS_READ_GUARD;
+		var value = compile();
+		currentThisFieldGuard = null;
+		return EBlock({
+			stmts: [RLet(SHARED_THIS_READ_GUARD, false, null, ECall(rustField(receiver, "borrow"), []))],
+			tail: value
+		});
+	}
+
 	function currentThisPathExpr():RustExpr {
 		return rustSingleExpr((currentFunctionIsAsync && currentThisIdent != null) ? currentThisIdent : "self_");
 	}
@@ -20128,6 +20228,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return null;
 		}
 
+		// Inside an expression admitted by `canShareThisReadGuard`, one read guard serves every `this`
+		// field read (haxe_rust-epo4).
+		if (currentThisFieldGuard != null && isThisExpr(obj)) {
+			consumeThisRead();
+			return rustField(rustSingleExpr(currentThisFieldGuard), rustFieldName(owner, cf));
+		}
+
 		// Property reads (`var x(get, ...)`) must call `get_x()` and return its value.
 		switch (cf.kind) {
 			case FVar(read, _):
@@ -20153,7 +20260,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 
 							var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, getter));
-							return ECall(path, [EUnary("&", EUnary("*", compileExpr(obj)))]);
+							return ECall(path, [classCellReceiverArg(obj, compileExpr(obj))]);
 						}
 					}
 				}
@@ -20472,7 +20579,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 
 							var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, setter));
-							return ECall(path, [EUnary("&", EUnary("*", compileExpr(obj))), rhsCompiled]);
+							return ECall(path, [classCellReceiverArg(obj, compileExpr(obj)), rhsCompiled]);
 						}
 					}
 				}

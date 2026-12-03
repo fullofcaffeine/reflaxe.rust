@@ -17,10 +17,9 @@ impl Certificate {
     }
 
     pub fn get_common_name(self_: &crate::HxRefCell<Certificate>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_ssl_certificate::Certificate> = self_.self_ref();
         hxrt::string::HxString::from(
             {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }
             .borrow()

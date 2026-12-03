@@ -21,13 +21,11 @@ impl StaticBytesInput {
     }
 
     pub fn read_byte(self_: &crate::HxRefCell<StaticBytesInput>) -> i32 {
-        let __hx_this: crate::HxRef<crate::_main_static_bytes_input::StaticBytesInput> =
-            self_.self_ref();
         if ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.position
         }) >= ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.bytes.clone()
         })
         .borrow()
@@ -39,7 +37,7 @@ impl StaticBytesInput {
             ));
         }
         return ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.bytes.clone()
         })
         .borrow()
@@ -56,13 +54,11 @@ impl StaticBytesInput {
         pos: i32,
         len: i32,
     ) -> i32 {
-        let __hx_this: crate::HxRef<crate::_main_static_bytes_input::StaticBytesInput> =
-            self_.self_ref();
         if ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.position
         }) >= ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.bytes.clone()
         })
         .borrow()
@@ -74,13 +70,13 @@ impl StaticBytesInput {
             ));
         }
         let available: i32 = ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.bytes.clone()
         })
         .borrow()
         .length()
             - ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.position
             });
         let count: i32 = if available < len { available } else { len };
@@ -88,11 +84,11 @@ impl StaticBytesInput {
             &buf,
             pos,
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.bytes.clone()
             }),
             {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.position
             },
             count,
@@ -115,13 +111,11 @@ impl StaticBytesInput {
         pos: i32,
         len: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::_main_static_bytes_input::StaticBytesInput> =
-            self_.self_ref();
         let mut p: i32 = pos;
         let mut l: i32 = len;
         while l > 0 {
             let k: i32 = crate::_main_static_bytes_input::StaticBytesInput::read_bytes(
-                &*__hx_this,
+                self_,
                 s.clone(),
                 p,
                 l,
@@ -142,13 +136,10 @@ impl StaticBytesInput {
     }
 
     pub fn read_line(self_: &crate::HxRefCell<StaticBytesInput>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::_main_static_bytes_input::StaticBytesInput> =
-            self_.self_ref();
         let buf: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> =
             crate::haxe_io_bytes_buffer::BytesBuffer::new();
         match hxrt::exception::catch_unwind(|| loop {
-            let last: i32 =
-                crate::_main_static_bytes_input::StaticBytesInput::read_byte(&*__hx_this);
+            let last: i32 = crate::_main_static_bytes_input::StaticBytesInput::read_byte(self_);
             if last == 10 {
                 break;
             }

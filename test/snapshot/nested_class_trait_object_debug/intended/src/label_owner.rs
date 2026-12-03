@@ -16,10 +16,9 @@ impl LabelOwner {
     }
 
     pub fn label(self_: &crate::HxRefCell<LabelOwner>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::label_owner::LabelOwner> = self_.self_ref();
         hxrt::string::HxString::from(crate::label_provider::LabelProvider::label(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.provider.clone()
             }),
         ))

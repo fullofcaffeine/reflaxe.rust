@@ -96,11 +96,10 @@ impl HttpBase {
         name: hxrt::string::HxString,
         value: hxrt::string::HxString,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_http_http_base::HttpBase> = self_.self_ref();
         {
             let mut _g: i32 = 0;
             let _g1: i32 = ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.params.clone()
             })
             .len() as i32;
@@ -111,7 +110,7 @@ impl HttpBase {
                 };
                 if ({
                     let __hx_value = ({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.params.clone()
                     })
                     .get_unchecked(i as usize)
@@ -131,7 +130,7 @@ impl HttpBase {
                             __o
                         };
                         ({
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.params.clone()
                         })
                         .set_haxe(i as usize, __tmp.clone(), move || crate::HxRef::null());
@@ -142,7 +141,7 @@ impl HttpBase {
             }
         }
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.params.clone()
         })
         .push({
@@ -161,9 +160,8 @@ impl HttpBase {
         name: hxrt::string::HxString,
         value: hxrt::string::HxString,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_http_http_base::HttpBase> = self_.self_ref();
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.params.clone()
         })
         .push({
@@ -232,40 +230,38 @@ impl HttpBase {
     }
 
     fn success(self_: &crate::HxRefCell<HttpBase>, data: crate::HxRef<hxrt::bytes::Bytes>) {
-        let __hx_this: crate::HxRef<crate::haxe_http_http_base::HttpBase> = self_.self_ref();
         {
             let __tmp = data.clone();
-            __hx_this.borrow_mut().response_bytes = __tmp.clone();
+            self_.borrow_mut().response_bytes = __tmp.clone();
             __tmp
         };
         {
             let __tmp = hxrt::string::HxString::null();
-            __hx_this.borrow_mut().response_as_string = __tmp.clone();
+            self_.borrow_mut().response_as_string = __tmp.clone();
             __tmp
         };
-        if crate::haxe_http_http_base::HttpBase::has_on_data(&*__hx_this) {
+        if crate::haxe_http_http_base::HttpBase::has_on_data(self_) {
             let s: hxrt::string::HxString = hxrt::string::HxString::from(
-                crate::haxe_http_http_base::HttpBase::get_response_data(&*__hx_this),
+                crate::haxe_http_http_base::HttpBase::get_response_data(self_),
             );
             if !s.is_null() {
                 crate::haxe_http_http_base::HttpBase::on_data(
-                    &*__hx_this,
+                    self_,
                     hxrt::string::HxString::from(s.clone()),
                 );
             }
         }
-        crate::haxe_http_http_base::HttpBase::on_bytes(&*__hx_this, data.clone());
+        crate::haxe_http_http_base::HttpBase::on_bytes(self_, data.clone());
     }
 
     pub fn get_response_data(self_: &crate::HxRefCell<HttpBase>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::haxe_http_http_base::HttpBase> = self_.self_ref();
         if ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.response_as_string.clone()
         })
         .is_null()
             && !({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.response_bytes.clone()
             })
             .is_null()
@@ -275,14 +271,14 @@ impl HttpBase {
                     let _ = crate::haxe_io_encoding::Encoding::UTF8;
                     hxrt::string::HxString::from(
                         ({
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.response_bytes.clone()
                         })
                         .borrow()
                         .get_string(
                             0,
                             ({
-                                let __b = __hx_this.borrow();
+                                let __b = self_.borrow();
                                 __b.response_bytes.clone()
                             })
                             .borrow()
@@ -290,13 +286,12 @@ impl HttpBase {
                         ),
                     )
                 };
-                __hx_this.borrow_mut().response_as_string =
-                    hxrt::string::HxString::from(__tmp.clone());
+                self_.borrow_mut().response_as_string = hxrt::string::HxString::from(__tmp.clone());
                 __tmp
             };
         }
         hxrt::string::HxString::from({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.response_as_string.clone()
         })
     }

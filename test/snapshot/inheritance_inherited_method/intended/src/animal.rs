@@ -16,8 +16,7 @@ impl Animal {
     }
 
     pub fn speak(self_: &crate::HxRefCell<Animal>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::animal::Animal> = self_.self_ref();
-        hxrt::string::HxString::from(crate::animal::Animal::sound(&*__hx_this))
+        hxrt::string::HxString::from(crate::animal::Animal::sound(self_))
     }
 }
 

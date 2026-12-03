@@ -23,7 +23,6 @@ impl Output {
         pos: i32,
         len: i32,
     ) -> i32 {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         if pos < 0 || len < 0 || pos + len > s.borrow().length() {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                 hxrt::io::Error::OutsideBounds,
@@ -33,7 +32,7 @@ impl Output {
         let mut p: i32 = pos;
         let mut k: i32 = len;
         while k > 0 {
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, s.borrow().get(p));
+            crate::haxe_io_output::Output::write_byte(self_, s.borrow().get(p));
             p = p + 1;
             k = k - 1;
         }
@@ -45,21 +44,19 @@ impl Output {
     pub fn close(_self_: &crate::HxRefCell<Output>) {}
 
     pub fn set_big_endian(self_: &crate::HxRefCell<Output>, b: bool) -> bool {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         {
             let __tmp = b;
-            __hx_this.borrow_mut().big_endian = __tmp;
+            self_.borrow_mut().big_endian = __tmp;
             __tmp
         };
         b
     }
 
     pub fn write(self_: &crate::HxRefCell<Output>, s: crate::HxRef<hxrt::bytes::Bytes>) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         let mut l: i32 = s.borrow().length();
         let mut p: i32 = 0;
         while l > 0 {
-            let k: i32 = crate::haxe_io_output::Output::write_bytes(&*__hx_this, s.clone(), p, l);
+            let k: i32 = crate::haxe_io_output::Output::write_bytes(self_, s.clone(), p, l);
             if k == 0 {
                 hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                     hxrt::io::Error::Blocked,
@@ -81,11 +78,10 @@ impl Output {
         pos: i32,
         len: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         let mut p: i32 = pos;
         let mut l: i32 = len;
         while l > 0 {
-            let k: i32 = crate::haxe_io_output::Output::write_bytes(&*__hx_this, s.clone(), p, l);
+            let k: i32 = crate::haxe_io_output::Output::write_bytes(self_, s.clone(), p, l);
             {
                 p = p + k;
             };
@@ -96,64 +92,59 @@ impl Output {
     }
 
     pub fn write_float(self_: &crate::HxRefCell<Output>, x: f64) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         crate::haxe_io_output::Output::write_int32(
-            &*__hx_this,
+            self_,
             crate::haxe_io_fp_helper::FPHelper::float_to_i32(x),
         );
     }
 
     pub fn write_double(self_: &crate::HxRefCell<Output>, x: f64) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         let i64: i64 = crate::haxe_io_fp_helper::FPHelper::double_to_i64(x);
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.big_endian
         } {
             crate::haxe_io_output::Output::write_int32(
-                &*__hx_this,
+                self_,
                 crate::int64_tools::Int64Tools::high(i64) as i32,
             );
             crate::haxe_io_output::Output::write_int32(
-                &*__hx_this,
+                self_,
                 crate::int64_tools::Int64Tools::low(i64) as i32,
             );
         } else {
             crate::haxe_io_output::Output::write_int32(
-                &*__hx_this,
+                self_,
                 crate::int64_tools::Int64Tools::low(i64) as i32,
             );
             crate::haxe_io_output::Output::write_int32(
-                &*__hx_this,
+                self_,
                 crate::int64_tools::Int64Tools::high(i64) as i32,
             );
         }
     }
 
     pub fn write_int8(self_: &crate::HxRefCell<Output>, x: i32) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         if x < -128 || x >= 128 {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                 hxrt::io::Error::Overflow,
                 0x6666eea1u32,
             ));
         }
-        crate::haxe_io_output::Output::write_byte(&*__hx_this, x & 255);
+        crate::haxe_io_output::Output::write_byte(self_, x & 255);
     }
 
     pub fn write_int16(self_: &crate::HxRefCell<Output>, x: i32) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         if x < -32768 || x >= 32768 {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                 hxrt::io::Error::Overflow,
                 0x6666eea1u32,
             ));
         }
-        crate::haxe_io_output::Output::write_u_int16(&*__hx_this, x & 65535);
+        crate::haxe_io_output::Output::write_u_int16(self_, x & 65535);
     }
 
     pub fn write_u_int16(self_: &crate::HxRefCell<Output>, x: i32) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         if x < 0 || x >= 65536 {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                 hxrt::io::Error::Overflow,
@@ -161,30 +152,28 @@ impl Output {
             ));
         }
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.big_endian
         } {
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 8);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 8);
+            crate::haxe_io_output::Output::write_byte(self_, x & 255);
         } else {
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 8);
+            crate::haxe_io_output::Output::write_byte(self_, x & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 8);
         }
     }
 
     pub fn write_int24(self_: &crate::HxRefCell<Output>, x: i32) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         if x < -8388608 || x >= 8388608 {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                 hxrt::io::Error::Overflow,
                 0x6666eea1u32,
             ));
         }
-        crate::haxe_io_output::Output::write_u_int24(&*__hx_this, x & 16777215);
+        crate::haxe_io_output::Output::write_u_int24(self_, x & 16777215);
     }
 
     pub fn write_u_int24(self_: &crate::HxRefCell<Output>, x: i32) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         if x < 0 || x >= 16777216 {
             hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                 hxrt::io::Error::Overflow,
@@ -192,34 +181,33 @@ impl Output {
             ));
         }
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.big_endian
         } {
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 16);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 8 & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 16);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 8 & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x & 255);
         } else {
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 8 & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 16);
+            crate::haxe_io_output::Output::write_byte(self_, x & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 8 & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 16);
         }
     }
 
     pub fn write_int32(self_: &crate::HxRefCell<Output>, x: i32) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.big_endian
         } {
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, (x as u32 >> 24) as i32);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 16 & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 8 & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x & 255);
+            crate::haxe_io_output::Output::write_byte(self_, (x as u32 >> 24) as i32);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 16 & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 8 & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x & 255);
         } else {
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 8 & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, x >> 16 & 255);
-            crate::haxe_io_output::Output::write_byte(&*__hx_this, (x as u32 >> 24) as i32);
+            crate::haxe_io_output::Output::write_byte(self_, x & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 8 & 255);
+            crate::haxe_io_output::Output::write_byte(self_, x >> 16 & 255);
+            crate::haxe_io_output::Output::write_byte(self_, (x as u32 >> 24) as i32);
         }
     }
 
@@ -230,7 +218,6 @@ impl Output {
         i: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
         bufsize: Option<i32>,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         let mut bs: Option<i32> = bufsize;
         if bs.is_none() {
             {
@@ -258,8 +245,7 @@ impl Output {
             }
             let mut p: i32 = 0;
             while len > 0 {
-                let k: i32 =
-                    crate::haxe_io_output::Output::write_bytes(&*__hx_this, buf.clone(), p, len);
+                let k: i32 = crate::haxe_io_output::Output::write_bytes(self_, buf.clone(), p, len);
                 if k == 0 {
                     hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                         hxrt::io::Error::Blocked,
@@ -287,17 +273,11 @@ impl Output {
         s: hxrt::string::HxString,
         encoding: Option<crate::haxe_io_encoding::Encoding>,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_io_output::Output> = self_.self_ref();
         let b: crate::HxRef<hxrt::bytes::Bytes> = {
             let _ = encoding;
             crate::HxRef::new(hxrt::bytes::Bytes::of_string(s.as_str()))
         };
-        crate::haxe_io_output::Output::write_full_bytes(
-            &*__hx_this,
-            b.clone(),
-            0,
-            b.borrow().length(),
-        );
+        crate::haxe_io_output::Output::write_full_bytes(self_, b.clone(), 0, b.borrow().length());
     }
 }
 

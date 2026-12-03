@@ -15,13 +15,12 @@ impl Widget {
     }
 
     pub fn bump(self_: &crate::HxRefCell<Widget>) {
-        let __hx_this: crate::HxRef<crate::demo::domain::widget::Widget> = self_.self_ref();
         {
             let __tmp = ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.value
             }) + 1;
-            __hx_this.borrow_mut().value = __tmp;
+            self_.borrow_mut().value = __tmp;
             __tmp
         };
     }

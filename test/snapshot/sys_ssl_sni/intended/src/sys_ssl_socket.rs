@@ -65,24 +65,23 @@ impl Socket {
     }
 
     pub fn handshake(self_: &crate::HxRefCell<Socket>) {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         let verify: bool = ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.verify_cert.clone()
         }) != Some(false);
         if !({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.server_cert.clone()
         })
         .is_null()
             && !({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.server_key.clone()
             })
             .is_null()
         {
             if (({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.sni_matchers.clone()
             })
             .len() as i32)
@@ -90,12 +89,12 @@ impl Socket {
             {
                 crate::socket_native::tls_handshake_server_sni(
                     &({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.handle.clone()
                     }),
                     &({
                         let __hx_recv = {
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.server_cert.clone()
                         };
                         let __b = __hx_recv.borrow();
@@ -103,14 +102,14 @@ impl Socket {
                     }),
                     &({
                         let __hx_recv = {
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.server_key.clone()
                         };
                         let __b = __hx_recv.borrow();
                         __b.handle.clone()
                     }),
                     {
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.sni_matchers.clone()
                     },
                     {
@@ -120,7 +119,7 @@ impl Socket {
                             let _g2: hxrt::array::Array<
                                 crate::HxRef<crate::sys_ssl_certificate::Certificate>,
                             > = {
-                                let __b = __hx_this.borrow();
+                                let __b = self_.borrow();
                                 __b.sni_certs.clone()
                             };
                             for cert in _g2.iter_borrowed() {
@@ -139,7 +138,7 @@ impl Socket {
                             hxrt::array::Array::<crate::HxRef<hxrt::ssl::Key>>::new();
                         {
                             let _g2_2: hxrt::array::Array<crate::HxRef<crate::sys_ssl_key::Key>> = {
-                                let __b = __hx_this.borrow();
+                                let __b = self_.borrow();
                                 __b.sni_keys.clone()
                             };
                             for key in _g2_2.iter_borrowed() {
@@ -157,12 +156,12 @@ impl Socket {
             } else {
                 crate::socket_native::tls_handshake_server(
                     &({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.handle.clone()
                     }),
                     &({
                         let __hx_recv = {
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.server_cert.clone()
                         };
                         let __b = __hx_recv.borrow();
@@ -170,7 +169,7 @@ impl Socket {
                     }),
                     &({
                         let __hx_recv = {
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.server_key.clone()
                         };
                         let __b = __hx_recv.borrow();
@@ -182,16 +181,16 @@ impl Socket {
         }
         crate::socket_native::tls_handshake_client(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             hxrt::string::HxString::from({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.hostname.clone()
             }),
             verify,
             if ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.ca.clone()
             })
             .is_null()
@@ -199,7 +198,7 @@ impl Socket {
                 crate::HxRef::<hxrt::ssl::Certificate>::null()
             } else {
                 let __hx_recv = {
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.ca.clone()
                 };
                 let __b = __hx_recv.borrow();
@@ -209,10 +208,9 @@ impl Socket {
     }
 
     pub fn set_hostname(self_: &crate::HxRefCell<Socket>, name: hxrt::string::HxString) {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         {
             let __tmp = name;
-            __hx_this.borrow_mut().hostname = hxrt::string::HxString::from(__tmp.clone());
+            self_.borrow_mut().hostname = hxrt::string::HxString::from(__tmp.clone());
             __tmp
         };
     }
@@ -222,15 +220,14 @@ impl Socket {
         cert: crate::HxRef<crate::sys_ssl_certificate::Certificate>,
         key: crate::HxRef<crate::sys_ssl_key::Key>,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         {
             let __tmp = cert;
-            __hx_this.borrow_mut().server_cert = __tmp.clone();
+            self_.borrow_mut().server_cert = __tmp.clone();
             __tmp
         };
         {
             let __tmp = key;
-            __hx_this.borrow_mut().server_key = __tmp.clone();
+            self_.borrow_mut().server_key = __tmp.clone();
             __tmp
         };
     }
@@ -241,19 +238,18 @@ impl Socket {
         cert: crate::HxRef<crate::sys_ssl_certificate::Certificate>,
         key: crate::HxRef<crate::sys_ssl_key::Key>,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.sni_matchers.clone()
         })
         .push(cb_servername_match.clone());
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.sni_certs.clone()
         })
         .push(cert.clone());
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.sni_keys.clone()
         })
         .push(key.clone());
@@ -262,11 +258,10 @@ impl Socket {
     pub fn peer_certificate(
         self_: &crate::HxRefCell<Socket>,
     ) -> crate::HxRef<crate::sys_ssl_certificate::Certificate> {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         crate::sys_ssl_certificate::Certificate::from_handle(
             crate::socket_native::tls_peer_certificate(
                 &({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.handle.clone()
                 }),
             ),
@@ -274,9 +269,8 @@ impl Socket {
     }
 
     pub fn accept(self_: &crate::HxRefCell<Socket>) -> crate::HxRef<crate::sys_ssl_socket::Socket> {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         let h: crate::HxRef<hxrt::net::SocketHandle> = {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.handle.clone()
         }
         .borrow_mut()
@@ -315,7 +309,6 @@ impl Socket {
         host: crate::HxRef<crate::sys_net_host::Host>,
         port: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         crate::sys_ssl_socket::Socket::__hx_super_sys_net_socket_connect(
             &*self_,
             host.clone(),
@@ -324,20 +317,18 @@ impl Socket {
     }
 
     pub fn close(self_: &crate::HxRefCell<Socket>) {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         crate::socket_native::close(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
         );
     }
 
     pub fn listen(self_: &crate::HxRefCell<Socket>, connections: i32) {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         crate::socket_native::listen(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             connections,
@@ -349,10 +340,9 @@ impl Socket {
         host: crate::HxRef<crate::sys_net_host::Host>,
         port: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         crate::socket_native::bind(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             {
@@ -364,13 +354,12 @@ impl Socket {
     }
 
     pub fn host(self_: &crate::HxRefCell<Socket>) -> crate::HxRef<hxrt::anon::Anon> {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         let host: crate::HxRef<crate::sys_net_host::Host> =
             crate::sys_net_host::Host::new(hxrt::string::HxString::from("127.0.0.1"));
         {
             let __tmp = crate::socket_native::host_ip(
                 &({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.handle.clone()
                 }),
             );
@@ -389,7 +378,7 @@ impl Socket {
                     "port",
                     hxrt::dynamic::from(crate::socket_native::host_port(
                         &({
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.handle.clone()
                         }),
                     )),
@@ -404,10 +393,9 @@ impl Socket {
         host: crate::HxRef<crate::sys_net_host::Host>,
         port: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_ssl_socket::Socket> = self_.self_ref();
         crate::socket_native::connect(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.handle.clone()
             }),
             {

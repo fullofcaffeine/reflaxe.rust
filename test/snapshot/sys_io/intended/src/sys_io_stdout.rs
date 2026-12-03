@@ -43,11 +43,10 @@ impl Stdout {
         pos: i32,
         len: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_io_stdout::Stdout> = self_.self_ref();
         let mut p: i32 = pos;
         let mut l: i32 = len;
         while l > 0 {
-            let k: i32 = crate::sys_io_stdout::Stdout::write_bytes(&*__hx_this, s.clone(), p, l);
+            let k: i32 = crate::sys_io_stdout::Stdout::write_bytes(self_, s.clone(), p, l);
             {
                 p = p + k;
             };
@@ -62,17 +61,11 @@ impl Stdout {
         s: hxrt::string::HxString,
         encoding: Option<crate::haxe_io_encoding::Encoding>,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_io_stdout::Stdout> = self_.self_ref();
         let b: crate::HxRef<hxrt::bytes::Bytes> = {
             let _ = encoding;
             crate::HxRef::new(hxrt::bytes::Bytes::of_string(s.as_str()))
         };
-        crate::sys_io_stdout::Stdout::write_full_bytes(
-            &*__hx_this,
-            b.clone(),
-            0,
-            b.borrow().length(),
-        );
+        crate::sys_io_stdout::Stdout::write_full_bytes(self_, b.clone(), 0, b.borrow().length());
     }
 }
 

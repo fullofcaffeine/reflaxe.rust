@@ -16,9 +16,8 @@ impl ChannelOwner {
     }
 
     pub fn label(self_: &crate::HxRefCell<ChannelOwner>) -> String {
-        let __hx_this: crate::HxRef<crate::channel_owner::ChannelOwner> = self_.self_ref();
         if ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.channel.clone()
         })
         .is_null()
@@ -26,7 +25,7 @@ impl ChannelOwner {
             String::from("missing")
         } else {
             ({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.channel.clone()
             })
             .label()

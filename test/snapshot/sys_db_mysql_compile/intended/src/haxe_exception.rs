@@ -26,9 +26,8 @@ impl Exception {
     }
 
     pub fn get_message(self_: &crate::HxRefCell<Exception>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
         hxrt::string::HxString::from({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._message.clone()
         })
     }
@@ -36,9 +35,8 @@ impl Exception {
     pub fn get_stack(
         self_: &crate::HxRefCell<Exception>,
     ) -> hxrt::array::Array<crate::haxe_stack_item::StackItem> {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._stack.clone()
         }
     }
@@ -46,47 +44,42 @@ impl Exception {
     pub fn get_previous(
         self_: &crate::HxRefCell<Exception>,
     ) -> crate::HxRef<crate::haxe_exception::Exception> {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._previous.clone()
         }
     }
 
     pub fn get_native(self_: &crate::HxRefCell<Exception>) -> hxrt::dynamic::Dynamic {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._native.clone()
         }
     }
 
     fn unwrap(self_: &crate::HxRefCell<Exception>) -> hxrt::dynamic::Dynamic {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._native.clone()
         }
     }
 
     pub fn to_string(self_: &crate::HxRefCell<Exception>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
         hxrt::string::HxString::from({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._message.clone()
         })
     }
 
     pub fn details(self_: &crate::HxRefCell<Exception>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::haxe_exception::Exception> = self_.self_ref();
         hxrt::string::HxString::from({
-            let __hx_concat_1 = crate::haxe_exception::Exception::to_string(&*__hx_this);
+            let __hx_concat_1 = crate::haxe_exception::Exception::to_string(self_);
             format!(
                 "{}{}{}",
                 "Exception: ",
                 &__hx_concat_1,
                 crate::haxe_call_stack_call_stack_impl_::CallStackImpl::to_string(
-                    crate::haxe_exception::Exception::get_stack(&*__hx_this)
+                    crate::haxe_exception::Exception::get_stack(self_)
                 )
             )
         })

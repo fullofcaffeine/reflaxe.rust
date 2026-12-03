@@ -14,18 +14,16 @@ impl SetOnly {
     }
 
     pub fn set_v(self_: &crate::HxRefCell<SetOnly>, n: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::set_only::SetOnly> = self_.self_ref();
         {
             let __tmp = n;
-            __hx_this.borrow_mut().v = __tmp;
+            self_.borrow_mut().v = __tmp;
             __tmp
         }
     }
 
     pub fn differs_from(self_: &crate::HxRefCell<SetOnly>, other: i32) -> bool {
-        let __hx_this: crate::HxRef<crate::set_only::SetOnly> = self_.self_ref();
         ({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.v
         }) != other
     }

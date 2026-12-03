@@ -19,22 +19,21 @@ impl Particle {
     }
 
     pub fn step(self_: &crate::HxRefCell<Particle>, dt: f64) {
-        let __hx_this: crate::HxRef<crate::particle::Particle> = self_.self_ref();
         {
             let __tmp = crate::vec2::Vec2::add(
                 {
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.pos
                 },
                 crate::vec2::Vec2::scale(
                     {
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.vel
                     },
                     dt,
                 ),
             );
-            __hx_this.borrow_mut().pos = __tmp;
+            self_.borrow_mut().pos = __tmp;
             __tmp
         };
     }

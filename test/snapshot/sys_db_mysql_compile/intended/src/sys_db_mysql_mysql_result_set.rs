@@ -17,44 +17,36 @@ impl MysqlResultSet {
     }
 
     pub fn get_length(self_: &crate::HxRefCell<MysqlResultSet>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_result_set::MysqlResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_length(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
         )
     }
 
     pub fn get_nfields(self_: &crate::HxRefCell<MysqlResultSet>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_result_set::MysqlResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_nfields(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
         )
     }
 
     pub fn has_next(self_: &crate::HxRefCell<MysqlResultSet>) -> bool {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_result_set::MysqlResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_has_next(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
         )
     }
 
     pub fn next(self_: &crate::HxRefCell<MysqlResultSet>) -> hxrt::dynamic::Dynamic {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_result_set::MysqlResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_next_row_object(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
         )
@@ -63,25 +55,21 @@ impl MysqlResultSet {
     pub fn results(
         self_: &crate::HxRefCell<MysqlResultSet>,
     ) -> crate::HxRef<crate::haxe_ds_list::List<hxrt::dynamic::Dynamic>> {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_result_set::MysqlResultSet> =
-            self_.self_ref();
         let l: crate::HxRef<crate::haxe_ds_list::List<hxrt::dynamic::Dynamic>> =
             crate::haxe_ds_list::List::<hxrt::dynamic::Dynamic>::new();
-        while crate::sys_db_mysql_mysql_result_set::MysqlResultSet::has_next(&*__hx_this) {
+        while crate::sys_db_mysql_mysql_result_set::MysqlResultSet::has_next(self_) {
             crate::haxe_ds_list::List::add(
                 &*l,
-                crate::sys_db_mysql_mysql_result_set::MysqlResultSet::next(&*__hx_this),
+                crate::sys_db_mysql_mysql_result_set::MysqlResultSet::next(self_),
             );
         }
         l
     }
 
     pub fn get_result(self_: &crate::HxRefCell<MysqlResultSet>, n: i32) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_result_set::MysqlResultSet> =
-            self_.self_ref();
         hxrt::string::HxString::from(hxrt::db::query_result_get_result(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
             n,
@@ -89,11 +77,9 @@ impl MysqlResultSet {
     }
 
     pub fn get_int_result(self_: &crate::HxRefCell<MysqlResultSet>, n: i32) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_result_set::MysqlResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_get_int_result(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
             n,
@@ -101,11 +87,9 @@ impl MysqlResultSet {
     }
 
     pub fn get_float_result(self_: &crate::HxRefCell<MysqlResultSet>, n: i32) -> f64 {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_result_set::MysqlResultSet> =
-            self_.self_ref();
         hxrt::db::query_result_get_float_result(
             &({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.res.clone()
             }),
             n,
@@ -115,14 +99,12 @@ impl MysqlResultSet {
     pub fn get_fields_names(
         self_: &crate::HxRefCell<MysqlResultSet>,
     ) -> hxrt::array::Array<hxrt::string::HxString> {
-        let __hx_this: crate::HxRef<crate::sys_db_mysql_mysql_result_set::MysqlResultSet> =
-            self_.self_ref();
-        if crate::sys_db_mysql_mysql_result_set::MysqlResultSet::get_nfields(&*__hx_this) == 0 {
+        if crate::sys_db_mysql_mysql_result_set::MysqlResultSet::get_nfields(self_) == 0 {
             hxrt::array::Array::<hxrt::string::HxString>::null()
         } else {
             hxrt::db::query_result_fields(
                 &({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.res.clone()
                 }),
             )

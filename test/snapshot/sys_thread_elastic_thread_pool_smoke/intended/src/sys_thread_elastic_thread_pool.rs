@@ -48,17 +48,15 @@ impl ElasticThreadPool {
         self_: &crate::HxRefCell<ElasticThreadPool>,
         task: crate::HxDynRef<dyn Fn() + Send + Sync>,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_thread_elastic_thread_pool::ElasticThreadPool> =
-            self_.self_ref();
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._is_shutdown
         } {
             hxrt::exception::throw(hxrt::dynamic::from_ref_with_type_id(crate::sys_thread_thread_pool_exception::ThreadPoolException::new(hxrt::string::HxString::from("Task is rejected. Thread pool is shut down."), crate::HxDynRef::<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>::null(), hxrt::dynamic::Dynamic::null()), 0x06e5ab1du32));
         }
         crate::sys_thread_mutex::Mutex::acquire(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.mutex.clone()
             }),
         );
@@ -69,7 +67,7 @@ impl ElasticThreadPool {
             let _g1: hxrt::array::Array<
                 crate::HxRef<crate::sys_thread_elastic_thread_pool_worker::Worker>,
             > = {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.pool.clone()
             };
             for worker in _g1.iter_borrowed() {
@@ -104,12 +102,12 @@ impl ElasticThreadPool {
                 );
             } else {
                 if (({
-                    let __b = __hx_this.borrow();
+                    let __b = self_.borrow();
                     __b.pool.clone()
                 })
                 .len() as i32)
                     < ({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.max_threads_count
                     })
                 {
@@ -117,16 +115,16 @@ impl ElasticThreadPool {
                         crate::sys_thread_elastic_thread_pool_worker::Worker,
                     > = crate::sys_thread_elastic_thread_pool_worker::Worker::new(
                         {
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.queue.clone()
                         },
                         {
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.thread_timeout
                         },
                     );
                     ({
-                        let __b = __hx_this.borrow();
+                        let __b = self_.borrow();
                         __b.pool.clone()
                     })
                     .push(worker_2.clone());
@@ -137,7 +135,7 @@ impl ElasticThreadPool {
                 } else {
                     crate::sys_thread_deque::Deque::add(
                         &*({
-                            let __b = __hx_this.borrow();
+                            let __b = self_.borrow();
                             __b.queue.clone()
                         }),
                         task.clone(),
@@ -147,37 +145,35 @@ impl ElasticThreadPool {
         }
         crate::sys_thread_mutex::Mutex::release(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.mutex.clone()
             }),
         );
     }
 
     pub fn shutdown(self_: &crate::HxRefCell<ElasticThreadPool>) {
-        let __hx_this: crate::HxRef<crate::sys_thread_elastic_thread_pool::ElasticThreadPool> =
-            self_.self_ref();
         if {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._is_shutdown
         } {
             return;
         }
         crate::sys_thread_mutex::Mutex::acquire(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.mutex.clone()
             }),
         );
         {
             let __tmp = true;
-            __hx_this.borrow_mut()._is_shutdown = __tmp;
+            self_.borrow_mut()._is_shutdown = __tmp;
             __tmp
         };
         {
             let _g1: hxrt::array::Array<
                 crate::HxRef<crate::sys_thread_elastic_thread_pool_worker::Worker>,
             > = {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.pool.clone()
             };
             for worker in _g1.iter_borrowed() {
@@ -186,21 +182,19 @@ impl ElasticThreadPool {
         }
         crate::sys_thread_mutex::Mutex::release(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.mutex.clone()
             }),
         );
     }
 
     pub fn get_threads_count(self_: &crate::HxRefCell<ElasticThreadPool>) -> i32 {
-        let __hx_this: crate::HxRef<crate::sys_thread_elastic_thread_pool::ElasticThreadPool> =
-            self_.self_ref();
         let mut result: i32 = 0;
         {
             let _g1: hxrt::array::Array<
                 crate::HxRef<crate::sys_thread_elastic_thread_pool_worker::Worker>,
             > = {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.pool.clone()
             };
             for worker in _g1.iter_borrowed() {

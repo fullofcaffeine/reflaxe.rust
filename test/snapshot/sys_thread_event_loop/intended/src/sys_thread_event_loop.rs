@@ -17,9 +17,8 @@ impl EventLoop {
     }
 
     pub fn promise(self_: &crate::HxRefCell<EventLoop>) {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
         hxrt::thread::event_loop_promise({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._thread_id
         });
     }
@@ -28,10 +27,9 @@ impl EventLoop {
         self_: &crate::HxRefCell<EventLoop>,
         event: crate::HxDynRef<dyn Fn() + Send + Sync>,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
         hxrt::thread::event_loop_run(
             {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b._thread_id
             },
             event.clone(),
@@ -42,10 +40,9 @@ impl EventLoop {
         self_: &crate::HxRefCell<EventLoop>,
         event: crate::HxDynRef<dyn Fn() + Send + Sync>,
     ) {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
         hxrt::thread::event_loop_run_promised(
             {
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b._thread_id
             },
             event.clone(),
@@ -55,9 +52,8 @@ impl EventLoop {
     pub fn progress(
         self_: &crate::HxRefCell<EventLoop>,
     ) -> crate::sys_thread_next_event_time::NextEventTime {
-        let __hx_this: crate::HxRef<crate::sys_thread_event_loop::EventLoop> = self_.self_ref();
         let next_at: f64 = hxrt::thread::event_loop_progress({
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._thread_id
         });
         if next_at == -2.0 {

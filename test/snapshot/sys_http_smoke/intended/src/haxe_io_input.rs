@@ -21,7 +21,6 @@ impl Input {
         pos: i32,
         len: i32,
     ) -> i32 {
-        let __hx_this: crate::HxRef<crate::haxe_io_input::Input> = self_.self_ref();
         let mut k: i32 = len;
         let mut p: i32 = pos;
         if p < 0 || len < 0 || p + len > s.borrow().length() {
@@ -33,7 +32,7 @@ impl Input {
         match hxrt::exception::catch_unwind(|| {
             while k > 0 {
                 s.borrow_mut()
-                    .set(p, crate::haxe_io_input::Input::read_byte(&*__hx_this));
+                    .set(p, crate::haxe_io_input::Input::read_byte(self_));
                 p = p + 1;
                 k = k - 1;
             }
@@ -53,11 +52,10 @@ impl Input {
         pos: i32,
         len: i32,
     ) {
-        let __hx_this: crate::HxRef<crate::haxe_io_input::Input> = self_.self_ref();
         let mut p: i32 = pos;
         let mut l: i32 = len;
         while l > 0 {
-            let k: i32 = crate::haxe_io_input::Input::read_bytes(&*__hx_this, s.clone(), p, l);
+            let k: i32 = crate::haxe_io_input::Input::read_bytes(self_, s.clone(), p, l);
             if k == 0 {
                 hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                     hxrt::io::Error::Blocked,
@@ -74,11 +72,10 @@ impl Input {
     }
 
     pub fn read_line(self_: &crate::HxRefCell<Input>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::haxe_io_input::Input> = self_.self_ref();
         let buf: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> =
             crate::haxe_io_bytes_buffer::BytesBuffer::new();
         match hxrt::exception::catch_unwind(|| loop {
-            let last: i32 = crate::haxe_io_input::Input::read_byte(&*__hx_this);
+            let last: i32 = crate::haxe_io_input::Input::read_byte(self_);
             if last == 10 {
                 break;
             }

@@ -18,10 +18,9 @@ impl LabelGroupOwner {
     }
 
     pub fn label(self_: &crate::HxRefCell<LabelGroupOwner>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::label_group_owner::LabelGroupOwner> = self_.self_ref();
         hxrt::string::HxString::from(crate::label_provider::LabelProvider::label(
             &*({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.providers.clone()
             })
             .get_unchecked(0 as usize),

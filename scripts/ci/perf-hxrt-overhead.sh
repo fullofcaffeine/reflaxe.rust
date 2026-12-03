@@ -1331,7 +1331,9 @@ record_metric_inproc "int64_pure_rust" "int64" "pure" "pure_rust" \
   "$int64_pure_target/release/pure_int64" "$int64_inproc_runs" "$int64_pure_dir/inproc.out"
 
 # Two Haxe lanes per profile: the `@:rustStruct` value struct (particles_haxe_*) and the same program as an
-# ordinary class with reference semantics (particles_class_haxe_*, `-D particles_reference_class`).
+# ordinary class with reference semantics (particles_class_haxe_*, `-D particles_reference_class`). Without
+# `@:rustStruct` the immutable vector would still be inferred as a value struct (haxe_rust-bvhj), so the class
+# lane also disables that inference to keep measuring a shared class.
 for profile in "${profiles[@]}"; do
   for variant in struct class; do
     log "particles case ($profile, $variant)"
@@ -1343,7 +1345,7 @@ for profile in "${profiles[@]}"; do
     variant_defines=()
     metric_id="particles_haxe_${profile}"
     if [[ "$variant" == "class" ]]; then
-      variant_defines=(-D particles_reference_class)
+      variant_defines=(-D particles_reference_class -D rust_no_inferred_value_structs)
       metric_id="particles_class_haxe_${profile}"
     fi
     if [[ "$profile" == "metal" ]]; then

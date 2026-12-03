@@ -89,7 +89,8 @@ The script benchmarks eleven cases:
      four bytes
    - two Haxe lanes per profile: the vector as a `@:rustStruct` value struct (`particles_haxe_*`), and
      the same program as an ordinary class with reference semantics (`particles_class_haxe_*`, built
-     with `-D particles_reference_class`)
+     with `-D particles_reference_class -D rust_no_inferred_value_structs`; without the second define
+     the compiler would infer the immutable vector as a value struct)
    - two hand-written Rust references: idiomatic Rust (a `Copy` struct in a `Vec`, the fastest version
      we could write by hand), compared with the value-struct lane; and a fair object model (every
      vector a separate `Rc<RefCell<..>>` allocation, reference semantics written by hand), compared
@@ -106,6 +107,10 @@ The script benchmarks eleven cases:
      measured between 0.9 and 1.2 times). Runs this short are dominated by startup and noise. Before
      the `Vec` change the lane took 175 ms (24 times). The ordinary-class lane is 2.2 to 2.5 times the
      handwritten `Rc<RefCell<..>>` model (937 to 1,079 ms against 428 ms).
+   - 2026-12-03 (haxe_rust-epo4, same machine, heavily loaded): methods that never let `this` escape
+     stopped creating an owned `HxRef` for it. The portable ordinary-class lane then retired 9% fewer
+     instructions (10.28 to 9.36 billion, from `/usr/bin/time -l`) and its median time fell by about
+     18%. Wall times on that loaded machine are not comparable with the earlier results above.
 11. `chat`:
    - `examples/chat_loopback` via `compile.<profile>.ci.hxml` (headless deterministic mode)
    - cross-profile spread only (no pure Rust chat baseline)

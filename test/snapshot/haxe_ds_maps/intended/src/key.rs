@@ -14,12 +14,11 @@ impl Key {
     }
 
     pub fn to_string(self_: &crate::HxRefCell<Key>) -> hxrt::string::HxString {
-        let __hx_this: crate::HxRef<crate::key::Key> = self_.self_ref();
         hxrt::string::HxString::from(format!(
             "{}{}{}",
             "Key(",
             hxrt::dynamic::from({
-                let __b = __hx_this.borrow();
+                let __b = self_.borrow();
                 __b.id
             })
             .to_haxe_string(),

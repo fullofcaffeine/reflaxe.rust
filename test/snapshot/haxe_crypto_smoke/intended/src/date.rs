@@ -26,9 +26,8 @@ impl Date {
     }
 
     pub fn get_time(self_: &crate::HxRefCell<Date>) -> f64 {
-        let __hx_this: crate::HxRef<crate::date::Date> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b.ms
         }
     }

@@ -21,9 +21,8 @@ impl Mutex {
     }
 
     pub fn acquire(self_: &crate::HxRefCell<Mutex>) {
-        let __hx_this: crate::HxRef<crate::sys_thread_mutex::Mutex> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._h.clone()
         }
         .borrow()
@@ -31,9 +30,8 @@ impl Mutex {
     }
 
     pub fn release(self_: &crate::HxRefCell<Mutex>) {
-        let __hx_this: crate::HxRef<crate::sys_thread_mutex::Mutex> = self_.self_ref();
         {
-            let __b = __hx_this.borrow();
+            let __b = self_.borrow();
             __b._h.clone()
         }
         .borrow()
