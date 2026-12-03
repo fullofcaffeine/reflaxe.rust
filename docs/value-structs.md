@@ -1,7 +1,9 @@
 # Value structs (`@:rustStruct`)
 
 Status: experimental (haxe_rust-s67v). Works in the portable and metal profiles. Mutable fields are
-metal only (haxe_rust-pfb4, see [Mutable fields in metal](#mutable-fields-in-metal)).
+metal only (haxe_rust-pfb4, see [Mutable fields in metal](#mutable-fields-in-metal)). The compiler also
+lowers some classes without the metadata the same way (haxe_rust-bvhj, see
+[Inferred value structs](#inferred-value-structs)).
 
 ## Why
 
@@ -99,6 +101,74 @@ source position:
 
 Declaration errors use `HXRS-RUST-STRUCT-SHAPE`.
 
+## Inferred value structs
+
+You often do not need `@:rustStruct`. When an ordinary class has the shape of an immutable value
+struct and the program never uses it in a way that could tell a copy from a shared reference, the
+compiler emits the same plain `Copy` struct by itself:
+
+```haxe
+class Vec2 { // no metadata, not even `final class`
+	public final x:Float;
+	public final y:Float;
+
+	public function new(x:Float, y:Float) {
+		this.x = x;
+		this.y = y;
+	}
+
+	public function add(o:Vec2):Vec2 {
+		return new Vec2(x + o.x, y + o.y);
+	}
+}
+```
+
+The generated Rust is exactly what an explicit `@:rustStruct` class (without `@:rustDerive`) gets:
+`#[derive(Clone, Copy, Debug)]`, no `HxRef`, methods that take `self` by value. The program output does
+not change, because every field is `final`: a copy and a shared reference can only differ when code
+looks at identity, `null`, Dynamic storage, or the runtime class.
+
+A class is inferred when all of these hold:
+
+- It is declared in your application sources (not in a library or the framework), it is not the main
+  class, and it has a constructor and at least one field.
+- Its fields follow the [rules](#rules) above: only `final` fields of type `Int`, `Float`, `Bool`, or
+  another value struct, each assigned once by a straight-line constructor that does not read `this`.
+  Computed `(get, never)` properties are allowed.
+- No class of the program extends it, it extends no class, and it implements no interface. It has no
+  type parameters, no dynamic or async methods, and none of `@:keep`, `@:expose`, `@:rtti`, `@:native`,
+  `@:coreApi`, `@:generic`, or any `@:rust...` metadata.
+- No use in the application breaks a rule of the [use table](#rules) above: no `==`/`!=`, no
+  `indexOf`/`lastIndexOf`/`contains`/`remove`, no `null`, no Dynamic/`Any`/anonymous/generic storage
+  (also `Map` values, generic functions, and a generic call whose result is the class), no enum
+  payload, no `Std.isOfType`, casts, `Type.*`, or `Reflect.*`, no `throw`/`catch`, no reassigned
+  captured local, no string conversion without its own `toString():String`, and no write by index that
+  could grow an array (see below).
+- No library or framework declaration names it, and no `Type.resolveClass("Vec2")` names it.
+  `Type.resolveClass` with a computed name, or any use of `haxe.Unserializer`, can reach every class,
+  so it turns inference off for the whole program.
+
+Where an explicit `@:rustStruct` class would get a compile error, an unannotated class simply stays an
+ordinary shared class. A class whose field holds a class that stays shared also stays shared.
+
+To see the decisions, build with `-D rust_value_struct_inference_report`. The generated crate then has
+`value_struct_inference.txt`, with one line for each inferred class and one for each class that had the
+shape but was kept, with the first reason and its source line:
+
+```text
+accepted|Vec2|src/Vec2.hx:1|emitted=true
+rejected|Ticket|use|src/Main.hx:12|`==` and `!=` compare Haxe class instances by identity, ...
+```
+
+To turn inference off, build with `-D rust_no_inferred_value_structs`.
+
+A write by index into an array that holds the class (`a[i] = v`) keeps it a shared class, because
+Haxe fills a gap past the end with `null`, which a struct value does not have. Two writes cannot land
+past the end and are allowed: a read-modify-write of a local array (`ps[i] = ps[i].add(d)`, with a
+constant index or a local that is never reassigned) and an append (`ps[ps.length] = v`). Both also need
+that no array of the class is shortened anywhere in the program (`pop`, `shift`, `splice`). Writes into
+an array held in a field (`this.items[i] = v`) keep the class. Grow arrays with `push` when in doubt.
+
 ## Mutable fields in metal
 
 In the metal profile, a `@:rustStruct` class can also declare `var` fields:
@@ -188,8 +258,9 @@ the bounds check of indexed access.
 - A local `Array<T>` that never gets a second name is a plain `Vec<T>` (see `docs/array.md`), so a
   loop over such an array of structs runs like handwritten Rust (the particles benchmark matches
   idiomatic Rust). Other arrays are the shared Haxe array (`hxrt::array::Array<T>`), where each
-  element access takes the array's lock. Writing past the end of an array of structs throws, because
-  Haxe would fill the gap with `null`.
+  element access takes the array's lock. Writing past the end of an array of `@:rustStruct` values
+  throws, because Haxe would fill the gap with `null`. Inference never accepts a class for which such
+  a write could happen.
 - In metal, `rust.Vec<Vec2>` stores structs in a native `Vec`: `push`, `isEmpty`, `clone`, and
   `for (p in vec)` (as `vec.iter().copied()`) work. The generic `rust.VecTools` helpers and
   `rust.Vec.of` are not available for structs yet, and `for` over a `rust.Vec` needs the runtime, so
@@ -205,7 +276,9 @@ over a struct (haxe_rust-ps8c), generic structs, enum payloads (haxe_rust-bnmn),
 `Option<T>`, and `UInt` and `enum abstract` fields. Struct methods can call `Math` functions, also
 with `rust_no_hxrt` (except `Math.random`, which uses the runtime).
 
-Evidence: `test/snapshot/rust_struct_value` (portable and metal, output equal to `haxe --interp`),
+Evidence: `test/snapshot/inferred_value_struct` and the `test/semantic_diff/inferred_value_struct*`
+cases (inference: accepted classes, one rejection per rule, and a computed `Type.resolveClass` name),
+`test/snapshot/rust_struct_value` (portable and metal, output equal to `haxe --interp`),
 `test/semantic_diff/rust_struct_value` (enforces the interpreter comparison),
 `test/snapshot/rust_struct_mutable` (metal: in-place updates and copy semantics),
 `test/semantic_diff/rust_struct_mutable` (metal, compared with the interpreter),

@@ -1,0 +1,3 @@
+accepted|Segment|Main.hx:28|emitted=true
+accepted|Vec2|Main.hx:10|emitted=true
+rejected|Ticket|use|Main.hx:66|`==` and `!=` compare Haxe class instances by identity, which a `@:rustStruct` value does not have; compare its fields instead

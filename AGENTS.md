@@ -599,6 +599,17 @@ A change that makes compilation or generated programs slower needs a measured re
     The reference-type constructors (`rustHxRefType`, `rustRcType`, `rustRefCellType`) fail closed with an
     internal compiler error when handed a struct type, so a new reference-shaped path cannot silently
     wrap a struct; placeholders for struct fields use the generated side-effect-free `__hx_zeroed()`.
+  - inferred value structs (haxe_rust-bvhj): `RustStructValidator.infer` runs after the explicit check
+    and accepts ordinary immutable classes; `RustStructPolicy.isRustStruct` then answers true for them
+    too. A rule that must stay an error only for opted-in classes uses `isExplicitRustStruct`. In
+    inference mode a rule violation never stops the walk: `use(message, pos, types, classes)` must name
+    the struct types it is about, or every candidate is rejected (`unattributed` in the report). When
+    representation analysis finds a Dynamic crossing of an inferred class, the compiler rejects the
+    class (`rejectLate`: only the field fixed point, no second program walk) and reruns the analysis
+    instead of failing the build; treat each such rerun as a validator gap and add the missing rule.
+    Index writes (`a[i] = v`) on arrays holding a candidate reject it, because Haxe fills a gap past
+    the end with `null`; only a local read-modify-write or an append is allowed, and only while no array
+    of the class is shortened anywhere.
 - For field assignment on `HxRef` (`obj.field = rhs`), evaluate `rhs` first, then take `borrow_mut()` (otherwise `RefCell` will panic at runtime when `rhs` reads other fields).
 - For void Haxe functions, don’t emit a tail expression just because the last expression has a non-void type (e.g. `OpAssign` is typed as the RHS); pass the expected return type into block compilation to decide whether a tail is allowed.
 - Escape hatch policy: **apps/examples should not use `__rust__` directly**. Put injections behind Haxe APIs in `std/` and keep examples “pure”.

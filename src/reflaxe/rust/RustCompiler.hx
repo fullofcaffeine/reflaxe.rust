@@ -110,6 +110,8 @@ import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTrac
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingReplayContext;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray;
+import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct;
+import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot;
 import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
 import reflaxe.rust.analyze.DynamicBuiltinMethodPolicy;
 import reflaxe.rust.analyze.TypedCallableTarget;
@@ -444,6 +446,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Saved owned local arrays (haxe_rust-wmo1) by declaration key, and the keys lowering has used. **/
 	var savedOwnedLocalArrays:Map<String, RustSavedOwnedLocalArray> = [];
+
+	/**
+		Value-struct inference result for this compilation (haxe_rust-bvhj): the accepted classes are
+		installed in `RustStructPolicy`; the rejected candidates and their first reasons feed the
+		`rust_value_struct_inference_report` file.
+	**/
+	var valueStructInference:RustStructInference = {accepted: [], rejected: [], rejectLate: null};
+
+	/** Saved decisions of inferred value structs, by `RustStructPolicy.classKey`; lowering looks each one up. **/
+	var savedValueStructs:Map<String, RustSavedValueStruct> = [];
+
+	/** Inferred value structs that lowering emitted, by class key (reported, and checked against the saved set). **/
+	var emittedValueStructs:Map<String, Bool> = [];
 
 	var usedOwnedLocalArrays:Map<String, Bool> = [];
 
@@ -1417,6 +1432,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		DceLiveness.reset();
 		RepresentationTypeAnalyzer.resetCaches();
 		RepresentationDecisionAnalyzer.resetCaches();
+		// A warm compile server keeps statics; the after-typing capture below must not see the previous
+		// request's struct sets.
+		RustStructPolicy.clearInferred();
 		Context.onAfterTyping(moduleTypes -> {
 			if (moduleTypes == null)
 				return;
@@ -2365,6 +2383,140 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			RustDiagnostic.error(id, violation.message, violation.pos);
 		}
 		#end
+		inferValueStructs(moduleTypes);
+	}
+
+	/**
+		Lowers ordinary immutable classes to plain Rust `Copy` structs when nothing can observe the
+		difference (haxe_rust-bvhj).
+
+		Why / What / How
+		- A portable class instance costs an allocation, a lock, and an atomic count. For a class with only
+		  `final` Int/Float/Bool fields whose values are never compared, nulled, reflected, or stored as
+		  Dynamic, a copy behaves exactly like the shared reference, so the compiler can use the struct
+		  representation that `@:rustStruct` requests explicitly.
+		- `RustStructValidator.infer` decides on the complete typed program, after the explicit structs
+		  passed their checks. The accepted classes are installed in `RustStructPolicy`, the one predicate
+		  that the representation classifier and lowering share, before either runs.
+		- `-D rust_no_inferred_value_structs` turns inference off. The main class and classes without a
+		  source file are never inferred.
+	**/
+	function inferValueStructs(moduleTypes:Array<ModuleType>):Void {
+		RustStructPolicy.setInferred([]);
+		valueStructInference = {accepted: [], rejected: [], rejectLate: null};
+		if (Context.defined("rust_no_inferred_value_structs"))
+			return;
+		installValueStructInference(RustStructValidator.infer(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition,
+			classType -> isMainClass(classType) || !hasSourceFile(classType.pos)));
+	}
+
+	/** Makes `result` the inference answer that `RustStructPolicy` gives for the rest of the compilation. **/
+	function installValueStructInference(result:RustStructInference):Void {
+		valueStructInference = result;
+		RustStructPolicy.setInferred(result.accepted);
+		if (result.accepted.length > 0)
+			programHasRustStructs = true;
+		rustStructTypeKeys = null;
+	}
+
+	/**
+		Runs representation analysis and, when it finds a Dynamic crossing of an inferred value struct,
+		rejects that class and runs inference and the analysis again (haxe_rust-bvhj).
+
+		Why / What / How
+		- The struct rules in `RustStructValidator` should reject every use that stores a struct value as
+		  Dynamic, but representation analysis records every real crossing and is the authority. For an
+		  explicit `@:rustStruct` such a crossing is a build error. For an inferred class it only means the
+		  class must stay a shared class, so a gap in the rules must not break a program that compiled
+		  before inference existed.
+		- The rejection reuses the inference run (`rejectLate`): it removes the classes and repeats only
+		  the field fixed point, not the program walk. The analysis itself runs again, because its saved
+		  decisions assumed the old set. Each round removes at least one class, so the loop ends.
+	**/
+	function collectRepresentationSnapshotWithInference(userModules:Array<ModuleType>):RustRepresentationAnalysisSnapshot {
+		while (true) {
+			var late:Array<RustStructInferenceRejection> = [];
+			var lateKeys:Map<String, Bool> = [];
+			var snapshot = RepresentationDecisionAnalyzer.collectSnapshot(userModules, useNullableStringRepresentation(), classHasSubclasses,
+				valueStructInference.accepted, (classes, pos) -> {
+					for (classType in classes) {
+						var key = RustStructPolicy.classKey(classType);
+						if (lateKeys.exists(key))
+							continue;
+						lateKeys.set(key, true);
+						late.push({
+							classType: classType,
+							rule: InferenceUse,
+							message: "a value holding `" + classType.name + "` is stored as Dynamic", // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+							pos: pos
+						});
+					}
+				});
+			if (late.length == 0 || valueStructInference.rejectLate == null)
+				return snapshot;
+			installValueStructInference(valueStructInference.rejectLate(late));
+			RepresentationTypeAnalyzer.resetCaches();
+			RepresentationDecisionAnalyzer.resetCaches();
+		}
+	}
+
+	static function hasSourceFile(pos:haxe.macro.Expr.Position):Bool {
+		var info = Context.getPosInfos(pos);
+		return info != null && info.file != null && info.file.length > 0;
+	}
+
+	/**
+		Writes `value_struct_inference.txt` in the generated crate root when
+		`-D rust_value_struct_inference_report` is set (haxe_rust-bvhj).
+
+		Why / What / How
+		- Inference is silent: a class that stays a shared reference produces no warning. This report says
+		  which classes were lowered to plain structs and, for each candidate that was not, the first rule
+		  that kept it a class and where.
+		- Lines are sorted and use repository-relative source paths with line numbers, so the file is
+		  stable across builds and machines. Format, one line per class:
+		  `accepted|<class>|<file>:<line>|emitted=<true|false>` and
+		  `rejected|<class>|<rule>|<file>:<line>|<message>`. It is a review aid, not a stable schema.
+	**/
+	function emitValueStructInferenceReport():Void {
+		if (!Context.defined("rust_value_struct_inference_report"))
+			return;
+		var lines:Array<String> = [];
+		function where(classType:ClassType, pos:haxe.macro.Expr.Position):String {
+			var info = Context.getPosInfos(pos);
+			var modulePath = classType.module;
+			var file = info == null ? null : RustSourcePosition.stableSourcePath(info.file, modulePath);
+			var line = haxe.macro.PositionTools.toLocation(pos).range.start.line;
+			return (file == null ? "<unknown>" : file) + ":" + line;
+		}
+		for (classType in valueStructInference.accepted) {
+			var key = RustStructPolicy.classKey(classType);
+			lines.push("accepted|" + classType.pack.concat([classType.name]).join(".") + "|" + where(classType, classType.pos) + "|emitted="
+				+ emittedValueStructs.exists(key));
+		}
+		for (rejection in valueStructInference.rejected) {
+			var classType = rejection.classType;
+			lines.push("rejected|" + classType.pack.concat([classType.name]).join(".") + "|" + valueStructRuleId(rejection.rule) + "|"
+				+ where(classType, rejection.pos) + "|" + StringTools.replace(rejection.message, "\n", " "));
+		}
+		lines.sort(compareStrings);
+		setExtraFile(OutputPath.fromStr("value_struct_inference.txt"), lines.join("\n") + (lines.length == 0 ? "" : "\n"));
+	}
+
+	static function valueStructRuleId(rule:RustStructInferenceRule):String {
+		return switch (rule) {
+			case InferenceSuperclass: "superclass";
+			case InferenceSubclass: "subclass";
+			case InferenceInterface: "interface";
+			case InferenceMetadata: "metadata";
+			case InferenceShape: "shape";
+			case InferenceUse: "use";
+			case InferenceFieldType: "field-type";
+			case InferenceLibraryReference: "library-reference";
+			case InferenceReflectionName: "reflection-name";
+			case InferenceComputedReflectionName: "computed-reflection-name";
+			case InferenceUnattributed: "unattributed";
+		};
 	}
 
 	/**
@@ -2449,6 +2601,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		RepresentationTypeAnalyzer.resetCaches();
 		programHasRustStructs = false;
 		rustStructTypeKeys = null;
+		RustStructPolicy.clearInferred();
+		valueStructInference = {accepted: [], rejected: [], rejectLate: null};
+		savedValueStructs = [];
+		emittedValueStructs = [];
 		frameworkStdDir = null;
 		frameworkClassPathDir = null;
 		upstreamStdDirs = [];
@@ -2594,7 +2750,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (capturedOperations != null)
 				typedNoHxrtOperations = typedNoHxrtOperations.concat(capturedOperations);
 		}
-		var representationSnapshot = RepresentationDecisionAnalyzer.collectSnapshot(completeUserModules, useNullableStringRepresentation(), classHasSubclasses);
+		var representationSnapshot = collectRepresentationSnapshotWithInference(completeUserModules);
 		typedRepresentationDecisions = representationSnapshot.decisions();
 		CompilePhaseTimes.mark("  onCompileStart: representation analysis");
 		typedRepresentationCrossings = representationSnapshot.crossings();
@@ -2602,6 +2758,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		savedCrossingTracker = RustSavedCrossingTracker.of(typedRepresentationCrossings);
 		savedOwnedLocalArrays = [for (owned in representationSnapshot.ownedLocalArrays()) owned.key => owned];
 		usedOwnedLocalArrays = [];
+		savedValueStructs = [for (saved in representationSnapshot.valueStructs()) saved.classKey => saved];
 		if (noHxrtEnabled()) {
 			typedNoHxrtEligibility = NoHxrtEligibilityAnalyzer.analyzeCaptured(completeUserModules, completeTypedModulePaths,
 				useNullableStringRepresentation(),
@@ -2788,6 +2945,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!noHxrtEnabled())
 			validateRepresentationCrossingConsumption();
 		emitRepresentationCrossingAudit();
+		emitValueStructInferenceReport();
 		enforceProfileContracts();
 		enforceSendSyncContracts();
 
@@ -4389,6 +4547,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			items.push(RTrait(emitInterfaceTrait(classType, funcFields, classGenericDecls)));
 		} else if (RustStructPolicy.isRustStruct(classType)) {
+			if (RustStructPolicy.isInferredRustStruct(classType))
+				requireSavedValueStruct(classType);
 			var childModuleDecls = rustNestedChildModuleDeclItemsForSegments(rustModuleSegmentsForClass(classType));
 			if (childModuleDecls.length > 0)
 				items = items.concat(childModuleDecls);
@@ -8146,6 +8306,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// fall back to throwing when/if an out-of-bounds write requires a fill value.
 		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
 			[boxCompilerGeneratedStringLiteral("array-fill-null-access", "Null Access")]);
+	}
+
+	/**
+		Checks that an inferred value struct reaching class emission has its saved snapshot decision.
+
+		Why / What / How
+		- Inference installs the accepted classes in `RustStructPolicy` and saves the same set in the
+		  representation snapshot. Emission is the consumer: a class emitted as an inferred struct without
+		  a saved decision means the two copies of the answer disagree, which is an internal error.
+	**/
+	function requireSavedValueStruct(classType:ClassType):Void {
+		var key = RustStructPolicy.classKey(classType);
+		if (!savedValueStructs.exists(key)) {
+			#if eval
+			Context.error("internal compiler error: class `" + classType.name
+				+ "` is lowered as an inferred value struct without a saved representation decision; please report this", classType.pos);
+			#end
+		}
+		emittedValueStructs.set(key, true);
 	}
 
 	/**

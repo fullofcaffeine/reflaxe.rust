@@ -517,7 +517,12 @@ and `Dynamic`, at the exact line. The one opt-in exception is metal with
 `@:rustDerive("PartialEq")`, where `==` compares field values (Rust semantics), so two equal-valued
 structs compare equal where Haxe would compare identity.
 
-See [Value structs](value-structs.md).
+Often you do not need the metadata: the compiler emits the same struct for an ordinary class with only
+`final` fields of those types when no code compares its values, stores them as `null` or `Dynamic`, or
+looks them up by reflection. Build with `-D rust_value_struct_inference_report` to see which classes
+were converted and why the others were not.
+
+See [Value structs](value-structs.md#inferred-value-structs).
 
 ## Does async/concurrency work?
 

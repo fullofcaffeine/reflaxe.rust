@@ -27,6 +27,7 @@ import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAna
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray;
+import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct;
 
 using reflaxe.helpers.ClassFieldHelper;
 
@@ -67,9 +68,16 @@ class RepresentationDecisionAnalyzer {
 		  actions, and narrowly scoped module-coverage facts.
 		- Sort and defensively copy the result so reports, lowering, and no-runtime checks all start from the
 		  same deterministic answer without retaining the full typed expression graph.
+		- `inferredValueStructs` are the classes that value-struct inference accepted (haxe_rust-bvhj). Each
+		  one is saved with its declaration site and the planner's Copy-value decision.
+		- `onInferredStructCrossing` receives a Dynamic crossing of a value whose struct classes are all
+		  inferred (none has `@:rustStruct`). Inference should have rejected such a class; instead of a
+		  build error the caller rejects those classes and runs this analysis again. Without the callback,
+		  or when an explicit struct is involved, the crossing stays a build error.
 	**/
 	public static function collectSnapshot(moduleTypes:Array<ModuleType>, nullableStringCompat:Bool,
-			?classHasSubclasses:ClassType->Bool):RustRepresentationAnalysisSnapshot {
+			?classHasSubclasses:ClassType->Bool, ?inferredValueStructs:Array<ClassType>,
+			?onInferredStructCrossing:(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void):RustRepresentationAnalysisSnapshot {
 		var out:Array<RustRepresentationDecision> = [];
 		var crossings:Array<RustSavedRepresentationCrossing> = [];
 		var coverage:Array<RustRuntimeRequirementCoverage> = [];
@@ -260,6 +268,13 @@ class RepresentationDecisionAnalyzer {
 			if (RepresentationTypeAnalyzer.classify(expected, nullableStringCompat, classHasSubclasses) != RustSourceValueKind.SourceDynamic
 				|| !RustStructPolicy.mentionsStructValue(actualType))
 				return false;
+			if (onInferredStructCrossing != null) {
+				var classes = RustStructPolicy.mentionedStructClasses(actualType);
+				if (classes.length > 0 && !Lambda.exists(classes, RustStructPolicy.isExplicitRustStruct)) {
+					onInferredStructCrossing(classes, pos);
+					return true;
+				}
+			}
 			RustDiagnostic.error(RustDiagnosticId.RustStructUse,
 				"a `@:rustStruct` value (`" + TypeTools.toString(actualType)
 				+ "`) cannot be stored as Dynamic: each copy would become a separate runtime object with its own identity", // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
@@ -1036,8 +1051,23 @@ class RepresentationDecisionAnalyzer {
 			}
 		}
 
+		var savedValueStructs:Array<RustSavedValueStruct> = [];
+		if (inferredValueStructs != null)
+			for (classType in inferredValueStructs) {
+				var modulePath = moduleName(classType.module, classType.pack, classType.name);
+				var origin = originAt(modulePath, classType.pos);
+				if (origin == null)
+					throw "An inferred value struct needs a source origin: " + typePath(classType.pack, classType.name);
+				var classKey = RustStructPolicy.classKey(classType);
+				var facts = RustRepresentationFacts.of("inferred-value-struct:" + classKey, RustSourceValueKind.SourceValueStruct,
+					RustIdentityFact.IdentityNone, RustMutationFact.MutationImmutable, RustEscapeFact.EscapeMay, RustSurfaceFact.SurfacePortableHaxe,
+					RustNullabilityFact.NonNullable, RustBoundaryKind.BoundaryLocal, origin);
+				var decision = RustRepresentationPlanner.decide(facts);
+				addDecision(decision);
+				savedValueStructs.push(RustSavedValueStruct.of(classKey, typePath(classType.pack, classType.name), origin, decision));
+			}
 		out.sort((left, right) -> compareStrings(left.canonicalKey(), right.canonicalKey()));
-		return RustRepresentationAnalysisSnapshot.of(out, crossings, coverage, savedOwnedLocalArrays());
+		return RustRepresentationAnalysisSnapshot.of(out, crossings, coverage, savedOwnedLocalArrays(), savedValueStructs);
 	}
 
 	static function callableOwnerPath(callTarget:TypedExpr):String {

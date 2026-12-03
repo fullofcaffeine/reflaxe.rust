@@ -1,0 +1,364 @@
+/**
+	Contract for inferred value structs (haxe_rust-bvhj): each class below has the shape of an inferred
+	value struct (only `final` Int/Float fields, a straight-line constructor) but one use that could
+	observe the difference between a copy and a shared reference. The compiler must keep each one an
+	ordinary shared class, so the output stays equal to the Haxe interpreter. Each class has one reason,
+	so a missed rejection shows up as a Rust build error or a different output line.
+
+	Writes by index (`GapPoint`, `FieldGapPoint`, `EmptyGapPoint`, `OverwritePoint`) keep a class because
+	a struct array cannot hold the `null` gap that Haxe creates past the end; `ShrinkPoint` shows that a
+	read-modify-write stops being safe when an array of the class is shortened.
+
+	Not here: a constant-name `Type.resolveClass` lives in this fixture, but a computed name (which
+	rejects every class of the program) has its own fixture, `inferred_value_struct_reflection_name`.
+**/
+class IdentityPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class SearchPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class NullPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class PlainPoint {
+	public final x:Int;
+	public final y:Int;
+
+	public function new(x:Int, y:Int) {
+		this.x = x;
+		this.y = y;
+	}
+}
+
+class DynamicPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class NamedPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class ResolvedPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class BasePoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+
+	public function describe():String {
+		return "base " + x;
+	}
+}
+
+class ChildPoint extends BasePoint {
+	public function new(x:Int) {
+		super(x);
+	}
+
+	override public function describe():String {
+		return "child " + x;
+	}
+}
+
+interface HasX {
+	function getX():Int;
+}
+
+class InterfacePoint implements HasX {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+
+	public function getX():Int {
+		return x;
+	}
+}
+
+class MutablePoint {
+	public var x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class MapPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class GenericPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class CapturedPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class ThrownPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class PayloadPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class TestedPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class AnonymousPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+/** Compared by identity, so it stays a class; `Holder` contains it and must stay a class too. **/
+class Inner {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class Holder {
+	public final inner:Inner;
+	public final weight:Int;
+
+	public function new(inner:Inner, weight:Int) {
+		this.inner = inner;
+		this.weight = weight;
+	}
+}
+
+/** Written past the end of a local array: Haxe fills the gap with `null`. **/
+class GapPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+/** Written past the end of an array held in a field. **/
+class FieldGapPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+class FieldGapHolder {
+	public var items:Array<FieldGapPoint>;
+
+	public function new() {
+		items = [new FieldGapPoint(1)];
+	}
+}
+
+/** Written into an empty array. **/
+class EmptyGapPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+/** Overwritten by index inside the array (no read of the old element first). **/
+class OverwritePoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
+/** A read-modify-write is guarded only while no array of the class shrinks; this one is popped. **/
+class ShrinkPoint {
+	public final x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+
+	public function bump():ShrinkPoint {
+		return new ShrinkPoint(x + 1);
+	}
+}
+
+enum Marker {
+	At(p:PayloadPoint);
+}
+
+class Main {
+	static function count<T>(items:Array<T>):Int {
+		return items.length;
+	}
+
+	static function same(a:Dynamic, b:Dynamic):Bool { // dynamic-usage-guard: allow fixture: a Dynamic round trip must keep the class a shared reference
+		return a == b;
+	}
+
+	static function readPoint(record:{point:AnonymousPoint}):Int {
+		return record.point.x;
+	}
+
+	static function main() {
+		var identity = new IdentityPoint(1);
+		var alias = identity;
+		Sys.println("identity alias: " + (identity == alias));
+		Sys.println("identity copy: " + (identity == new IdentityPoint(1)));
+
+		var s1 = new SearchPoint(1);
+		var s2 = new SearchPoint(1);
+		var searched = [s1, s2];
+		Sys.println("indexOf: " + searched.indexOf(s2) + " " + searched.indexOf(new SearchPoint(1)));
+
+		var maybe:NullPoint = null;
+		Sys.println("null: " + (maybe == null));
+		maybe = new NullPoint(3);
+		Sys.println("not null: " + (maybe != null) + " " + maybe.x);
+
+		var plain = new PlainPoint(4, 5);
+		Sys.println("plain fields: " + plain.x + " " + plain.y);
+		Sys.println("plain string: " + (Std.string(plain).length > 0));
+
+		var dyn:Dynamic = new DynamicPoint(6); // dynamic-usage-guard: allow fixture: a Dynamic round trip must keep the class a shared reference
+		var back:DynamicPoint = dyn;
+		Sys.println("dynamic: " + back.x + " " + same(dyn, back));
+
+		var named = new NamedPoint(7);
+		Sys.println("class name: " + Type.getClassName(NamedPoint) + " " + named.x);
+
+		var resolved = new ResolvedPoint(8);
+		Sys.println("resolved: " + (Type.resolveClass("ResolvedPoint") != null) + " " + resolved.x);
+
+		var poly:BasePoint = new ChildPoint(9);
+		Sys.println(poly.describe() + " / " + new BasePoint(10).describe());
+
+		var face:HasX = new InterfacePoint(11);
+		Sys.println("interface: " + face.getX());
+
+		var m1 = new MutablePoint(12);
+		var m2 = m1;
+		m2.x = 13;
+		Sys.println("mutable alias: " + m1.x);
+
+		var byName = new Map<String, MapPoint>();
+		byName.set("a", new MapPoint(14));
+		Sys.println("map: " + byName.get("a").x);
+
+		var generic = [new GenericPoint(15), new GenericPoint(16)];
+		Sys.println("generic: " + count(generic) + " " + generic[0].x);
+
+		var captured = new CapturedPoint(17);
+		var read = () -> captured.x;
+		captured = new CapturedPoint(18);
+		Sys.println("captured: " + read());
+
+		try {
+			throw new ThrownPoint(19);
+		} catch (e:ThrownPoint) {
+			Sys.println("caught: " + e.x);
+		}
+
+		switch (At(new PayloadPoint(20))) {
+			case At(p):
+				Sys.println("payload: " + p.x);
+		}
+
+		var tested = new TestedPoint(21);
+		Sys.println("isOfType: " + Std.isOfType(tested, TestedPoint) + " " + tested.x);
+
+		var record = {point: new AnonymousPoint(22)};
+		Sys.println("anonymous: " + readPoint(record));
+
+		var holder = new Holder(new Inner(23), 2);
+		var innerAlias = holder.inner;
+		Sys.println("holder: " + (innerAlias == holder.inner) + " " + holder.inner.x * holder.weight);
+
+		var gaps = [new GapPoint(1)];
+		gaps[3] = new GapPoint(4);
+		Sys.println("gap: " + gaps.length + " " + gaps[3].x);
+
+		var fieldGaps = new FieldGapHolder();
+		fieldGaps.items[2] = new FieldGapPoint(3);
+		Sys.println("field gap: " + fieldGaps.items.length + " " + fieldGaps.items[2].x);
+
+		var empty = [];
+		empty[2] = new EmptyGapPoint(5);
+		Sys.println("empty gap: " + empty.length + " " + empty[2].x);
+
+		var overwritten = [new OverwritePoint(1), new OverwritePoint(2)];
+		var kept = overwritten.copy();
+		overwritten[0] = new OverwritePoint(-1);
+		Sys.println("overwrite: " + overwritten[0].x + " " + kept[0].x);
+
+		var shrinking = [new ShrinkPoint(1), new ShrinkPoint(2)];
+		shrinking[0] = shrinking[0].bump();
+		shrinking.pop();
+		Sys.println("shrink: " + shrinking.length + " " + shrinking[0].x);
+	}
+}

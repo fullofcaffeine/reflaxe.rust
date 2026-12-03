@@ -10152,6 +10152,7 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
         "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
       ],
       "transitiveTypeReferences": [
@@ -10161,6 +10162,7 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
         "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
         "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
@@ -10186,7 +10188,7 @@
           "id": "function:of",
           "kind": "function",
           "name": "of",
-          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >, ?ownedLocalArrays : Array < RustSavedOwnedLocalArray >) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >, ?ownedLocalArrays : Array < RustSavedOwnedLocalArray >, ?valueStructs : Array < RustSavedValueStruct >) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10195,6 +10197,7 @@
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
             "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
           ]
         },
@@ -10209,6 +10212,19 @@
           ],
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray"
+          ]
+        },
+        {
+          "id": "function:valueStructs",
+          "kind": "function",
+          "name": "valueStructs",
+          "signature": "public inline function valueStructs () : Array < RustSavedValueStruct >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct"
           ]
         },
         {
@@ -10272,6 +10288,7 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
         "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
         "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
@@ -10922,6 +10939,102 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
+      "source": "src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx",
+      "kind": "class",
+      "signature": "class RustSavedValueStruct",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustMutationFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullEncoding",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustOwnershipPolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationReason",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRequiredBound",
+        "reflaxe.rust.analyze.RepresentationPlan.RustReusePolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact"
+      ],
+      "operations": [
+        {
+          "id": "field:classKey",
+          "kind": "field",
+          "name": "classKey",
+          "signature": "public final classKey : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:className",
+          "kind": "field",
+          "name": "className",
+          "signature": "public final className : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:origin",
+          "kind": "field",
+          "name": "origin",
+          "signature": "public final origin : RustDecisionOrigin",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin"
+          ]
+        },
+        {
+          "id": "field:decision",
+          "kind": "field",
+          "name": "decision",
+          "signature": "public final decision : RustRepresentationDecision",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
+          ]
+        },
+        {
+          "id": "function:of",
+          "kind": "function",
+          "name": "of",
+          "signature": "public static function of (classKey : String, className : String, origin : RustDecisionOrigin, decision : RustRepresentationDecision) : RustSavedValueStruct",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+            "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
+          ]
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
       "source": "src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx",
       "kind": "class",
@@ -10943,6 +11056,7 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
         "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
         "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
@@ -10980,7 +11094,7 @@
           "id": "function:collectSnapshot",
           "kind": "function",
           "name": "collectSnapshot",
-          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool, ?inferredValueStructs : Array < ClassType >, ?onInferredStructCrossing : (classes : Array < ClassType >, pos : haxe.macro.Expr.Position) -> Void) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -13602,6 +13716,7 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
         "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
         "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
@@ -14168,10 +14283,109 @@
           "typeReferences": []
         },
         {
+          "id": "function:isExplicitRustStruct",
+          "kind": "function",
+          "name": "isExplicitRustStruct",
+          "signature": "public static function isExplicitRustStruct (classType : Null < ClassType >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isInferredRustStruct",
+          "kind": "function",
+          "name": "isInferredRustStruct",
+          "signature": "public static function isInferredRustStruct (classType : Null < ClassType >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:setInferred",
+          "kind": "function",
+          "name": "setInferred",
+          "signature": "public static function setInferred (classes : Array < ClassType >) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:setExplicit",
+          "kind": "function",
+          "name": "setExplicit",
+          "signature": "public static function setExplicit (classes : Array < ClassType >) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:clearInferred",
+          "kind": "function",
+          "name": "clearInferred",
+          "signature": "public static function clearInferred () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isRustStructRef",
+          "kind": "function",
+          "name": "isRustStructRef",
+          "signature": "public static function isRustStructRef (classRef : Ref < ClassType >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:classKey",
+          "kind": "function",
+          "name": "classKey",
+          "signature": "public static function classKey (classType : ClassType) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:structClassOf",
+          "kind": "function",
+          "name": "structClassOf",
+          "signature": "public static function structClassOf (type : Null < Type >) : Null < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:mentionsStructValue",
           "kind": "function",
           "name": "mentionsStructValue",
           "signature": "public static function mentionsStructValue (type : Null < Type >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:mentionedStructClasses",
+          "kind": "function",
+          "name": "mentionedStructClasses",
+          "signature": "public static function mentionedStructClasses (type : Null < Type >) : Array < ClassType >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -14201,9 +14415,13 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructInference",
         "reflaxe.rust.analyze.RustStructValidator.RustStructValidation"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructInference",
+        "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRejection",
+        "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRule",
         "reflaxe.rust.analyze.RustStructValidator.RustStructValidation",
         "reflaxe.rust.analyze.RustStructValidator.RustStructViolation",
         "reflaxe.rust.analyze.RustStructValidator.RustStructViolationKind"
@@ -14221,6 +14439,274 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RustStructValidator.RustStructValidation"
           ]
+        },
+        {
+          "id": "function:infer",
+          "kind": "function",
+          "name": "infer",
+          "signature": "public static function infer (moduleTypes : Array < ModuleType >, metal : Bool, reportAt : Position -> Bool, isExcluded : ClassType -> Bool) : RustStructInference",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RustStructValidator.RustStructInference"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RustStructValidator.RustStructInference",
+      "source": "src/reflaxe/rust/analyze/RustStructValidator.hx",
+      "kind": "typedef",
+      "signature": "typedef RustStructInference =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRejection"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRejection",
+        "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRule"
+      ],
+      "operations": [
+        {
+          "id": "field:accepted",
+          "kind": "field",
+          "name": "accepted",
+          "signature": "var accepted : Array < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:rejected",
+          "kind": "field",
+          "name": "rejected",
+          "signature": "var rejected : Array < RustStructInferenceRejection >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRejection"
+          ]
+        },
+        {
+          "id": "field:rejectLate",
+          "kind": "field",
+          "name": "rejectLate",
+          "signature": "var rejectLate : Null < Array < RustStructInferenceRejection > -> RustStructInference >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRejection"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRejection",
+      "source": "src/reflaxe/rust/analyze/RustStructValidator.hx",
+      "kind": "typedef",
+      "signature": "typedef RustStructInferenceRejection =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRule"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRule"
+      ],
+      "operations": [
+        {
+          "id": "field:classType",
+          "kind": "field",
+          "name": "classType",
+          "signature": "var classType : ClassType",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:rule",
+          "kind": "field",
+          "name": "rule",
+          "signature": "var rule : RustStructInferenceRule",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRule"
+          ]
+        },
+        {
+          "id": "field:message",
+          "kind": "field",
+          "name": "message",
+          "signature": "var message : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:pos",
+          "kind": "field",
+          "name": "pos",
+          "signature": "var pos : Position",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RustStructValidator.RustStructInferenceRule",
+      "source": "src/reflaxe/rust/analyze/RustStructValidator.hx",
+      "kind": "enum",
+      "signature": "enum RustStructInferenceRule",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-constructor:InferenceSuperclass",
+          "kind": "enum-constructor",
+          "name": "InferenceSuperclass",
+          "signature": "InferenceSuperclass",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceSubclass",
+          "kind": "enum-constructor",
+          "name": "InferenceSubclass",
+          "signature": "InferenceSubclass",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceInterface",
+          "kind": "enum-constructor",
+          "name": "InferenceInterface",
+          "signature": "InferenceInterface",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceMetadata",
+          "kind": "enum-constructor",
+          "name": "InferenceMetadata",
+          "signature": "InferenceMetadata",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceShape",
+          "kind": "enum-constructor",
+          "name": "InferenceShape",
+          "signature": "InferenceShape",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceUse",
+          "kind": "enum-constructor",
+          "name": "InferenceUse",
+          "signature": "InferenceUse",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceFieldType",
+          "kind": "enum-constructor",
+          "name": "InferenceFieldType",
+          "signature": "InferenceFieldType",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceLibraryReference",
+          "kind": "enum-constructor",
+          "name": "InferenceLibraryReference",
+          "signature": "InferenceLibraryReference",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceReflectionName",
+          "kind": "enum-constructor",
+          "name": "InferenceReflectionName",
+          "signature": "InferenceReflectionName",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceComputedReflectionName",
+          "kind": "enum-constructor",
+          "name": "InferenceComputedReflectionName",
+          "signature": "InferenceComputedReflectionName",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:InferenceUnattributed",
+          "kind": "enum-constructor",
+          "name": "InferenceUnattributed",
+          "signature": "InferenceUnattributed",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -43049,6 +43535,15 @@
       ]
     },
     {
+      "name": "rust_no_inferred_value_structs",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
       "name": "rust_optimizer_plan_report",
       "contract": "build-controls",
       "valueGrammar": "presence flag",
@@ -43141,6 +43636,15 @@
     {
       "name": "rust_test_build",
       "contract": "build-controls",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "rust_value_struct_inference_report",
+      "contract": "build-internal",
       "valueGrammar": "presence flag",
       "default": "disabled",
       "evidenceIds": [
