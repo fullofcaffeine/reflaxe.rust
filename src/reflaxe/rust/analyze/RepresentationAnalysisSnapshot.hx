@@ -467,9 +467,9 @@ class RustRuntimeRequirementCoverage {
 	Why / What / How
 	- Haxe's after-typing callback still has complete method bodies, while later Rust construction may
 	  no longer have the source expression needed to make an exact boundary decision.
-	- This snapshot keeps only three small outputs: value decisions for reports, exact Dynamic actions
-	  for lowering, and exact module coverage records for broad runtime fallbacks. It does not retain or
-	  copy the complete typed Haxe tree.
+	- This snapshot keeps only small outputs: value decisions for reports, exact Dynamic actions for
+	  lowering, exact module coverage records for broad runtime fallbacks, local arrays stored as a plain
+	  `Vec`, and classes inferred as value structs. It does not retain or copy the complete typed Haxe tree.
 	- Construction defensively copies and sorts every array, rejects duplicate keys, and validates the
 	  saved-action sequence. Consumers receive copies so no later phase can rewrite the saved answer.
 **/
@@ -516,27 +516,67 @@ class RustSavedOwnedLocalArray {
 	}
 }
 
+/**
+	One application class that inference lowers to a plain Rust `Copy` struct without `@:rustStruct`
+	(haxe_rust-bvhj).
+
+	Why / What / How
+	- `RustStructValidator.infer` decides this on the complete typed program before lowering, and
+	  `RustStructPolicy` answers it for every later question. This record keeps the same answer in the
+	  representation snapshot, next to the other saved per-value decisions: the class (`classKey`, the
+	  same key `RustStructPolicy` uses), its runtime name, where it is declared, and the planner's
+	  decision (a Copy value, with reason `haxe_value_struct`).
+	- Explicit `@:rustStruct` classes are not listed: their metadata is their decision.
+**/
+class RustSavedValueStruct {
+	public final classKey:String;
+	public final className:String;
+	public final origin:RustDecisionOrigin;
+	public final decision:RustRepresentationDecision;
+
+	private function new(classKey:String, className:String, origin:RustDecisionOrigin, decision:RustRepresentationDecision) {
+		this.classKey = classKey;
+		this.className = className;
+		this.origin = origin;
+		this.decision = decision;
+	}
+
+	public static function of(classKey:String, className:String, origin:RustDecisionOrigin, decision:RustRepresentationDecision):RustSavedValueStruct {
+		if (classKey == null || classKey.length == 0 || className == null || className.length == 0 || origin == null || decision == null)
+			throw "A saved value struct requires a class key, a class name, an origin, and a decision";
+		if (decision.representation != RustRepresentationKind.RepresentationCopyValue)
+			throw "A saved value struct requires the copy_value representation";
+		return new RustSavedValueStruct(classKey, className, origin, decision);
+	}
+}
+
 class RustRepresentationAnalysisSnapshot {
 	final savedDecisions:Array<RustRepresentationDecision>;
 	final savedCrossings:Array<RustSavedRepresentationCrossing>;
 	final savedCoverage:Array<RustRuntimeRequirementCoverage>;
 	final savedOwnedLocalArrays:Array<RustSavedOwnedLocalArray>;
+	final savedValueStructs:Array<RustSavedValueStruct>;
 
 	private function new(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
-			coverage:Array<RustRuntimeRequirementCoverage>, ownedLocalArrays:Array<RustSavedOwnedLocalArray>) {
+			coverage:Array<RustRuntimeRequirementCoverage>, ownedLocalArrays:Array<RustSavedOwnedLocalArray>, valueStructs:Array<RustSavedValueStruct>) {
 		this.savedDecisions = decisions;
 		this.savedCrossings = crossings;
 		this.savedCoverage = coverage;
 		this.savedOwnedLocalArrays = ownedLocalArrays;
+		this.savedValueStructs = valueStructs;
 	}
 
 	public static function of(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
-			coverage:Array<RustRuntimeRequirementCoverage>, ?ownedLocalArrays:Array<RustSavedOwnedLocalArray>):RustRepresentationAnalysisSnapshot {
+			coverage:Array<RustRuntimeRequirementCoverage>, ?ownedLocalArrays:Array<RustSavedOwnedLocalArray>,
+			?valueStructs:Array<RustSavedValueStruct>):RustRepresentationAnalysisSnapshot {
 		if (decisions == null || crossings == null || coverage == null)
 			throw "Representation analysis snapshot arrays cannot be null";
 		var ownedCopy = ownedLocalArrays == null ? [] : ownedLocalArrays.copy();
 		ownedCopy.sort((left, right) -> compare(left.key, right.key));
 		requireUnique([for (value in ownedCopy) value.key], "saved owned local array");
+		var valueStructCopy = valueStructs == null ? [] : valueStructs.copy();
+		valueStructCopy.sort((left, right) -> compare(left.classKey, right.classKey));
+		requireUnique([for (value in valueStructCopy) value.classKey], "saved value struct");
 		var decisionCopy = decisions.copy();
 		var crossingCopy = crossings.copy();
 		var coverageCopy = coverage.copy();
@@ -549,11 +589,15 @@ class RustRepresentationAnalysisSnapshot {
 		requireUnique([for (value in crossingCopy) value.key], "saved Dynamic crossing");
 		requireUnique([for (value in coverageCopy) value.canonicalKey()], "runtime module coverage");
 		RustSavedCrossingTracker.of(crossingCopy);
-		return new RustRepresentationAnalysisSnapshot(decisionCopy, crossingCopy, coverageCopy, ownedCopy);
+		return new RustRepresentationAnalysisSnapshot(decisionCopy, crossingCopy, coverageCopy, ownedCopy, valueStructCopy);
 	}
 
 	public inline function ownedLocalArrays():Array<RustSavedOwnedLocalArray>
 		return savedOwnedLocalArrays.copy();
+
+	/** The classes inferred as value structs, sorted by class key. **/
+	public inline function valueStructs():Array<RustSavedValueStruct>
+		return savedValueStructs.copy();
 
 	public inline function decisions():Array<RustRepresentationDecision>
 		return savedDecisions.copy();

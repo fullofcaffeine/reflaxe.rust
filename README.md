@@ -108,8 +108,9 @@ The full generated-app loop is in [Workflow](docs/workflow.md#new-project-scaffo
   [FAQ](docs/faq.md#why-does-my-generated-crate-leave-out-standard-library-code-i-did-not-use).
 - **Plain Rust structs for small values.** A `final class` marked `@:rustStruct` becomes a Rust `Copy`
   struct with no allocation and no lock. In `metal` it may also have `var` fields and `&mut self`
-  methods, updated in place. This is experimental and has strict rules. See
-  [Value structs](docs/value-structs.md).
+  methods, updated in place. This is experimental and has strict rules. An ordinary class with only
+  `final` number or `Bool` fields gets the same struct without the metadata when no code compares,
+  nulls, or reflects its values. See [Value structs](docs/value-structs.md).
 - **Plain `Vec` for local arrays.** A local `Array<T>` that never gets a second name is stored as a
   Rust `Vec<T>`. Every other array stays a shared Haxe array. See
   [Array semantics](docs/array.md#local-arrays-stored-as-a-plain-vec).

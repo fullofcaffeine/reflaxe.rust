@@ -3,4 +3,6 @@
 -D reflaxe_rust_strict_examples
 -D rust_deny_warnings
 -D reflaxe.dont_output_metadata_id
+# DebugLeaf/DebugOwner check Debug derives on shared classes (HxRef), so keep them out of value-struct inference.
+-D rust_no_inferred_value_structs
 -main Main

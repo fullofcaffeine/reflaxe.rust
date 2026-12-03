@@ -35,6 +35,131 @@ typedef RustStructViolation = {
 }
 
 /**
+	Why value-struct inference kept a class as an ordinary shared class (haxe_rust-bvhj).
+
+	The report written with `-D rust_value_struct_inference_report` prints these as short ids, so a
+	reader can group rejections without parsing messages.
+**/
+enum RustStructInferenceRule {
+	/** The class extends another class. **/
+	InferenceSuperclass;
+
+	/** Another class of the compiled program extends this class. **/
+	InferenceSubclass;
+
+	/** The class implements an interface. **/
+	InferenceInterface;
+
+	/** Metadata that asks for a specific class shape or runtime entry (`@:keep`, `@:native`, or any Rust-specific class metadata). **/
+	InferenceMetadata;
+
+	/** The constructor or a method breaks a declaration rule of `@:rustStruct` (`HXRS-RUST-STRUCT-SHAPE`). **/
+	InferenceShape;
+
+	/** A use that could observe identity, null, Dynamic storage, or reflection (`HXRS-RUST-STRUCT-USE`). **/
+	InferenceUse;
+
+	/** A field holds a class that inference rejected, or the class contains itself. **/
+	InferenceFieldType;
+
+	/** Library or framework code (outside the application sources) names the class in a declaration. **/
+	InferenceLibraryReference;
+
+	/** `Type.resolveClass` names the class with a constant string. **/
+	InferenceReflectionName;
+
+	/** Code looks up classes by a name computed at run time, so every class may be reached. **/
+	InferenceComputedReflectionName;
+
+	/** A rejected use names no class; every candidate is rejected to stay safe. **/
+	InferenceUnattributed;
+}
+
+/** One class that looked like an inferred value struct but stays a shared class, with its first reason. **/
+typedef RustStructInferenceRejection = {
+	var classType:ClassType;
+	var rule:RustStructInferenceRule;
+	var message:String;
+	var pos:Position;
+}
+
+/**
+	The result of value-struct inference: accepted classes and rejected candidates, in declaration order.
+	`rejectLate` rejects more classes and returns the updated result (null when inference did not run).
+**/
+typedef RustStructInference = {
+	var accepted:Array<ClassType>;
+	var rejected:Array<RustStructInferenceRejection>;
+	var rejectLate:Null<Array<RustStructInferenceRejection>->RustStructInference>;
+}
+
+/**
+	The bookkeeping of one inference run: the current candidates and the first rejection of each.
+
+	Why / What / How
+	- In inference mode a rule violation does not stop the walk. It rejects the candidate classes the
+	  violation is about and the walk continues, so one walk finds a reason for every candidate.
+	- `reject` keeps the first reason for each class. `remaining` lists candidates not rejected yet,
+	  in declaration order, so results do not depend on map iteration order.
+**/
+private class RustStructInferenceRun {
+	public final order:Array<ClassType> = [];
+	final candidates:Map<String, ClassType> = [];
+	final rejections:Map<String, RustStructInferenceRejection> = [];
+	public final rejectionOrder:Array<String> = [];
+
+	public function new() {}
+
+	public function addCandidate(classType:ClassType):Void {
+		var key = RustStructPolicy.classKey(classType);
+		if (candidates.exists(key))
+			return;
+		candidates.set(key, classType);
+		order.push(classType);
+	}
+
+	/** Whether `classType` is a candidate that no rule has rejected yet. **/
+	public function isOpen(classType:ClassType):Bool {
+		var key = RustStructPolicy.classKey(classType);
+		return candidates.exists(key) && !rejections.exists(key);
+	}
+
+	public function isCandidate(classType:ClassType):Bool {
+		return candidates.exists(RustStructPolicy.classKey(classType));
+	}
+
+	public function reject(classType:ClassType, rule:RustStructInferenceRule, message:String, pos:Position):Void {
+		var key = RustStructPolicy.classKey(classType);
+		if (!candidates.exists(key) || rejections.exists(key))
+			return;
+		rejections.set(key, {classType: classType, rule: rule, message: message, pos: pos});
+		rejectionOrder.push(key);
+	}
+
+	public function rejectAllOpen(rule:RustStructInferenceRule, message:String, pos:Position):Void {
+		for (classType in remaining())
+			reject(classType, rule, message, pos);
+	}
+
+	public function remaining():Array<ClassType> {
+		return [for (classType in order) if (!rejections.exists(RustStructPolicy.classKey(classType))) classType];
+	}
+
+	public function rejection(key:String):RustStructInferenceRejection {
+		return rejections.get(key);
+	}
+
+	public function rejectedInDeclarationOrder():Array<RustStructInferenceRejection> {
+		return [
+			for (classType in order) {
+				var found = rejections.get(RustStructPolicy.classKey(classType));
+				if (found != null) found;
+			}
+		];
+	}
+}
+
+/**
 	RustStructValidator
 
 	Why
@@ -61,10 +186,20 @@ typedef RustStructViolation = {
 	  arrays, class-instance and static fields, temporaries, captured locals, references to mutating
 	  methods, and `inline` mutating methods are rejected, and `@:rustMutating` must match the inference.
 
+	- Inference (haxe_rust-bvhj): `infer` applies the same rules to ordinary immutable classes that
+	  did not opt in. A violation there is not an error; it keeps the class an ordinary shared class.
+
 	How
 	- `validate` checks declarations, then every signature, then every body, and returns the first
 	  violation (or null). It does nothing unless some class opts in, so programs without structs pay one
 	  metadata scan.
+	- `infer` runs after `validate` succeeded. It selects candidates, installs them in
+	  `RustStructPolicy` so every rule treats them as structs, and walks the program once in inference
+	  mode: each violation names the struct classes it is about (`use(message, pos, types, classes)`) and
+	  rejects those that are candidates, and the walk does not stop. A final fixed point rejects a
+	  candidate whose field holds a rejected class, and re-checks the field-assignment rule for classes
+	  that just became ordinary classes. Removing a candidate cannot create a new use violation of
+	  another class: every use rule depends only on the class it is about.
 **/
 class RustStructValidator {
 	static final allowedDerives = ["Clone", "Copy", "Debug", "PartialEq", "PartialOrd", "Eq", "Ord", "Hash"];
@@ -76,10 +211,19 @@ class RustStructValidator {
 	static final unsupportedMethodMeta = [":async", ":rustAsync"];
 	static final mutatingMeta = [":rustMutating", "rustMutating"];
 
+	/** Class metadata that keeps an ordinary class out of inference: it asks for a runtime entry or a fixed shape. **/
+	static final inferenceBlockingMeta = [":keep", ":expose", ":rtti", ":native", ":coreApi", ":generic", ":rustStruct"];
+
 	final metal:Bool;
 	final reportAt:Position->Bool;
 	final mutation = new RustStructMutation();
 	var violation:Null<RustStructViolation> = null;
+
+	/** The inference run, or null when checking explicit `@:rustStruct` classes (first violation is the error). **/
+	var inference:Null<RustStructInferenceRun> = null;
+
+	/** The callee of the `Type.resolveClass` call being checked, so the walk does not treat it as a function value. **/
+	var checkedReflectionCallee:Null<TypedExpr> = null;
 
 	/** Locals that are function parameters or `for` loop variables, seen so far in the walk. **/
 	final parameterIds:Map<Int, Bool> = [];
@@ -130,6 +274,8 @@ class RustStructValidator {
 						misplaced = abstractType.meta.extract(RustStructPolicy.META)[0].pos;
 			}
 		}
+		// The complete set of explicit structs lets every later struct check compare type paths.
+		RustStructPolicy.setExplicit([for (classType in classes) if (RustStructPolicy.isExplicitRustStruct(classType)) classType]);
 		if (misplaced != null)
 			return {hasStructs: anyStruct, violation: {kind: StructPlacement, message: '`@:rustStruct` applies only to a `final class`', pos: misplaced}};
 		if (!anyStruct)
@@ -149,6 +295,300 @@ class RustStructValidator {
 			if (validator.violation == null)
 				validator.checkClassBodies(classType);
 		return {hasStructs: true, violation: validator.violation};
+	}
+
+	/**
+		Finds the ordinary classes that can lower to a plain Rust `Copy` struct without `@:rustStruct`
+		(haxe_rust-bvhj).
+
+		Why
+		- Every Haxe class instance is a shared, locked reference (`HxRef<T>`). For a small immutable
+		  class (a vector, a point, a range) that costs an allocation, a lock, and an atomic count for
+		  each value, while handwritten Rust uses a `Copy` struct. When all fields are `final`, a copy and
+		  a shared reference behave the same way unless the program looks at identity, null, Dynamic
+		  storage, or reflection. The compiler can check for those uses itself.
+
+		What
+		- A candidate is an application class (not library or framework code) with a constructor, at
+		  least one field, only `final` Int/Float/Bool fields or fields of another candidate or
+		  `@:rustStruct` class, no superclass, no subclass in the compiled program, no interface, no type
+		  parameters, and no metadata that asks for a runtime entry or a fixed shape. It also needs a
+		  straight-line constructor, as for `@:rustStruct`. The `final class` keyword is not needed: the
+		  real condition is that no class of this program extends it.
+		- Every `HXRS-RUST-STRUCT-USE` rule rejects the candidates it is about. So do a declaration in
+		  library code that names the class, `Type.resolveClass` with the class name as a constant, and
+		  (for every candidate) a class lookup by a computed name or `haxe.Unserializer`.
+		- Returns the accepted classes and, for each rejected candidate, its first reason.
+
+		How
+		- Runs only after `validate` passed, so explicit structs are already valid; violations that are
+		  only about explicit structs are ignored here. `RustStructPolicy` holds the candidate set while
+		  the rules run and is cleared again before returning; the caller installs the accepted set.
+		- `isExcluded` lets the compiler keep classes with a special role (the main class) out.
+		- `rejectLate` on the result rejects classes that representation analysis later finds crossing
+		  Dynamic (a use these rules missed) without walking the program again.
+	**/
+	public static function infer(moduleTypes:Array<ModuleType>, metal:Bool, reportAt:Position->Bool, isExcluded:ClassType->Bool):RustStructInference {
+		var classes:Array<ClassType> = [];
+		var enums:Array<EnumType> = [];
+		var abstracts:Array<AbstractType> = [];
+		for (moduleType in moduleTypes) {
+			switch (moduleType) {
+				case TClassDecl(classRef):
+					var classType = classRef.get();
+					if (classType != null)
+						classes.push(classType);
+				case TEnumDecl(enumRef):
+					var enumType = enumRef.get();
+					if (enumType != null)
+						enums.push(enumType);
+				case TAbstract(abstractRef):
+					var abstractType = abstractRef.get();
+					if (abstractType != null)
+						abstracts.push(abstractType);
+				case TTypeDecl(_):
+			}
+		}
+		var validator = new RustStructValidator(metal, reportAt);
+		var run = new RustStructInferenceRun();
+		validator.inference = run;
+
+		// Candidates: application classes whose declaration has the value-struct shape. Field types may
+		// name other such classes, so drop classes whose fields name a class that is not one (a fixed point).
+		var userClasses = [for (classType in classes) if (reportAt(classType.pos)) classType];
+		var shaped:Map<String, ClassType> = [];
+		for (classType in userClasses)
+			if (!isExcluded(classType) && hasValueClassShape(classType))
+				shaped.set(RustStructPolicy.classKey(classType), classType);
+		var changed = true;
+		while (changed) {
+			var dropped = [for (key => classType in shaped) if (!fieldsNameOnly(classType, shaped)) key];
+			for (key in dropped)
+				shaped.remove(key);
+			changed = dropped.length > 0;
+		}
+		for (classType in userClasses)
+			if (shaped.exists(RustStructPolicy.classKey(classType)))
+				run.addCandidate(classType);
+		if (run.order.length == 0)
+			return validator.inferenceResult();
+
+		// Declaration rules: supertypes, subclasses, metadata, methods, and the constructor.
+		var subclassed:Map<String, Bool> = [];
+		for (classType in classes) {
+			var superRef = classType.superClass;
+			while (superRef != null) {
+				var superType = superRef.t.get();
+				subclassed.set(RustStructPolicy.classKey(superType), true);
+				superRef = superType.superClass;
+			}
+		}
+		for (classType in run.order)
+			validator.checkCandidateDeclaration(classType, subclassed.exists(RustStructPolicy.classKey(classType)));
+		validator.rejectFieldTypeChanges();
+
+		if (run.remaining().length > 0) {
+			RustStructPolicy.setInferred(run.remaining());
+			validator.clearMentionCache();
+			reflaxe.rust.CompilePhaseTimes.mark("    value-struct inference: candidates and declarations");
+			for (enumType in enums)
+				validator.checkEnum(enumType);
+			for (classType in classes)
+				if (!reportAt(classType.pos))
+					validator.checkLibraryReferences(classType);
+			for (abstractType in abstracts)
+				validator.checkAbstractUnderlying(abstractType);
+			for (classType in userClasses)
+				validator.checkClassSignatures(classType);
+			for (classType in userClasses)
+				validator.checkClassBodies(classType);
+			validator.rejectShrinkableIndexedWrites();
+			reflaxe.rust.CompilePhaseTimes.mark("    value-struct inference: uses");
+			validator.rejectFieldTypeChanges();
+		}
+		RustStructPolicy.setInferred([]);
+		return validator.inferenceResult();
+	}
+
+	/**
+		The current result, with `rejectLate` bound to this run so the compiler can reject more classes
+		without walking the program again.
+	**/
+	function inferenceResult():RustStructInference {
+		return {
+			accepted: inference.remaining(),
+			rejected: inference.rejectedInDeclarationOrder(),
+			rejectLate: rejectLate
+		};
+	}
+
+	/**
+		Rejects classes found after inference (a Dynamic crossing that representation analysis recorded),
+		then reruns only the field fixed point. Removing a class cannot create a new use violation of
+		another class (see the class comment), so the program walk is not repeated.
+	**/
+	function rejectLate(late:Array<RustStructInferenceRejection>):RustStructInference {
+		for (rejection in late)
+			inference.reject(rejection.classType, rejection.rule, rejection.message, rejection.pos);
+		rejectFieldTypeChanges();
+		RustStructPolicy.setInferred([]);
+		return inferenceResult();
+	}
+
+	/**
+		Whether an application class has the declaration shape of an inferred value struct: an ordinary
+		non-generic class with a constructor and at least one stored field, where every stored field is a
+		plain `final` field of type Int, Float, Bool, or a class without type parameters (checked later
+		against the other candidates). Classes without this shape are not candidates and are not reported.
+	**/
+	static function hasValueClassShape(classType:ClassType):Bool {
+		if (classType.isInterface || classType.isExtern || classType.isAbstract || classType.params.length > 0 || classType.constructor == null
+			|| RustStructPolicy.isExplicitRustStruct(classType))
+			return false;
+		if (!classType.kind.match(KNormal))
+			return false;
+		var stored = storedFields(classType);
+		if (stored.length == 0)
+			return false;
+		for (field in stored) {
+			switch (field.kind) {
+				case FVar(AccNormal, AccCtor) if (field.isFinal):
+				case _:
+					return false;
+			}
+			if (isNullWrapped(field.type))
+				return false;
+			switch (TypeTools.follow(field.type)) {
+				case TAbstract(abstractRef, []):
+					var abstractType = abstractRef.get();
+					if (!(abstractType.pack.length == 0 && (abstractType.name == "Int" || abstractType.name == "Float" || abstractType.name == "Bool")))
+						return false;
+				case TInst(_, []):
+				case _:
+					return false;
+			}
+		}
+		return true;
+	}
+
+	/** Whether every class-typed stored field of `classType` names an explicit struct or a class in `shaped`. **/
+	static function fieldsNameOnly(classType:ClassType, shaped:Map<String, ClassType>):Bool {
+		for (field in storedFields(classType))
+			switch (TypeTools.follow(field.type)) {
+				case TInst(fieldClassRef, _):
+					var fieldClass = fieldClassRef.get();
+					if (!RustStructPolicy.isExplicitRustStruct(fieldClass) && !shaped.exists(RustStructPolicy.classKey(fieldClass)))
+						return false;
+				case _:
+			}
+		return true;
+	}
+
+	/**
+		Rejects a candidate whose declaration breaks a value-struct rule: a superclass, a subclass in the
+		compiled program, an interface, blocking metadata, a dynamic or async method, or a constructor
+		that is not straight-line (see `constructorShapeError`).
+	**/
+	function checkCandidateDeclaration(classType:ClassType, hasSubclass:Bool):Void {
+		var name = classType.name;
+		function reject(rule:RustStructInferenceRule, message:String, pos:Position):Void {
+			inference.reject(classType, rule, message, pos);
+		}
+		if (classType.superClass != null)
+			return reject(InferenceSuperclass, 'class `$name` extends `${classType.superClass.t.get().name}`', classType.pos);
+		if (hasSubclass)
+			return reject(InferenceSubclass, 'another class extends `$name`', classType.pos);
+		if (classType.interfaces.length > 0)
+			return reject(InferenceInterface, 'class `$name` implements `${classType.interfaces[0].t.get().name}`', classType.pos);
+		for (entry in classType.meta.get())
+			if (inferenceBlockingMeta.indexOf(entry.name) >= 0 || StringTools.startsWith(entry.name, ":rust")
+				|| StringTools.startsWith(entry.name, ":haxeMetal") || unsupportedClassMeta.indexOf(entry.name) >= 0)
+				return reject(InferenceMetadata, '`@${entry.name}` on `$name` asks for an ordinary class', entry.pos);
+		for (field in classType.fields.get())
+			switch (field.kind) {
+				case FMethod(kind):
+					if (kind.match(MethDynamic))
+						return reject(InferenceShape, 'method `${field.name}` of `$name` is dynamic', field.pos);
+					for (entry in field.meta.get())
+						if (unsupportedMethodMeta.indexOf(entry.name) >= 0 || mutatingMeta.indexOf(entry.name) >= 0)
+							return reject(InferenceMetadata, '`@${entry.name}` on method `${field.name}` of `$name`', entry.pos);
+				case FVar(_, _):
+			}
+		var shapeError = constructorShapeError(classType, classType.constructor.get());
+		if (shapeError != null)
+			return reject(InferenceShape, shapeError.message, shapeError.pos);
+	}
+
+	/**
+		Runs the value-struct fixed point: rejects every open candidate whose stored field holds a class
+		that is no longer a struct, or that contains itself, and re-checks the field-assignment rule
+		(`checkOwnerFields`) for each class that just stopped being a candidate, until nothing changes.
+
+		Why
+		- A rejected class stays a shared reference, so a struct that stores it would not be `Copy`.
+		- `checkOwnerFields` only runs for ordinary classes. A rejected candidate becomes one, so its
+		  constructor must assign the struct fields it still has before any other use of `this`.
+	**/
+	function rejectFieldTypeChanges():Void {
+		var checkedOwners:Map<String, Bool> = [];
+		var changed = true;
+		while (changed) {
+			changed = false;
+			RustStructPolicy.setInferred(inference.remaining());
+			clearMentionCache();
+			for (classType in inference.remaining()) {
+				for (field in storedFields(classType)) {
+					var fieldError = structFieldTypeError(field.type, [RustStructPolicy.classKey(classType) => true]);
+					if (fieldError != null) {
+						switch (TypeTools.follow(field.type)) {
+							case TInst(fieldClassRef, _) if (inference.isCandidate(fieldClassRef.get()) && !inference.isOpen(fieldClassRef.get())):
+								fieldError = 'holds `${fieldClassRef.get().name}`, which stays a shared class';
+							case _:
+						}
+						inference.reject(classType, InferenceFieldType, 'field `${field.name}` of `${classType.name}` $fieldError', field.pos);
+						changed = true;
+						break;
+					}
+				}
+			}
+			RustStructPolicy.setInferred(inference.remaining());
+			clearMentionCache();
+			for (key in inference.rejectionOrder.copy()) {
+				if (checkedOwners.exists(key))
+					continue;
+				checkedOwners.set(key, true);
+				var before = inference.rejectionOrder.length;
+				checkOwnerFields(inference.rejection(key).classType);
+				if (inference.rejectionOrder.length != before)
+					changed = true;
+			}
+		}
+	}
+
+	/**
+		Rejects candidates named in a declaration of library or framework code: that code is not walked,
+		so its uses of the class are unknown.
+	**/
+	function checkLibraryReferences(classType:ClassType):Void {
+		var members = classType.fields.get().concat(classType.statics.get());
+		if (classType.constructor != null)
+			members.push(classType.constructor.get());
+		var types:Array<Type> = [for (member in members) member.type];
+		if (classType.superClass != null)
+			types.push(TInst(classType.superClass.t, classType.superClass.params));
+		for (iface in classType.interfaces)
+			types.push(TInst(iface.t, iface.params));
+		for (type in types)
+			for (candidate in openCandidatesIn([type], null))
+				inference.reject(candidate, InferenceLibraryReference, '`${classType.pack.concat([classType.name]).join(".")}` (library code) names `${candidate.name}`',
+					classType.pos);
+	}
+
+	/** Rejects a candidate that is the underlying type of an abstract: abstract casts are not supported for struct values. **/
+	function checkAbstractUnderlying(abstractType:AbstractType):Void {
+		for (candidate in openCandidatesIn([abstractType.type], null))
+			inference.reject(candidate, InferenceUse, 'abstract `${abstractType.name}` wraps `${candidate.name}`; an abstract over a struct is not supported',
+				abstractType.pos);
 	}
 
 	// ---------------------------------------------------------------------------------------------
@@ -229,7 +669,10 @@ class RustStructValidator {
 		var derived = deriveNames(classType);
 		for (entry in entries)
 			if (entry.params != null && entry.params.length > 1)
-				return violate(StructDeriveArity, '`@:rustDerive` takes one parameter: a trait name or an array of trait names', entry.pos);
+				{
+					violate(StructDeriveArity, '`@:rustDerive` takes one parameter: a trait name or an array of trait names', entry.pos, null, null);
+					return;
+				}
 		var pos = entries.length > 0 ? entries[0].pos : classType.pos;
 		var hasFloat = Lambda.exists(storedFields(classType), field -> containsFloat(field.type));
 		for (derive in derived) {
@@ -252,10 +695,22 @@ class RustStructValidator {
 	}
 
 	function checkConstructorShape(classType:ClassType, ctor:ClassField):Void {
+		var error = constructorShapeError(classType, ctor);
+		if (error != null)
+			shape(error.message, error.pos);
+	}
+
+	/**
+		Why the constructor of a struct class cannot build the value directly, or null: every stored field
+		must be assigned exactly once by a top-level `this.field = value;` statement whose value does not
+		read `this`, other statements must not use `this`, and nothing may return early. Shared by the
+		explicit check and inference.
+	**/
+	static function constructorShapeError(classType:ClassType, ctor:ClassField):Null<{message:String, pos:Position}> {
 		var ctorExpr = ctor.expr();
 		var body = functionBody(ctorExpr);
 		if (body == null)
-			return;
+			return null;
 		var statements = switch (body.expr) {
 			case TBlock(exprs): exprs;
 			case _: [body];
@@ -265,22 +720,23 @@ class RustStructValidator {
 			var assignment = thisFieldAssignment(statement);
 			if (assignment != null) {
 				if (assigned.exists(assignment.field))
-					return shape('the `@:rustStruct` constructor assigns field `${assignment.field}` more than once', statement.pos);
+					return {message: 'the `@:rustStruct` constructor assigns field `${assignment.field}` more than once', pos: statement.pos};
 				assigned.set(assignment.field, true);
 				if (mentionsThis(assignment.value))
-					return shape('a `@:rustStruct` constructor cannot read `this` before the value exists', assignment.value.pos);
+					return {message: 'a `@:rustStruct` constructor cannot read `this` before the value exists', pos: assignment.value.pos};
 				if (containsReturn(assignment.value))
-					return shape('a `@:rustStruct` constructor cannot return early', assignment.value.pos);
+					return {message: 'a `@:rustStruct` constructor cannot return early', pos: assignment.value.pos};
 			} else {
 				if (mentionsThis(statement))
-					return shape('a `@:rustStruct` constructor may use `this` only as `this.field = value;` statements', statement.pos);
+					return {message: 'a `@:rustStruct` constructor may use `this` only as `this.field = value;` statements', pos: statement.pos};
 				if (containsReturn(statement))
-					return shape('a `@:rustStruct` constructor cannot return early', statement.pos);
+					return {message: 'a `@:rustStruct` constructor cannot return early', pos: statement.pos};
 			}
 		}
 		for (field in storedFields(classType))
 			if (!assigned.exists(field.name))
-				return shape('the `@:rustStruct` constructor must assign field `${field.name}`', ctor.pos);
+				return {message: 'the `@:rustStruct` constructor must assign field `${field.name}`', pos: ctor.pos};
+		return null;
 	}
 
 	/** Haxe enums lower to Rust enums deriving Clone and PartialEq; a struct payload is not supported yet. **/
@@ -290,9 +746,10 @@ class RustStructValidator {
 			switch (TypeTools.follow(construct.type)) {
 				case TFun(args, _):
 					for (arg in args)
-						if (RustStructPolicy.mentionsStructValue(arg.t))
-							return use('enum constructor `${enumType.name}.$name` cannot carry a `@:rustStruct` value in this version',
-								construct.pos);
+						if (mentions(arg.t))
+							if (use('enum constructor `${enumType.name}.$name` cannot carry a `@:rustStruct` value in this version', construct.pos,
+								[arg.t]))
+								return;
 				case _:
 			}
 		}
@@ -311,19 +768,19 @@ class RustStructValidator {
 			switch (field.kind) {
 				case FVar(_, _):
 					var fieldError = typeError(field.type, false, []);
-					if (fieldError != null)
-						return use('field `${field.name}` $fieldError', field.pos);
+					if (fieldError != null && use('field `${field.name}` $fieldError', field.pos, [field.type]))
+						return;
 				case FMethod(_):
 					switch (TypeTools.follow(field.type)) {
 						case TFun(args, ret):
 							for (arg in args) {
 								var argError = typeError(arg.t, false, []);
-								if (argError != null)
-									return use('parameter `${arg.name}` of `${field.name}` $argError', field.pos);
+								if (argError != null && use('parameter `${arg.name}` of `${field.name}` $argError', field.pos, [arg.t]))
+									return;
 							}
 							var returnError = typeError(ret, false, []);
-							if (returnError != null)
-								return use('the return type of `${field.name}` $returnError', field.pos);
+							if (returnError != null && use('the return type of `${field.name}` $returnError', field.pos, [ret]))
+								return;
 						case _:
 					}
 			}
@@ -341,15 +798,22 @@ class RustStructValidator {
 		var structFields = [for (field in storedFields(classType)) if (RustStructPolicy.isRustStructType(field.type)) field];
 		for (member in classType.statics.get())
 			if (member.kind.match(FVar(_, _)) && RustStructPolicy.isRustStructType(member.type) && member.expr() == null)
-				return use('static field `${member.name}` of a `@:rustStruct` type needs an initializer: it would otherwise be null', member.pos);
+				if (use('static field `${member.name}` of a `@:rustStruct` type needs an initializer: it would otherwise be null', member.pos,
+					[member.type]))
+					return;
 		if (structFields.length == 0)
 			return;
-		if (classType.superClass != null)
-			return use('class `${classType.name}` cannot store a `@:rustStruct` field while it extends another class in this version: the base constructor could observe the field before it is assigned',
-				structFields[0].pos);
-		if (classType.constructor == null)
-			return use('field `${structFields[0].name}` holds a `@:rustStruct` value, so `${classType.name}` needs a constructor that assigns it (a struct has no null value)',
-				structFields[0].pos);
+		var structFieldTypes = [for (field in structFields) field.type];
+		if (classType.superClass != null) {
+			use('class `${classType.name}` cannot store a `@:rustStruct` field while it extends another class in this version: the base constructor could observe the field before it is assigned',
+				structFields[0].pos, structFieldTypes);
+			return;
+		}
+		if (classType.constructor == null) {
+			use('field `${structFields[0].name}` holds a `@:rustStruct` value, so `${classType.name}` needs a constructor that assigns it (a struct has no null value)',
+				structFields[0].pos, structFieldTypes);
+			return;
+		}
 		var body = functionBody(classType.constructor.get().expr());
 		var statements = body == null ? [] : switch (body.expr) {
 			case TBlock(exprs): exprs;
@@ -364,14 +828,17 @@ class RustStructValidator {
 			}
 			if (mentionsThis(statement))
 				break;
-			if (containsReturn(statement))
-				return use('`${classType.name}`\'s constructor can return before it assigns its `@:rustStruct` field(s); assign them before any early return (a struct has no null value)',
-					statement.pos);
+			if (containsReturn(statement)) {
+				use('`${classType.name}`\'s constructor can return before it assigns its `@:rustStruct` field(s); assign them before any early return (a struct has no null value)',
+					statement.pos, structFieldTypes);
+				return;
+			}
 		}
 		for (field in structFields)
 			if (!assigned.exists(field.name))
-				return use('field `${field.name}` holds a `@:rustStruct` value, so `${classType.name}`\'s constructor must assign it before any other use of `this` (a struct has no null value)',
-					field.pos);
+				if (use('field `${field.name}` holds a `@:rustStruct` value, so `${classType.name}`\'s constructor must assign it before any other use of `this` (a struct has no null value)',
+					field.pos, [field.type]))
+					return;
 	}
 
 	// ---------------------------------------------------------------------------------------------
@@ -381,7 +848,7 @@ class RustStructValidator {
 		var members = classType.fields.get().concat(classType.statics.get());
 		if (classType.constructor != null) {
 			if (RustStructPolicy.isRustStruct(classType))
-				checkStructConstructorBody(classType.constructor.get());
+				checkStructConstructorBody(classType, classType.constructor.get());
 			else
 				members.push(classType.constructor.get());
 		}
@@ -391,14 +858,16 @@ class RustStructValidator {
 				continue;
 			switch (field.kind) {
 				case FVar(_, _):
+					enterWriteScope(expr);
 					checkFlow(expr, field.type);
 					checkUses(expr, field.type);
 				case FMethod(_):
 					if (metal && RustStructPolicy.isRustStruct(classType) && mutation.isMutating(classType, field.name)) {
 						var closureRead = closureReadingThis(expr);
-						if (closureRead != null)
-							return use('a closure in mutating method `${field.name}` of a `@:rustStruct` value cannot read `this`: it holds a copy that later changes do not reach; copy the fields it needs into locals first',
-								closureRead);
+						if (closureRead != null
+							&& use('a closure in mutating method `${field.name}` of a `@:rustStruct` value cannot read `this`: it holds a copy that later changes do not reach; copy the fields it needs into locals first',
+								closureRead, null, [classType]))
+							return;
 					}
 					checkFunction(expr);
 			}
@@ -412,7 +881,7 @@ class RustStructValidator {
 		that the current function changes anywhere (reassignment, field write, or mutating call). Lowering
 		would have to share that local with the `catch` through a runtime cell, which a struct does not have.
 	**/
-	function changedStructLocalRead(body:TypedExpr):Null<Position> {
+	function changedStructLocalRead(body:TypedExpr):Null<{pos:Position, type:Type}> {
 		if (currentFunctionBody == null)
 			return null;
 		var changed:Map<Int, Bool> = [];
@@ -432,7 +901,8 @@ class RustStructValidator {
 					markRoot(target);
 				case TCall(callee, _):
 					switch (unwrap(callee).expr) {
-						case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
+						case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (RustStructPolicy.isRustStructRef(ownerRef)
+							&& mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
 							markRoot(receiver);
 						case _:
 					}
@@ -446,7 +916,7 @@ class RustStructValidator {
 		}
 		scanChanges(currentFunctionBody);
 		var declaredInside:Map<Int, Bool> = [];
-		var found:Null<Position> = null;
+		var found:Null<{pos:Position, type:Type}> = null;
 		function scanReads(e:TypedExpr):Void {
 			if (found != null)
 				return;
@@ -454,7 +924,7 @@ class RustStructValidator {
 				case TVar(v, _):
 					declaredInside.set(v.id, true);
 				case TLocal(v) if (changed.exists(v.id) && !declaredInside.exists(v.id)):
-					found = e.pos;
+					found = {pos: e.pos, type: v.t};
 					return;
 				case _:
 			}
@@ -469,15 +939,15 @@ class RustStructValidator {
 		outside it: a reassignment, a field write, or a mutating method call. Lowering would have to share
 		that local through a runtime cell, which a struct does not have.
 	**/
-	function outerStructLocalChange(body:TypedExpr):Null<Position> {
+	function outerStructLocalChange(body:TypedExpr):Null<{pos:Position, type:Type}> {
 		var declaredInside:Map<Int, Bool> = [];
-		var found:Null<Position> = null;
+		var found:Null<{pos:Position, type:Type}> = null;
 		function changes(target:TypedExpr, pos:Position):Void {
 			if (found != null)
 				return;
 			switch (RustStructMutation.placeRoot(target).expr) {
 				case TLocal(v) if (RustStructPolicy.isRustStructType(v.t) && !declaredInside.exists(v.id)):
-					found = pos;
+					found = {pos: pos, type: v.t};
 				case _:
 			}
 		}
@@ -494,7 +964,8 @@ class RustStructValidator {
 					changes(target, e.pos);
 				case TCall(callee, _):
 					switch (unwrap(callee).expr) {
-						case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
+						case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (RustStructPolicy.isRustStructRef(ownerRef)
+							&& mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
 							changes(receiver, e.pos);
 						case _:
 					}
@@ -548,7 +1019,7 @@ class RustStructValidator {
 		check already proved each runs once and reads no `this`), so only their values are checked; every
 		other statement is checked like any body.
 	**/
-	function checkStructConstructorBody(ctor:ClassField):Void {
+	function checkStructConstructorBody(classType:ClassType, ctor:ClassField):Void {
 		var ctorExpr = ctor.expr();
 		if (ctorExpr == null)
 			return;
@@ -565,6 +1036,13 @@ class RustStructValidator {
 						return;
 					var assignment = thisFieldAssignment(statement);
 					checkUses(assignment != null ? assignment.value : statement, null);
+					// Inference also checks the assigned value against the field type, so a Dynamic value
+					// cannot become a field that holds another candidate.
+					if (inference != null && assignment != null) {
+						var field = Lambda.find(storedFields(classType), stored -> stored.name == assignment.field);
+						if (field != null)
+							checkFlow(assignment.value, field.type);
+					}
 				}
 			case _:
 		}
@@ -579,6 +1057,7 @@ class RustStructValidator {
 					checkUses(fn.expr, fn.t);
 			case _:
 				ownedArrayIds = LocalArrayOwnershipAnalyzer.analyze(expr, mutation).owned;
+				enterWriteScope(expr);
 				checkUses(expr, null);
 		}
 	}
@@ -586,6 +1065,7 @@ class RustStructValidator {
 	/** Records `fn`'s parameters and the local arrays of its body that stay a plain `Vec`. **/
 	function enterFunction(fn:TFunc):Void {
 		currentFunctionBody = fn.expr;
+		enterWriteScope(fn.expr);
 		for (arg in fn.args)
 			parameterIds.set(arg.v.id, true);
 		if (metal && fn.expr != null)
@@ -604,84 +1084,119 @@ class RustStructValidator {
 			var discarded = statement;
 			// A method reference (`points.pop` as a callee) is not a stored value: its call result is
 			// checked at the call, its signature with the declaration, and a stored bound method as a local.
-			var methodReference = e.expr.match(TField(_, _)) && TypeTools.follow(e.t).match(TFun(_, _));
-			var expressionError = discarded || methodReference ? null : typeError(e.t, false, []);
-			if (expressionError != null && !isNullConstant(e))
-				return use('this expression $expressionError', e.pos);
+			var methodReference = e.expr.match(TField(_, _)) && isFunctionType(e.t);
+			// Any reference to a shrinking Array method counts, not only a direct call: a stored method value
+			// (`var p = a.shift; p();`) shrinks the array just the same (haxe_rust-bvhj).
+			if (methodReference)
+				switch (e.expr) {
+					case TField(receiver, FInstance(ownerRef, _, fieldRef) | FClosure({c: ownerRef}, fieldRef)) if (ownerRef.toString() == "Array"):
+						noteArrayShrink(receiver, fieldRef.get().name, e.pos);
+					case _:
+				}
+			var expressionError = discarded || methodReference || !mentions(e.t) ? null : typeError(e.t, false, []);
+			if (expressionError != null && !isNullConstant(e) && use('this expression $expressionError', e.pos, [e.t]))
+				return;
 			switch (e.expr) {
 				case TConst(TNull) if (structClass(e.t) != null):
-					return use('a `@:rustStruct` value cannot be null', e.pos);
+					if (use('a `@:rustStruct` value cannot be null', e.pos, [e.t]))
+						return;
 				case TBinop(OpEq | OpNotEq, left, right) if (structClass(left.t) != null || structClass(right.t) != null):
-					if (!metal)
-						return use('`==` and `!=` compare Haxe class instances by identity, which a `@:rustStruct` value does not have; compare its fields instead',
-							e.pos);
-					var structType = structClass(structClass(left.t) != null ? left.t : right.t);
-					if (deriveNames(structType).indexOf("PartialEq") < 0)
-						return use('`==` on a `@:rustStruct` value needs `@:rustDerive("PartialEq")` (metal compares struct values field by field)',
-							e.pos);
-				case TBinop(OpAssign | OpAssignOp(_), lhs, rhs):
-					if (isStructFieldAccess(lhs)) {
-						if (!metal)
-							return use('a `@:rustStruct` field cannot be assigned after construction: struct values are immutable', e.pos);
-						checkWritablePlace(lhs, e.pos);
-						if (violation == null && e.expr.match(TBinop(OpAssignOp(_), _, _)))
-							checkRepeatablePlace(lhs, e.pos);
-						if (violation != null)
+					if (!metal) {
+						if (use('`==` and `!=` compare Haxe class instances by identity, which a `@:rustStruct` value does not have; compare its fields instead',
+							e.pos, [left.t, right.t]))
 							return;
+					} else {
+						var structType = structClass(structClass(left.t) != null ? left.t : right.t);
+						if (deriveNames(structType).indexOf("PartialEq") < 0
+							&& use('`==` on a `@:rustStruct` value needs `@:rustDerive("PartialEq")` (metal compares struct values field by field)',
+								e.pos, [left.t, right.t]))
+							return;
+					}
+				case TBinop(OpAssign | OpAssignOp(_), lhs, rhs):
+					if (inference != null)
+						checkIndexedWrite(lhs, rhs, e.pos);
+					if (isStructFieldAccess(lhs)) {
+						if (!metal) {
+							if (use('a `@:rustStruct` field cannot be assigned after construction: struct values are immutable', e.pos, null,
+								[fieldOwner(lhs)]))
+								return;
+						} else {
+							checkWritablePlace(lhs, e.pos);
+							if (violation == null && e.expr.match(TBinop(OpAssignOp(_), _, _)))
+								checkRepeatablePlace(lhs, e.pos);
+							if (violation != null)
+								return;
+						}
 					}
 					checkFlow(rhs, lhs.t);
 				case TUnop(OpIncrement | OpDecrement, _, target) if (isStructFieldAccess(target)):
-					if (!metal)
-						return use('a `@:rustStruct` field cannot be modified after construction: struct values are immutable', e.pos);
-					checkWritablePlace(target, e.pos);
-					if (violation == null)
-						checkRepeatablePlace(target, e.pos);
-					if (violation != null)
+					if (!metal) {
+						if (use('a `@:rustStruct` field cannot be modified after construction: struct values are immutable', e.pos, null,
+							[fieldOwner(target)]))
+							return;
+					} else {
+						checkWritablePlace(target, e.pos);
+						if (violation == null)
+							checkRepeatablePlace(target, e.pos);
+						if (violation != null)
+							return;
+					}
+				case TField(_, FClosure(owner, fieldRef)) if (owner != null && RustStructPolicy.isRustStructRef(owner.c)
+					&& mutation.isMutating(owner.c.get(), fieldRef.get().name)):
+					if (use('mutating method `${fieldRef.get().name}` of a `@:rustStruct` value cannot be used as a function value: calling it later would change a copy',
+						e.pos, null, [owner.c.get()]))
 						return;
-				case TField(_, FClosure(owner, fieldRef)) if (owner != null && mutation.isMutating(owner.c.get(), fieldRef.get().name)):
-					return use('mutating method `${fieldRef.get().name}` of a `@:rustStruct` value cannot be used as a function value: calling it later would change a copy',
-						e.pos);
 				case TBinop(OpAdd, left, right) if (isStringType(e.t)):
 					for (operand in [left, right])
-						if (RustStructPolicy.isRustStructType(operand.t) && !hasToString(operand.t))
-							return use('converting a `@:rustStruct` value to String needs a `toString():String` method on the struct', operand.pos);
+						if (RustStructPolicy.isRustStructType(operand.t) && !hasToString(operand.t)
+							&& use('converting a `@:rustStruct` value to String needs a `toString():String` method on the struct', operand.pos,
+								[operand.t]))
+							return;
 				case TVar(v, init):
-					var localError = typeError(v.t, false, []);
-					if (localError != null)
-						return use('local `${v.name}` $localError', e.pos);
+					var localError = mentions(v.t) ? typeError(v.t, false, []) : null;
+					if (localError != null && use('local `${v.name}` $localError', e.pos, [v.t]))
+						return;
 					if (init != null)
 						checkFlow(init, v.t);
 					if (init != null && metal && isGeneratedLoopElement(v, init))
 						loopVariableIds.set(v.id, true);
 				case TReturn(value) if (value != null && returnType != null):
 					checkFlow(value, returnType);
-				case TThrow(value) if (RustStructPolicy.mentionsStructValue(value.t)):
-					return use('a `@:rustStruct` value cannot be thrown: exceptions are stored as Dynamic', e.pos); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+				case TThrow(value) if (mentions(value.t)):
+					if (use('a `@:rustStruct` value cannot be thrown: exceptions are stored as Dynamic', e.pos, [value.t])) // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+						return;
 				case TTry(_, catches):
 					for (c in catches)
-						if (RustStructPolicy.mentionsStructValue(c.v.t))
-							return use('a `@:rustStruct` type cannot be caught: catching tests the runtime type of a Dynamic value', e.pos); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+						if (mentions(c.v.t)
+							&& use('a `@:rustStruct` type cannot be caught: catching tests the runtime type of a Dynamic value', e.pos, [c.v.t])) // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+							return;
 					for (c in catches) {
 						var changedInCatch = outerStructLocalChange(c.expr);
-						if (changedInCatch != null)
-							return use('a `@:rustStruct` local declared outside a `catch` block cannot be changed inside it in this version; store the new value after the `try` statement instead',
-								changedInCatch);
+						if (changedInCatch != null
+							&& use('a `@:rustStruct` local declared outside a `catch` block cannot be changed inside it in this version; store the new value after the `try` statement instead',
+								changedInCatch.pos, [changedInCatch.type]))
+							return;
 						var readInCatch = changedStructLocalRead(c.expr);
-						if (readInCatch != null)
-							return use('a `@:rustStruct` local that this function changes cannot be read inside a `catch` block in this version; copy the value into a local before the `try` statement',
-								readInCatch);
+						if (readInCatch != null
+							&& use('a `@:rustStruct` local that this function changes cannot be read inside a `catch` block in this version; copy the value into a local before the `try` statement',
+								readInCatch.pos, [readInCatch.type]))
+							return;
 					}
 				case TCast(value, _) if (isAbstractOverStruct(e.t) || isAbstractOverStruct(value.t)):
-					return use('an abstract over a `@:rustStruct` class is not supported in this version', e.pos);
-				case TCast(value, _) if (RustStructPolicy.mentionsStructValue(value.t) || RustStructPolicy.mentionsStructValue(e.t)):
-					return use('a `@:rustStruct` value cannot be cast', e.pos);
-				case TTypeExpr(TClassDecl(classRef)) if (RustStructPolicy.isRustStruct(classRef.get())):
-					return use('a `@:rustStruct` class cannot be used as a runtime value (reflection and type tests need class identity)',
-						e.pos);
+					if (use('an abstract over a `@:rustStruct` class is not supported in this version', e.pos, [e.t, value.t]))
+						return;
+				case TCast(value, _) if (mentions(value.t) || mentions(e.t)):
+					if (use('a `@:rustStruct` value cannot be cast', e.pos, [value.t, e.t]))
+						return;
+				case TTypeExpr(TClassDecl(classRef)) if (RustStructPolicy.isRustStructRef(classRef)):
+					if (use('a `@:rustStruct` class cannot be used as a runtime value (reflection and type tests need class identity)', e.pos, null,
+						[classRef.get()]))
+						return;
 				case TObjectDecl(fields):
 					for (field in fields)
-						if (RustStructPolicy.mentionsStructValue(field.expr.t))
-							return use('an anonymous structure cannot hold a `@:rustStruct` value in this version', field.expr.pos);
+						if (mentions(field.expr.t)
+							&& use('an anonymous structure cannot hold a `@:rustStruct` value in this version', field.expr.pos, [field.expr.t]))
+							return;
 				case TArrayDecl(values):
 					var element = arrayElementType(e.t);
 					if (element != null)
@@ -689,6 +1204,8 @@ class RustStructValidator {
 							checkFlow(value, element);
 				case TNew(classRef, params, args):
 					var created = classRef.get();
+					if (inference != null && isUnserializerClass(created))
+						rejectComputedReflection('`haxe.Unserializer` creates class instances from names in its input', e.pos);
 					if (created.constructor != null) {
 						var ctorType = TypeTools.applyTypeParameters(created.constructor.get().type, created.params, params);
 						checkArgumentFlowForType(ctorType, args);
@@ -741,8 +1258,10 @@ class RustStructValidator {
 					if (violation == null)
 						visit(fn.expr, fn.t, isVoidType(fn.t));
 					return;
-				case TField({expr: TTypeExpr(_)}, _):
+				case TField({expr: TTypeExpr(_)}, access):
 					// A static member access: the type expression is the receiver, not a runtime class value.
+					if (inference != null && e != checkedReflectionCallee)
+						checkReflectionReference(access, e.pos);
 					return;
 				case _:
 			}
@@ -755,57 +1274,374 @@ class RustStructValidator {
 	function checkCall(call:TypedExpr, callee:TypedExpr, args:Array<TypedExpr>):Void {
 		var target = unwrap(callee);
 		switch (target.expr) {
-			case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (isArrayClass(ownerRef.get())):
+			case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (ownerRef.toString() == "Array"):
 				var element = arrayElementType(receiver.t);
+				if (inference != null && element != null && mentions(element))
+					noteArrayShrink(receiver, fieldRef.get().name, call.pos);
 				if (element != null && RustStructPolicy.isRustStructType(element)) {
 					var name = fieldRef.get().name;
-					if (name == "resize")
-						return use('`Array.resize` on an `Array` of `@:rustStruct` values would create null elements; use `splice` to shorten it',
-							call.pos);
+					if (name == "resize"
+						&& use('`Array.resize` on an `Array` of `@:rustStruct` values would create null elements; use `splice` to shorten it',
+							call.pos, [element]))
+						return;
 					if (arrayIdentityMethods.indexOf(name) >= 0) {
-						if (!metal)
-							return use('`Array.$name` compares elements by identity, which a `@:rustStruct` value does not have', call.pos);
-						if (deriveNames(structClass(element)).indexOf("PartialEq") < 0)
-							return use('`Array.$name` on `@:rustStruct` values needs `@:rustDerive("PartialEq")`', call.pos);
+						if (!metal) {
+							if (use('`Array.$name` compares elements by identity, which a `@:rustStruct` value does not have', call.pos, [element]))
+								return;
+						} else if (deriveNames(structClass(element)).indexOf("PartialEq") < 0
+							&& use('`Array.$name` on `@:rustStruct` values needs `@:rustDerive("PartialEq")`', call.pos, [element]))
+							return;
 					}
-					if (name == "toString" || name == "join")
-						return use('converting an `Array` of `@:rustStruct` values to String is not supported in this version', call.pos);
+					if ((name == "toString" || name == "join")
+						&& use('converting an `Array` of `@:rustStruct` values to String is not supported in this version', call.pos, [element]))
+						return;
 				}
 				// Array's own generic methods (map, filter, ...) are runtime-implemented, not user generics.
 				checkArgumentFlowForType(callee.t, args);
 				return;
 			case TField(_, FStatic(ownerRef, fieldRef)):
-				var owner = ownerRef.get();
+				// `toString()` prints the owner's type path without building the complete class value; the
+				// field is read only for the few owners these rules name, or for a struct argument.
+				var ownerPath = ownerRef.toString();
+				var namedOwner = ownerPath == "Std" || ownerPath == "haxe.Log" || ownerPath == "Type" || ownerPath == "Reflect";
+				// Inference also looks at the result: a generic call can produce a struct value its arguments
+				// never mention (`get<T>(i):T` returning a stored Dynamic as `V`).
+				var genericResult = inference != null && mentions(call.t);
+				if (!namedOwner && ownerPath != "haxe.Unserializer" && !anyArgumentMentionsStruct(args) && !genericResult)
+					return checkArgumentFlowForType(callee.t, args);
 				var field = fieldRef.get();
-				var ownerPath = owner.pack.concat([owner.name]).join(".");
+				if (inference != null) {
+					if (ownerPath == "Reflect")
+						checkReflectedField(field.name, args, call.pos);
+					if (ownerPath == "Type" && field.name == "resolveClass") {
+						checkedReflectionCallee = target;
+						checkResolveClassName(args, call.pos);
+					} else if (ownerPath == "haxe.Unserializer") {
+						checkedReflectionCallee = target;
+						rejectComputedReflection('`haxe.Unserializer` creates class instances from names in its input', call.pos);
+					}
+				}
 				if (ownerPath == "Std" && field.name == "string" && args.length == 1 && RustStructPolicy.isRustStructType(args[0].t)) {
 					if (!hasToString(args[0].t))
-						return use('`Std.string` on a `@:rustStruct` value needs a `toString():String` method on the struct', call.pos);
+						use('`Std.string` on a `@:rustStruct` value needs a `toString():String` method on the struct', call.pos, [args[0].t]);
 					return;
 				}
 				if (ownerPath == "Std" && (field.name == "isOfType" || field.name == "is" || field.name == "downcast") && args.length > 0
-					&& RustStructPolicy.isRustStructType(args[0].t))
-					return use('`Std.${field.name}` tests the runtime class of a value, which a `@:rustStruct` value does not carry; its static type is already known',
-						call.pos);
-				if (ownerPath == "haxe.Log" && field.name == "trace" && args.length > 0 && RustStructPolicy.isRustStructType(args[0].t))
-					return use('`trace` stores its argument as Dynamic, which a `@:rustStruct` value cannot be; trace `value.toString()` instead', // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
-						args[0].pos);
-				if (ownerPath == "Std" && field.name == "string" && args.length == 1 && isStructArray(args[0].t))
-					return use('converting an `Array` of `@:rustStruct` values to String is not supported in this version', call.pos);
-				if (field.params.length > 0 && anyArgumentMentionsStruct(args))
-					return use('a `@:rustStruct` value cannot be passed to the generic function `${owner.name}.${field.name}` in this version (generic code may compare or box it)',
-						call.pos);
-			case TField(_, FInstance(_, _, fieldRef)) if (fieldRef.get().params.length > 0 && anyArgumentMentionsStruct(args)):
-				return use('a `@:rustStruct` value cannot be passed to the generic method `${fieldRef.get().name}` in this version', call.pos);
-			case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (metal && mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
+					&& RustStructPolicy.isRustStructType(args[0].t)
+					&& use('`Std.${field.name}` tests the runtime class of a value, which a `@:rustStruct` value does not carry; its static type is already known',
+						call.pos, [args[0].t]))
+					return;
+				if (ownerPath == "haxe.Log" && field.name == "trace" && args.length > 0 && RustStructPolicy.isRustStructType(args[0].t)
+					&& use('`trace` stores its argument as Dynamic, which a `@:rustStruct` value cannot be; trace `value.toString()` instead', // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+						args[0].pos, [args[0].t]))
+					return;
+				if (ownerPath == "Std" && field.name == "string" && args.length == 1 && isStructArray(args[0].t)
+					&& use('converting an `Array` of `@:rustStruct` values to String is not supported in this version', call.pos, [args[0].t]))
+					return;
+				if (field.params.length > 0 && anyArgumentMentionsStruct(args)
+					&& use('a `@:rustStruct` value cannot be passed to the generic function `${ownerRef.get().name}.${field.name}` in this version (generic code may compare or box it)',
+						call.pos, [for (arg in args) arg.t]))
+					return;
+				if (genericResult && field.params.length > 0
+					&& use('the generic function `${ownerRef.get().name}.${field.name}` returns a value of a struct type here; generic code may produce it from a boxed or null value',
+						call.pos, [call.t]))
+					return;
+			case TField(_, FInstance(_, _, fieldRef)) if (anyArgumentMentionsStruct(args) && fieldRef.get().params.length > 0):
+				if (use('a `@:rustStruct` value cannot be passed to the generic method `${fieldRef.get().name}` in this version', call.pos,
+					[for (arg in args) arg.t]))
+					return;
+			case TField(_, FInstance(_, _, fieldRef)) if (inference != null && mentions(call.t) && fieldRef.get().params.length > 0):
+				if (use('the generic method `${fieldRef.get().name}` returns a value of a struct type here; generic code may produce it from a boxed or null value',
+					call.pos, [call.t]))
+					return;
+			case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (metal && RustStructPolicy.isRustStructRef(ownerRef)
+				&& mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
 				checkWritablePlace(receiver, call.pos);
 				if (violation != null)
 					return;
 			case TField(_, FEnum(enumRef, _)) if (anyArgumentMentionsStruct(args)):
-				return use('enum `${enumRef.get().name}` cannot carry a `@:rustStruct` value in this version', call.pos);
+				if (use('enum `${enumRef.get().name}` cannot carry a `@:rustStruct` value in this version', call.pos, [for (arg in args) arg.t]))
+					return;
 			case _:
 		}
 		checkArgumentFlowForType(callee.t, args);
+	}
+
+	/**
+		`Type.resolveClass(name)` in inference mode: a constant name rejects the candidate with that
+		runtime name (`pack.Name`, without the module); any other name may reach every class, so it
+		rejects all candidates.
+	**/
+	function checkResolveClassName(args:Array<TypedExpr>, pos:Position):Void {
+		var name = args.length == 1 ? constantString(args[0]) : null;
+		if (name == null)
+			return rejectComputedReflection('`Type.resolveClass` with a name computed at run time can find any class', pos);
+		for (candidate in inference.remaining())
+			if (candidate.pack.concat([candidate.name]).join(".") == name)
+				inference.reject(candidate, InferenceReflectionName, '`Type.resolveClass("$name")` looks up `${candidate.name}` by name', pos);
+	}
+
+	/**
+		A reference to `Type.resolveClass` or `haxe.Unserializer` that is not a checked call (for example
+		`var find = Type.resolveClass;`): the names it will see are unknown, so every candidate is rejected.
+	**/
+	function checkReflectionReference(access:FieldAccess, pos:Position):Void {
+		switch (access) {
+			case FStatic(ownerRef, fieldRef):
+				var owner = ownerRef.get();
+				if (owner.pack.length == 0 && owner.name == "Type" && fieldRef.get().name == "resolveClass")
+					rejectComputedReflection('`Type.resolveClass` used as a function value can find any class', pos);
+				else if (isUnserializerClass(owner))
+					rejectComputedReflection('`haxe.Unserializer` creates class instances from names in its input', pos);
+			case _:
+		}
+	}
+
+	/**
+		Constant-name `Reflect.field(obj, "pos")` (and `setField`, `getProperty`, `setProperty`) on a
+		value whose static type declares `pos` is lowered to a typed field read or write that crosses
+		Dynamic. The value passed to `Reflect` is an ordinary class or anonymous object, so the other use
+		rules do not see the field; this rejects the candidates its declared type names.
+	**/
+	function checkReflectedField(operation:String, args:Array<TypedExpr>, pos:Position):Void {
+		if (args.length < 2 || ["field", "setField", "getProperty", "setProperty"].indexOf(operation) < 0)
+			return;
+		var name = constantString(args[1]);
+		if (name == null)
+			return;
+		var fields:Array<ClassField> = switch (TypeTools.follow(args[0].t)) {
+			case TInst(classRef, _): instanceFieldsWithInherited(classRef.get());
+			case TAnonymous(anonRef): anonRef.get().fields;
+			case _: [];
+		};
+		for (field in fields)
+			if (field.name == name)
+				use('`Reflect.$operation` with the constant name "$name" stores the field value as Dynamic', pos, [field.type]); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+	}
+
+	static function instanceFieldsWithInherited(classType:Null<ClassType>):Array<ClassField> {
+		var out:Array<ClassField> = [];
+		var current = classType;
+		while (current != null) {
+			out = out.concat(current.fields.get());
+			current = current.superClass == null ? null : current.superClass.t.get();
+		}
+		return out;
+	}
+
+	function rejectComputedReflection(message:String, pos:Position):Void {
+		inference.rejectAllOpen(InferenceComputedReflectionName, message, pos);
+	}
+
+	static function isUnserializerClass(classType:Null<ClassType>):Bool {
+		return classType != null && classType.name == "Unserializer" && classType.pack.join(".") == "haxe";
+	}
+
+	/** The value of a constant String expression (through parentheses, metadata, and no-op casts), or null. **/
+	static function constantString(e:TypedExpr):Null<String> {
+		return switch (e.expr) {
+			case TConst(TString(value)): value;
+			case TParenthesis(inner) | TMeta(_, inner) | TCast(inner, null): constantString(inner);
+			case _: null;
+		};
+	}
+
+	/**
+		`A[I] = value` on an `Array` whose elements hold an inference candidate (inference mode only).
+
+		Why
+		- Haxe lets an index write land past the end of an array and fills the gap with `null`. A struct
+		  element has no null value, so the struct lowering throws there instead; the program output would
+		  change. Explicit `@:rustStruct` documents that difference; an inferred class must not have it.
+
+		What
+		- Rejects the candidates in the element type, except for two writes that cannot land past the end:
+		  a read-modify-write whose value reads `A[I]` unconditionally first (the read already fails out of
+		  range in both lowerings), and an append `A[A.length] = value`. Both need `A` to be a local and the
+		  index a constant or a local that the function never reassigns.
+		- Those two writes stay safe only while no array holding the class can shrink between the read of
+		  the length or element and the write (through another name). They are recorded here and
+		  `rejectShrinkableIndexedWrites` rejects their classes when any `pop`, `shift`, or `splice` runs on
+		  an array holding them. Writes into a field array (`this.items[i] = v`) are rejected.
+	**/
+	function checkIndexedWrite(target:TypedExpr, value:TypedExpr, pos:Position):Void {
+		var array:TypedExpr;
+		var index:TypedExpr;
+		switch (unwrap(target).expr) {
+			case TArray(a, i):
+				array = a;
+				index = i;
+			case _:
+				return;
+		}
+		var element = arrayElementType(array.t);
+		if (element == null || !mentions(element))
+			return;
+		var arrayLocal = switch (unwrap(array).expr) {
+			case TLocal(v) if (!isReassignedLocal(v)): v;
+			case _: null;
+		};
+		if (arrayLocal != null && (isAppendIndex(index, arrayLocal) || isStableIndex(index) && readsElementFirst(value, arrayLocal, index))) {
+			var classes:Array<ClassType> = [];
+			forEachClassIn(element, classType -> if (inference.isOpen(classType)) classes.push(classType));
+			if (classes.length > 0)
+				guardedWrites.push({classes: classes, pos: pos});
+			return;
+		}
+		use('a write by index can land past the end of the array, where Haxe fills the gap with `null`, which a struct value does not have',
+			pos, [element]);
+	}
+
+	/** Index writes accepted while no array holding their classes shrinks; see `checkIndexedWrite`. **/
+	final guardedWrites:Array<{classes:Array<ClassType>, pos:Position}> = [];
+
+	/** Class key -> the first `pop`, `shift`, or `splice` on an array holding that class (inference mode). **/
+	final shrinkSites:Map<String, Position> = [];
+
+	/** Records that an array holding inference candidates can shrink, when `method` is `pop`, `shift`, or `splice`. **/
+	function noteArrayShrink(receiver:TypedExpr, method:String, pos:Position):Void {
+		if (inference == null || (method != "pop" && method != "shift" && method != "splice"))
+			return;
+		var element = arrayElementType(receiver.t);
+		if (element == null || !mentions(element))
+			return;
+		forEachClassIn(element, classType -> if (inference.isCandidate(classType)
+			&& !shrinkSites.exists(RustStructPolicy.classKey(classType))) shrinkSites.set(RustStructPolicy.classKey(classType), pos));
+	}
+
+	/** Rejects the classes of guarded index writes when an array holding them can shrink somewhere. **/
+	function rejectShrinkableIndexedWrites():Void {
+		for (write in guardedWrites)
+			for (classType in write.classes) {
+				var shrink = shrinkSites.get(RustStructPolicy.classKey(classType));
+				if (shrink == null)
+					continue;
+				var line = haxe.macro.PositionTools.toLocation(shrink).range.start.line;
+				inference.reject(classType, InferenceUse,
+					'a write by index is safe only while no array of `${classType.name}` can shrink, but one is shortened on line $line (`pop`, `shift`, or `splice`)',
+					write.pos);
+			}
+	}
+
+	/** The body whose locals `isReassignedLocal` inspects: the member function or initializer being checked. **/
+	var writeScopeBody:Null<TypedExpr> = null;
+
+	var reassignedLocals:Null<Map<Int, Bool>> = null;
+
+	function enterWriteScope(body:Null<TypedExpr>):Void {
+		writeScopeBody = body;
+		reassignedLocals = null;
+	}
+
+	/** Whether the current member body assigns local `v` after its declaration (anywhere, closures included). **/
+	function isReassignedLocal(v:TVar):Bool {
+		if (reassignedLocals == null) {
+			var found:Map<Int, Bool> = [];
+			function scan(e:TypedExpr):Void {
+				switch (e.expr) {
+					case TBinop(OpAssign | OpAssignOp(_), target, _) | TUnop(OpIncrement | OpDecrement, _, target):
+						switch (unwrap(target).expr) {
+							case TLocal(local): found.set(local.id, true);
+							case _:
+						}
+					case _:
+				}
+				TypedExprTools.iter(e, scan);
+			}
+			if (writeScopeBody != null)
+				scan(writeScopeBody);
+			reassignedLocals = found;
+		}
+		return reassignedLocals.exists(v.id);
+	}
+
+	/** An integer constant, or a local the current body never reassigns. **/
+	function isStableIndex(index:TypedExpr):Bool {
+		return switch (unwrap(index).expr) {
+			case TConst(TInt(_)): true;
+			case TLocal(v): !isReassignedLocal(v);
+			case _: false;
+		};
+	}
+
+	/** `array.length` on the same local array: the write appends one element. **/
+	static function isAppendIndex(index:TypedExpr, arrayLocal:TVar):Bool {
+		return switch (unwrap(index).expr) {
+			case TField(receiver, FInstance(_, _, fieldRef)) if (fieldRef.get().name == "length"):
+				switch (unwrap(receiver).expr) {
+					case TLocal(v): v.id == arrayLocal.id;
+					case _: false;
+				}
+			case _: false;
+		};
+	}
+
+	/**
+		Whether evaluating `value` always reads `arrayLocal[index]` (the same constant or local index)
+		before it finishes: the read is not inside a branch, loop, `try`, nested function, or the right
+		side of `&&`/`||`, and no statement before it in a block can leave early.
+	**/
+	static function readsElementFirst(value:TypedExpr, arrayLocal:TVar, index:TypedExpr):Bool {
+		function sameIndex(other:TypedExpr):Bool {
+			return switch ([unwrap(other).expr, unwrap(index).expr]) {
+				case [TConst(TInt(a)), TConst(TInt(b))]: a == b;
+				case [TLocal(a), TLocal(b)]: a.id == b.id;
+				case _: false;
+			};
+		}
+		function reads(e:TypedExpr):Bool {
+			switch (e.expr) {
+				case TArray(array, other):
+					switch (unwrap(array).expr) {
+						case TLocal(v) if (v.id == arrayLocal.id && sameIndex(other)): return true;
+						case _:
+					}
+					return reads(array) || reads(other);
+				case TIf(condition, _, _):
+					return reads(condition);
+				case TSwitch(subject, _, _):
+					return reads(subject);
+				case TBinop(OpBoolAnd | OpBoolOr, left, _):
+					return reads(left);
+				case TBinop(OpAssign | OpAssignOp(_), _, right):
+					return reads(right);
+				case TWhile(_, _, _) | TFor(_, _, _) | TFunction(_) | TTry(_, _) | TReturn(_) | TThrow(_) | TBreak | TContinue:
+					return false;
+				case TBlock(statements):
+					for (statement in statements) {
+						if (reads(statement))
+							return true;
+						if (containsExit(statement))
+							return false;
+					}
+					return false;
+				case _:
+					var found = false;
+					TypedExprTools.iter(e, child -> if (!found && reads(child)) found = true);
+					return found;
+			}
+		}
+		return reads(value);
+	}
+
+	/** Whether `e` contains `return`, `throw`, `break`, or `continue` outside nested functions. **/
+	static function containsExit(e:TypedExpr):Bool {
+		var found = false;
+		function scan(node:TypedExpr):Void {
+			if (found)
+				return;
+			switch (node.expr) {
+				case TReturn(_) | TThrow(_) | TBreak | TContinue:
+					found = true;
+					return;
+				case TFunction(_):
+					return;
+				case _:
+			}
+			TypedExprTools.iter(node, scan);
+		}
+		scan(e);
+		return found;
 	}
 
 	/**
@@ -826,29 +1662,30 @@ class RustStructValidator {
 	**/
 	function checkWritablePlace(target:TypedExpr, pos:Position):Void {
 		var root = RustStructMutation.placeRoot(target);
+		var about = [root.t, target.t];
 		switch (root.expr) {
 			case TConst(TThis):
 			case TLocal(v):
 				if (parameterIds.exists(v.id))
-					return use('`@:rustStruct` parameter `${v.name}` cannot be changed: the caller passed a copy, so the change would be lost; copy it into a local first (`var copy = ${v.name};`)',
-						pos);
-				if (loopVariableIds.exists(v.id))
-					return use('loop variable `${v.name}` is a copy of the array element, so changing it would change nothing; index the array instead (`items[i]`)',
-						pos);
+					use('`@:rustStruct` parameter `${v.name}` cannot be changed: the caller passed a copy, so the change would be lost; copy it into a local first (`var copy = ${v.name};`)',
+						pos, about);
+				else if (loopVariableIds.exists(v.id))
+					use('loop variable `${v.name}` is a copy of the array element, so changing it would change nothing; index the array instead (`items[i]`)',
+						pos, about);
 			case TArray(array, _):
 				switch (unwrap(array).expr) {
 					case TLocal(arrayLocal) if (ownedArrayIds.exists(arrayLocal.id)):
 					case _:
-						return use('only an element of a local array that stays a plain `Vec` can be changed in place (the array must not get a second name, be passed, returned, or captured); copy the element out, change it, and store it back',
-							pos);
+						use('only an element of a local array that stays a plain `Vec` can be changed in place (the array must not get a second name, be passed, returned, or captured); copy the element out, change it, and store it back',
+							pos, about);
 				}
 			case TField(_, FStatic(_, _)):
-				return use('a static `@:rustStruct` field cannot be changed in place in this version; assign a whole new value instead', pos);
+				use('a static `@:rustStruct` field cannot be changed in place in this version; assign a whole new value instead', pos, about);
 			case TField(_, _):
-				return use('a `@:rustStruct` field of a class instance cannot be changed in place in this version; assign a whole new value instead',
-					pos);
+				use('a `@:rustStruct` field of a class instance cannot be changed in place in this version; assign a whole new value instead', pos,
+					about);
 			case _:
-				return use('this `@:rustStruct` value is a temporary copy, so changing it would change nothing; store it in a local first', pos);
+				use('this `@:rustStruct` value is a temporary copy, so changing it would change nothing; store it in a local first', pos, about);
 		}
 	}
 
@@ -934,7 +1771,7 @@ class RustStructValidator {
 		switch (RustStructMutation.placeRoot(target).expr) {
 			case TArray(_, index) if (!isLocalArithmetic(index)):
 				use('the array index of an in-place update must be a local, a constant, or arithmetic on them; store it in a local first',
-					index.pos);
+					index.pos, [target.t, RustStructMutation.placeRoot(target).t]);
 			case _:
 		}
 	}
@@ -957,12 +1794,27 @@ class RustStructValidator {
 	}
 
 	function checkArgumentFlowForType(functionType:Type, args:Array<TypedExpr>):Void {
+		// A flow can only break a rule when the argument holds a struct or erases its type (a Dynamic
+		// value may become a struct parameter); skip the callee type otherwise.
+		var anyRelevant = false;
+		for (arg in args)
+			if (mentions(arg.t) || isErasedSlot(arg.t)) {
+				anyRelevant = true;
+				break;
+			}
+		if (!anyRelevant)
+			return;
 		switch (TypeTools.follow(functionType)) {
 			case TFun(params, _):
 				for (i in 0...args.length)
 					if (i < params.length && violation == null)
 						checkFlow(args[i], params[i].t);
 			case _:
+				// A call through a Dynamic value (`d.method(v)`) boxes every argument as Dynamic. The
+				// explicit check leaves this to representation analysis; inference rejects it here.
+				if (inference != null)
+					for (arg in args)
+						checkFlow(arg, TDynamic(null));
 		}
 	}
 
@@ -1000,25 +1852,35 @@ class RustStructValidator {
 		}
 		var actualStruct = structClass(value.t);
 		var expectedStruct = structClass(expected);
+		// Every rule below needs a struct on one side; most flows (ordinary values) stop here.
+		if (actualStruct == null && expectedStruct == null && !mentions(value.t))
+			return;
 		var expectedDisplay = TypeTools.toString(TypeTools.follow(expected));
 		if (actualStruct != null) {
-			if (isNullOfStruct(expected))
-				return use('a `@:rustStruct` value cannot be stored as `Null<${actualStruct.name}>`: it has no null value', value.pos);
+			if (isNullOfStruct(expected)) {
+				use('a `@:rustStruct` value cannot be stored as `Null<${actualStruct.name}>`: it has no null value', value.pos, [value.t]);
+				return;
+			}
 			if (expectedStruct != null && classTypeKey(expectedStruct) == classTypeKey(actualStruct))
 				return;
-			return use('a `@:rustStruct` value cannot be stored as `$expectedDisplay`: Dynamic, Any, anonymous, and generic slots need class identity', // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
-				value.pos);
+			use('a `@:rustStruct` value cannot be stored as `$expectedDisplay`: Dynamic, Any, anonymous, and generic slots need class identity', // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+				value.pos, [value.t, expected]);
+			return;
 		}
-		if (expectedStruct != null && isErasedSlot(value.t))
-			return use('a `${TypeTools.toString(TypeTools.follow(value.t))}` value cannot become a `@:rustStruct` value: the struct type must be known statically',
-				value.pos);
-		if (RustStructPolicy.mentionsStructValue(value.t) && isErasedSlot(expected))
-			return use('a value containing a `@:rustStruct` value cannot be stored as `$expectedDisplay`', value.pos);
+		if (expectedStruct != null && isErasedSlot(value.t)) {
+			use('a `${TypeTools.toString(TypeTools.follow(value.t))}` value cannot become a `@:rustStruct` value: the struct type must be known statically',
+				value.pos, [expected]);
+			return;
+		}
+		if (mentions(value.t) && isErasedSlot(expected)) {
+			use('a value containing a `@:rustStruct` value cannot be stored as `$expectedDisplay`', value.pos, [value.t]);
+			return;
+		}
 		switch ([TypeTools.follow(value.t), TypeTools.follow(expected)]) {
-			case [TFun(_, actualReturn), TFun(_, expectedReturn)] if (RustStructPolicy.mentionsStructValue(actualReturn)
+			case [TFun(_, actualReturn), TFun(_, expectedReturn)] if (mentions(actualReturn)
 				&& isErasedSlot(expectedReturn)):
-				return use('a function returning a `@:rustStruct` value cannot be stored as one returning `${TypeTools.toString(TypeTools.follow(expectedReturn))}`',
-					value.pos);
+				use('a function returning a `@:rustStruct` value cannot be stored as one returning `${TypeTools.toString(TypeTools.follow(expectedReturn))}`',
+					value.pos, [actualReturn]);
 			case _:
 		}
 	}
@@ -1034,35 +1896,42 @@ class RustStructValidator {
 		var captured:Map<Int, Bool> = [];
 		var reassigned:Map<Int, Position> = [];
 		var changed:Map<Int, Position> = [];
+		var localTypes:Map<Int, Type> = [];
 		var changedThisInClosure:Null<Position> = null;
+		var changedThisType:Null<Type> = null;
 		var thisAliases:Map<Int, Bool> = [];
 		function recordChange(target:TypedExpr, pos:Position, insideClosure:Bool):Void {
-			switch (RustStructMutation.placeRoot(target).expr) {
+			var root = RustStructMutation.placeRoot(target);
+			switch (root.expr) {
 				case TLocal(v) if (insideClosure && thisAliases.exists(v.id) && changedThisInClosure == null):
 					changedThisInClosure = pos;
-				case TLocal(v) if (RustStructPolicy.isRustStructType(v.t)):
+					changedThisType = root.t;
+				case TLocal(v) if (isStructLocal(v)):
+					localTypes.set(v.id, v.t);
 					if (!changed.exists(v.id))
 						changed.set(v.id, pos);
 				case TConst(TThis) if (insideClosure && changedThisInClosure == null):
 					changedThisInClosure = pos;
+					changedThisType = root.t;
 				case _:
 			}
 		}
 		var declaredHere:Map<Int, Bool> = [];
 		for (parameter in parameters)
-			if (RustStructPolicy.isRustStructType(parameter.t))
+			if (isStructLocal(parameter))
 				declaredHere.set(parameter.id, true);
 		function scan(e:TypedExpr, insideClosure:Bool):Void {
 			switch (e.expr) {
-				case TVar(v, init) if (!insideClosure && RustStructPolicy.isRustStructType(v.t)):
+				case TVar(v, init) if (!insideClosure && isStructLocal(v)):
 					declaredHere.set(v.id, true);
 					if (init != null && unwrap(init).expr.match(TConst(TThis)))
 						thisAliases.set(v.id, true);
-				case TLocal(v) if (insideClosure && RustStructPolicy.isRustStructType(v.t)):
+				case TLocal(v) if (insideClosure && isStructLocal(v)):
 					captured.set(v.id, true);
 				case TBinop(OpAssign | OpAssignOp(_), target, _):
 					switch (unwrap(target).expr) {
-						case TLocal(v) if (RustStructPolicy.isRustStructType(v.t)):
+						case TLocal(v) if (isStructLocal(v)):
+							localTypes.set(v.id, v.t);
 							reassigned.set(v.id, e.pos);
 						case _:
 							if (isStructFieldAccess(target))
@@ -1076,7 +1945,8 @@ class RustStructValidator {
 					return;
 				case TCall(callee, _):
 					switch (unwrap(callee).expr) {
-						case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
+						case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (RustStructPolicy.isRustStructRef(ownerRef)
+							&& mutation.isMutating(ownerRef.get(), fieldRef.get().name)):
 							recordChange(receiver, e.pos, insideClosure);
 						case _:
 					}
@@ -1089,15 +1959,18 @@ class RustStructValidator {
 		}
 		scan(body, false);
 		for (id in reassigned.keys())
-			if (declaredHere.exists(id) && captured.exists(id))
-				return use('a `@:rustStruct` local captured by a closure cannot be reassigned; copy it into a new local for the closure instead',
-					reassigned.get(id));
-		if (changedThisInClosure != null)
-			return use('a closure cannot change `this` of a `@:rustStruct` value: the closure holds a copy', changedThisInClosure);
+			if (declaredHere.exists(id) && captured.exists(id)
+				&& use('a `@:rustStruct` local captured by a closure cannot be reassigned; copy it into a new local for the closure instead',
+					reassigned.get(id), [localTypes.get(id)]))
+				return;
+		if (changedThisInClosure != null
+			&& use('a closure cannot change `this` of a `@:rustStruct` value: the closure holds a copy', changedThisInClosure, [changedThisType]))
+			return;
 		for (id in changed.keys())
-			if (declaredHere.exists(id) && captured.exists(id))
-				return use('a `@:rustStruct` local captured by a closure cannot be changed: the closure holds a copy; copy it into a new local for the closure instead',
-					changed.get(id));
+			if (declaredHere.exists(id) && captured.exists(id)
+				&& use('a `@:rustStruct` local captured by a closure cannot be changed: the closure holds a copy; copy it into a new local for the closure instead',
+					changed.get(id), [localTypes.get(id)]))
+				return;
 	}
 
 	// ---------------------------------------------------------------------------------------------
@@ -1209,16 +2082,140 @@ class RustStructValidator {
 	// Helpers
 
 	function shape(message:String, pos:Position):Void {
-		violate(StructShape, message, pos);
+		violate(StructShape, message, pos, null, null);
 	}
 
-	function use(message:String, pos:Position):Void {
-		violate(StructUse, message, pos);
+	/**
+		Reports a rejected use of a struct value and returns whether the walk must stop.
+
+		`types` and `classes` name what the use is about: every struct class mentioned in `types`, plus
+		`classes`. When checking explicit structs the first violation is kept and the walk stops (true).
+		In inference mode the open candidates among them are rejected and the walk goes on (false).
+	**/
+	function use(message:String, pos:Position, ?types:Array<Type>, ?classes:Array<ClassType>):Bool {
+		return violate(StructUse, message, pos, types, classes);
 	}
 
-	function violate(kind:RustStructViolationKind, message:String, pos:Position):Void {
-		if (violation == null)
-			violation = {kind: kind, message: message, pos: pos};
+	function violate(kind:RustStructViolationKind, message:String, pos:Position, types:Null<Array<Type>>, classes:Null<Array<ClassType>>):Bool {
+		if (inference == null) {
+			if (violation == null)
+				violation = {kind: kind, message: message, pos: pos};
+			return true;
+		}
+		var subjects = structClassesIn(types, classes);
+		if (subjects.length == 0) {
+			// A rule fired without naming a struct class. That should not happen; stay safe.
+			inference.rejectAllOpen(InferenceUnattributed, message, pos);
+			return false;
+		}
+		for (subject in subjects)
+			if (inference.isOpen(subject))
+				inference.reject(subject, kind == StructShape ? InferenceShape : InferenceUse, message, pos);
+		return false;
+	}
+
+	/** The open inference candidates among the struct classes named by `types` and `classes`. **/
+	function openCandidatesIn(types:Null<Array<Type>>, classes:Null<Array<ClassType>>):Array<ClassType> {
+		var found:Array<ClassType> = [];
+		var seen:Map<String, Bool> = [];
+		function add(classType:ClassType):Void {
+			var key = RustStructPolicy.classKey(classType);
+			if (!seen.exists(key) && inference.isOpen(classType)) {
+				seen.set(key, true);
+				found.push(classType);
+			}
+		}
+		if (classes != null)
+			for (classType in classes)
+				if (classType != null)
+					add(classType);
+		if (types != null)
+			for (type in types)
+				forEachClassIn(type, add);
+		return found;
+	}
+
+	/**
+		The struct classes (explicit or candidate) named by `types` and `classes`. Explicit ones are kept
+		so a violation about them counts as attributed; `violate` rejects only the open candidates.
+	**/
+	function structClassesIn(types:Null<Array<Type>>, classes:Null<Array<ClassType>>):Array<ClassType> {
+		var found:Array<ClassType> = [];
+		var seen:Map<String, Bool> = [];
+		function add(classType:ClassType):Void {
+			var key = RustStructPolicy.classKey(classType);
+			if (!seen.exists(key) && (RustStructPolicy.isExplicitRustStruct(classType) || inference.isCandidate(classType))) {
+				seen.set(key, true);
+				found.push(classType);
+			}
+		}
+		if (classes != null)
+			for (classType in classes)
+				if (classType != null)
+					add(classType);
+		if (types != null)
+			for (type in types)
+				forEachClassIn(type, add);
+		return found;
+	}
+
+	/**
+		Calls `visitClass` for every class that `type` names: the type itself, type arguments, function
+		arguments and results, anonymous fields, typedef targets, and the underlying type of a user
+		abstract (`abstract Pos(Vec2)` names `Vec2`). Recursive typedefs and abstracts are visited once.
+	**/
+	static function forEachClassIn(type:Null<Type>, visitClass:ClassType->Void):Void {
+		var visited:Map<String, Bool> = [];
+		function visit(current:Null<Type>):Void {
+			if (current == null)
+				return;
+			switch (current) {
+				case TMono(ref):
+					visit(ref.get());
+				case TLazy(f):
+					visit(f());
+				case TType(typedefRef, params):
+					var typedefType = typedefRef.get();
+					for (param in params)
+						visit(param);
+					var key = "typedef:" + typedefType.module + ":" + typedefType.name;
+					if (!visited.exists(key)) {
+						visited.set(key, true);
+						visit(typedefType.type);
+					}
+				case TInst(classRef, params):
+					var classType = classRef.get();
+					if (classType != null)
+						visitClass(classType);
+					for (param in params)
+						visit(param);
+				case TAbstract(abstractRef, params):
+					for (param in params)
+						visit(param);
+					var abstractType = abstractRef.get();
+					if (abstractType != null && !abstractType.meta.has(":coreType")) {
+						var key = "abstract:" + abstractType.module + ":" + abstractType.name;
+						if (!visited.exists(key)) {
+							visited.set(key, true);
+							visit(abstractType.type);
+						}
+					}
+				case TEnum(_, params):
+					for (param in params)
+						visit(param);
+				case TFun(args, ret):
+					for (arg in args)
+						visit(arg.t);
+					visit(ret);
+				case TAnonymous(anonRef):
+					for (field in anonRef.get().fields)
+						visit(field.type);
+				case TDynamic(inner):
+					if (inner != null)
+						visit(inner);
+			}
+		}
+		visit(type);
 	}
 
 	/** The stored (physical) instance fields of a class; computed `(get, never)` properties have no storage. **/
@@ -1241,12 +2238,7 @@ class RustStructValidator {
 
 	/** The `@:rustStruct` class of `type`, looking through typedefs and `Null<T>`, or null. **/
 	static function structClass(type:Null<Type>):Null<ClassType> {
-		if (type == null)
-			return null;
-		return switch (TypeTools.follow(type)) {
-			case TInst(classRef, _) if (RustStructPolicy.isRustStruct(classRef.get())): classRef.get();
-			case _: null;
-		};
+		return RustStructPolicy.structClassOf(type);
 	}
 
 	/** Follows typedefs one step at a time and reports whether `Null<T>` appears on the way. **/
@@ -1279,11 +2271,43 @@ class RustStructValidator {
 		Anonymous structure types are not erased (`Iterator<Vec2>` is one); a struct value itself flowing
 		into one is rejected by the direct rule in `checkFlow`.
 	**/
-	static function isErasedSlot(type:Type):Bool {
-		return switch (TypeTools.follow(type)) {
+	function isErasedSlot(type:Null<Type>):Bool {
+		if (type == null)
+			return false;
+		return switch (type) {
 			case TDynamic(_): true;
-			case TAbstract(abstractRef, _): abstractRef.get().name == "Any" && abstractRef.get().pack.length == 0;
-			case TInst(classRef, _): classRef.get().kind.match(KTypeParameter(_));
+			case TAbstract(abstractRef, [inner]) if (abstractRef.toString() == "Null"): isErasedSlot(inner);
+			case TAbstract(abstractRef, _): abstractRef.toString() == "Any";
+			case TInst(classRef, _):
+				// Type parameters are classes of kind KTypeParameter; remember the answer per type path so each
+				// class is built once.
+				var path = classRef.toString();
+				var known = typeParameterPaths.get(path);
+				if (known == null) {
+					known = classRef.get().kind.match(KTypeParameter(_));
+					typeParameterPaths.set(path, known);
+				}
+				known;
+			case TMono(ref): isErasedSlot(ref.get());
+			case TLazy(f): isErasedSlot(f());
+			case TType(_, _): isErasedSlot(TypeTools.follow(type, true));
+			case _: false;
+		};
+	}
+
+	/** Class type path -> whether it is a type parameter; see `isErasedSlot`. **/
+	final typeParameterPaths:Map<String, Bool> = [];
+
+	/** Whether `type` is a function type after typedefs and monomorphs, without a `Context.follow` round trip. **/
+	static function isFunctionType(type:Null<Type>):Bool {
+		if (type == null)
+			return false;
+		return switch (type) {
+			case TFun(_, _): true;
+			case TMono(ref): isFunctionType(ref.get());
+			case TLazy(f): isFunctionType(f());
+			case TType(_, _): isFunctionType(TypeTools.follow(type, true));
+			case TAbstract(abstractRef, [inner]) if (abstractRef.toString() == "Null"): isFunctionType(inner);
 			case _: false;
 		};
 	}
@@ -1295,8 +2319,108 @@ class RustStructValidator {
 		};
 	}
 
-	static function anyArgumentMentionsStruct(args:Array<TypedExpr>):Bool {
-		return Lambda.exists(args, arg -> RustStructPolicy.mentionsStructValue(arg.t));
+	function anyArgumentMentionsStruct(args:Array<TypedExpr>):Bool {
+		for (arg in args)
+			if (mentions(arg.t))
+				return true;
+		return false;
+	}
+
+	/**
+		Whether `type` mentions a struct class, as `RustStructPolicy.mentionsStructValue` answers, with
+		typedef bodies cached per declaration.
+
+		Why / What / How
+		- The body walk asks this for almost every expression, call argument, and local. Following the
+		  same large typedefs (records, iterator shapes) again each time made the walk a noticeable part of
+		  compile time on large programs (haxe_rust-bvhj).
+		- A typedef body is checked once with its own type parameters left open; the type arguments at
+		  each use are checked separately, so the answer is the same. `clearMentionCache` runs whenever the
+		  struct set changes.
+	**/
+	function mentions(type:Null<Type>):Bool {
+		if (type == null)
+			return false;
+		return switch (type) {
+			case TMono(ref): mentions(ref.get());
+			case TLazy(f): mentions(f());
+			case TType(typedefRef, params):
+				var found = false;
+				for (param in params)
+					if (mentions(param)) {
+						found = true;
+						break;
+					}
+				if (found) true else {
+					var typedefType = typedefRef.get();
+					var key = typedefType.module + ":" + typedefType.name;
+					var cached = typedefMentions.get(key);
+					if (cached != null) cached else {
+						// A recursive typedef sees `false` for itself while its body is checked.
+						typedefMentions.set(key, false);
+						var bodyMentions = mentions(typedefType.type);
+						typedefMentions.set(key, bodyMentions);
+						bodyMentions;
+					}
+				}
+			case TInst(classRef, params):
+				if (RustStructPolicy.isRustStructRef(classRef)) true else {
+					var found = false;
+					for (param in params)
+						if (mentions(param)) {
+							found = true;
+							break;
+						}
+					found;
+				}
+			case TAbstract(_, params) | TEnum(_, params):
+				var found = false;
+				for (param in params)
+					if (mentions(param)) {
+						found = true;
+						break;
+					}
+				found;
+			case TFun(args, ret):
+				var found = mentions(ret);
+				if (!found)
+					for (arg in args)
+						if (mentions(arg.t)) {
+							found = true;
+							break;
+						}
+				found;
+			case TAnonymous(anonRef):
+				var found = false;
+				for (field in anonRef.get().fields)
+					if (mentions(field.type)) {
+						found = true;
+						break;
+					}
+				found;
+			case _: false;
+		};
+	}
+
+	/** Typedef declaration key -> whether its body mentions a struct class; see `mentions`. **/
+	var typedefMentions:Map<String, Bool> = [];
+
+	/** Local variable id -> whether it holds a struct value; locals are read many times per function. **/
+	var structLocals:Map<Int, Bool> = [];
+
+	function clearMentionCache():Void {
+		typedefMentions = [];
+		structLocals = [];
+	}
+
+	/** Whether local `v` holds a struct value (`RustStructPolicy.isRustStructType(v.t)`), cached by id. **/
+	function isStructLocal(v:TVar):Bool {
+		var known = structLocals.get(v.id);
+		if (known == null) {
+			known = mentions(v.t) && RustStructPolicy.isRustStructType(v.t);
+			structLocals.set(v.id, known);
+		}
+		return known;
 	}
 
 	/** The simple trait names in `@:rustDerive`, read with the emitter's grammar (first parameter only). **/
@@ -1339,9 +2463,17 @@ class RustStructValidator {
 		return false;
 	}
 
+	/** The class that declares the instance field read by `e`, or null. **/
+	static function fieldOwner(e:TypedExpr):Null<ClassType> {
+		return switch (unwrap(e).expr) {
+			case TField(_, FInstance(ownerRef, _, _)): ownerRef.get();
+			case _: null;
+		};
+	}
+
 	static function isStructFieldAccess(e:TypedExpr):Bool {
 		return switch (unwrap(e).expr) {
-			case TField(_, FInstance(ownerRef, _, _)): RustStructPolicy.isRustStruct(ownerRef.get());
+			case TField(_, FInstance(ownerRef, _, _)): RustStructPolicy.isRustStructRef(ownerRef);
 			case _: false;
 		};
 	}
@@ -1431,9 +2563,15 @@ class RustStructValidator {
 		};
 	}
 
-	static function isStringType(type:Type):Bool {
-		return switch (TypeTools.follow(type)) {
-			case TInst(classRef, []): classRef.get().name == "String" && classRef.get().pack.length == 0;
+	static function isStringType(type:Null<Type>):Bool {
+		if (type == null)
+			return false;
+		return switch (type) {
+			case TInst(classRef, []): classRef.toString() == "String";
+			case TMono(ref): isStringType(ref.get());
+			case TLazy(f): isStringType(f());
+			case TType(_, _): isStringType(TypeTools.follow(type, true));
+			case TAbstract(abstractRef, [inner]) if (abstractRef.toString() == "Null"): isStringType(inner);
 			case _: false;
 		};
 	}

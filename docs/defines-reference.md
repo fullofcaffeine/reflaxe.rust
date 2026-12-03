@@ -140,6 +140,18 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     separately so they cannot hide a missed user conversion.
   - The focused representation contract compares this file across repeated builds. It is a debugging
     record, not a stable application artifact or public report schema.
+- `rust_value_struct_inference_report`
+  - Internal review switch; ordinary projects should not need it.
+  - Emits `value_struct_inference.txt` in the generated crate root. It lists each class that the
+    compiler lowered to a plain Rust `Copy` struct without `@:rustStruct` (`accepted|<class>|<file>:<line>`),
+    and each class that had that shape but stays a shared class, with the first reason and where it
+    was found (`rejected|<class>|<rule>|<file>:<line>|<message>`). See `docs/value-structs.md`.
+  - Lines are sorted and paths are repository-relative, so the file is the same across builds. It is a
+    review aid, not a stable report schema.
+- `rust_no_inferred_value_structs`
+  - Turns off value-struct inference: every class without `@:rustStruct` stays a shared class
+    (`HxRef<T>`), as before inference existed. Use it to compare output or performance, or to rule out
+    inference while you investigate a problem. Explicit `@:rustStruct` classes are not affected.
 - `rust_no_hxrt`
   - Metal-only minimal-runtime mode.
   - Omits bundled `hxrt` emission and `Cargo.toml` dependency.
