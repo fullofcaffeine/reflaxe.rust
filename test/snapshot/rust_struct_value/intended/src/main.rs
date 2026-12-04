@@ -35,7 +35,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 static __HX_STATIC_ORIGIN: std::sync::OnceLock<hxrt::cell::HxCell<crate::vec2::Vec2>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_origin() -> &'static hxrt::cell::HxCell<crate::vec2::Vec2> {
+pub(crate) fn __hx_static_cell_origin() -> &'static hxrt::cell::HxCell<crate::vec2::Vec2> {
     __HX_STATIC_ORIGIN
         .get_or_init(|| hxrt::cell::HxCell::new(crate::vec2::Vec2::new(0 as f64, 0 as f64)))
 }

@@ -24,7 +24,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 static __HX_STATIC_CONDITION_CALLS: std::sync::OnceLock<hxrt::cell::HxCell<i32>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_condition_calls() -> &'static hxrt::cell::HxCell<i32> {
+pub(crate) fn __hx_static_cell_condition_calls() -> &'static hxrt::cell::HxCell<i32> {
     __HX_STATIC_CONDITION_CALLS.get_or_init(|| hxrt::cell::HxCell::new(0))
 }
 pub(crate) fn __hx_static_get_condition_calls() -> i32 {
@@ -36,7 +36,7 @@ pub(crate) fn __hx_static_set_condition_calls(value: i32) {
 
 static __HX_STATIC_WORK_CALLS: std::sync::OnceLock<hxrt::cell::HxCell<i32>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_work_calls() -> &'static hxrt::cell::HxCell<i32> {
+pub(crate) fn __hx_static_cell_work_calls() -> &'static hxrt::cell::HxCell<i32> {
     __HX_STATIC_WORK_CALLS.get_or_init(|| hxrt::cell::HxCell::new(0))
 }
 pub(crate) fn __hx_static_get_work_calls() -> i32 {

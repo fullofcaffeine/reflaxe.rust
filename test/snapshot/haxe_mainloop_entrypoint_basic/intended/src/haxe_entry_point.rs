@@ -3,7 +3,7 @@
 static __HX_STATIC_SLEEP_LOCK: std::sync::OnceLock<
     hxrt::cell::HxCell<crate::HxRef<crate::sys_thread_lock::Lock>>,
 > = std::sync::OnceLock::new();
-fn __hx_static_cell_sleep_lock(
+pub(crate) fn __hx_static_cell_sleep_lock(
 ) -> &'static hxrt::cell::HxCell<crate::HxRef<crate::sys_thread_lock::Lock>> {
     __HX_STATIC_SLEEP_LOCK
         .get_or_init(|| hxrt::cell::HxCell::new(crate::sys_thread_lock::Lock::new()))
@@ -20,7 +20,7 @@ static __HX_STATIC_PENDING: std::sync::OnceLock<
         crate::HxRef<crate::sys_thread_deque::Deque<crate::HxDynRef<dyn Fn() + Send + Sync>>>,
     >,
 > = std::sync::OnceLock::new();
-fn __hx_static_cell_pending() -> &'static hxrt::cell::HxCell<
+pub(crate) fn __hx_static_cell_pending() -> &'static hxrt::cell::HxCell<
     crate::HxRef<crate::sys_thread_deque::Deque<crate::HxDynRef<dyn Fn() + Send + Sync>>>,
 > {
     __HX_STATIC_PENDING.get_or_init(|| {
@@ -41,7 +41,7 @@ pub(crate) fn __hx_static_set_pending(
 
 static __HX_STATIC_THREAD_COUNT: std::sync::OnceLock<hxrt::cell::HxCell<i32>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_thread_count() -> &'static hxrt::cell::HxCell<i32> {
+pub(crate) fn __hx_static_cell_thread_count() -> &'static hxrt::cell::HxCell<i32> {
     __HX_STATIC_THREAD_COUNT.get_or_init(|| hxrt::cell::HxCell::new(0))
 }
 pub(crate) fn __hx_static_get_thread_count() -> i32 {
