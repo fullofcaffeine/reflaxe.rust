@@ -4,8 +4,8 @@
 	classes lowers to a plain Rust `Clone` struct (not `Copy`, because Haxe enums are not `Copy`) when no use
 	can tell a copy from a shared reference. Output must stay equal to the Haxe interpreter.
 
-	A class that holds a String stays a shared class (a String clone allocates); those classes are in
-	`inferred_value_struct_rejected`.
+	Classes that hold a String are covered by `inferred_string_value_struct` (portable structs) and
+	`inferred_value_struct_rejected` (shared in metal).
 
 	- `Task`: a plain enum with Int and enum-abstract payloads, an enum abstract over Int, and an Int;
 	  methods that read fields, build new values, and return `this`.

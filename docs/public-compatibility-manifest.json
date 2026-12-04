@@ -14543,7 +14543,7 @@
           "id": "function:infer",
           "kind": "function",
           "name": "infer",
-          "signature": "public static function infer (moduleTypes : Array < ModuleType >, metal : Bool, reportAt : Position -> Bool, isExcluded : ClassType -> Bool) : RustStructInference",
+          "signature": "public static function infer (moduleTypes : Array < ModuleType >, metal : Bool, reportAt : Position -> Bool, isExcluded : ClassType -> Bool, cheapStringCopies : Bool) : RustStructInference",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
