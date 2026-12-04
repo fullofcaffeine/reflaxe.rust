@@ -459,9 +459,7 @@ impl Serializer {
                             crate::haxe_serializer::Serializer::serialize_fields(&*__hx_this, {
                                 let __hx_dyn = v.clone();
                                 if __hx_dyn.is_null() {
-                                    hxrt::exception::throw(hxrt::dynamic::from(String::from(
-                                        "Null Access",
-                                    )))
+                                    crate::HxRef::<hxrt::anon::Anon>::null()
                                 } else {
                                     __hx_dyn
                                         .downcast_ref::<crate::HxRef<hxrt::anon::Anon>>()
@@ -641,9 +639,7 @@ impl Serializer {
                                         let d: crate::HxRef<crate::date::Date> = {
                                             let __hx_dyn = v.clone();
                                             if __hx_dyn.is_null() {
-                                                hxrt::exception::throw(hxrt::dynamic::from(
-                                                    String::from("Null Access"),
-                                                ))
+                                                crate::HxRef::<crate::date::Date>::null()
                                             } else {
                                                 __hx_dyn.downcast_ref::<crate::HxRef<crate::date::Date>>().unwrap().clone()
                                             }
@@ -680,9 +676,12 @@ impl Serializer {
                                             > = {
                                                 let __hx_dyn = v.clone();
                                                 if __hx_dyn.is_null() {
-                                                    hxrt::exception::throw(hxrt::dynamic::from(
-                                                        String::from("Null Access"),
-                                                    ))
+                                                    crate::HxRef::<
+                                                        crate::haxe_ds_int_map::IntMap<
+                                                            hxrt::dynamic::Dynamic,
+                                                        >,
+                                                    >::null(
+                                                    )
                                                 } else {
                                                     __hx_dyn
                                                         .downcast_ref::<crate::HxRef<
@@ -753,9 +752,12 @@ impl Serializer {
                                                 > = {
                                                     let __hx_dyn = v.clone();
                                                     if __hx_dyn.is_null() {
-                                                        hxrt::exception::throw(hxrt::dynamic::from(
-                                                            String::from("Null Access"),
-                                                        ))
+                                                        crate::HxRef::<
+                                                            crate::haxe_ds_list::List<
+                                                                hxrt::dynamic::Dynamic,
+                                                            >,
+                                                        >::null(
+                                                        )
                                                     } else {
                                                         __hx_dyn
                                                             .downcast_ref::<crate::HxRef<
@@ -804,11 +806,7 @@ impl Serializer {
                                                     > = {
                                                         let __hx_dyn = v.clone();
                                                         if __hx_dyn.is_null() {
-                                                            hxrt::exception::throw(
-                                                                hxrt::dynamic::from(String::from(
-                                                                    "Null Access",
-                                                                )),
-                                                            )
+                                                            crate::HxRef::<crate::haxe_ds_object_map::ObjectMap<hxrt::dynamic::Dynamic, hxrt::dynamic::Dynamic>>::null()
                                                         } else {
                                                             __hx_dyn.downcast_ref::<crate::HxRef<crate::haxe_ds_object_map::ObjectMap<hxrt::dynamic::Dynamic, hxrt::dynamic::Dynamic>>>().unwrap().clone()
                                                         }
@@ -854,11 +852,7 @@ impl Serializer {
                                                         > = {
                                                             let __hx_dyn = v.clone();
                                                             if __hx_dyn.is_null() {
-                                                                hxrt::exception::throw(
-                                                                    hxrt::dynamic::from(
-                                                                        String::from("Null Access"),
-                                                                    ),
-                                                                )
+                                                                crate::HxRef::<crate::haxe_ds_string_map::StringMap<hxrt::dynamic::Dynamic>>::null()
                                                             } else {
                                                                 __hx_dyn.downcast_ref::<crate::HxRef<crate::haxe_ds_string_map::StringMap<hxrt::dynamic::Dynamic>>>().unwrap().clone()
                                                             }
@@ -889,13 +883,7 @@ impl Serializer {
                                                             > = {
                                                                 let __hx_dyn = v.clone();
                                                                 if __hx_dyn.is_null() {
-                                                                    hxrt::exception::throw(
-                                                                        hxrt::dynamic::from(
-                                                                            String::from(
-                                                                                "Null Access",
-                                                                            ),
-                                                                        ),
-                                                                    )
+                                                                    crate::HxRef::<hxrt::bytes::Bytes>::null()
                                                                 } else {
                                                                     __hx_dyn.downcast_ref::<crate::HxRef<hxrt::bytes::Bytes>>().unwrap().clone()
                                                                 }
@@ -1214,7 +1202,7 @@ impl Serializer {
                                                                 }
                                                                 crate::haxe_serializer::Serializer::serialize_fields(&*__hx_this, {
                                             let __hx_dyn = v.clone();
-                                            if __hx_dyn.is_null() { hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))) } else { __hx_dyn.downcast_ref::<crate::HxRef<hxrt::anon::Anon>>().unwrap().clone() }
+                                            if __hx_dyn.is_null() { crate::HxRef::<hxrt::anon::Anon>::null() } else { __hx_dyn.downcast_ref::<crate::HxRef<hxrt::anon::Anon>>().unwrap().clone() }
                                         });
                                                             }
                                                         }

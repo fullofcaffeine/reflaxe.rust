@@ -513,6 +513,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var physicalVarFieldCache:Map<String, Bool> = [];
 	var cachedReflectionRegistryPlan:Null<ReflectionRegistryPlanData> = null;
 	var cachedNeedsReflectionSupport:Null<Bool> = null;
+	var cachedDynamicFieldNames:Null<Map<String, Bool>> = null;
+	/** The `Class.field` whose `Dynamic` field-table value is being boxed (`dynamicFieldTableBox`), or null. **/
+	var currentDynamicFieldTableCrossing:Null<String> = null;
 	var rustExternNativePathCache:Map<String, RustPath> = [];
 	var rustExternNativePathResolved:Map<String, Bool> = [];
 
@@ -993,6 +996,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	inline function rustTypeIsNullableStringCarrier(type:RustType):Bool {
 		return rustTypeIsRelativePath(type, ["hxrt", "string", "HxString"]);
+	}
+
+	inline function rustTypeIsOption(type:RustType):Bool {
+		return rustTypeIsRelativePath(type, ["Option"]);
 	}
 
 	inline function rustTypeIsDynamicCarrier(type:RustType):Bool {
@@ -2230,13 +2237,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (valueExpr == null || expected == null)
 			return null;
 		var info = Context.getPosInfos(valueExpr.pos);
-		if (info != null && info.file != null && isApplicationSourceFile(info.file))
+		var fieldTable = currentDynamicFieldTableCrossing;
+		if (fieldTable == null && info != null && info.file != null && isApplicationSourceFile(info.file))
 			return null;
 		var origin = representationOriginAt(valueExpr.pos);
 		if (origin == null)
 			return null;
 		var specializedExpected = specializeCurrentMethodType(expected);
-		var subjectId = origin.modulePath + ":generated-boundary:" + TypeTools.toString(valueExpr.t) + "->" + TypeTools.toString(specializedExpected);
+		var subjectId = fieldTable != null ? origin.modulePath + ":dynamic-field-table:" + fieldTable : origin.modulePath + ":generated-boundary:"
+			+ TypeTools.toString(valueExpr.t) + "->" + TypeTools.toString(specializedExpected);
 		var decision = RepresentationTypeAnalyzer.tryDecideExprCrossing(subjectId, valueExpr, specializedExpected, origin,
 			useNullableStringRepresentation(), classHasSubclasses);
 		if (decision != null)
@@ -2441,9 +2450,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		valueStructInference = {accepted: [], rejected: [], rejectLate: null};
 		if (Context.defined("rust_no_inferred_value_structs"))
 			return;
+		var dynamicFieldValues = dynamicFieldTableValueClasses();
 		// A String is cheap to copy only as shared text (`HxString`); a Rust `String` copy allocates.
 		installValueStructInference(RustStructValidator.infer(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition,
-			classType -> isMainClass(classType) || !hasSourceFile(classType.pos), useNullableStringRepresentation()));
+			classType -> isMainClass(classType) || !hasSourceFile(classType.pos) || dynamicFieldValues.exists(classKey(classType)),
+			useNullableStringRepresentation()));
 	}
 
 	/** Makes `result` the inference answer that `RustStructPolicy` gives for the rest of the compilation. **/
@@ -7270,10 +7281,44 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Reuses the existing class-emission policy, then walks those initializers and field bodies with
 		  `TypedExprTools`; merely typing an unused upstream std helper cannot activate the registry.
 		- Caches the answer for the compilation so output order cannot change the generated contract.
+		- The same walk collects `dynamicFieldAccessNames`, so emitted bodies are traversed once.
 	**/
 	function needsReflectionSupport():Bool {
-		if (cachedNeedsReflectionSupport != null)
-			return cachedNeedsReflectionSupport;
+		if (cachedNeedsReflectionSupport == null)
+			scanEmittedBodiesForDynamicUse();
+		return cachedNeedsReflectionSupport;
+	}
+
+	/**
+		Returns the field names that the program reads or writes on a `Dynamic` value by a constant name.
+
+		Why
+		- A class instance held as `Dynamic` answers `d.field` and `d.field = v` through a field table that
+		  each class's generated `HxObject` impl carries (haxe_rust-6tyc). A table with every field of every
+		  class would add code to every class, including framework classes, for programs that never use
+		  `Dynamic` field access.
+
+		What
+		- The names of `d.name` (`FDynamic`) reads and writes, and the constant names passed to
+		  `Reflect.field`, `Reflect.setField`, and `Reflect.hasField` with a receiver that is not a typed
+		  class instance (those are lowered to direct field access).
+		- A program without such access gets an empty set and no field tables.
+
+		How
+		- Collected over the complete emitted-class graph before any class is emitted, in the same walk as
+		  `needsReflectionSupport`, and cached, so emission order cannot change the tables.
+		- A field read through `Reflect.field` with a name computed at run time is found only when the same
+		  name is also used by constant somewhere.
+	**/
+	function dynamicFieldAccessNames():Map<String, Bool> {
+		if (cachedDynamicFieldNames == null)
+			scanEmittedBodiesForDynamicUse();
+		return cachedDynamicFieldNames;
+	}
+
+	/** One walk of every emitted body for `needsReflectionSupport` and `dynamicFieldAccessNames`. **/
+	function scanEmittedBodiesForDynamicUse():Void {
+		var dynamicFieldNames = new Map<String, Bool>();
 
 		function isRegistryCall(expr:TypedExpr):Bool {
 			return switch (expr.expr) {
@@ -7301,53 +7346,66 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
-		function expressionNeedsRegistry(root:Null<TypedExpr>):Bool {
-			if (root == null)
-				return false;
-			var found = false;
-			function visit(expr:TypedExpr):Void {
-				if (found)
-					return;
-				if (isRegistryCall(expr)) {
-					found = true;
-					return;
-				}
-				TypedExprTools.iter(expr, visit);
+		function recordDynamicFieldName(expr:TypedExpr):Void {
+			switch (expr.expr) {
+				case TField(_, FDynamic(name)):
+					dynamicFieldNames.set(name, true);
+				case TCall({expr: TField(_, FStatic(classRef, fieldRef))}, args) if (args.length >= 2):
+					var classType = classRef.get();
+					var field = fieldRef.get();
+					if (classType == null || field == null || classType.pack.length != 0 || classType.name != "Reflect")
+						return;
+					switch (field.name) {
+						case "field" | "setField" | "hasField":
+						case _:
+							return;
+					}
+					var receiverIsClass = switch (followType(unwrapMetaParen(args[0]).t)) {
+						case TInst(_, _): true;
+						case _: false;
+					};
+					if (receiverIsClass)
+						return;
+					switch (unwrapMetaParen(args[1]).expr) {
+						case TConst(TString(name)):
+							dynamicFieldNames.set(name, true);
+						case _:
+					}
+				case _:
 			}
-			visit(root);
-			return found;
 		}
 
-		function fieldNeedsRegistry(field:ClassField):Bool {
+		var found = false;
+		function visit(expr:TypedExpr):Void {
+			if (!found && isRegistryCall(expr))
+				found = true;
+			recordDynamicFieldName(expr);
+			TypedExprTools.iter(expr, visit);
+		}
+
+		function visitRoot(root:Null<TypedExpr>):Void {
+			if (root != null)
+				visit(root);
+		}
+
+		function visitField(field:ClassField):Void {
 			var expression:Null<TypedExpr> = null;
 			try
 				expression = field.expr()
 			catch (_:haxe.Exception) {}
-			return expressionNeedsRegistry(expression);
+			visitRoot(expression);
 		}
 
-		var found = false;
 		for (classType in getEmittedClassesForTypeIdRegistry()) {
-			if (found)
-				break;
-			if (expressionNeedsRegistry(classType.init)) {
-				found = true;
-				continue;
-			}
-			if (classType.constructor != null && fieldNeedsRegistry(classType.constructor.get())) {
-				found = true;
-				continue;
-			}
-			for (field in classType.fields.get().concat(classType.statics.get())) {
-				if (fieldNeedsRegistry(field)) {
-					found = true;
-					break;
-				}
-			}
+			visitRoot(classType.init);
+			if (classType.constructor != null)
+				visitField(classType.constructor.get());
+			for (field in classType.fields.get().concat(classType.statics.get()))
+				visitField(field);
 		}
 
 		cachedNeedsReflectionSupport = found;
-		return found;
+		cachedDynamicFieldNames = dynamicFieldNames;
 	}
 
 	/**
@@ -14113,7 +14171,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var targetRust = toRustType(target, pos);
 					return EBlock({
 						stmts: [RLet("__hx_dyn", false, null, dynExpr)],
-						tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), nullAccessThrow(),
+						tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), dynamicNullAs(targetRust, nullAccessThrow()),
 							dynamicDowncastCloneExpr("__hx_dyn", targetRust))
 					});
 					}
@@ -14798,6 +14856,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Uses structured `EField`/`ECall` nodes so the compiler keeps this expression in AST form.
 		  That preserves the same runtime behavior while removing avoidable raw-expression fallback.
 	**/
+	/**
+		The value that a null `Dynamic` converts to for a Rust type: its null (`rustNullValueFor`), or a
+		catchable "Null Access" when the type has none.
+
+		Why / What / How
+		- Haxe gives null when a null Dynamic is stored in a class, array, function, or Dynamic slot. The
+		  conversion threw "Null Access" for every type, which `Dynamic` field reads made common
+		  (`var next:Null<Node> = d.next`, haxe_rust-6tyc). Scalars, metal Strings, and non-null trait
+		  objects keep the exception, which each caller passes with its own audit label.
+	**/
+	function dynamicNullAs(type:RustType, nullAccess:RustExpr):RustExpr {
+		var nullValue = rustNullValueFor(type);
+		return nullValue != null ? nullValue : nullAccess;
+	}
+
 	function dynamicDowncastCloneExpr(dynamicVarName:String, type:RustType):RustExpr {
 		// A Dynamic number may hold an Int, a Float, or an Int64 (a `Json.parse` integer is an `i32`).
 		// `to_f64` widens an Int (haxe_rust-oqom); `to_int` truncates a Float as static Haxe targets do.
@@ -16749,7 +16822,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var expectedRust = toRustType(expected, valueExpr.pos);
 			return EBlock({
 				stmts: [RLet("__hx_dyn", false, null, compiled)],
-				tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), nullAccessThrow(),
+				tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), dynamicNullAs(expectedRust, nullAccessThrow()),
 					dynamicDowncastCloneExpr("__hx_dyn", expectedRust))
 			});
 		}
@@ -18325,20 +18398,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								}
 							}
 
-						case "parseFloat": {
+						case "parseFloat" | "parseInt": {
 								if (args.length != 1)
-									return unsupported(fullExpr, "Std.parseFloat args");
-								var s = args[0];
-								var asStr = ECall(rustField(compileExpr(s), "as_str"), []);
-								return ECall(rustRelativeExpr(["hxrt", "string", "parse_float"]), [asStr]);
-							}
-
-						case "parseInt": {
-								if (args.length != 1)
-									return unsupported(fullExpr, "Std.parseInt args");
-								var s = args[0];
-								var asStr = ECall(rustField(compileExpr(s), "as_str"), []);
-								return ECall(rustRelativeExpr(["hxrt", "string", "parse_int"]), [asStr]);
+									return unsupported(fullExpr, "Std." + field.name + " args");
+								return compileStdParseCall(field.name == "parseFloat" ? "parse_float" : "parse_int", args[0]);
 							}
 
 						case _:
@@ -22159,6 +22222,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  such a class has no instances of its own, and each subclass gets its own impl.
 		- With `-dce full`, a `toString` reached only through Dynamic is removed, so the class path is
 		  printed (the JS target behaves the same way).
+		- The impl also carries the class's field table for `d.field` on a `Dynamic`
+		  (`emitDynamicFieldGet`, `emitDynamicFieldSet`), when the program uses one of its field names that
+		  way (haxe_rust-6tyc).
 	**/
 	function emitHxObjectImpl(classType:ClassType, funcFields:Array<ClassFuncData>):RustImpl {
 		var method = RepresentationTypeAnalyzer.classToStringMethod(classType);
@@ -22179,8 +22245,327 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var toString = AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_to_string", false, RustGenericParameters.empty(), null,
 			[RustFunctionParameter.named(thisName, RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null))], RString,
 			RustWhereClause.empty(), {stmts: [], tail: body}));
+		var items = [toString];
+		var table = dynamicFieldTable(classType);
+		if (table.length > 0) {
+			items.push(emitDynamicFieldGet(classType, table));
+			items.push(emitDynamicFieldSet(classType, table));
+		}
 		return RustImpl.traitImplementation(rustGenericDeclsForClass(classType), rustRelativePath(["hxrt", "dynamic", "HxObject"]),
-			rustClassTypeInstType(classType), RustWhereClause.empty(), [toString]);
+			rustClassTypeInstType(classType), RustWhereClause.empty(), items);
+	}
+
+	/**
+		Lists the instance fields of one class that its `Dynamic` field table covers (haxe_rust-6tyc).
+
+		Why
+		- `d.field` on a `Dynamic` that holds a class instance read `null`, because hxrt cannot name
+		  generated types. Each class's own generated code now answers for its fields.
+
+		What
+		- Every instance `var` with storage, inherited ones included and private ones too (the Haxe
+		  interpreter reads them), whose run-time name (`cf.name`, which is the `@:native` name when there
+		  is one) the program uses on a `Dynamic` (`dynamicFieldAccessNames`).
+		- A property without storage, a method, or a static is not covered and reads null, as on the
+		  interpreter. A field whose type mentions a type parameter of the class is not covered yet:
+		  boxing it would need `T: 'static` on the generic impl. A field whose type mentions an explicit
+		  `@:rustStruct` is not covered: a struct value has no Dynamic form (`HXRS-RUST-STRUCT-USE`).
+		  Inference never makes such a field's class a value struct (`dynamicFieldTableValueClasses`).
+
+		How
+		- The same field list and specialized types as the struct (`getAllInstanceVarFieldSpecsForStruct`,
+		  `specializeAncestorType`), so the table and the struct always agree.
+	**/
+	function dynamicFieldTable(classType:ClassType):Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}> {
+		var out:Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}> = [];
+		var names = dynamicFieldAccessNames();
+		if (!names.keys().hasNext())
+			return out;
+		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+			var key = spec.field.name;
+			if (!names.exists(key))
+				continue;
+			var fieldType = specializeAncestorType(classType, spec.owner, spec.field.type);
+			if (typeMentionsTypeParameter(fieldType) || typeMentionsRustStruct(fieldType))
+				continue;
+			out.push({
+				key: key,
+				field: spec.field,
+				type: fieldType,
+				optionWrapped: shouldOptionWrapStructFieldType(fieldType)
+			});
+		}
+		return out;
+	}
+
+	/** Whether `t` mentions a class that lowers to a Rust struct value (explicit or inferred). **/
+	function typeMentionsRustStruct(t:Type):Bool {
+		var found = false;
+		function visit(current:Type):Void {
+			if (found || current == null)
+				return;
+			var followed = TypeTools.followWithAbstracts(current);
+			switch (followed) {
+				case TInst(classRef, _) if (RustStructPolicy.isRustStruct(classRef.get())):
+					found = true;
+				case _:
+					TypeTools.iter(followed, visit);
+			}
+		}
+		visit(t);
+		return found;
+	}
+
+	/**
+		Returns the keys of the classes that a `Dynamic` field table would box, so value-struct inference
+		keeps them shared (haxe_rust-6tyc).
+
+		Why / What / How
+		- Inference keeps a class shared when source code converts it to Dynamic. A field table boxes a
+		  field value without any source conversion, so inference cannot see it. A struct value boxed that
+		  way would have no `toString` and no fields of its own.
+		- Every class mentioned in the type of an instance field whose name the program uses on a
+		  `Dynamic` (`dynamicFieldAccessNames`), over the emitted classes, following typedefs and abstracts
+		  and using the specialized type of an inherited field. This over-approximates the tables
+		  slightly (a class without an `HxObject` impl has no table), which only keeps a class shared.
+	**/
+	function dynamicFieldTableValueClasses():Map<String, Bool> {
+		var out = new Map<String, Bool>();
+		var names = dynamicFieldAccessNames();
+		if (!names.keys().hasNext())
+			return out;
+		function visit(current:Type):Void {
+			if (current == null)
+				return;
+			var followed = TypeTools.followWithAbstracts(current);
+			switch (followed) {
+				case TInst(classRef, params):
+					var classType = classRef.get();
+					if (!classType.kind.match(KTypeParameter(_)))
+						out.set(classKey(classType), true);
+					for (parameter in params)
+						visit(parameter);
+				case _:
+					TypeTools.iter(followed, visit);
+			}
+		}
+		for (classType in getEmittedClassesForTypeIdRegistry())
+			for (spec in getAllInstanceVarFieldSpecsForStruct(classType))
+				if (names.exists(spec.field.name))
+					visit(specializeAncestorType(classType, spec.owner, spec.field.type));
+		return out;
+	}
+
+	/** Whether a field slot of this Rust type holds a reference that can be null (`HxRef`, `Array`, `HxDynRef`). **/
+	function rustSlotIsNullableReference(slotType:RustType):Bool {
+		return rustTypeIsHxRef(slotType) || rustTypeIsArrayCarrier(slotType) || rustTypeIsDynRefCarrier(slotType);
+	}
+
+	/** Whether `t` mentions a type parameter anywhere. **/
+	function typeMentionsTypeParameter(t:Type):Bool {
+		var found = false;
+		function visit(current:Type):Void {
+			if (found || current == null)
+				return;
+			var followed = TypeTools.followWithAbstracts(current);
+			switch (followed) {
+				case TInst(classRef, _) if (classRef.get().kind.match(KTypeParameter(_))):
+					found = true;
+				case _:
+					TypeTools.iter(followed, visit);
+			}
+		}
+		visit(t);
+		return found;
+	}
+
+	/**
+		Emits `HxObject::__hx_field_get` for a class's `Dynamic` field table.
+
+		Why / What / How
+		- `match name { "s" => { let __hx_field = this.borrow().s.clone(); Some(<boxed>) } _ => None }`.
+		- A null class, array, or function reference reads as a null `Dynamic`.
+		- The read guard ends with the `let`, before the value is boxed. Boxing goes through the shared
+		  `coerceExprToExpected` route under a labeled generated decision (`dynamicFieldTableBox`), so a
+		  `String` null, a `Null<T>` `None`, an enum, or a class instance becomes the same `Dynamic` that a
+		  typed source boundary makes. A field stored as `Option` only so that construction can start
+		  empty (`shouldOptionWrapStructFieldType`) reads `None` as null.
+	**/
+	function emitDynamicFieldGet(classType:ClassType, table:Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}>):RustAssociatedItem {
+		var arms:Array<RustMatchArm> = [];
+		for (entry in table) {
+			var slot = rustField(ECall(rustField(rustSingleExpr("this"), "borrow"), []), rustFieldName(classType, entry.field));
+			var read = isCopyType(entry.type) && !entry.optionWrapped ? slot : ECall(rustField(slot, "clone"), []);
+			var value = if (entry.optionWrapped) {
+				EMatch(rustSingleExpr("__hx_field"), [
+					{
+						pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_value")]),
+						expr: dynamicFieldTableBox(classType, entry.field, entry.type, rustSingleExpr("__hx_value"))
+					},
+					{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
+				]);
+			} else if (rustSlotIsNullableReference(toRustType(entry.type, entry.field.pos))) {
+				// `from_ref` boxes a null reference as a non-null `Dynamic`; Haxe reads null.
+				EIf(ECall(rustField(rustSingleExpr("__hx_field"), "is_null"), []), rustDynamicNullExpr(),
+					dynamicFieldTableBox(classType, entry.field, entry.type, rustSingleExpr("__hx_field")));
+			} else {
+				dynamicFieldTableBox(classType, entry.field, entry.type, rustSingleExpr("__hx_field"));
+			};
+			arms.push({
+				pat: PLitString(entry.key),
+				expr: EBlock({stmts: [RLet("__hx_field", false, null, read)], tail: ECall(rustSingleExpr("Some"), [value])})
+			});
+		}
+		arms.push({pat: PWildcard, expr: rustSingleExpr("None")});
+		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_field_get", false, RustGenericParameters.empty(), null, [
+			RustFunctionParameter.named("this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
+			RustFunctionParameter.named("name", RBorrow(rustNamedType("str"), false, null))
+		], rustOptionType(rustDynamicType()), RustWhereClause.empty(), {stmts: [], tail: EMatch(rustSingleExpr("name"), arms)}));
+	}
+
+	/**
+		Emits `HxObject::__hx_field_set` for a class's `Dynamic` field table.
+
+		Why / What / How
+		- `match name { "s" => { let __hx_value = <converted>; this.borrow_mut().s = __hx_value; Ok(true) } _ => Ok(false) }`.
+		- The value is converted before the write guard is taken (`dynamicFieldTableValue`). A value that
+		  does not fit the field returns `Err`, which hxrt throws as a catchable Haxe exception.
+	**/
+	function emitDynamicFieldSet(classType:ClassType, table:Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}>):RustAssociatedItem {
+		var arms:Array<RustMatchArm> = [];
+		for (entry in table) {
+			var slotType = toRustType(entry.type, entry.field.pos);
+			if (entry.optionWrapped)
+				slotType = rustOptionType(slotType);
+			var description = ReflectionRegistryPlan.runtimeName(classType.pack, classType.name) + "." + entry.key;
+			var converted = dynamicFieldTableValue(slotType, entry.type, description);
+			var slot = rustField(ECall(rustField(rustSingleExpr("this"), "borrow_mut"), []), rustFieldName(classType, entry.field));
+			arms.push({
+				pat: PLitString(entry.key),
+				expr: EBlock({
+					stmts: [
+						RLet("__hx_value", false, slotType, converted),
+						RSemi(EAssign(slot, rustSingleExpr("__hx_value")))
+					],
+					tail: ECall(rustSingleExpr("Ok"), [ELitBool(true)])
+				})
+			});
+		}
+		arms.push({pat: PWildcard, expr: ECall(rustSingleExpr("Ok"), [ELitBool(false)])});
+		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_field_set", false, RustGenericParameters.empty(), null, [
+			RustFunctionParameter.named("this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
+			RustFunctionParameter.named("name", RBorrow(rustNamedType("str"), false, null)),
+			RustFunctionParameter.named("value", RBorrow(rustDynamicType(), false, null))
+		], rustRelativeType(["Result"], [RBool, RString]), RustWhereClause.empty(), {stmts: [], tail: EMatch(rustSingleExpr("name"), arms)}));
+	}
+
+	/**
+		Converts the `value: &Dynamic` parameter of a field-table write to the field's Rust storage type.
+
+		Why / What / How
+		- A null `Dynamic` stores the storage type's null (`None`, a null `HxString`, `HxRef`, `Array`, or
+		  `HxDynRef`, `Dynamic::null()`). A storage type without a null value goes on to the conversion.
+		- `Option<T>` wraps the converted inner value in `Some`. Int and Float use `to_int` / `to_f64`, and
+		  String accepts both string payloads, as the typed `Dynamic` conversions do; these throw a catchable
+		  Haxe exception for a payload of another kind.
+		- Any other type is downcast. A payload of another type returns `Err` with the field's name, so the
+		  write throws a catchable Haxe exception instead of panicking.
+	**/
+	function dynamicFieldTableValue(slotType:RustType, fieldType:Type, description:String):RustExpr {
+		if (rustTypeIsDynamicCarrier(slotType))
+			return ECall(rustField(rustSingleExpr("value"), "clone"), []);
+		var nullValue = rustNullValueFor(slotType);
+		var converted = dynamicFieldTableNonNullValue(slotType, description);
+		return nullValue == null ? converted : EIf(ECall(rustField(rustSingleExpr("value"), "is_null"), []), nullValue, converted);
+	}
+
+	/**
+		The null value of a Rust storage type, or null when the type has none.
+
+		Why / What / How
+		- Haxe `null` lowers per representation: `None` for `Option`, `Dynamic::null()`, a null `HxString`,
+		  and the null `HxRef`, `Array`, or `HxDynRef`. Plain scalars, Rust `String` (metal), and non-null
+		  trait objects have no null.
+	**/
+	function rustNullValueFor(slotType:RustType):Null<RustExpr> {
+		var carrierInner = rustTypeSingleGenericArgument(slotType);
+		if (rustTypeIsOption(slotType))
+			return rustSingleExpr("None");
+		if (rustTypeIsDynamicCarrier(slotType))
+			return rustDynamicNullExpr();
+		if (rustTypeIsNullableStringCarrier(slotType))
+			return ECall(rustRelativeExpr(["hxrt", "string", "HxString", "null"]), []);
+		if (rustTypeIsHxRef(slotType) && carrierInner != null)
+			return ECall(rustHxRefMemberExpr(carrierInner, "null"), []);
+		if (rustTypeIsArrayCarrier(slotType) && carrierInner != null)
+			return ECall(rustArrayMemberExpr(carrierInner, "null"), []);
+		if (rustTypeIsDynRefCarrier(slotType) && carrierInner != null)
+			return ECall(rustDynRefMemberExpr("null", [carrierInner]), []);
+		return null;
+	}
+
+	function dynamicFieldTableNonNullValue(slotType:RustType, description:String):RustExpr {
+		if (rustTypeIsOption(slotType)) {
+			var inner = rustTypeSingleGenericArgument(slotType);
+			if (inner != null)
+				return ECall(rustSingleExpr("Some"), [dynamicFieldTableNonNullValue(inner, description)]);
+		}
+		if (rustTypeIsDynamicCarrier(slotType))
+			return ECall(rustField(rustSingleExpr("value"), "clone"), []);
+		var misfit = EBlock({
+			stmts: [
+				RReturn(ECall(rustSingleExpr("Err"), [
+					ECall(rustRelativeExpr(["String", "from"]), [ELitString("Dynamic field write: the value does not fit " + description)]) // dynamic-usage-guard: allow runtime error text names the Haxe Dynamic field write
+				]))
+			],
+			tail: null
+		});
+		// `value` is already a reference. A Float stored in an Int field is truncated, as the typed
+		// Dynamic-to-Int conversion does.
+		if (slotType == RI32 || slotType == RF64)
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", slotType == RF64 ? "to_f64" : "to_int"]), [rustSingleExpr("value")]);
+		// A String field takes either string payload: a native `String` (metal, `Json.parse`) or an
+		// `HxString`, which is shared without copying its text.
+		var text = EMatch(ECall(rustRelativeExpr(["hxrt", "dynamic", "as_str"]), [rustSingleExpr("value")]), [
+			{
+				pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_text")]),
+				expr: rustTypeIsNullableStringCarrier(slotType) ? ECall(rustRelativeExpr(["hxrt", "string", "HxString", "from"]), [rustSingleExpr("__hx_text")]) : ECall(rustRelativeExpr(["String", "from"]),
+					[rustSingleExpr("__hx_text")])
+			},
+			{pat: PPath(RustPath.single("None")), expr: misfit}
+		]);
+		if (slotType == RString)
+			return text;
+		if (rustTypeIsNullableStringCarrier(slotType)) {
+			return EMatch(ECall(rustGenericField(rustSingleExpr("value"), "downcast_ref", [GenericType(slotType)]), []), [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_value")]), expr: ECall(rustField(rustSingleExpr("__hx_value"), "clone"), [])},
+				{pat: PPath(RustPath.single("None")), expr: text}
+			]);
+		}
+		var downcastValue = slotType == RBool ? EUnary("*", rustSingleExpr("__hx_value")) : ECall(rustField(rustSingleExpr("__hx_value"), "clone"), []);
+		return EMatch(ECall(rustGenericField(rustSingleExpr("value"), "downcast_ref", [GenericType(slotType)]), []), [
+			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_value")]), expr: downcastValue},
+			{pat: PPath(RustPath.single("None")), expr: misfit}
+		]);
+	}
+
+	/**
+		Boxes one field value read by a `Dynamic` field table (haxe_rust-6tyc).
+
+		Why / What / How
+		- No Haxe expression owns this crossing: the compiler adds it for every covered field. It is
+		  decided like a typed boundary, through `coerceExprToExpected`, with
+		  `currentDynamicFieldTableCrossing` naming the class and field, so the generated-decision route
+		  admits it and records a labeled audit fact (`dynamic-field-table:<Class>.<field>`).
+		- `value` is a Rust local that holds the field value, so it is moved, not cloned again.
+	**/
+	function dynamicFieldTableBox(classType:ClassType, field:ClassField, fieldType:Type, value:RustExpr):RustExpr {
+		var previous = currentDynamicFieldTableCrossing;
+		currentDynamicFieldTableCrossing = ReflectionRegistryPlan.runtimeName(classType.pack, classType.name) + "." + field.name;
+		var source:TypedExpr = {expr: TIdent("__hx_field"), pos: field.pos, t: fieldType};
+		var boxed = coerceExprToExpected(value, source, haxeDynamicBoundaryType(), false);
+		currentDynamicFieldTableCrossing = previous;
+		return boxed;
 	}
 
 	/**
@@ -25003,6 +25388,31 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		#else
 		return TypeTools.follow(t);
 		#end
+	}
+
+	/**
+		Lowers `Std.parseFloat(text)` or `Std.parseInt(text)` to the `hxrt::string` parser.
+
+		Why
+		- Haxe returns NaN (parseFloat) or null (parseInt) for a null string. A portable `HxString`
+		  and a metal `Null<String>` (`Option<String>`) can hold null, and `as_str()` would throw on
+		  the first and does not exist on the second.
+
+		What
+		- A plain Rust `String` (metal, or `-D rust_string_non_nullable`) is passed as `&str` to
+		  `parse_float` / `parse_int`.
+		- Every other string representation is passed as `Option<&str>` through `as_deref()` to
+		  `parse_float_nullable` / `parse_int_nullable`. A `Dynamic` argument goes through
+		  `hxrt::dynamic::as_str`, so a null or non-String payload reads as null.
+	**/
+	function compileStdParseCall(parser:String, text:TypedExpr):RustExpr {
+		var compiled = compileExpr(text);
+		var rustType = toRustType(text.t, text.pos);
+		if (rustType.match(RString))
+			return ECall(rustRelativeExpr(["hxrt", "string", parser]), [ECall(rustField(compiled, "as_str"), [])]);
+		var optionalText = rustTypeIsDynamicCarrier(rustType) ? ECall(rustRelativeExpr(["hxrt", "dynamic", "as_str"]),
+			[EUnary("&", compiled)]) : ECall(rustField(compiled, "as_deref"), []);
+		return ECall(rustRelativeExpr(["hxrt", "string", parser + "_nullable"]), [optionalText]);
 	}
 
 	function isStringType(t:Type):Bool {
