@@ -590,7 +590,7 @@ fn main() {
             }
         };
         if __hx_dyn.is_null() {
-            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+            hxrt::array::Array::<String>::null()
         } else {
             __hx_dyn
                 .downcast_ref::<hxrt::array::Array<String>>()

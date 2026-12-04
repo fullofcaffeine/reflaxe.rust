@@ -47,32 +47,43 @@ impl Clone for Box<dyn AnyClone> {
 ///
 /// How
 /// - `to_haxe_string()` handles common primitives and a few common `Option<T>` / `Array<T>` cases.
-/// - Every other payload is formatted by the `ToHaxeStringFn` stored when the value was boxed. A class
+/// - Every other payload is formatted through the `PayloadOps` stored when the value was boxed. A class
 ///   instance boxed by `from_ref_with_type_id` calls its `toString` (see `HxToString`); a payload boxed
 ///   without a known Haxe text keeps a stable type-name marker (`<Dynamic:...>`), not a pointer address.
+/// - The same `PayloadOps` reads and writes the fields of a class instance (`field_get`, `field_set`).
 /// - Optional `type_id` metadata preserves Haxe class/enum RTTI across unavoidable `Dynamic` boundaries.
 pub struct Dynamic(
     Option<Box<dyn AnyClone>>,
-    ToHaxeStringFn,
+    &'static PayloadOps,
     usize,
     Option<u32>,
 );
 
-/// Formats the payload of one `Dynamic` (passed as `&dyn Any`) as Haxe text.
+/// What a `Dynamic` can do with its payload that needs the payload's own type.
 ///
 /// Why
 /// - `Std.string`, `Sys.println`, and string concatenation of a `Dynamic` that holds a class instance
-///   must call the instance's `toString`, a method of generated code. hxrt cannot name generated types,
-///   so it cannot downcast to them.
+///   must call the instance's `toString`, and `d.field` / `d.field = v` must read and write its fields
+///   (haxe_rust-6tyc). These are generated code. hxrt cannot name generated types, so it cannot
+///   downcast to them.
 ///
 /// What
-/// - A plain function pointer, chosen once at the boxing call where the payload type is still known.
-///   It replaces the earlier `&'static str` type name and makes `Dynamic` 8 bytes smaller.
+/// - Three plain function pointers, chosen once at the boxing call where the payload type is still
+///   known: `to_string`, `field_get` (`None` when the payload has no such field), and `field_set`
+///   (`Ok(true)` written, `Ok(false)` no such field, `Err(text)` the value does not fit the field).
+/// - `Dynamic` stores one `&'static PayloadOps`, so it is no larger than when it stored only the
+///   formatter. There is no registry and no name lookup in hxrt: each class's own generated code
+///   answers for its fields.
 ///
 /// How
-/// - `from_ref_with_type_id::<T>` stores `typed_to_string::<T>`, which downcasts back to `T` and calls
-///   `HxToString`. Every other constructor stores `marker_to_string::<T>`, which prints the old marker.
-type ToHaxeStringFn = fn(&dyn Any) -> String;
+/// - `from_ref_with_type_id::<T>` stores `TypedOps::<T>::OPS`, which downcasts back to `T` and calls
+///   `HxToString`. Every other constructor stores `MarkerOps::<T>::OPS`, which prints the old marker and
+///   has no fields.
+pub struct PayloadOps {
+    to_string: fn(&dyn Any) -> String,
+    field_get: fn(&dyn Any, &str) -> Option<Dynamic>,
+    field_set: fn(&dyn Any, &str, &Dynamic) -> Result<bool, String>,
+}
 
 /// Formatter for a payload boxed without a known Haxe text: the stable `<Dynamic:type>` marker.
 fn marker_to_string<T: 'static>(_: &dyn Any) -> String {
@@ -84,12 +95,63 @@ fn null_to_string(_: &dyn Any) -> String {
     String::from("null")
 }
 
+fn no_field_get(_: &dyn Any, _: &str) -> Option<Dynamic> {
+    None
+}
+
+fn no_field_set(_: &dyn Any, _: &str, _: &Dynamic) -> Result<bool, String> {
+    Ok(false)
+}
+
 /// Formatter for a payload whose type implements `HxToString`: downcast and call it.
 fn typed_to_string<T: HxToString + 'static>(value: &dyn Any) -> String {
     match value.downcast_ref::<T>() {
         Some(v) => v.__hx_to_string(),
         None => marker_to_string::<T>(value),
     }
+}
+
+fn typed_field_get<T: HxToString + 'static>(value: &dyn Any, name: &str) -> Option<Dynamic> {
+    value.downcast_ref::<T>()?.__hx_field_get(name)
+}
+
+fn typed_field_set<T: HxToString + 'static>(
+    value: &dyn Any,
+    name: &str,
+    field_value: &Dynamic,
+) -> Result<bool, String> {
+    match value.downcast_ref::<T>() {
+        Some(v) => v.__hx_field_set(name, field_value),
+        None => Ok(false),
+    }
+}
+
+static NULL_OPS: PayloadOps = PayloadOps {
+    to_string: null_to_string,
+    field_get: no_field_get,
+    field_set: no_field_set,
+};
+
+/// The operations of a payload boxed without a known Haxe type.
+struct MarkerOps<T>(std::marker::PhantomData<T>);
+
+impl<T: 'static> MarkerOps<T> {
+    const OPS: &'static PayloadOps = &PayloadOps {
+        to_string: marker_to_string::<T>,
+        field_get: no_field_get,
+        field_set: no_field_set,
+    };
+}
+
+/// The operations of a class instance (or another `HxToString` payload) boxed with its type.
+struct TypedOps<T>(std::marker::PhantomData<T>);
+
+impl<T: HxToString + 'static> TypedOps<T> {
+    const OPS: &'static PayloadOps = &PayloadOps {
+        to_string: typed_to_string::<T>,
+        field_get: typed_field_get::<T>,
+        field_set: typed_field_set::<T>,
+    };
 }
 
 /// Haxe's string conversion (`Std.string`) of a typed value.
@@ -106,11 +168,26 @@ fn typed_to_string<T: HxToString + 'static>(value: &dyn Any) -> String {
 /// - Generated crates make every class trait and interface trait extend this trait, so a value typed as
 ///   a base class or an interface (`Arc<dyn BaseTrait>`) dispatches to the run-time class.
 ///
+/// - `__hx_field_get` and `__hx_field_set` read and write a field of a class instance by its Haxe name,
+///   for `d.field` on a `Dynamic` (haxe_rust-6tyc). Every other payload keeps the defaults: no fields.
+///   The trait keeps its first name because generated crates name it.
+///
 /// How
-/// - The method name has the `__hx_` prefix so it cannot collide with a Haxe method such as `toString`
-///   (generated as `to_string`).
+/// - The method names have the `__hx_` prefix so they cannot collide with a Haxe method such as
+///   `toString` (generated as `to_string`).
 pub trait HxToString {
     fn __hx_to_string(&self) -> String;
+
+    /// The value of the field named `name`, or `None` when there is no such field.
+    fn __hx_field_get(&self, _name: &str) -> Option<Dynamic> {
+        None
+    }
+
+    /// Stores `value` in the field named `name`: `Ok(true)` when written, `Ok(false)` when there is no
+    /// such field, `Err(text)` when the value does not fit the field.
+    fn __hx_field_set(&self, _name: &str, _value: &Dynamic) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 /// Implemented by generated code for each Haxe class that lives behind `HxRef<C>`.
@@ -123,17 +200,39 @@ pub trait HxToString {
 /// - `__hx_to_string(this)` returns the Haxe text of the instance in `this`: its own or inherited
 ///   `toString`, or its dotted class path (`Plain`, `pack.Thing`, `_Main.Hidden`) when it has none.
 ///
+/// - `__hx_field_get(this, name)` and `__hx_field_set(this, name, value)` read and write the instance
+///   fields of the class by Haxe name (haxe_rust-6tyc). Generated code overrides them only for the field
+///   names that the program reads or writes through `Dynamic`.
+///
 /// How
-/// - hxrt turns this into `HxToString` for `HxCell<C>` and `HxRef<C>` with blanket impls. The method
-///   takes the cell, the same receiver that generated instance methods take.
+/// - hxrt turns this into `HxToString` for `HxCell<C>` and `HxRef<C>` with blanket impls. The methods
+///   take the cell, the same receiver that generated instance methods take.
 pub trait HxObject: Sized {
     fn __hx_to_string(this: &HxCell<Self>) -> String;
+
+    fn __hx_field_get(_this: &HxCell<Self>, _name: &str) -> Option<Dynamic> {
+        None
+    }
+
+    fn __hx_field_set(_this: &HxCell<Self>, _name: &str, _value: &Dynamic) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 impl<T: HxObject> HxToString for HxCell<T> {
     #[inline]
     fn __hx_to_string(&self) -> String {
         T::__hx_to_string(self)
+    }
+
+    #[inline]
+    fn __hx_field_get(&self, name: &str) -> Option<Dynamic> {
+        T::__hx_field_get(self, name)
+    }
+
+    #[inline]
+    fn __hx_field_set(&self, name: &str, value: &Dynamic) -> Result<bool, String> {
+        T::__hx_field_set(self, name, value)
     }
 }
 
@@ -144,12 +243,33 @@ impl<T: HxObject> HxToString for HxRef<T> {
             None => String::from("null"),
         }
     }
+
+    fn __hx_field_get(&self, name: &str) -> Option<Dynamic> {
+        T::__hx_field_get(self.as_arc_opt()?, name)
+    }
+
+    fn __hx_field_set(&self, name: &str, value: &Dynamic) -> Result<bool, String> {
+        match self.as_arc_opt() {
+            Some(cell) => T::__hx_field_set(cell, name, value),
+            None => Ok(false),
+        }
+    }
 }
 
 impl<T: ?Sized + HxToString> HxToString for std::sync::Arc<T> {
     #[inline]
     fn __hx_to_string(&self) -> String {
         (**self).__hx_to_string()
+    }
+
+    #[inline]
+    fn __hx_field_get(&self, name: &str) -> Option<Dynamic> {
+        (**self).__hx_field_get(name)
+    }
+
+    #[inline]
+    fn __hx_field_set(&self, name: &str, value: &Dynamic) -> Result<bool, String> {
+        (**self).__hx_field_set(name, value)
     }
 }
 
@@ -158,6 +278,17 @@ impl<T: ?Sized + HxToString> HxToString for HxDynRef<T> {
         match self.as_arc_opt() {
             Some(value) => value.__hx_to_string(),
             None => String::from("null"),
+        }
+    }
+
+    fn __hx_field_get(&self, name: &str) -> Option<Dynamic> {
+        self.as_arc_opt()?.__hx_field_get(name)
+    }
+
+    fn __hx_field_set(&self, name: &str, value: &Dynamic) -> Result<bool, String> {
+        match self.as_arc_opt() {
+            Some(value_ref) => value_ref.__hx_field_set(name, value),
+            None => Ok(false),
         }
     }
 }
@@ -241,7 +372,7 @@ impl Default for Dynamic {
 impl Dynamic {
     #[inline]
     pub fn null() -> Dynamic {
-        Dynamic(None, null_to_string, 0, None)
+        Dynamic(None, &NULL_OPS, 0, None)
     }
 
     #[inline]
@@ -254,7 +385,7 @@ impl Dynamic {
     where
         T: Any + Clone + Send + Sync + 'static,
     {
-        Dynamic(Some(Box::new(value)), marker_to_string::<T>, 0, None)
+        Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, 0, None)
     }
 
     #[inline]
@@ -263,7 +394,7 @@ impl Dynamic {
         T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
     {
         let ptr = value.ptr_usize();
-        Dynamic(Some(Box::new(value)), marker_to_string::<T>, ptr, None)
+        Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, ptr, None)
     }
 
     /// Box a value into `Dynamic` while attaching a stable target-level type id.
@@ -282,12 +413,7 @@ impl Dynamic {
     where
         T: Any + Clone + Send + Sync + 'static,
     {
-        Dynamic(
-            Some(Box::new(value)),
-            marker_to_string::<T>,
-            0,
-            Some(type_id),
-        )
+        Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, 0, Some(type_id))
     }
 
     /// Reference-style `Dynamic` boxing variant with attached stable type id metadata.
@@ -305,8 +431,9 @@ impl Dynamic {
     /// How
     /// - Stores pointer identity via `HxRefLike::ptr_usize()`.
     /// - Stores compiler-provided type id metadata in the dynamic header.
-    /// - Stores `typed_to_string::<T>` as the formatter. Generated code makes `T: HxToString` hold for
-    ///   every class reference it passes here (`HxRef<C>`, `Arc<dyn BaseTrait>`, `HxDynRef<dyn Iface>`).
+    /// - Stores `TypedOps::<T>::OPS`, which formats the instance and reads and writes its fields. Generated
+    ///   code makes `T: HxToString` hold for every class reference it passes here (`HxRef<C>`,
+    ///   `Arc<dyn BaseTrait>`, `HxDynRef<dyn Iface>`).
     #[inline]
     pub fn from_ref_with_type_id<T>(value: T, type_id: u32) -> Dynamic
     where
@@ -315,7 +442,7 @@ impl Dynamic {
         let ptr = value.ptr_usize();
         Dynamic(
             Some(Box::new(value)),
-            typed_to_string::<T>,
+            TypedOps::<T>::OPS,
             ptr,
             Some(type_id),
         )
@@ -435,7 +562,7 @@ impl Dynamic {
         }
 
         match self.0.as_ref() {
-            Some(payload) => (self.1)(payload.as_ref().as_any()),
+            Some(payload) => (self.1.to_string)(payload.as_ref().as_any()),
             None => String::from("null"),
         }
     }
@@ -673,7 +800,12 @@ where
 /// Read a dynamic field from a `Dynamic` receiver.
 ///
 /// Semantics:
-/// - If `obj` is a boxed `HxRef<DynObject>`: returns the field value or `null` if missing.
+/// - If `obj` is a boxed `HxRef<DynObject>` or anonymous object: returns the field value or `null` if
+///   missing.
+/// - If `obj` holds a class instance: returns the instance field, read by the class's own generated
+///   code (haxe_rust-6tyc). Like the Haxe interpreter, this reads the stored value without calling a
+///   property getter.
+/// - `length` of a string or array.
 /// - Otherwise: returns `null`.
 #[inline]
 pub fn field_get(obj: &Dynamic, key: &str) -> Dynamic {
@@ -682,6 +814,9 @@ pub fn field_get(obj: &Dynamic, key: &str) -> Dynamic {
     }
     if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
         return crate::anon::anon_get(a, key);
+    }
+    if let Some(value) = payload_field_get(obj, key) {
+        return value;
     }
     // `length` of a string or array held in `Dynamic` (for example a `Json.parse` result).
     if key == "length" {
@@ -903,6 +1038,7 @@ where
 /// Semantics:
 /// - If `obj` is a boxed `HxRef<DynObject>`: returns whether the field key exists.
 /// - If `obj` is a boxed `HxRef<anon::Anon>`: returns whether the field key exists.
+/// - If `obj` holds a class instance: whether its generated field table has the field.
 /// - Otherwise: returns `false`.
 #[inline]
 pub fn field_has(obj: &Dynamic, key: &str) -> bool {
@@ -912,13 +1048,16 @@ pub fn field_has(obj: &Dynamic, key: &str) -> bool {
     if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
         return crate::anon::anon_has(a, key);
     }
-    false
+    payload_field_get(obj, key).is_some()
 }
 
 /// Write a dynamic field into a `Dynamic` receiver.
 ///
 /// Semantics:
-/// - If `obj` is a boxed `HxRef<DynObject>`: sets the field value.
+/// - If `obj` is a boxed `HxRef<DynObject>` or anonymous object: sets the field value.
+/// - If `obj` holds a class instance: stores the value in the instance field through the class's own
+///   generated code (haxe_rust-6tyc), without calling a property setter. A value that does not fit the
+///   field throws a Haxe exception.
 /// - Otherwise: throws (mirrors other targets where setting on non-object is an error).
 #[inline]
 pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
@@ -930,9 +1069,22 @@ pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
         crate::anon::anon_set(a, key, value);
         return;
     }
+    if let Some(payload) = obj.0.as_ref() {
+        match (obj.1.field_set)(payload.as_ref().as_any(), key, &value) {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(message) => exception::throw(Dynamic::from(message)),
+        }
+    }
     exception::throw(Dynamic::from(format!(
         "Dynamic field write on unsupported receiver (field: {key})"
     )));
+}
+
+/// The field `key` of a class instance held in `obj`, read through its `PayloadOps`.
+fn payload_field_get(obj: &Dynamic, key: &str) -> Option<Dynamic> {
+    let payload = obj.0.as_ref()?;
+    (obj.1.field_get)(payload.as_ref().as_any(), key)
 }
 
 // Numeric and ordering operators on `Dynamic` values (haxe_rust-d61q).
@@ -1362,7 +1514,7 @@ mod tests {
     use crate::array::Array;
     use crate::cell::{HxCell, HxDynRef, HxRef};
 
-    use super::{as_str, call_string_method, eq, field_get, index_get_i32};
+    use super::{as_str, call_string_method, eq, field_get, field_has, field_set, index_get_i32};
     use super::{Dynamic, HxObject, HxToString};
 
     #[test]
@@ -1732,6 +1884,102 @@ mod tests {
             Dynamic::from_ref_with_type_id(nullable, 7).to_haxe_string(),
             "Solo(3)"
         );
+    }
+
+    /// Stands in for a generated class whose field table covers `n` (haxe_rust-6tyc).
+    struct Counter {
+        n: i32,
+    }
+
+    impl HxObject for Counter {
+        fn __hx_to_string(_this: &HxCell<Self>) -> String {
+            String::from("Counter")
+        }
+
+        fn __hx_field_get(this: &HxCell<Self>, name: &str) -> Option<Dynamic> {
+            match name {
+                "n" => Some(Dynamic::from(this.borrow().n)),
+                _ => None,
+            }
+        }
+
+        fn __hx_field_set(
+            this: &HxCell<Self>,
+            name: &str,
+            value: &Dynamic,
+        ) -> Result<bool, String> {
+            match name {
+                "n" => match value.downcast_ref::<i32>() {
+                    Some(v) => {
+                        this.borrow_mut().n = *v;
+                        Ok(true)
+                    }
+                    None => Err(String::from("not an Int")),
+                },
+                _ => Ok(false),
+            }
+        }
+    }
+
+    impl BaseTrait for HxCell<Counter> {}
+
+    fn thrown_text(run: impl FnOnce()) -> String {
+        match crate::exception::catch_unwind(run) {
+            Ok(()) => panic!("expected a Haxe exception"),
+            Err(thrown) => thrown.to_haxe_string(),
+        }
+    }
+
+    #[test]
+    fn class_instance_fields_read_and_write_through_every_carrier() {
+        let counter = HxRef::new(Counter { n: 1 });
+        let base: std::sync::Arc<dyn BaseTrait> = counter.as_arc_opt().unwrap().clone();
+        let carriers = [
+            Dynamic::from_ref_with_type_id(counter.clone(), 7),
+            Dynamic::from_ref_with_type_id(base.clone(), 7),
+            Dynamic::from_ref_with_type_id(HxDynRef::new(base), 7),
+        ];
+        for (i, boxed) in carriers.iter().enumerate() {
+            field_set(boxed, "n", Dynamic::from(10 + i as i32));
+            assert_eq!(counter.borrow().n, 10 + i as i32);
+            assert_eq!(
+                field_get(boxed, "n").downcast_ref::<i32>(),
+                Some(&(10 + i as i32))
+            );
+            assert_eq!(
+                field_get(&boxed.clone(), "n").downcast_ref::<i32>(),
+                Some(&(10 + i as i32))
+            );
+            assert!(field_has(boxed, "n"));
+            assert!(!field_has(boxed, "missing"));
+            assert!(field_get(boxed, "missing").is_null());
+        }
+        // The operations survive a failed owned downcast.
+        let back = carriers[0]
+            .clone()
+            .downcast::<String>()
+            .expect_err("not a String");
+        assert_eq!(field_get(&back, "n").downcast_ref::<i32>(), Some(&12));
+    }
+
+    #[test]
+    fn class_instance_field_errors_are_haxe_exceptions() {
+        let boxed = Dynamic::from_ref_with_type_id(HxRef::new(Counter { n: 1 }), 7);
+        let wrong = boxed.clone();
+        assert_eq!(
+            thrown_text(move || field_set(&wrong, "n", Dynamic::from(1.5f64))),
+            "not an Int"
+        );
+        let unknown = boxed.clone();
+        assert!(
+            thrown_text(move || field_set(&unknown, "missing", Dynamic::from(1i32)))
+                .contains("missing")
+        );
+        // A null reference and untyped boxing have no fields.
+        let none = Dynamic::from_ref_with_type_id(HxRef::<Counter>::null(), 7);
+        assert!(field_get(&none, "n").is_null());
+        assert!(field_get(&Dynamic::from_ref(HxRef::new(Counter { n: 1 })), "n").is_null());
+        assert!(field_get(&Dynamic::null(), "n").is_null());
     }
 
     #[test]
