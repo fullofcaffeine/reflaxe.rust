@@ -517,15 +517,17 @@ class RustSavedOwnedLocalArray {
 }
 
 /**
-	One application class that inference lowers to a plain Rust `Copy` struct without `@:rustStruct`
-	(haxe_rust-bvhj).
+	One application class that inference lowers to a plain Rust struct without `@:rustStruct`
+	(haxe_rust-bvhj): `Copy`, or `Clone` when a field holds a String, an enum, or another Clone struct
+	(haxe_rust-weqr).
 
 	Why / What / How
 	- `RustStructValidator.infer` decides this on the complete typed program before lowering, and
 	  `RustStructPolicy` answers it for every later question. This record keeps the same answer in the
 	  representation snapshot, next to the other saved per-value decisions: the class (`classKey`, the
 	  same key `RustStructPolicy` uses), its runtime name, where it is declared, and the planner's
-	  decision (a Copy value, with reason `haxe_value_struct`).
+	  decision (a Copy value with reason `haxe_value_struct`, or an owned Clone value with reason
+	  `haxe_clone_value_struct`).
 	- Explicit `@:rustStruct` classes are not listed: their metadata is their decision.
 **/
 class RustSavedValueStruct {
@@ -544,8 +546,12 @@ class RustSavedValueStruct {
 	public static function of(classKey:String, className:String, origin:RustDecisionOrigin, decision:RustRepresentationDecision):RustSavedValueStruct {
 		if (classKey == null || classKey.length == 0 || className == null || className.length == 0 || origin == null || decision == null)
 			throw "A saved value struct requires a class key, a class name, an origin, and a decision";
-		if (decision.representation != RustRepresentationKind.RepresentationCopyValue)
-			throw "A saved value struct requires the copy_value representation";
+		var copyStruct = decision.sourceKind == RustSourceValueKind.SourceValueStruct
+			&& decision.representation == RustRepresentationKind.RepresentationCopyValue;
+		var cloneStruct = decision.sourceKind == RustSourceValueKind.SourceCloneValueStruct
+			&& decision.representation == RustRepresentationKind.RepresentationOwnedValue;
+		if (!copyStruct && !cloneStruct)
+			throw "A saved value struct requires a value_struct copy_value or a clone_value_struct owned_value decision";
 		return new RustSavedValueStruct(classKey, className, origin, decision);
 	}
 }

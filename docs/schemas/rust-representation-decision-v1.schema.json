@@ -104,7 +104,8 @@
             "portable_facade",
             "core_handle",
             "bytes_reference",
-            "value_struct"
+            "value_struct",
+            "clone_value_struct"
           ]
         },
         "identity": {
@@ -208,7 +209,8 @@
             "admitted_portable_facade",
             "haxe_core_handle",
             "haxe_bytes_identity",
-            "haxe_value_struct"
+            "haxe_value_struct",
+            "haxe_clone_value_struct"
           ]
         },
         "runtimeRequirements": {

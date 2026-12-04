@@ -12701,6 +12701,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:ReasonHaxeCloneValueStruct",
+          "kind": "enum-value",
+          "name": "ReasonHaxeCloneValueStruct",
+          "signature": "var ReasonHaxeCloneValueStruct = \"haxe_clone_value_struct\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:id",
           "kind": "function",
           "name": "id",
@@ -13322,6 +13333,17 @@
           "kind": "enum-value",
           "name": "SourceValueStruct",
           "signature": "var SourceValueStruct = \"value_struct\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:SourceCloneValueStruct",
+          "kind": "enum-value",
+          "name": "SourceCloneValueStruct",
+          "signature": "var SourceCloneValueStruct = \"clone_value_struct\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -14309,6 +14331,83 @@
           "kind": "function",
           "name": "setInferred",
           "signature": "public static function setInferred (classes : Array < ClassType >) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isCloneStruct",
+          "kind": "function",
+          "name": "isCloneStruct",
+          "signature": "public static function isCloneStruct (classType : Null < ClassType >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isCloneStructType",
+          "kind": "function",
+          "name": "isCloneStructType",
+          "signature": "public static function isCloneStructType (type : Null < Type >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isCopyStructType",
+          "kind": "function",
+          "name": "isCopyStructType",
+          "signature": "public static function isCopyStructType (type : Null < Type >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isEnumAbstract",
+          "kind": "function",
+          "name": "isEnumAbstract",
+          "signature": "public static function isEnumAbstract (abstractType : AbstractType) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:zeroConstructor",
+          "kind": "function",
+          "name": "zeroConstructor",
+          "signature": "public static function zeroConstructor (enumType : EnumType, ?path : Map < String, Bool >) : Null < EnumField >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:storedFields",
+          "kind": "function",
+          "name": "storedFields",
+          "signature": "public static function storedFields (classType : ClassType) : Array < ClassField >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isComputedProperty",
+          "kind": "function",
+          "name": "isComputedProperty",
+          "signature": "public static function isComputedProperty (field : ClassField, read : VarAccess, write : VarAccess) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

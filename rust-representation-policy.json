@@ -29,7 +29,8 @@
         { "name": "SourcePortableFacade", "id": "portable_facade", "meaning": "a portable facade with an admitted native Rust representation" },
         { "name": "SourceCoreHandle", "id": "core_handle", "meaning": "a compiler-known Class or Enum numeric handle" },
         { "name": "SourceBytesReference", "id": "bytes_reference", "meaning": "a shared haxe.io.Bytes reference" },
-        { "name": "SourceValueStruct", "id": "value_struct", "meaning": "an immutable @:rustStruct final class value with no observable identity" }
+        { "name": "SourceValueStruct", "id": "value_struct", "meaning": "an immutable @:rustStruct final class value with no observable identity" },
+        { "name": "SourceCloneValueStruct", "id": "clone_value_struct", "meaning": "an inferred immutable value struct that holds a String, an enum, or another Clone struct, with no observable identity" }
       ]
     },
     {
@@ -166,7 +167,8 @@
         { "name": "ReasonAdmittedPortableFacade", "id": "admitted_portable_facade", "meaning": "a per-surface contract admits the native representation" },
         { "name": "ReasonHaxeCoreHandle", "id": "haxe_core_handle", "meaning": "Class and Enum values use compiler-known numeric handles" },
         { "name": "ReasonHaxeBytesIdentity", "id": "haxe_bytes_identity", "meaning": "haxe.io.Bytes preserves shared identity and mutation" },
-        { "name": "ReasonHaxeValueStruct", "id": "haxe_value_struct", "meaning": "an immutable @:rustStruct class maps to a plain Rust Copy struct" }
+        { "name": "ReasonHaxeValueStruct", "id": "haxe_value_struct", "meaning": "an immutable @:rustStruct class maps to a plain Rust Copy struct" },
+        { "name": "ReasonHaxeCloneValueStruct", "id": "haxe_clone_value_struct", "meaning": "an inferred immutable class with String or enum fields maps to a plain Rust Clone struct" }
       ]
     },
     {

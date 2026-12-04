@@ -1,0 +1,4 @@
+accepted|Assignment|Main.hx:57|emitted=true
+accepted|Badge|Main.hx:75|emitted=true
+accepted|Task|Main.hx:29|emitted=true
+rejected|Contact|field-type|Main.hx:86|field `name` of `Contact` holds a String: a String clone allocates (`HxString` is `Option<String>`), so a struct copy would cost more than sharing one object

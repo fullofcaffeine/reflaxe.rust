@@ -1059,7 +1059,8 @@ class RepresentationDecisionAnalyzer {
 				if (origin == null)
 					throw "An inferred value struct needs a source origin: " + typePath(classType.pack, classType.name);
 				var classKey = RustStructPolicy.classKey(classType);
-				var facts = RustRepresentationFacts.of("inferred-value-struct:" + classKey, RustSourceValueKind.SourceValueStruct,
+				var kind = RustStructPolicy.isCloneStruct(classType) ? RustSourceValueKind.SourceCloneValueStruct : RustSourceValueKind.SourceValueStruct;
+				var facts = RustRepresentationFacts.of("inferred-value-struct:" + classKey, kind,
 					RustIdentityFact.IdentityNone, RustMutationFact.MutationImmutable, RustEscapeFact.EscapeMay, RustSurfaceFact.SurfacePortableHaxe,
 					RustNullabilityFact.NonNullable, RustBoundaryKind.BoundaryLocal, origin);
 				var decision = RustRepresentationPlanner.decide(facts);

@@ -429,6 +429,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** True while lowering a `@:rustStruct` method that takes `&mut self`. **/
 	var currentStructMethodMutating = false;
+
+	/**
+		The Rust value that holds Haxe `this` inside a `Clone` value struct method (haxe_rust-weqr), or null.
+
+		Why / What / How
+		- A `Clone` struct method borrows `&self`, so `this` is `"self"` there. A closure in such a method
+		  cannot capture that borrow (Haxe function values are `'static`), so the closure gets its own clone
+		  of the receiver, `CLONE_STRUCT_CLOSURE_THIS`, made just before the closure is built.
+		- Field reads and method receivers use the place (`cloneStructThisPlace`, `cloneStructThisBorrow`)
+		  and clone nothing; any other read of `this` is a whole value and clones it.
+	**/
+	var currentCloneStructThis:Null<String> = null;
+
+	static inline final CLONE_STRUCT_CLOSURE_THIS = "__hx_self";
 	var rustNamesByClass:Map<String, {fields:Map<String, String>, methods:Map<String, String>}> = [];
 	var inCodeInjectionArg:Bool = false;
 	var rustTestSpecs:Array<RustTestSpec> = [];
@@ -4418,8 +4432,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					ret: valueType,
 					body: {
 						stmts: [],
-						// A `@:rustStruct` value is Copy: read it out of the cell instead of cloning it.
-						tail: RustStructPolicy.isRustStructType(cf.type) ? EUnary("*",
+						// A `Copy` struct value is read out of the cell instead of cloned.
+						tail: RustStructPolicy.isCopyStructType(cf.type) ? EUnary("*",
 							ECall(rustField(ECall(rustSingleExpr(cellFn), []), "borrow"), [])) : ECall(rustField(ECall(rustField(ECall(rustSingleExpr(cellFn),
 								[]), "borrow"), []), "clone"), [])
 					}
@@ -8350,13 +8364,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- A struct value has no identity, so it needs no `HxRef`, lock, type id, reflection entry, or
 		  class trait: only `#[derive(Clone, Copy, Debug)]` (plus validated `@:rustDerive` entries), the
 		  final fields, `new`, the instance methods taking `self` by value, and the statics.
+		- An inferred struct that holds a String or an enum (haxe_rust-weqr) derives only `Clone` and
+		  `Debug`, and its methods borrow `&self` (`compileRustStructMethod`).
 		- Declaration and use rules were enforced before lowering, so this emitter assumes the validated
 		  shape (final fields, no supertypes, a straight-line constructor).
 	**/
 	function compileRustStructItems(classType:ClassType, funcFields:Array<ClassFuncData>):Array<RustItem> {
 		var items:Array<RustItem> = [];
-		var derives = mergeUniqueRustPaths([rustRelativePath(["Clone"]), rustRelativePath(["Copy"]), rustRelativePath(["Debug"])],
-			rustDerivePathsFromMeta(classType.meta));
+		// A struct that holds a String or an enum cannot be `Copy` (haxe_rust-weqr); only inferred classes can.
+		var baseDerives = RustStructPolicy.isCloneStruct(classType) ? [rustRelativePath(["Clone"]), rustRelativePath(["Debug"])] : [
+			rustRelativePath(["Clone"]),
+			rustRelativePath(["Copy"]),
+			rustRelativePath(["Debug"])
+		];
+		var derives = mergeUniqueRustPaths(baseDerives, rustDerivePathsFromMeta(classType.meta));
 		var structFields:Array<reflaxe.rust.ast.RustAST.RustStructField> = [];
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
 			var cf = spec.field;
@@ -8379,7 +8400,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// before it assigns the real value (see defaultValueExprForType).
 		var zeroedFields = [
 			for (spec in getAllInstanceVarFieldSpecsForStruct(classType))
-				{name: rustFieldName(classType, spec.field), expr: defaultValueExprForType(spec.field.type, spec.field.pos)}
+				{name: rustFieldName(classType, spec.field), expr: structFieldZeroExpr(spec.field.type, spec.field.pos)}
 		];
 		implItems.push(AssocFunction(RustAssociatedFunction.declaration(VPubCrate, RUST_STRUCT_ZEROED, false, RustGenericParameters.empty(),
 			null, [], RNamed(RustPath.typeSelf([])), RustWhereClause.empty(), {stmts: [], tail: EStructLit(RustPath.typeSelf([]), zeroedFields)})));
@@ -8412,6 +8433,39 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var currentRustStructCtorFieldLocals:Null<Map<String, String>> = null;
 
 	static inline final RUST_STRUCT_ZEROED = "__hx_zeroed";
+
+	/**
+		The side-effect-free placeholder for one field in a struct's `__hx_zeroed()`: the type's default, or
+		for a Haxe enum (which has none) its `RustStructPolicy.zeroConstructor` with zeroed arguments
+		(haxe_rust-weqr). Inference accepts only enum fields that have such a constructor.
+	**/
+	function structFieldZeroExpr(t:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		switch (TypeTools.follow(t)) {
+			case TAbstract(abstractRef, []) if (RustStructPolicy.isEnumAbstract(abstractRef.get())):
+				// An enum abstract field is its underlying Int, Float, or Bool: zero it like that type.
+				return structFieldZeroExpr(abstractRef.get().type, pos);
+			case _:
+		}
+		switch (followType(t)) {
+			case TEnum(enumRef, _):
+				var enumType = enumRef.get();
+				var constructor = RustStructPolicy.zeroConstructor(enumType);
+				if (constructor == null) {
+					#if eval
+					Context.error("internal compiler error: enum `" + enumType.name + "` has no constructor for a value-struct placeholder; please report this",
+						pos);
+					#end
+					return defaultValueExprForType(t, pos);
+				}
+				var path = EPath(rustEnumVariantPath(enumType, constructor.name));
+				return switch (followType(constructor.type)) {
+					case TFun(args, _) if (args.length > 0): ECall(path, [for (arg in args) structFieldZeroExpr(arg.t, pos)]);
+					case _: path;
+				};
+			case _:
+				return defaultValueExprForType(t, pos);
+		}
+	}
 
 	function compileRustStructConstructor(classType:ClassType, f:ClassFuncData):reflaxe.rust.ast.RustAST.RustFunction {
 		var args:Array<reflaxe.rust.ast.RustAST.RustFnArg> = [];
@@ -8454,7 +8508,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		Lowers a `@:rustStruct` instance method. The receiver is `self` by value (Copy), and `this` lowers to
 		`self`; a method that changes a field (haxe_rust-pfb4, metal) takes `&mut self` instead, and a
-		whole-value read of `this` there is `*self`.
+		whole-value read of `this` there is `*self`. A `Clone` struct method (haxe_rust-weqr) takes `&self`,
+		and a whole-value read of `this` there is `self.clone()` (see `currentCloneStructThis`).
 	**/
 	function compileRustStructMethod(classType:ClassType, f:ClassFuncData):RustAssociatedItem {
 		var args:Array<RustFunctionParameter> = [];
@@ -8462,6 +8517,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var mutating = structMutation.isMutating(classType, f.field.name);
 		var prevMutating = currentStructMethodMutating;
 		currentStructMethodMutating = mutating;
+		// A `Clone` struct method borrows `&self` (haxe_rust-weqr): copying the receiver would clone every
+		// String and enum field at each call. Inferred structs are immutable, so it is never `&mut self`.
+		var cloneReceiver = RustStructPolicy.isCloneStruct(classType);
+		var prevCloneStructThis = currentCloneStructThis;
+		currentCloneStructThis = cloneReceiver ? "self" : null;
 		var prevOwner = currentMethodOwnerType;
 		currentMethodOwnerType = classType;
 		var prevField = currentMethodField;
@@ -8478,12 +8538,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentMethodOwnerType = prevOwner;
 		currentMethodField = prevField;
 		currentStructMethodMutating = prevMutating;
+		currentCloneStructThis = prevCloneStructThis;
 		// Accessors of a public property stay public, as for ordinary class methods.
 		var isPub = f.field.isPublic || isAccessorForPublicPropertyInstance(classType, f.field);
 		var visibility = isPub ? VPub : (needsCrateVisibility(classType, f.field) ? VPubCrate : VPrivate);
 		var ret = rustReturnTypeForField(f.field, f.ret, f.field.pos);
 		return AssocFunction(RustAssociatedFunction.declaration(visibility, rustMethodName(classType, f.field), false,
-			rustGenericParamsForFunction(f), mutating ? ReceiverBorrowed(true, null) : ReceiverValue(false), args, ret == RUnit ? null : ret,
+			rustGenericParamsForFunction(f), mutating ? ReceiverBorrowed(true, null) : (cloneReceiver ? ReceiverBorrowed(false, null) : ReceiverValue(false)), args,
+			ret == RUnit ? null : ret,
 			RustWhereClause.empty(), body));
 	}
 
@@ -13189,8 +13251,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					case TThis:
 						consumeThisRead();
 						// Inside a `@:rustStruct` method `this` is the by-value `self` receiver (a keyword expression);
-						// in a mutating one (`&mut self`) a whole-value read copies `*self`.
-						currentThisIdent == "self" ? (currentStructMethodMutating ? EUnary("*", ESelf) : ESelf) : rustSingleExpr(currentThisIdent != null ? currentThisIdent : "self_");
+						// in a mutating one (`&mut self`) a whole-value read copies `*self`. A `Clone` struct method
+						// borrows `&self`, so a whole-value read clones it (field reads and method receivers use
+						// `cloneStructThisPlace` instead and clone nothing).
+						if (currentCloneStructThis != null)
+							ECall(rustField(cloneStructThisPlace(), "clone"), [])
+						else
+							currentThisIdent == "self" ? (currentStructMethodMutating ? EUnary("*", ESelf) : ESelf) : rustSingleExpr(currentThisIdent != null ? currentThisIdent : "self_");
 					case _: unsupported(e, "const");
 				}
 
@@ -13652,6 +13719,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 					var argParts:Array<RustClosureParameter> = [];
 					var body:RustBlock = {stmts: [], tail: null};
+					// Inside a `Clone` struct method, a closure that reads `this` owns a clone of the receiver,
+					// because it cannot capture the `&self` borrow (haxe_rust-weqr).
+					var cloneStructThisCapture:Null<RustExpr> = currentCloneStructThis != null
+						&& exprUsesThis(fn.expr) ? ECall(rustField(cloneStructThisPlace(), "clone"), []) : null;
 
 					withFunctionContextFor(fn.expr, baseArgNames, [for (a in fn.args) a.v], closureReturnType, () -> {
 						for (i in 0...fn.args.length) {
@@ -13662,7 +13733,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 						var prevClosureCapturedReusableLocals = currentClosureCapturedReusableLocals;
 						currentClosureCapturedReusableLocals = capturedReusableLocals;
+						var prevCloneStructThis = currentCloneStructThis;
+						if (cloneStructThisCapture != null)
+							currentCloneStructThis = CLONE_STRUCT_CLOSURE_THIS;
 						body = compileFunctionBody(fn.expr, closureReturnType, true);
+						currentCloneStructThis = prevCloneStructThis;
 						currentClosureCapturedReusableLocals = prevClosureCapturedReusableLocals;
 					});
 
@@ -13675,6 +13750,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					for (captured in capturedCloneLocals) {
 						preStmts.push(RLet(captured.name, false, null, ECall(rustField(rustSingleExpr(captured.name), "clone"), [])));
 					}
+					if (cloneStructThisCapture != null)
+						preStmts.push(RLet(CLONE_STRUCT_CLOSURE_THIS, false, null, cloneStructThisCapture));
 					preStmts.push(RLet("__rc", false, rcTy, rcExpr));
 					EBlock({
 						stmts: preStmts,
@@ -13936,7 +14013,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (structToString != null) {
 			// Haxe formats a class instance with its `toString`; a struct value calls it directly.
 			var call = ECall(rustGeneratedClassMemberExpr(structToString.owner, rustMethodName(structToString.owner, structToString.field)),
-				[compiled]);
+				[structMethodReceiverOfOwned(structToString.owner, compiled)]);
 			var returned = toRustType(Context.getType("String"), source.pos);
 			return rustTypeIsNullableStringCarrier(returned) ? ECall(rustField(call, "to_haxe_string"), []) : call;
 		}
@@ -15284,7 +15361,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// - general anonymous objects map to `crate::HxRef<hxrt::anon::Anon>`.
 		// - function values lower to shared `HxDynRef<dyn Fn...>` handles and must remain reusable.
 		return isArrayType(t) || isHaxeArrayBackedIteratorType(t) || isHxRefValueType(t) || isRustHxRefType(t) || isStringType(t) || isIteratorStructType(t) || isAnonObjectType(t)
-			|| isDynamicType(t) || isFunctionValueType(t) || isEnumValueType(t);
+			|| isDynamicType(t) || isFunctionValueType(t) || isEnumValueType(t) || RustStructPolicy.isCloneStructType(t);
 	}
 
 	/**
@@ -16421,8 +16498,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							callArgs);
 					} else {
 						var path = rustGeneratedClassMemberExpr(actualCls, rustMethodName(actualCls, actualMethod));
-						var receiverArg = RustStructPolicy.isRustStruct(actualCls) ? rustSingleExpr(recvName) : EUnary("&",
-							EUnary("*", rustSingleExpr(recvName)));
+						var receiverArg = RustStructPolicy.isRustStruct(actualCls) ? structMethodReceiverOfOwned(actualCls,
+							rustSingleExpr(recvName)) : EUnary("&", EUnary("*", rustSingleExpr(recvName)));
 						ECall(path, [receiverArg].concat(callArgs));
 					};
 
@@ -17902,7 +17979,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									// target String representation.
 									var structToString = rustStructToStringMethod(value.t);
 									return ECall(rustGeneratedClassMemberExpr(structToString.owner,
-										rustMethodName(structToString.owner, structToString.field)), [compileExpr(value)]);
+										rustMethodName(structToString.owner, structToString.field)),
+										[RustStructPolicy.isCloneStruct(structToString.owner) ? compileCloneStructBorrow(value) : compileExpr(value)]);
 								} else if (isCopyType(ft) && nullOptionInnerType(value.t, value.pos) != null) {
 									// A nullable scalar (`Null<Bool>`, an optional field) is an `Option`: null formats as
 									// `null`, a value as itself.
@@ -18901,6 +18979,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var structCallPrelude:Array<RustStmt> = [];
 								var callArgs:Array<RustExpr> = if (structMutatingCall) {
 									[EUnary("&mut ", compileStructPlace(obj, structCallPrelude, args))];
+								} else if (RustStructPolicy.isCloneStruct(objCls)) {
+									[compileCloneStructBorrow(obj)];
 								} else {
 									var recvExpr = compileExpr(obj);
 									RustStructPolicy.isRustStruct(objCls) ? [recvExpr] : [classCellReceiverArg(obj, recvExpr)];
@@ -20172,9 +20252,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		} else {
 			var recvOwner = if (isThisExpr(obj) && currentClassType != null) currentClassType else owner;
 			var path = rustGeneratedClassMemberExpr(recvOwner, rustMethodName(recvOwner, cf));
-			// A `@:rustStruct` method takes `self` by value; the captured receiver is Copy.
-			var receiverArg = RustStructPolicy.isRustStruct(recvOwner) ? rustSingleExpr(recvName) : EUnary("&",
-				EUnary("*", rustSingleExpr(recvName)));
+			// A `Copy` struct method takes `self` by value; a `Clone` struct method borrows the captured receiver.
+			var receiverArg = RustStructPolicy.isRustStruct(recvOwner) ? structMethodReceiverOfOwned(recvOwner,
+				rustSingleExpr(recvName)) : EUnary("&", EUnary("*", rustSingleExpr(recvName)));
 			ECall(path, [receiverArg].concat(callArgs));
 		};
 
@@ -20192,7 +20272,82 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		});
 	}
 
+	/** The place that holds `this` in a `Clone` struct method: `self` (a `&Self`), or the closure's own clone. **/
+	function cloneStructThisPlace():RustExpr {
+		return currentCloneStructThis == "self" ? ESelf : rustSingleExpr(currentCloneStructThis);
+	}
+
+	/** `this` of a `Clone` struct method as a `&Self` receiver: `self` is already a borrow; a closure's clone is borrowed. **/
+	function cloneStructThisBorrow():RustExpr {
+		return currentCloneStructThis == "self" ? ESelf : EUnary("&", rustSingleExpr(currentCloneStructThis));
+	}
+
+	/**
+		The receiver argument for a struct method call whose receiver is already an owned Rust value
+		(`__recv` of a method value, a formatted value): itself for a `Copy` struct (`self` by value), and a
+		borrow for a `Clone` struct (`&self`, haxe_rust-weqr).
+	**/
+	function structMethodReceiverOfOwned(owner:ClassType, receiver:RustExpr):RustExpr {
+		return RustStructPolicy.isCloneStruct(owner) ? EUnary("&", receiver) : receiver;
+	}
+
+	/**
+		A Rust place for a `Clone` struct value that can be read or borrowed without cloning the whole value,
+		or null when the value is a temporary (haxe_rust-weqr).
+
+		Why / What / How
+		- Reading a field or calling a `&self` method on a struct local, a parameter, `this`, an element of a
+		  local array that stays a plain `Vec`, or a struct field of one of those needs no copy of the struct:
+		  `c.name.clone()`, `Contact::display(&c)`, `v[i as usize].name.clone()`.
+		- Everything else (a call result, a shared array element, a field of an ordinary class) is compiled
+		  as a value; such a temporary owns its fields, so a field read moves out of it.
+		- Locals still go through `compileExpr`, so last-use read accounting stays exact.
+	**/
+	function cloneStructFieldPlace(e:TypedExpr):Null<RustExpr> {
+		var core = unwrapMetaParen(e);
+		return switch (core.expr) {
+			case TConst(TThis) if (currentCloneStructThis != null):
+				consumeThisRead();
+				cloneStructThisPlace();
+			case TLocal(v) if (v != null && !isCapturedCellLocal(v)):
+				compileExpr(core);
+			case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (RustStructPolicy.isRustStruct(ownerRef.get())):
+				var base = cloneStructFieldPlace(receiver);
+				base == null ? null : rustField(base, rustFieldName(ownerRef.get(), fieldRef.get()));
+			case TArray(array, index) if (isOwnedArrayLocal(array)):
+				// An element of a local array that stays a plain `Vec`, read like `compileOwnedArrayUse` does.
+				EIndex(ownedArrayRef(array), ECast(compileExpr(index), rustNamedType("usize")));
+			case _: null;
+		};
+	}
+
+	/** A `&Self` receiver for a `Clone` struct method call (haxe_rust-weqr): a borrowed place, or a borrowed temporary. **/
+	function compileCloneStructBorrow(obj:TypedExpr):RustExpr {
+		if (isThisExpr(unwrapMetaParen(obj)) && currentCloneStructThis != null) {
+			consumeThisRead();
+			return cloneStructThisBorrow();
+		}
+		var place = cloneStructFieldPlace(obj);
+		return EUnary("&", place != null ? place : compileExpr(obj));
+	}
+
+	/**
+		Reads a field of a `Clone` struct value (haxe_rust-weqr): a Copy field is read in place, any other
+		field of a place is cloned (Haxe reads a String or enum without consuming the struct), and a field of
+		a temporary moves out of it.
+	**/
+	function compileCloneStructFieldRead(obj:TypedExpr, owner:ClassType, cf:ClassField):RustExpr {
+		var name = rustFieldName(owner, cf);
+		var place = cloneStructFieldPlace(obj);
+		if (place == null)
+			return rustField(compileExpr(obj), name);
+		var access = rustField(place, name);
+		return isCopyType(cf.type) ? access : ECall(rustField(access, "clone"), []);
+	}
+
 	function compileInstanceFieldRead(obj:TypedExpr, owner:ClassType, cf:ClassField, fullExpr:TypedExpr):RustExpr {
+		if (RustStructPolicy.isCloneStruct(owner))
+			return compileCloneStructFieldRead(obj, owner, cf);
 		if (RustStructPolicy.isRustStruct(owner)) {
 			// A `@:rustStruct` value is read in place; every field is Copy.
 			return rustField(compileExpr(obj), rustFieldName(owner, cf));
@@ -20299,7 +20454,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		var tail = (!TypeHelper.isBool(fullExpr.t) && !TypeHelper.isInt(fullExpr.t) && !TypeHelper.isFloat(fullExpr.t)
-			&& !RustStructPolicy.isRustStructType(fullExpr.t)) ? ECall(rustField(access, "clone"),
+			&& !RustStructPolicy.isCopyStructType(fullExpr.t)) ? ECall(rustField(access, "clone"),
 			[]) : access;
 
 		return EBlock({
@@ -23049,6 +23204,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
 													return unwrapPortableDisplayExpr(compileExpr(p));
 												}
+												// A String field of a value struct (haxe_rust-weqr) is borrowed in place when the
+												// struct is a place, and otherwise read from the temporary struct value.
+												if (RustStructPolicy.isRustStruct(owner)) {
+													var place = cloneStructFieldPlace(obj);
+													return place != null ? EUnary("&",
+														rustField(place, rustFieldName(owner, cf))) : unwrapPortableDisplayExpr(compileExpr(p));
+												}
 												// Special-cased property-like fields (Bytes/Array length) are not `String`.
 												// For plain instance `String` fields, borrow directly.
 												var recv = compileExpr(obj);
@@ -24858,8 +25020,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var arguments = params == null ? [] : rustTypeArguments([for (parameter in params) toRustType(parameter, pos)]);
 						return RNamed(rustPathWithFinalArguments(path, arguments));
 					}
-					if (representationDecision != null && representationDecision.sourceKind == RustSourceValueKind.SourceValueStruct) {
-						// An immutable `@:rustStruct` class is a plain Rust `Copy` value: its bare nominal type.
+					if (representationDecision != null
+						&& (representationDecision.sourceKind == RustSourceValueKind.SourceValueStruct
+							|| representationDecision.sourceKind == RustSourceValueKind.SourceCloneValueStruct)) {
+						// An immutable value struct is a plain Rust `Copy` (or, holding Strings or enums, `Clone`)
+						// value: its bare nominal type.
 						rustCrateNominalType(rustModuleSegmentsForClass(cls), rustTypeNameForClass(cls), []);
 					} else if (representationDecision != null
 						&& representationDecision.representation == RustRepresentationKind.RepresentationSharedTraitObject) {
@@ -24894,8 +25059,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (decision != null)
 			return decision.reuse == RustReusePolicy.ReuseCopy;
 		var ft = followType(t);
-		// Without a source position the planner cannot decide; a `@:rustStruct` value is still a Copy value.
-		return TypeHelper.isBool(ft) || TypeHelper.isInt(ft) || TypeHelper.isFloat(ft) || RustStructPolicy.isRustStructType(ft);
+		// Without a source position the planner cannot decide; a `@:rustStruct` value is still a Copy value
+		// (an inferred struct holding a String or an enum is a Clone value).
+		return TypeHelper.isBool(ft) || TypeHelper.isInt(ft) || TypeHelper.isFloat(ft) || RustStructPolicy.isCopyStructType(ft);
 	}
 
 	var cachedHaxeDynamicType:Null<Type> = null;

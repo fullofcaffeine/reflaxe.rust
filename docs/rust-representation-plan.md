@@ -315,6 +315,7 @@ mistakes a runtime-backed value for a no-runtime program.
 | `sourceValueKinds` | `core_handle` | a compiler-known Class or Enum numeric handle |
 | `sourceValueKinds` | `bytes_reference` | a shared haxe.io.Bytes reference |
 | `sourceValueKinds` | `value_struct` | an immutable @:rustStruct final class value with no observable identity |
+| `sourceValueKinds` | `clone_value_struct` | an inferred immutable value struct that holds a String, an enum, or another Clone struct, with no observable identity |
 | `identityFacts` | `none` | the value has no observable reference identity |
 | `identityFacts` | `stable` | aliases must observe the same stable reference identity |
 | `mutationFacts` | `immutable` | the source value is immutable |
@@ -375,6 +376,7 @@ mistakes a runtime-backed value for a no-runtime program.
 | `representationReasons` | `haxe_core_handle` | Class and Enum values use compiler-known numeric handles |
 | `representationReasons` | `haxe_bytes_identity` | haxe.io.Bytes preserves shared identity and mutation |
 | `representationReasons` | `haxe_value_struct` | an immutable @:rustStruct class maps to a plain Rust Copy struct |
+| `representationReasons` | `haxe_clone_value_struct` | an inferred immutable class with String or enum fields maps to a plain Rust Clone struct |
 | `runtimeRequirements` | `object_identity` | Haxe object identity requires runtime-managed reference semantics |
 | `runtimeRequirements` | `reference_mutation` | shared reference mutation requires runtime-managed storage |
 | `runtimeRequirements` | `dynamic` | Dynamic-compatible values require runtime representation |

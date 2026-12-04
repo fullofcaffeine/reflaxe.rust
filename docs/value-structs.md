@@ -3,7 +3,8 @@
 Status: experimental (haxe_rust-s67v). Works in the portable and metal profiles. Mutable fields are
 metal only (haxe_rust-pfb4, see [Mutable fields in metal](#mutable-fields-in-metal)). The compiler also
 lowers some classes without the metadata the same way (haxe_rust-bvhj, see
-[Inferred value structs](#inferred-value-structs)).
+[Inferred value structs](#inferred-value-structs)), including classes with enum fields, as `Clone`
+structs (haxe_rust-weqr, see [Structs with enum fields](#structs-with-enum-fields)).
 
 ## Why
 
@@ -132,9 +133,11 @@ A class is inferred when all of these hold:
 
 - It is declared in your application sources (not in a library or the framework), it is not the main
   class, and it has a constructor and at least one field.
-- Its fields follow the [rules](#rules) above: only `final` fields of type `Int`, `Float`, `Bool`, or
-  another value struct, each assigned once by a straight-line constructor that does not read `this`.
-  Computed `(get, never)` properties are allowed.
+- Its fields follow the [rules](#rules) above, with more field types: only `final` fields of type `Int`,
+  `Float`, `Bool`, an enum abstract over one of those, a plain enum (see
+  [below](#structs-with-enum-fields)), or another value struct, each assigned once by a straight-line
+  constructor that does not read `this`. A field that holds a `String` keeps the class shared (see
+  below). Computed `(get, never)` properties are allowed.
 - No class of the program extends it, it extends no class, and it implements no interface. It has no
   type parameters, no dynamic or async methods, and none of `@:keep`, `@:expose`, `@:rtti`, `@:native`,
   `@:coreApi`, `@:generic`, or any `@:rust...` metadata.
@@ -161,6 +164,100 @@ rejected|Ticket|use|src/Main.hx:12|`==` and `!=` compare Haxe class instances by
 ```
 
 To turn inference off, build with `-D rust_no_inferred_value_structs`.
+
+### Structs with enum fields
+
+An inferred class can also hold enum abstracts and plain Haxe enums (haxe_rust-weqr). An enum qualifies
+when it has no type parameters, is not extern, and every constructor argument is an `Int`, `Float`,
+`Bool`, an enum abstract over one of them, or another such enum (not `Null<T>`). These values are
+immutable and have no identity, so a copy and a shared reference still behave the same way. A Haxe enum
+lowers to a Rust enum that is `Clone` but not `Copy`, so such a class becomes a `Clone` struct:
+
+```haxe
+enum abstract Level(Int) to Int {
+	var Basic = 1;
+	var Gold = 2;
+}
+
+enum Status {
+	Open;
+	Blocked(code:Int);
+}
+
+class Task {
+	public final id:Int;
+	public final status:Status;
+	public final level:Level;
+
+	public function new(id:Int, status:Status, level:Level) {
+		this.id = id;
+		this.status = status;
+		this.level = level;
+	}
+
+	public function withStatus(next:Status):Task {
+		return new Task(id, next, level);
+	}
+}
+```
+
+```rust
+#[derive(Clone, Debug)]
+pub struct Task {
+    pub id: i32,
+    pub status: crate::status::Status,
+    pub level: i32,
+}
+
+impl Task {
+    pub fn with_status(&self, next: crate::status::Status) -> crate::task::Task {
+        crate::task::Task::new(self.id, next, self.level)
+    }
+}
+```
+
+How it differs from a `Copy` struct:
+
+- Methods borrow `&self`, and a call passes a borrow (`Task::describe(&a)`). Inside a method, `this` as
+  a whole value is `self.clone()`; a closure that reads `this` gets its own clone.
+- A value that the program reads again later is cloned (`label(a.clone())`); its last use moves it, as
+  for a String local. A non-`Copy` field of a local, a parameter, `this`, or an element of a local `Vec`
+  is cloned where it is stored (`self.status.clone()`); a field of a temporary (a call result, an
+  element of a shared array) moves out of it.
+- An enum abstract over `Int`, `Float`, or `Bool` is that Rust scalar, so a class with only scalars and
+  such fields stays a `Copy` struct. A struct that holds a `Clone` struct is a `Clone` struct.
+- Every rule of the use table still applies, so a class that is compared, set to `null`, stored as
+  Dynamic, reflected, or written past the end of an array stays a shared class.
+
+**A class that holds a String stays a shared class**: a `String` field, an enum abstract over `String`,
+or an enum with a `String` in a constructor argument (the report says `holds a String`). Strings would be
+safe (immutable, compared by value), but a portable `String` is `hxrt::string::HxString`, an
+`Option<String>`, and a metal `String` is `String`: each clone allocates and copies. A struct is cloned
+wherever the program reads a value again, and a read from a shared array clones the whole element. A
+DTO with an `Int`, two `String` fields, and an enum abstract over `String` (200,000 values, 10 rounds,
+release build, best of 5 runs) measured against the same class kept shared:
+
+| Use | Clone struct | Shared class |
+| --- | --- | --- |
+| Create values and store them in an array | 540 ms | 602 ms |
+| Build a local array that stays a `Vec`, read fields by index | 356 ms | 426 ms |
+| Iterate a shared array and pass each element to a function | 614 ms | 184 ms |
+| Read fields of shared-array elements by index | 464 ms | 142 ms |
+| Build new values from old ones | 532 ms | 407 ms |
+| Pass a local that is used again | 341 ms | 186 ms |
+
+The limit can go once a String clone is cheap (for example a shared `Arc<str>` representation) and a
+shared array can lend an element without cloning it. The compiler already lowers String fields of an
+accepted struct (borrowed in string concatenation, cloned where stored), so lifting the limit is a change
+to `RustStructValidator.holdsString` only.
+
+A record with an `Int`, an enum abstract over `Int`, and a plain enum with `Int` payloads (same program
+and measurement) is faster as a Clone struct in every use: create and store 48 ms vs 134 ms, local `Vec`
+7 vs 171, iterate a shared array 15 vs 103, shared-array index reads 35 vs 88, build new values 43 vs
+178, pass a reused local under 1 vs 112 (Clone struct vs shared class). Cloning such an enum copies a few
+bytes and allocates nothing.
+
+Explicit `@:rustStruct` classes keep the `Copy`-only field rule.
 
 A write by index into an array that holds the class (`a[i] = v`) keeps it a shared class, because
 Haxe fills a gap past the end with `null`, which a struct value does not have. Two writes cannot land
@@ -269,7 +366,8 @@ the bounds check of indexed access.
 
 ## Not yet supported
 
-Mutable fields outside metal, in-place updates of class-instance fields, shared-array elements, and
+String fields in inferred structs (see [Structs with enum fields](#structs-with-enum-fields)), `Null<T>`
+fields and enum payloads in inferred structs, plain (non-enum) abstracts as fields, mutable fields outside metal, in-place updates of class-instance fields, shared-array elements, and
 `rust.Vec` elements, an explicit `iter_mut` loop and `rust.MutRef` struct parameters, mutable structs
 in `@:rustMetal` islands of portable builds (all follow-ups of haxe_rust-pfb4), traits, operator overloading, and abstracts
 over a struct (haxe_rust-ps8c), generic structs, enum payloads (haxe_rust-bnmn), `Null<T>` as
@@ -278,6 +376,9 @@ with `rust_no_hxrt` (except `Math.random`, which uses the runtime).
 
 Evidence: `test/snapshot/inferred_value_struct` and the `test/semantic_diff/inferred_value_struct*`
 cases (inference: accepted classes, one rejection per rule, and a computed `Type.resolveClass` name),
+`test/snapshot/inferred_clone_value_struct` (portable and metal) and
+`test/semantic_diff/inferred_clone_value_struct` (Clone structs with enum fields; String-holding classes
+are in `inferred_value_struct_rejected`),
 `test/snapshot/rust_struct_value` (portable and metal, output equal to `haxe --interp`),
 `test/semantic_diff/rust_struct_value` (enforces the interpreter comparison),
 `test/snapshot/rust_struct_mutable` (metal: in-place updates and copy semantics),

@@ -188,6 +188,9 @@ private class RustStructInferenceRun {
 
 	- Inference (haxe_rust-bvhj): `infer` applies the same rules to ordinary immutable classes that
 	  did not opt in. A violation there is not an error; it keeps the class an ordinary shared class.
+	  Inferred classes may also hold enum abstracts and value enums (haxe_rust-weqr,
+	  `isInferredCloneFieldType`); such a class lowers to a `Clone` struct instead of a `Copy` one. A class
+	  that holds a String stays shared (`holdsString`): String clones allocate.
 
 	How
 	- `validate` checks declarations, then every signature, then every body, and returns the first
@@ -310,7 +313,9 @@ class RustStructValidator {
 
 		What
 		- A candidate is an application class (not library or framework code) with a constructor, at
-		  least one field, only `final` Int/Float/Bool fields or fields of another candidate or
+		  least one field, only `final` Int/Float/Bool fields, String, enum abstract, or value-enum fields
+		  (haxe_rust-weqr; enum fields make it a `Clone` struct, and String-holding fields reject it at the
+		  declaration step, see `holdsString`), or fields of another candidate or
 		  `@:rustStruct` class, no superclass, no subclass in the compiled program, no interface, no type
 		  parameters, and no metadata that asks for a runtime entry or a fixed shape. It also needs a
 		  straight-line constructor, as for `@:rustStruct`. The `final class` keyword is not needed: the
@@ -438,8 +443,9 @@ class RustStructValidator {
 	/**
 		Whether an application class has the declaration shape of an inferred value struct: an ordinary
 		non-generic class with a constructor and at least one stored field, where every stored field is a
-		plain `final` field of type Int, Float, Bool, or a class without type parameters (checked later
-		against the other candidates). Classes without this shape are not candidates and are not reported.
+		plain `final` field of type Int, Float, Bool, String, an enum abstract over one of those, a value
+		enum (`isValueEnum`), or a class without type parameters (checked later against the other
+		candidates). Classes without this shape are not candidates and are not reported.
 	**/
 	static function hasValueClassShape(classType:ClassType):Bool {
 		if (classType.isInterface || classType.isExtern || classType.isAbstract || classType.params.length > 0 || classType.constructor == null
@@ -461,9 +467,13 @@ class RustStructValidator {
 			switch (TypeTools.follow(field.type)) {
 				case TAbstract(abstractRef, []):
 					var abstractType = abstractRef.get();
-					if (!(abstractType.pack.length == 0 && (abstractType.name == "Int" || abstractType.name == "Float" || abstractType.name == "Bool")))
+					if (!(abstractType.pack.length == 0 && (abstractType.name == "Int" || abstractType.name == "Float" || abstractType.name == "Bool"))
+						&& !isInferredCloneFieldType(field.type))
 						return false;
 				case TInst(_, []):
+				case TEnum(_, []):
+					if (!isInferredCloneFieldType(field.type))
+						return false;
 				case _:
 					return false;
 			}
@@ -471,11 +481,90 @@ class RustStructValidator {
 		return true;
 	}
 
-	/** Whether every class-typed stored field of `classType` names an explicit struct or a class in `shaped`. **/
+	/**
+		Whether an inferred value struct may hold a field of this non-class type besides Int, Float, and Bool
+		(haxe_rust-weqr): a String, an enum abstract over Int, Float, Bool, or String, or a value enum. These
+		are immutable values without identity, like the scalars, and Rust can clone them, so a struct that
+		holds one is a `Clone` struct (`RustStructPolicy.isCloneStruct`). Explicit `@:rustStruct` classes
+		keep the `Copy`-only field rule. A class with such a field is a candidate, so the report can say why it
+		stays shared: `checkCandidateDeclaration` rejects every field that `holdsString`.
+	**/
+	static function isInferredCloneFieldType(type:Type):Bool {
+		return isValuePayloadType(type, []);
+	}
+
+	/**
+		Whether an enum constructor argument (or an inferred struct field) of this type is a plain value: Int,
+		Float, Bool, String, an enum abstract over one of them, or a value enum. `Null<T>` is not.
+	**/
+	static function isValuePayloadType(type:Type, visiting:Map<String, Bool>):Bool {
+		if (isNullWrapped(type))
+			return false;
+		return switch (TypeTools.follow(type)) {
+			case TAbstract(abstractRef, []):
+				var abstractType = abstractRef.get();
+				if (abstractType.pack.length == 0 && (abstractType.name == "Int" || abstractType.name == "Float" || abstractType.name == "Bool"))
+					true;
+				else if (RustStructPolicy.isEnumAbstract(abstractType))
+					switch (TypeTools.follow(abstractType.type)) {
+						case TAbstract(underlyingRef, []):
+							var underlying = underlyingRef.get();
+							underlying.pack.length == 0 && (underlying.name == "Int" || underlying.name == "Float" || underlying.name == "Bool");
+						case TInst(underlyingRef, []): isStringClass(underlyingRef.get());
+						case _: false;
+					}
+				else
+					false;
+			case TInst(classRef, []): isStringClass(classRef.get());
+			case TEnum(enumRef, []): isValueEnum(enumRef.get(), visiting);
+			case _: false;
+		};
+	}
+
+	/**
+		Whether a Haxe enum is a plain value that an inferred struct can hold (haxe_rust-weqr).
+
+		Why / What / How
+		- Haxe enums lower to Rust enums that derive `Clone`, `Debug`, and `PartialEq`, and a field read
+		  already clones them, so storing one in a struct changes nothing observable. The rule stays narrow:
+		  no type parameters, not extern, not a runtime-backed enum (`haxe.io.Error`), and every constructor
+		  argument is a plain value (`isValuePayloadType`), so the struct holds no shared reference.
+		- The enum also needs a constructor the struct's `__hx_zeroed()` placeholder can build without
+		  recursion (`RustStructPolicy.zeroConstructor`). A recursive enum, directly or through another
+		  enum, is rejected outright.
+	**/
+	static function isValueEnum(enumType:EnumType, visiting:Map<String, Bool>):Bool {
+		if (enumType.isExtern || enumType.params.length > 0)
+			return false;
+		var key = enumType.pack.concat([enumType.name]).join(".");
+		if (key == "haxe.io.Error")
+			return false;
+		// A recursive enum (directly, or through another enum) is not a plain value: cloning it deep-copies
+		// the whole structure, and its zero value cannot be built without recursion (haxe_rust-weqr).
+		if (visiting.exists(key))
+			return false;
+		var nextVisiting = visiting.copy();
+		nextVisiting.set(key, true);
+		for (name in enumType.names)
+			switch (TypeTools.follow(enumType.constructs.get(name).type)) {
+				case TFun(args, _):
+					for (arg in args)
+						if (!isValuePayloadType(arg.t, nextVisiting))
+							return false;
+				case _:
+			}
+		return RustStructPolicy.zeroConstructor(enumType) != null;
+	}
+
+	static function isStringClass(classType:ClassType):Bool {
+		return classType.pack.length == 0 && classType.name == "String";
+	}
+
+	/** Whether every class-typed stored field of `classType` (other than String) names an explicit struct or a class in `shaped`. **/
 	static function fieldsNameOnly(classType:ClassType, shaped:Map<String, ClassType>):Bool {
 		for (field in storedFields(classType))
 			switch (TypeTools.follow(field.type)) {
-				case TInst(fieldClassRef, _):
+				case TInst(fieldClassRef, _) if (!isStringClass(fieldClassRef.get())):
 					var fieldClass = fieldClassRef.get();
 					if (!RustStructPolicy.isExplicitRustStruct(fieldClass) && !shaped.exists(RustStructPolicy.classKey(fieldClass)))
 						return false;
@@ -514,9 +603,55 @@ class RustStructValidator {
 							return reject(InferenceMetadata, '`@${entry.name}` on method `${field.name}` of `$name`', entry.pos);
 				case FVar(_, _):
 			}
+		for (field in storedFields(classType))
+			if (holdsString(field.type, []))
+				return reject(InferenceFieldType,
+					'field `${field.name}` of `$name` holds a String: a String clone allocates (`HxString` is `Option<String>`), so a struct copy would cost more than sharing one object',
+					field.pos);
 		var shapeError = constructorShapeError(classType, classType.constructor.get());
 		if (shapeError != null)
 			return reject(InferenceShape, shapeError.message, shapeError.pos);
+	}
+
+	/**
+		Whether a field of this type holds a String: a String, an enum abstract over String, or an enum with a
+		String in some constructor argument (directly or through another enum).
+
+		Why / What / How
+		- Haxe Strings would be safe in a struct (immutable, compared by value), but a portable String is
+		  `hxrt::string::HxString` (`Option<String>`) and a metal String is `String`: each clone allocates and
+		  copies. A struct is cloned wherever Haxe reads a value again, and every read from a shared array clones
+		  the whole element, so a struct with String fields measured 2-3x slower than the shared class in those
+		  uses (haxe_rust-weqr, `docs/value-structs.md`). Inference therefore keeps such classes shared, with
+		  this reason in the report, until String clones are cheap.
+		- Nested classes need no case here: a class that holds a String is rejected, and the field fixed point
+		  then rejects every class that holds it.
+	**/
+	static function holdsString(type:Type, visiting:Map<String, Bool>):Bool {
+		return switch (TypeTools.follow(type)) {
+			case TInst(classRef, []): isStringClass(classRef.get());
+			case TAbstract(abstractRef, []) if (RustStructPolicy.isEnumAbstract(abstractRef.get())): holdsString(abstractRef.get().type, visiting);
+			case TEnum(enumRef, []):
+				var enumType = enumRef.get();
+				var key = enumType.pack.concat([enumType.name]).join(".");
+				if (visiting.exists(key))
+					false;
+				else {
+					var nextVisiting = visiting.copy();
+					nextVisiting.set(key, true);
+					var found = false;
+					for (name in enumType.names)
+						switch (TypeTools.follow(enumType.constructs.get(name).type)) {
+							case TFun(args, _):
+								for (arg in args)
+									if (holdsString(arg.t, nextVisiting))
+										found = true;
+							case _:
+						}
+					found;
+				}
+			case _: false;
+		};
 	}
 
 	/**
@@ -2043,10 +2178,15 @@ class RustStructValidator {
 		}
 	}
 
-	/** Why a struct field of this type is not allowed, or null when it is (Int, Float, Bool, or an acyclic struct). **/
+	/**
+		Why a struct field of this type is not allowed, or null when it is (Int, Float, Bool, or an acyclic
+		struct; inference also allows `isInferredCloneFieldType`).
+	**/
 	function structFieldTypeError(type:Type, visiting:Map<String, Bool>):Null<String> {
 		if (isNullWrapped(type))
 			return 'cannot be nullable: a struct value has no null value';
+		if (inference != null && isInferredCloneFieldType(type))
+			return null;
 		switch (TypeTools.follow(type)) {
 			case TAbstract(abstractRef, []):
 				var abstractType = abstractRef.get();
@@ -2218,22 +2358,12 @@ class RustStructValidator {
 		visit(type);
 	}
 
-	/** The stored (physical) instance fields of a class; computed `(get, never)` properties have no storage. **/
-	static function storedFields(classType:ClassType):Array<ClassField> {
-		var out:Array<ClassField> = [];
-		for (field in classType.fields.get())
-			switch (field.kind) {
-				case FVar(read, write) if (!isComputedProperty(field, read, write)):
-					out.push(field);
-				case _:
-			}
-		return out;
+	static inline function storedFields(classType:ClassType):Array<ClassField> {
+		return RustStructPolicy.storedFields(classType);
 	}
 
-	static function isComputedProperty(field:ClassField, read:VarAccess, write:VarAccess):Bool {
-		// Without `@:isVar`, a property whose read goes through a getter and whose write is absent or goes
-		// through a setter has no storage (Haxe forbids direct field access in those accessors).
-		return !field.meta.has(":isVar") && read.match(AccCall) && (write.match(AccNever) || write.match(AccNo) || write.match(AccCall));
+	static inline function isComputedProperty(field:ClassField, read:VarAccess, write:VarAccess):Bool {
+		return RustStructPolicy.isComputedProperty(field, read, write);
 	}
 
 	/** The `@:rustStruct` class of `type`, looking through typedefs and `Null<T>`, or null. **/

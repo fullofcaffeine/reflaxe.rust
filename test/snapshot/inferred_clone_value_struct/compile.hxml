@@ -1,0 +1,5 @@
+-cp .
+-lib reflaxe.rust
+-D reflaxe_rust_strict_examples
+-D rust_value_struct_inference_report
+-main Main
