@@ -25245,7 +25245,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (prefix == null) {
 						var defType = typeRef.get();
 						prefix = "T" + defType.module + "#" + defType.pack.join(".") + "." + defType.name;
-						if (declarationPathIsUnique("T", path))
+						if (declarationPathIsUnique("T", path) && !pathMayNameImportAlias(path))
 							typedefKeyPrefixByPath.set(path, prefix);
 					}
 					prefix + p;
@@ -25295,11 +25295,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  native name. Private types print with their module (`pkg._Module.Name`).
 		- A type parameter is a class that is not a module type, and its printed path can match a real
 		  class: a method's parameter `U` prints as `map.U`, like a class `U` in package `map`.
+		- `import pkg.Mod.Foo as Bar` makes Haxe create a typedef that is not a module type
+		  (importHandling.ml `rebind`). It prints `pkg._Mod.Bar`, like a private typedef `Bar` declared in
+		  `pkg.Mod`, but it belongs to the importing module and names `Foo`.
 
 		How
 		- A prefix is remembered only when exactly one typed declaration of its kind prints that path
-		  (`declarationPathIsUnique`), and, for a class, only when the path cannot name a type parameter
-		  (`pathCannotNameTypeParameter`). Every other lookup reads the declaration, as before.
+		  (`declarationPathIsUnique`); for a class, only when the path cannot name a type parameter
+		  (`pathCannotNameTypeParameter`); and for a typedef, only when the path cannot name an import
+		  alias (`pathMayNameImportAlias`). Every other lookup reads the declaration, as before.
 		- A `@:const` type argument (`KExpr`) is also a class outside the module types; it prints a
 		  root-package name built from its value (`Tag<"tring">` prints `String`). Such a type already
 		  converted by its name, so sharing that name's prefix gives the same Rust type.
@@ -25370,6 +25374,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return false;
 		}
 		return true;
+	}
+
+	/**
+		Whether a printed typedef path could belong to an import alias: its last package segment starts
+		with `_`. Haxe builds an alias's path from the imported module's private-type form (`pkg._Mod.Bar`,
+		or `_Mod.Bar` for a root module), and never counts the alias as a declaration.
+	**/
+	static function pathMayNameImportAlias(path:String):Bool {
+		var lastDot = path.lastIndexOf(".");
+		if (lastDot < 0)
+			return false;
+		var packageEnd = path.substr(0, lastDot);
+		var segmentStart = packageEnd.lastIndexOf(".") + 1;
+		return StringTools.fastCodeAt(packageEnd, segmentStart) == "_".code;
 	}
 
 	function toRustTypeComputed(t:Type, pos:haxe.macro.Expr.Position):reflaxe.rust.ast.RustAST.RustType {
