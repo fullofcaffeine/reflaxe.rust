@@ -733,147 +733,73 @@ impl Http {
         boundary: hxrt::string::HxString,
         upload: crate::HxRef<hxrt::anon::Anon>,
     ) -> hxrt::string::HxString {
-        let b: crate::HxRef<crate::string_buf::StringBuf> = crate::string_buf::StringBuf::new();
+        let mut b: String = String::new();
         {
             let _g1: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> = {
                 let __b = self_.borrow();
                 __b.params.clone()
             };
             for p in _g1.iter_borrowed() {
-                crate::string_buf::StringBuf::add(
-                    &*b,
-                    hxrt::dynamic::from(hxrt::string::HxString::from("--")),
-                );
-                crate::string_buf::StringBuf::add(&*b, {
-                    let __hx_box_string = boundary.clone();
-                    if __hx_box_string.is_null() {
-                        hxrt::dynamic::Dynamic::null()
-                    } else {
-                        hxrt::dynamic::from(__hx_box_string)
-                    }
-                });
-                crate::string_buf::StringBuf::add(
-                    &*b,
-                    hxrt::dynamic::from(hxrt::string::HxString::from("\r\n")),
-                );
-                crate::string_buf::StringBuf::add(
-                    &*b,
-                    hxrt::dynamic::from(hxrt::string::HxString::from(
-                        "Content-Disposition: form-data; name=\"",
-                    )),
-                );
-                crate::string_buf::StringBuf::add(&*b, {
-                    let __hx_box_string = {
+                b.push_str("--");
+                b.push_str(boundary.as_deref().unwrap_or("null"));
+                b.push_str("\r\n");
+                b.push_str("Content-Disposition: form-data; name=\"");
+                b.push_str(
+                    ({
                         let __hx_value = p.borrow().get::<hxrt::string::HxString>("name");
                         __hx_value
-                    };
-                    if __hx_box_string.is_null() {
-                        hxrt::dynamic::Dynamic::null()
-                    } else {
-                        hxrt::dynamic::from(__hx_box_string)
-                    }
-                });
-                crate::string_buf::StringBuf::add(
-                    &*b,
-                    hxrt::dynamic::from(hxrt::string::HxString::from("\"")),
+                    })
+                    .as_deref()
+                    .unwrap_or("null"),
                 );
-                crate::string_buf::StringBuf::add(
-                    &*b,
-                    hxrt::dynamic::from(hxrt::string::HxString::from("\r\n\r\n")),
-                );
-                crate::string_buf::StringBuf::add(&*b, {
-                    let __hx_box_string = {
+                b.push_str("\"");
+                b.push_str("\r\n\r\n");
+                b.push_str(
+                    ({
                         let __hx_value = p.borrow().get::<hxrt::string::HxString>("value");
                         __hx_value
-                    };
-                    if __hx_box_string.is_null() {
-                        hxrt::dynamic::Dynamic::null()
-                    } else {
-                        hxrt::dynamic::from(__hx_box_string)
-                    }
-                });
-                crate::string_buf::StringBuf::add(
-                    &*b,
-                    hxrt::dynamic::from(hxrt::string::HxString::from("\r\n")),
+                    })
+                    .as_deref()
+                    .unwrap_or("null"),
                 );
+                b.push_str("\r\n");
             }
         }
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(hxrt::string::HxString::from("--")),
-        );
-        crate::string_buf::StringBuf::add(&*b, {
-            let __hx_box_string = boundary.clone();
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(hxrt::string::HxString::from("\r\n")),
-        );
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(hxrt::string::HxString::from(
-                "Content-Disposition: form-data; name=\"",
-            )),
-        );
-        crate::string_buf::StringBuf::add(&*b, {
-            let __hx_box_string = {
+        b.push_str("--");
+        b.push_str(boundary.as_deref().unwrap_or("null"));
+        b.push_str("\r\n");
+        b.push_str("Content-Disposition: form-data; name=\"");
+        b.push_str(
+            ({
                 let __hx_value = upload.borrow().get::<hxrt::string::HxString>("param");
                 __hx_value
-            };
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(hxrt::string::HxString::from("\"; filename=\"")),
+            })
+            .as_deref()
+            .unwrap_or("null"),
         );
-        crate::string_buf::StringBuf::add(&*b, {
-            let __hx_box_string = {
+        b.push_str("\"; filename=\"");
+        b.push_str(
+            ({
                 let __hx_value = upload.borrow().get::<hxrt::string::HxString>("filename");
                 __hx_value
-            };
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(hxrt::string::HxString::from("\"")),
+            })
+            .as_deref()
+            .unwrap_or("null"),
         );
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(hxrt::string::HxString::from("\r\n")),
-        );
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(hxrt::string::HxString::from("Content-Type: ")),
-        );
-        crate::string_buf::StringBuf::add(&*b, {
-            let __hx_box_string = {
+        b.push_str("\"");
+        b.push_str("\r\n");
+        b.push_str("Content-Type: ");
+        b.push_str(
+            ({
                 let __hx_value = upload.borrow().get::<hxrt::string::HxString>("mimeType");
                 __hx_value
-            };
-            if __hx_box_string.is_null() {
-                hxrt::dynamic::Dynamic::null()
-            } else {
-                hxrt::dynamic::from(__hx_box_string)
-            }
-        });
-        crate::string_buf::StringBuf::add(
-            &*b,
-            hxrt::dynamic::from(hxrt::string::HxString::from("\r\n\r\n")),
+            })
+            .as_deref()
+            .unwrap_or("null"),
         );
-        hxrt::string::HxString::from(crate::string_buf::StringBuf::to_string(&*b))
+        b.push_str("\r\n\r\n");
+        let b: hxrt::string::HxString = hxrt::string::HxString::from(b);
+        hxrt::string::HxString::from(b.clone())
     }
 
     fn create_boundary(_self_: &crate::HxRefCell<Http>) -> hxrt::string::HxString {

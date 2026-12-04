@@ -49,7 +49,7 @@ fn not_seven(value: Option<i32>) -> bool {
 }
 
 fn quote(value: hxrt::string::HxString) -> hxrt::string::HxString {
-    let mut out: hxrt::string::HxString = hxrt::string::HxString::from("\"");
+    let mut out: String = String::from("\"");
     {
         let mut _g: i32 = 0;
         let _g1: i32 = hxrt::string::len(value.as_str());
@@ -60,41 +60,28 @@ fn quote(value: hxrt::string::HxString) -> hxrt::string::HxString {
             };
             let code: Option<i32> = hxrt::string::char_code_at(value.as_str(), i);
             if code == Some(34) {
-                {
-                    let __tmp = hxrt::string::HxString::from("\\\"");
-                    out = hxrt::string::HxString::from(format!("{}{}", out, __tmp));
-                }
+                out.push_str("\\\"");
             } else {
                 if code == Some(92) {
-                    {
-                        let __tmp = hxrt::string::HxString::from("\\\\");
-                        out = hxrt::string::HxString::from(format!("{}{}", out, __tmp));
-                    }
+                    out.push_str("\\\\");
                 } else {
                     if code == Some(10) {
-                        {
-                            let __tmp = hxrt::string::HxString::from("\\n");
-                            out = hxrt::string::HxString::from(format!("{}{}", out, __tmp));
-                        }
+                        out.push_str("\\n");
                     } else {
                         if code == Some(13) {
-                            {
-                                let __tmp = hxrt::string::HxString::from("\\r");
-                                out = hxrt::string::HxString::from(format!("{}{}", out, __tmp));
-                            }
+                            out.push_str("\\r");
                         } else {
                             if code == Some(9) {
-                                {
-                                    let __tmp = hxrt::string::HxString::from("\\t");
-                                    out = hxrt::string::HxString::from(format!("{}{}", out, __tmp));
-                                }
+                                out.push_str("\\t");
                             } else {
-                                {
-                                    let __tmp = hxrt::string::HxString::from(
-                                        hxrt::string::char_at(value.as_str(), i),
-                                    );
-                                    out = hxrt::string::HxString::from(format!("{}{}", out, __tmp));
-                                }
+                                out.push_str(
+                                    hxrt::string::HxString::from(hxrt::string::char_at(
+                                        value.as_str(),
+                                        i,
+                                    ))
+                                    .as_deref()
+                                    .unwrap_or("null"),
+                                );
                             }
                         }
                     }
@@ -102,6 +89,7 @@ fn quote(value: hxrt::string::HxString) -> hxrt::string::HxString {
             }
         }
     }
+    let out: hxrt::string::HxString = hxrt::string::HxString::from(out);
     hxrt::string::HxString::from(format!("{}{}", &out, "\""))
 }
 

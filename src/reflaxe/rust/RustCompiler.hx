@@ -101,6 +101,8 @@ import reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind;
 import reflaxe.rust.analyze.RepresentationTypeAnalyzer;
 import reflaxe.rust.analyze.RepresentationDecisionAnalyzer;
+import reflaxe.rust.analyze.TextAccumulatorAnalyzer;
+import reflaxe.rust.analyze.TextAccumulatorAnalyzer.ActiveTextAccumulator;
 import reflaxe.rust.analyze.ThisReceiverUse;
 import reflaxe.rust.analyze.TypedExprControlFlow;
 import reflaxe.rust.analyze.TypedExprEmissionPolicy;
@@ -494,6 +496,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Owned local arrays declared in the function being lowered, by local id. **/
 	var currentOwnedArrayLocals:Null<Map<Int, RustSavedOwnedLocalArray>> = null;
+
+	/** Text accumulators (haxe_rust-ynlj) of the blocks being lowered, by local id; `null` when there are none. **/
+	var currentTextAccumulators:Null<Map<Int, ActiveTextAccumulator>> = null;
 	var currentSavedCrossingReplay:Null<RustSavedCrossingReplayContext> = null;
 	var generatedDynamicCrossingFacts:Array<String> = [];
 	var typedNoHxrtOperations:Array<RuntimeRequirementEntry> = [];
@@ -2659,6 +2664,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		savedOwnedLocalArrays = [];
 		usedOwnedLocalArrays = [];
 		currentOwnedArrayLocals = null;
+		currentTextAccumulators = null;
 		currentSavedCrossingReplay = null;
 		currentFunctionLiteralExpectedType = null;
 		generatedDynamicCrossingFacts = [];
@@ -10402,10 +10408,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// so it changes the real value instead of a copy (haxe_rust-pfb4).
 		if (programHasRustStructs)
 			exprs = RustStructMutation.withoutFieldHolders(exprs);
+		// Locals declared here that build text in a Rust `String` (haxe_rust-ynlj).
+		var accumulators:Null<Array<ActiveTextAccumulator>> = null;
 
 		for (i in 0...exprs.length) {
 			var e = exprs[i];
 			var isLast = (i == exprs.length - 1);
+
+			if (accumulators != null) {
+				for (accumulator in accumulators) {
+					if (!accumulator.converted && accumulator.plan.restStart == i) {
+						var conversion = convertTextAccumulator(accumulator);
+						if (conversion != null)
+							stmts.push(RustOriginTools.sourceStatement(conversion, e.pos));
+					}
+				}
+			}
 
 			if (allowTail && isLast && canUseAsTailExpr(e, expectedTail)) {
 				tail = RustOriginTools.sourceExpression(coerceExprToExpected(maybeCloneCapturedReturnValue(compileExprWithExpectedFunction(e, expectedTail), e), e, expectedTail), e.pos);
@@ -10422,7 +10440,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// (no control-flow analysis).
 			var u = unwrapMetaParen(e);
 			var handled = false;
-			switch (u.expr) {
+			// In a block used as a value, its last statement is the value, not a discarded append.
+			var accumulator = beginTextAccumulator(exprs, i, allowTail);
+			if (accumulator != null) {
+				stmts.push(RustOriginTools.sourceStatement(textAccumulatorDeclaration(accumulator), e.pos));
+				if (accumulators == null)
+					accumulators = [];
+				accumulators.push(accumulator);
+				handled = true;
+			} else switch (u.expr) {
 				case TVar(v, init) if (init != null && isNullType(v.t) && isNullConstExpr(init)):
 					{
 						if (!isCapturedCellLocal(v) && currentMutatedLocals != null && currentMutatedLocals.exists(v.id) && i + 1 < exprs.length) {
@@ -10573,6 +10599,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (TypedExprControlFlow.stopsFollowingStatements(e))
 				break;
 		}
+		if (accumulators != null)
+			endTextAccumulators(accumulators);
 
 		return {stmts: stmts, tail: tail};
 	}
@@ -10707,6 +10735,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			#end
 			throw "unexpected @:rustStruct field holder";
 		}
+		var accumulatorStatement = compileTextAccumulatorStatement(e);
+		if (accumulatorStatement != null)
+			return accumulatorStatement;
 		function unwrapMetaParenCast(expr:TypedExpr):TypedExpr {
 			var u = unwrapMetaParen(expr);
 			return switch (u.expr) {
@@ -12696,6 +12727,288 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Starts the text accumulator declared by `exprs[index]` (haxe_rust-ynlj), or returns `null`.
+
+		Why / What / How
+		- `TextAccumulatorAnalyzer` proves from the typed block that nothing reads the local while its
+		  appends run. This adds the facts only lowering knows: the local must not live in a captured cell,
+		  and a String local must be a portable `HxString`. A Rust `String` local (metal's non-null strings)
+		  needs no plan: `compileStringAppend` grows it wherever it is.
+		- The active plan is registered by local id, so the region's appends, wherever they are nested, lower
+		  to `push_str`, and an unadmitted use fails as an internal error instead of reading the buffer.
+	**/
+	function beginTextAccumulator(exprs:Array<TypedExpr>, index:Int, blockValueUsed:Bool):Null<ActiveTextAccumulator> {
+		switch (unwrapMetaParen(exprs[index]).expr) {
+			case TVar(_, init) if (init != null):
+			case _:
+				return null;
+		}
+		var plan = TextAccumulatorAnalyzer.planAt(exprs, index, blockValueUsed);
+		if (plan == null || isCapturedCellLocal(plan.local)
+			|| (inlineLocalSubstitutions != null && inlineLocalSubstitutions.exists(plan.local.name)))
+			return null;
+		switch (plan.kind) {
+			case StringLocal:
+				if (!useNullableStringRepresentation() || !rustTypeIsNullableStringCarrier(toRustType(plan.local.t, exprs[index].pos)))
+					return null;
+			case StringBufLocal:
+		}
+		var active:ActiveTextAccumulator = {plan: plan, name: rustLocalDeclIdent(plan.local), converted: false};
+		if (currentTextAccumulators == null)
+			currentTextAccumulators = [];
+		currentTextAccumulators.set(plan.local.id, active);
+		return active;
+	}
+
+	/** `let mut text = String::new();` (or `String::from("start")`) for an accumulator's declaration. **/
+	function textAccumulatorDeclaration(accumulator:ActiveTextAccumulator):RustStmt {
+		var text = accumulator.plan.initialText;
+		var init = text.length == 0 ? ECall(rustRelativeExpr(["String", "new"]), []) : ECall(rustRelativeExpr(["String", "from"]), [ELitString(text)]);
+		return RLet(accumulator.name, true, RString, init);
+	}
+
+	/**
+		Ends an accumulator's append region: the statement that converts the text to a Haxe String once
+		(`let text: HxString = HxString::from(text);`, shadowing the buffer), or `null` when nothing reads
+		the text later or the Rust `String` already is the Haxe String representation.
+	**/
+	function convertTextAccumulator(accumulator:ActiveTextAccumulator):Null<RustStmt> {
+		accumulator.converted = true;
+		var plan = accumulator.plan;
+		// After the region a String local is an ordinary local again; a StringBuf local stays active so its
+		// `toString()` and `length` reads use the converted text.
+		if (plan.kind == StringLocal)
+			currentTextAccumulators.remove(plan.local.id);
+		if (!plan.restReads || !useNullableStringRepresentation())
+			return null;
+		var stringType = rustStringType();
+		return RLet(accumulator.name, plan.restWrites, stringType,
+			ECall(rustRelativeExpr(["hxrt", "string", "HxString", "from"]), [rustSingleExpr(accumulator.name)]));
+	}
+
+	function endTextAccumulators(accumulators:Array<ActiveTextAccumulator>):Void {
+		if (currentTextAccumulators == null)
+			return;
+		for (accumulator in accumulators)
+			currentTextAccumulators.remove(accumulator.plan.local.id);
+		if (!currentTextAccumulators.iterator().hasNext())
+			currentTextAccumulators = null;
+	}
+
+	/**
+		Lowers a use of a text accumulator or an in-place String append (haxe_rust-ynlj), or returns `null`.
+
+		- `s += x` on an active String accumulator, or on a Rust `String` local, appends in place.
+		- `b.add(x)`, `b.addChar(c)`, and `b.addSub(s, pos, ?len)` on an active StringBuf accumulator append.
+		- After the region, `b.toString()` and the `b.b` read of the inlined `b.length` getter read the
+		  converted text.
+		- Any other use of an active accumulator is a use the analysis did not admit: an internal error.
+		`valueRequired` is false in statement position; only an in-place append of a Rust `String` local
+		produces a value (the new text).
+	**/
+	function compileTextAccumulatorUse(e:TypedExpr, valueRequired:Bool):Null<RustExpr> {
+		var u = unwrapMetaParen(e);
+		switch (u.expr) {
+			case TBinop(OpAssignOp(OpAdd), lhs, rhs):
+				return switch (unwrapMetaParen(lhs).expr) {
+					case TLocal(v) if (v != null): compileStringAppend(v, rhs, valueRequired);
+					case _: null;
+				}
+			case _:
+		}
+		if (currentTextAccumulators == null)
+			return null;
+		switch (u.expr) {
+			case TLocal(v) if (v != null && currentTextAccumulators.exists(v.id)):
+				return textAccumulatorUnadmittedUse(v, e);
+			case TCall(callee, args):
+				var receiver = stringBufAccumulatorReceiver(callee);
+				if (receiver == null)
+					return null;
+				var method = TextAccumulatorAnalyzer.stringBufCall(u, receiver.plan.local.id);
+				if (!receiver.converted && method != null && method != "toString")
+					return EBlock({stmts: [stringBufAppend(receiver, method, callee, args)], tail: null});
+				if (receiver.converted && method == "toString" && args.length == 0)
+					return ECall(rustField(rustSingleExpr(receiver.name), "clone"), []);
+				return textAccumulatorUnadmittedUse(receiver.plan.local, e);
+			case TField(owner, _):
+				var receiver = accumulatorOf(owner);
+				if (receiver == null)
+					return null;
+				if (receiver.converted && TextAccumulatorAnalyzer.isStringBufTextRead(u, receiver.plan.local.id))
+					return rustSingleExpr(receiver.name);
+				return textAccumulatorUnadmittedUse(receiver.plan.local, e);
+			case _:
+		}
+		return null;
+	}
+
+	/** The statement form of `compileTextAccumulatorUse`: a single statement when the append needs no block. **/
+	function compileTextAccumulatorStatement(e:TypedExpr):Null<RustStmt> {
+		var lowered = compileTextAccumulatorUse(e, false);
+		if (lowered == null)
+			return null;
+		return switch (lowered) {
+			case EBlock(block) if (block.tail == null && block.stmts.length == 1): block.stmts[0];
+			case _: RExpr(lowered, false);
+		}
+	}
+
+	function accumulatorOf(e:TypedExpr):Null<ActiveTextAccumulator> {
+		if (currentTextAccumulators == null)
+			return null;
+		return switch (unwrapMetaParen(e).expr) {
+			case TLocal(v) if (v != null): currentTextAccumulators.get(v.id);
+			case _: null;
+		}
+	}
+
+	function stringBufAccumulatorReceiver(callee:TypedExpr):Null<ActiveTextAccumulator> {
+		return switch (unwrapMetaParen(callee).expr) {
+			case TField(owner, FInstance(_, _, _)):
+				var receiver = accumulatorOf(owner);
+				receiver != null && receiver.plan.kind == StringBufLocal ? receiver : null;
+			case _: null;
+		}
+	}
+
+	function textAccumulatorUnadmittedUse(local:TVar, e:TypedExpr):RustExpr {
+		#if eval
+		Context.error("Internal Rust lowering error: text accumulator `" + local.name + "` reached a use the analysis did not admit", e.pos);
+		#end
+		throw "text accumulator reached an unadmitted use";
+	}
+
+	/**
+		`s += value` as an in-place `push_str`, or `null` to keep the general rebuild (haxe_rust-ynlj).
+
+		Why / What / How
+		- The general lowering builds a new String from both parts, which copies all of `s` on each append.
+		- An active accumulator's buffer is the region's Rust `String`; the analysis already proved the
+		  append is in statement position and `value` does not mention `s`, so there is no value to return.
+		- A Rust `String` local outside a captured cell (metal's non-null strings) is a place Rust can
+		  grow, so any append whose value does not mention `s` grows it; in value position the block ends
+		  with a copy of the new text, as the general lowering does.
+		- The appended text is Haxe's string conversion of `value`, chosen exactly as the general lowering
+		  chooses it: a String value is appended as itself (null as `null`), anything else through
+		  `stringifyThroughDynamic`, so saved Dynamic decisions are used the same way.
+	**/
+	function compileStringAppend(local:TVar, value:TypedExpr, valueRequired:Bool):Null<RustExpr> {
+		var active = currentTextAccumulators == null ? null : currentTextAccumulators.get(local.id);
+		if (active != null && active.plan.kind == StringLocal) {
+			var text = textAppendArgument(value);
+			// Any other String carrier is formatted with `Display`, as the general `format!` rebuild does.
+			if (text == null)
+				text = EUnary("&", EMacroCall("format", [ELitString("{}"), compileExpr(value)]));
+			return EBlock({stmts: [RSemi(ECall(rustField(rustSingleExpr(active.name), "push_str"), [text]))], tail: null});
+		}
+		if (useNullableStringRepresentation() || !isStringType(followType(local.t)) || isCapturedCellLocal(local)
+			|| !rustTypesEqual(toRustType(local.t, value.pos), RString))
+			return null;
+		if (inlineLocalSubstitutions != null && inlineLocalSubstitutions.exists(local.name))
+			return null;
+		var name = rustLocalRefIdent(local);
+		if (isCapturedCellLocalName(name) || TextAccumulatorAnalyzer.mentionsLocal(value, local.id))
+			return null;
+		var text = textAppendArgument(value);
+		if (text == null)
+			return null;
+		return EBlock({
+			stmts: [RSemi(ECall(rustField(rustSingleExpr(name), "push_str"), [text]))],
+			tail: valueRequired ? ECall(rustField(rustSingleExpr(name), "clone"), []) : null
+		});
+	}
+
+	/**
+		The `&str` argument of `push_str` that appends Haxe's string conversion of `value`, or `null` when a
+		String value has neither the portable nor the Rust `String` representation.
+	**/
+	function textAppendArgument(value:TypedExpr):Null<RustExpr> {
+		if (!isStringType(followType(value.t)))
+			return EUnary("&", stringifyThroughDynamic(compileExpr(value), value));
+		switch (unwrapMetaParen(value).expr) {
+			case TConst(TString(text)):
+				return ELitString(text);
+			case _:
+		}
+		var rustType = toRustType(value.t, value.pos);
+		if (rustTypeIsNullableStringCarrier(rustType)) {
+			var compiled = compileExpr(value);
+			// Text just formatted (`a + b`) is never null: append the Rust `String` without first copying it
+			// into a shared Haxe String.
+			switch (RustOriginTools.withoutExpressionOrigin(compiled)) {
+				case ECall(EPath(path), [EMacroCall("format", formatArgs)]) if (rustPathIsRelative(path, ["hxrt", "string", "HxString", "from"])):
+					return EUnary("&", EMacroCall("format", formatArgs));
+				case _:
+			}
+			// Haxe appends a null String as `null`.
+			return ECall(rustField(ECall(rustField(compiled, "as_deref"), []), "unwrap_or"), [ELitString("null")]);
+		}
+		if (rustTypesEqual(rustType, RString))
+			return EUnary("&", compileExpr(value));
+		return null;
+	}
+
+	/**
+		One StringBuf append on an accumulator's Rust `String` (haxe_rust-ynlj), with the same text the
+		`StringBuf` method would append.
+
+		- `add(x)`: `Std.string(x)`. A String value is appended as itself (null as `null`); its saved
+		  boxing decision for the `Dynamic` parameter is retired, because no value crosses into `Dynamic`
+		  any more. Any other value is boxed exactly as the call would box it, then formatted.
+		- `addChar(c)`: `String.fromCharCode(c)`, which is empty for a negative or invalid code point:
+		  `text.extend(char::from_u32(c as u32))` pushes the character when there is one.
+		- `addSub(s, pos, ?len)`: `s.substr(pos, len)` through the same runtime helper.
+	**/
+	function stringBufAppend(receiver:ActiveTextAccumulator, method:String, callee:TypedExpr, args:Array<TypedExpr>):RustStmt {
+		var buffer = rustSingleExpr(receiver.name);
+		var params:Array<{name:String, t:Type, opt:Bool}> = switch (unwrapMetaParen(callee).expr) {
+			case TField(_, FInstance(_, _, fieldRef)):
+				switch (TypeTools.follow(fieldRef.get().type)) {
+					case TFun(fnArgs, _): fnArgs;
+					case _: [];
+				}
+			case _: [];
+		};
+		function arg(i:Int):RustExpr {
+			return coerceArgForParam(compileExpr(args[i]), args[i], params[i].t);
+		}
+		switch (method) {
+			case "add" if (args.length == 1 && params.length == 1):
+				var value = args[0];
+				if (isStringType(followType(value.t))) {
+					var text = textAppendArgument(value);
+					if (text != null) {
+						consumeRepresentationCrossing(value, params[0].t);
+						return RSemi(ECall(rustField(buffer, "push_str"), [text]));
+					}
+				}
+				var formatted = ECall(rustField(arg(0), "to_haxe_string"), []);
+				return RSemi(ECall(rustField(buffer, "push_str"), [EUnary("&", formatted)]));
+			case "addChar" if (args.length == 1 && params.length == 1):
+				switch (unwrapMetaParen(args[0]).expr) {
+					// A printable constant code point is appended as its text: `text.push_str(",")`.
+					case TConst(TInt(k)) if (k >= 32 && k != 127 && k <= 0x10FFFF && (k < 0xD800 || k > 0xDFFF)):
+						return RSemi(ECall(rustField(buffer, "push_str"), [ELitString(std.String.fromCharCode(k))]));
+					case _:
+				}
+				var code = ECast(arg(0), rustNamedType("u32"));
+				return RSemi(ECall(rustField(buffer, "extend"), [ECall(rustRelativeExpr(["char", "from_u32"]), [code])]));
+			case "addSub" if ((args.length == 2 || args.length == 3) && params.length == 3):
+				var len = args.length == 3 ? arg(2) : nullFillExprForType(params[2].t, callee.pos);
+				var source = switch (unwrapMetaParen(args[0]).expr) {
+					case TConst(TString(text)): ELitString(text);
+					case _: ECall(rustField(arg(0), "as_str"), []);
+				};
+				var sub = ECall(rustRelativeExpr(["hxrt", "string", "substr"]), [source, arg(1), len]);
+				return RSemi(ECall(rustField(buffer, "push_str"), [EUnary("&", sub)]));
+			case _:
+				textAccumulatorUnadmittedUse(receiver.plan.local, callee);
+				return RSemi(buffer);
+		}
+	}
+
+	/**
 		Drops the trailing value of an update block compiled for statement position, when that value is only a
 		read (`*__b`, `__old`): the write is already done, and an unused trailing read is a Rust warning.
 	**/
@@ -13203,6 +13516,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var ownedArrayExpr = compileOwnedArrayUse(e);
 		if (ownedArrayExpr != null)
 			return ownedArrayExpr;
+		var accumulatorExpr = compileTextAccumulatorUse(e, true);
+		if (accumulatorExpr != null)
+			return accumulatorExpr;
 
 		return switch (e.expr) {
 			case TConst(c): switch (c) {
