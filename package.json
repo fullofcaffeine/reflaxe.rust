@@ -84,6 +84,7 @@
     "test:semantic-command-timeout": "python3 test/scripts/semantic-command-timeout.test.py",
     "test:compile-server": "node test/scripts/compile-server-rebuild.test.js",
     "test:module-order": "node test/scripts/module-order-independence.test.js",
+    "test:facts-read-log": "node test/scripts/facts-read-log.test.js",
     "test:semantic-diff": "python3 test/run-semantic-diff.py",
     "test:semantic-diff:lanes": "python3 test/run-semantic-diff.py --suite lanes",
     "test:tier1-api-surface": "python3 test/run-tier1-api-surface-smoke.py",

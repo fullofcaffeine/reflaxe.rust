@@ -3,6 +3,7 @@ package reflaxe.rust.analyze;
 #if (macro || reflaxe_runtime)
 import haxe.macro.Context;
 import haxe.macro.Type;
+import reflaxe.rust.facts.ProgramModules;
 
 using reflaxe.helpers.ModuleTypeHelper;
 
@@ -52,7 +53,7 @@ class DceLiveness {
 	/** Unique identities of the module types Haxe kept after dead-code elimination. **/
 	public static function keptModuleTypes():Map<String, Bool> {
 		var kept:Map<String, Bool> = [];
-		for (moduleType in Context.getAllModuleTypes())
+		for (moduleType in ProgramModules.all())
 			kept.set(moduleType.getUniqueId(), true);
 		return kept;
 	}
@@ -62,13 +63,14 @@ class DceLiveness {
 
 		Keeps the order of `moduleTypes` unless `-D reflaxe_rust_reverse_module_order` is set. That test-only
 		define reverses the list and says so on stderr, so `test/scripts/module-order-independence.test.js`
-		can check that the generated Rust does not depend on the order classes are lowered in. Incremental
+		can check that the generated Rust does not depend on the order classes are lowered in.
+		`ProgramModules.all()` reverses the list every whole-program scan reads under the same define. Incremental
 		generation under the compile server relies on that: it will lower only re-typed modules.
 	**/
 	public static function keptInCompileOrder(moduleTypes:Array<ModuleType>):Array<ModuleType> {
 		var kept = keptModuleTypes();
 		var ordered = moduleTypes.filter(moduleType -> kept.exists(moduleType.getUniqueId()));
-		if (Context.defined("reflaxe_rust_reverse_module_order")) {
+		if (ProgramModules.reversed()) {
 			ordered.reverse();
 			Sys.stderr().writeString('reflaxe_rust_reverse_module_order: lowering ${ordered.length} module types in reverse order\n');
 		}

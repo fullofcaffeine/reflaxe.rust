@@ -24809,6 +24809,197 @@
       ]
     },
     {
+      "name": "reflaxe.rust.facts.FactQuery",
+      "source": "src/reflaxe/rust/facts/FactQuery.hx",
+      "kind": "enum-abstract",
+      "signature": "enum abstract FactQuery (String) to String",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-value:ClassHasSubclass",
+          "kind": "enum-value",
+          "name": "ClassHasSubclass",
+          "signature": "var ClassHasSubclass = \"class-has-subclass\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CrateVisibleField",
+          "kind": "enum-value",
+          "name": "CrateVisibleField",
+          "signature": "var CrateVisibleField = \"crate-visible-field\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:DynamicFieldName",
+          "kind": "enum-value",
+          "name": "DynamicFieldName",
+          "signature": "var DynamicFieldName = \"dynamic-field-name\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:AnyDynamicFieldName",
+          "kind": "enum-value",
+          "name": "AnyDynamicFieldName",
+          "signature": "var AnyDynamicFieldName = \"any-dynamic-field-name\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:ChildModules",
+          "kind": "enum-value",
+          "name": "ChildModules",
+          "signature": "var ChildModules = \"child-modules\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.facts.FactReadLog",
+      "source": "src/reflaxe/rust/facts/FactReadLog.hx",
+      "kind": "class",
+      "signature": "class FactReadLog",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.facts.FactQuery"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.facts.FactQuery"
+      ],
+      "operations": [
+        {
+          "id": "field:enabled",
+          "kind": "field",
+          "name": "enabled",
+          "signature": "public static var enabled (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:reset",
+          "kind": "function",
+          "name": "reset",
+          "signature": "public static function reset (enable : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:beginUnit",
+          "kind": "function",
+          "name": "beginUnit",
+          "signature": "public static inline function beginUnit (kind : String, key : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:endUnit",
+          "kind": "function",
+          "name": "endUnit",
+          "signature": "public static inline function endUnit () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:record",
+          "kind": "function",
+          "name": "record",
+          "signature": "public static inline function record (query : FactQuery, key : String, answer : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.FactQuery"
+          ]
+        },
+        {
+          "id": "function:dump",
+          "kind": "function",
+          "name": "dump",
+          "signature": "public static function dump () : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.facts.ProgramModules",
+      "source": "src/reflaxe/rust/facts/ProgramModules.hx",
+      "kind": "class",
+      "signature": "class ProgramModules",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:all",
+          "kind": "function",
+          "name": "all",
+          "signature": "public static function all () : Array < ModuleType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:reversed",
+          "kind": "function",
+          "name": "reversed",
+          "signature": "public static inline function reversed () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.lower.StringLowering",
       "source": "src/reflaxe/rust/lower/StringLowering.hx",
       "kind": "class",
@@ -43572,6 +43763,15 @@
       "contract": "build-controls",
       "valueGrammar": "portable|metal",
       "default": "portable",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_facts_log",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"
       ]

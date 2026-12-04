@@ -458,6 +458,7 @@ run_conformance_group() {
 
   run_stage "compile server rebuild contract" npm run test:compile-server
   run_stage "module-order independence contract" npm run test:module-order
+  run_stage "whole-program read log contract" npm run test:facts-read-log
 
   run_stage "semantic diff (portable)" python3 test/run-semantic-diff.py
   intermediate_cleanup "semantic-diff"

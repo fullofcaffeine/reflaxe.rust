@@ -9,6 +9,7 @@ import reflaxe.rust.CargoNameGrammar;
 import reflaxe.rust.CargoNameGrammar.CargoNameOwner;
 import reflaxe.rust.RustDiagnostic;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
+import reflaxe.rust.facts.ProgramModules;
 
 typedef RustCargoDep = {
 	var name:String;
@@ -62,7 +63,7 @@ class CargoMetaRegistry {
 
 	public static function collectFromContext():Void {
 		reset();
-		collect(Context.getAllModuleTypes());
+		collect(ProgramModules.all());
 	}
 
 	public static function collect(types:Array<ModuleType>):Void {
