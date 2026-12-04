@@ -138,6 +138,16 @@ The script benchmarks eleven cases:
      times. The records themselves (one shared, locked allocation each) are what remains in the two
      record cases. `threads` retires 3 times fewer instructions, but its time varies widely (one run
      showed no gain): the four readers now update the same reference counts.
+   - 2026-12-03 (haxe_rust-ynlj, same machine, heavily loaded): a local String grown with `+=` and a
+     local `StringBuf` that nothing reads while they grow became one Rust `String` grown with
+     `push_str` and converted once (portable); metal's Rust `String` locals append in place. Before,
+     each append copied the whole text. Retired instructions (`/usr/bin/time -l`, best of three,
+     including about 25 million for startup and setup), before → after: `append` 239 → 37 million
+     (portable) and 203 → 55 (metal); `buf` 549 → 39 (portable) and 568 → 57 (metal); whole workload
+     2,176 → 1,486 (portable) and 3,831 → 3,184 (metal). Medians of 15 interleaved runs: `append`
+     40 → 16 ms (portable) and 40 → 19 ms (metal); `buf` 92 → 12 ms and 91 → 16 ms. The other
+     eight cases generate the same code and did not change. Metal `append` stays above portable
+     because reading an element of a metal `Array<String>` copies the word.
 12. `chat`:
    - `examples/chat_loopback` via `compile.<profile>.ci.hxml` (headless deterministic mode)
    - cross-profile spread only (no pure Rust chat baseline)

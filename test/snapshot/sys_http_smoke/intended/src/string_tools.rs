@@ -9,7 +9,7 @@ impl StringTools {
     pub fn url_encode(s: hxrt::string::HxString) -> hxrt::string::HxString {
         let bytes: crate::HxRef<hxrt::bytes::Bytes> =
             crate::HxRef::new(hxrt::bytes::Bytes::of_string(s.as_str()));
-        let out: crate::HxRef<crate::string_buf::StringBuf> = crate::string_buf::StringBuf::new();
+        let mut out: String = String::new();
         {
             let mut _g: i32 = 0;
             let _g1: i32 = bytes.borrow().length();
@@ -27,31 +27,23 @@ impl StringTools {
                     || b == 46
                     || b == 126;
                 if is_unreserved {
-                    crate::string_buf::StringBuf::add_char(&*out, b);
+                    out.extend(char::from_u32(b as u32));
                 } else {
                     if b == 32 {
-                        crate::string_buf::StringBuf::add(
-                            &*out,
-                            hxrt::dynamic::from(hxrt::string::HxString::from("%20")),
-                        );
+                        out.push_str("%20");
                     } else {
-                        crate::string_buf::StringBuf::add(
-                            &*out,
-                            hxrt::dynamic::from(hxrt::string::HxString::from("%")),
+                        out.push_str("%");
+                        out.push_str(
+                            crate::string_tools::StringTools::hex(b, Some(2))
+                                .as_deref()
+                                .unwrap_or("null"),
                         );
-                        crate::string_buf::StringBuf::add(&*out, {
-                            let __hx_box_string = crate::string_tools::StringTools::hex(b, Some(2));
-                            if __hx_box_string.is_null() {
-                                hxrt::dynamic::Dynamic::null()
-                            } else {
-                                hxrt::dynamic::from(__hx_box_string)
-                            }
-                        });
                     }
                 }
             }
         }
-        hxrt::string::HxString::from(crate::string_buf::StringBuf::to_string(&*out))
+        let out: hxrt::string::HxString = hxrt::string::HxString::from(out);
+        hxrt::string::HxString::from(out.clone())
     }
 
     pub fn ends_with(s: hxrt::string::HxString, end: hxrt::string::HxString) -> bool {
