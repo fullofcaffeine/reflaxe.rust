@@ -3,7 +3,7 @@
 static __HX_STATIC_PENDING: std::sync::OnceLock<
     hxrt::cell::HxCell<crate::HxRef<crate::haxe_main_event::MainEvent>>,
 > = std::sync::OnceLock::new();
-fn __hx_static_cell_pending(
+pub(crate) fn __hx_static_cell_pending(
 ) -> &'static hxrt::cell::HxCell<crate::HxRef<crate::haxe_main_event::MainEvent>> {
     __HX_STATIC_PENDING.get_or_init(|| {
         hxrt::cell::HxCell::new(crate::HxRef::<crate::haxe_main_event::MainEvent>::null())

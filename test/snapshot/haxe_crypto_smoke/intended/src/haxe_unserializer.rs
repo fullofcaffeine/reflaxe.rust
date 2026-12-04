@@ -3,8 +3,8 @@
 static __HX_STATIC_DEFAULT_RESOLVER: std::sync::OnceLock<
     hxrt::cell::HxCell<crate::HxRef<hxrt::anon::Anon>>,
 > = std::sync::OnceLock::new();
-fn __hx_static_cell_default_resolver() -> &'static hxrt::cell::HxCell<crate::HxRef<hxrt::anon::Anon>>
-{
+pub(crate) fn __hx_static_cell_default_resolver(
+) -> &'static hxrt::cell::HxCell<crate::HxRef<hxrt::anon::Anon>> {
     __HX_STATIC_DEFAULT_RESOLVER.get_or_init(|| {
         hxrt::cell::HxCell::new({
             let __hx_src = crate::haxe_unserializer_default_resolver::DefaultResolver::new();
@@ -44,7 +44,7 @@ pub(crate) fn __hx_static_set_default_resolver(value: crate::HxRef<hxrt::anon::A
 
 static __HX_STATIC_BASE64: std::sync::OnceLock<hxrt::cell::HxCell<hxrt::string::HxString>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_base64() -> &'static hxrt::cell::HxCell<hxrt::string::HxString> {
+pub(crate) fn __hx_static_cell_base64() -> &'static hxrt::cell::HxCell<hxrt::string::HxString> {
     __HX_STATIC_BASE64.get_or_init(|| {
         hxrt::cell::HxCell::new(hxrt::string::HxString::from(
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%:",
@@ -60,7 +60,7 @@ pub(crate) fn __hx_static_set_base64(value: hxrt::string::HxString) {
 
 static __HX_STATIC_CODES: std::sync::OnceLock<hxrt::cell::HxCell<hxrt::array::Array<i32>>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_codes() -> &'static hxrt::cell::HxCell<hxrt::array::Array<i32>> {
+pub(crate) fn __hx_static_cell_codes() -> &'static hxrt::cell::HxCell<hxrt::array::Array<i32>> {
     __HX_STATIC_CODES.get_or_init(|| hxrt::cell::HxCell::new(hxrt::array::Array::<i32>::null()))
 }
 pub(crate) fn __hx_static_get_codes() -> hxrt::array::Array<i32> {

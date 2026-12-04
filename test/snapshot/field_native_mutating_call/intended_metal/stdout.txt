@@ -1,0 +1,10 @@
+bag 3 new
+pop 2 7
+self-argument 3
+nested 1
+static 2
+polymorphic 3
+isVar 1 1
+receiver-first 0
+receiver-kept 0
+forward 1
