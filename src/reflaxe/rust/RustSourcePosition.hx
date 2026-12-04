@@ -45,7 +45,11 @@ typedef RustUtf8ByteRange = {
 class RustSourcePosition {
 	static var sources:Map<String, RustSourcePositionIndex> = [];
 	static var realSourceByStablePath:Map<String, String> = [];
-	static var displayLocationByStableRange:Map<String, RustRememberedDisplayLocation> = [];
+	/**
+		Remembered private ranges by `positionKey`. A range's display location stays `null` until a
+		diagnostic asks for it: a large program remembers tens of thousands of ranges and reports few.
+	**/
+	static var displayLocationByStableRange:Map<String, Null<RustRememberedDisplayLocation>> = [];
 
 	/*
 		Path-fact caches.
@@ -232,6 +236,10 @@ class RustSourcePosition {
 		- Convert the already-validated private UTF-8 range back through this helper's own source index, then
 		  retain only the one-based line and character numbers. No original machine path is stored in this
 		  location record or written to an artifact.
+		- The conversion runs when `inlineDiagnosticPrefix` first asks for the range, not here: it costs about
+		  15 microseconds in the macro interpreter, and only a range named by a diagnostic needs it. Source
+		  text and private identities do not change within one compilation (`registerStableSource` refuses a
+		  second file for one identity), so the later conversion gives the same answer.
 		- `inlineDiagnosticPrefix` uses the saved range only when the private path is not a real project file
 		  that Haxe's classic formatter can read directly.
 	**/
@@ -241,10 +249,9 @@ class RustSourcePosition {
 		var key = positionKey(stableFile, startByte, endByte);
 		if (displayLocationByStableRange.exists(key))
 			return;
-		var index = sourceIndex(stableFile);
-		if (index == null)
+		if (sourceIndex(stableFile) == null)
 			throw "Remembered Haxe position source could not be resolved";
-		displayLocationByStableRange.set(key, index.displayLocation(startByte, endByte));
+		displayLocationByStableRange.set(key, null);
 	}
 
 	/** Converts a stored UTF-8 byte range back into the coordinates required by Haxe diagnostics. */
@@ -283,9 +290,17 @@ class RustSourcePosition {
 			&& !FileSystem.isDirectory(localCandidate)
 			&& FileSystem.fullPath(localCandidate).split("\\").join("/") == resolved)
 			return null;
-		var location = displayLocationByStableRange.get(positionKey(stableFile, startByte, endByte));
-		if (location == null)
+		var key = positionKey(stableFile, startByte, endByte);
+		if (!displayLocationByStableRange.exists(key))
 			return null;
+		var location = displayLocationByStableRange.get(key);
+		if (location == null) {
+			var index = sourceIndex(stableFile);
+			if (index == null)
+				return null;
+			location = index.displayLocation(startByte, endByte);
+			displayLocationByStableRange.set(key, location);
+		}
 		if (location.startLine == location.endLine) {
 			var label = location.startColumn == location.endColumn ? "character " + location.startColumn : "characters " + location.startColumn + "-"
 				+ location.endColumn;
