@@ -1464,6 +1464,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CompilePhaseTimes.reset("macro init (Haxe startup and parsing)");
 		super();
 		RustSourcePosition.reset();
+		TypedFieldBodies.reset();
 		DceLiveness.reset();
 		RepresentationTypeAnalyzer.resetCaches();
 		RepresentationDecisionAnalyzer.resetCaches();
@@ -2612,6 +2613,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		enumKeyPrefixByPath.clear();
 		typedefKeyPrefixByPath.clear();
 		abstractKeyPrefixByPath.clear();
+		// Haxe's filters have finished rewriting typed bodies, so read-only passes can share them.
+		TypedFieldBodies.start();
 		// Extra files live on the compiler instance across warm requests. Remove the exact support
 		// paths registered by the previous request before any validation can stop this one.
 		for (path in supportCrateExtraFilePaths)
@@ -6286,7 +6289,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		function scanField(caller:ClassType, field:ClassField):Void {
 			var expression:Null<TypedExpr> = null;
 			try
-				expression = field.expr()
+				expression = TypedFieldBodies.read(caller, field)
 			catch (_:haxe.Exception) {}
 			if (expression != null)
 				scanExpression(caller, expression);
@@ -6360,11 +6363,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var cls = clsRef.get();
 					rejectReservedRustMeta(cls.meta);
 					for (field in cls.fields.get())
-						rejectReservedRustField(field);
+						rejectReservedRustField(cls, field);
 					for (field in cls.statics.get())
-						rejectReservedRustField(field);
+						rejectReservedRustField(cls, field);
 					if (cls.constructor != null)
-						rejectReservedRustField(cls.constructor.get());
+						rejectReservedRustField(cls, cls.constructor.get());
 				case TEnumDecl(enRef):
 					var en = enRef.get();
 					rejectReservedRustMeta(en.meta);
@@ -6380,11 +6383,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (abstractType.impl != null) {
 						var impl = abstractType.impl.get();
 						for (field in impl.fields.get())
-							rejectReservedRustField(field);
+							rejectReservedRustField(impl, field);
 						for (field in impl.statics.get())
-							rejectReservedRustField(field);
+							rejectReservedRustField(impl, field);
 						if (impl.constructor != null)
-							rejectReservedRustField(impl.constructor.get());
+							rejectReservedRustField(impl, impl.constructor.get());
 					}
 			}
 		}
@@ -6394,7 +6397,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		switch (type) {
 			case TAnonymous(anonymousRef):
 				for (field in anonymousRef.get().fields) {
-					rejectReservedRustField(field);
+					// Anonymous-structure fields have no owner class; their bodies are read directly.
+					rejectReservedRustField(null, field);
 					rejectReservedRustTypeFields(field.type);
 				}
 			case TFun(arguments, result):
@@ -6423,9 +6427,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		outside the ordinary module-level class-field lists. Keep this scan at the
 		typed boundary so no supported field placement can silently opt in.
 	**/
-	function rejectReservedRustField(field:ClassField):Void {
+	function rejectReservedRustField(owner:Null<ClassType>, field:ClassField):Void {
 		rejectReservedRustMeta(field.meta);
-		var expression = field.expr();
+		var expression = TypedFieldBodies.read(owner, field);
 		if (expression != null)
 			rejectReservedRustExpr(expression);
 	}
@@ -7327,10 +7331,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return found;
 		}
 
-		function fieldNeedsRegistry(field:ClassField):Bool {
+		function fieldNeedsRegistry(owner:ClassType, field:ClassField):Bool {
 			var expression:Null<TypedExpr> = null;
 			try
-				expression = field.expr()
+				expression = TypedFieldBodies.read(owner, field)
 			catch (_:haxe.Exception) {}
 			return expressionNeedsRegistry(expression);
 		}
@@ -7343,12 +7347,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				found = true;
 				continue;
 			}
-			if (classType.constructor != null && fieldNeedsRegistry(classType.constructor.get())) {
+			if (classType.constructor != null && fieldNeedsRegistry(classType, classType.constructor.get())) {
 				found = true;
 				continue;
 			}
 			for (field in classType.fields.get().concat(classType.statics.get())) {
-				if (fieldNeedsRegistry(field)) {
+				if (fieldNeedsRegistry(classType, field)) {
 					found = true;
 					break;
 				}
@@ -7722,6 +7726,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	override public function onOutputComplete() {
 		CompilePhaseTimes.mark("onOutputComplete begin (files written)");
+		// Release this compilation's shared typed bodies; a warm compile server keeps statics alive.
+		TypedFieldBodies.reset();
 		emitMetalFallbackSummary();
 		analyzeMetalViability();
 		enforceMetalIslandContracts();

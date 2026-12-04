@@ -983,7 +983,7 @@ class RepresentationDecisionAnalyzer {
 					case _:
 						addType(modulePath, "field-" + field.name, field.type, field.pos);
 				}
-				var expression = field.expr();
+				var expression = reflaxe.rust.TypedFieldBodies.read(owner, field);
 				if (expression != null) {
 					var inlineStatic = staticFieldKeys.exists(fieldKey(field)) && TypedExprEmissionPolicy.staticReadOnlyConstantExpr(field) != null;
 					if (!inlineStatic) {
