@@ -80,8 +80,8 @@ class SendSyncAnalyzer {
 			switch (moduleType) {
 				case TClassDecl(classRef):
 					var classType = classRef.get();
-					scanClassFieldExprs(classType.fields.get(), add);
-					scanClassFieldExprs(classType.statics.get(), add);
+					scanClassFieldExprs(classType, classType.fields.get(), add);
+					scanClassFieldExprs(classType, classType.statics.get(), add);
 				case _:
 			}
 		}
@@ -89,9 +89,9 @@ class SendSyncAnalyzer {
 		return {warnings: warnings, errors: errors};
 	}
 
-	static function scanClassFieldExprs(fields:Array<ClassField>, add:(String, haxe.macro.Expr.Position) -> Void):Void {
+	static function scanClassFieldExprs(owner:ClassType, fields:Array<ClassField>, add:(String, haxe.macro.Expr.Position) -> Void):Void {
 		for (field in fields) {
-			var expr = field.expr();
+			var expr = reflaxe.rust.TypedFieldBodies.read(owner, field);
 			if (expr == null)
 				continue;
 			scanExpr(expr, add);
