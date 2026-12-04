@@ -27,7 +27,7 @@ fn assert_parsed(
     value: hxrt::string::HxString,
     expected: Option<i32>,
 ) {
-    let parsed: Option<i32> = hxrt::string::parse_int(value.as_str());
+    let parsed: Option<i32> = hxrt::string::parse_int_nullable(value.as_deref());
     if parsed != expected {
         hxrt::exception::throw({
             let __hx_box_string = label.clone();
