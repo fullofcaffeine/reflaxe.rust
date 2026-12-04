@@ -62,11 +62,13 @@ class BorrowRegionAnalyzer {
 			switch (moduleType) {
 				case TClassDecl(classRef):
 					var classType = classRef.get();
-					scanClassFieldExprs(TypedClassExecutableFields.collect(classType), add);
+					scanClassFieldExprs(classType, TypedClassExecutableFields.collect(classType), add);
 				case TAbstract(abstractRef):
 					var abstractType = abstractRef.get();
-					if (abstractType != null && abstractType.impl != null)
-						scanClassFieldExprs(TypedClassExecutableFields.collect(abstractType.impl.get()), add);
+					if (abstractType != null && abstractType.impl != null) {
+						var impl = abstractType.impl.get();
+						scanClassFieldExprs(impl, TypedClassExecutableFields.collect(impl), add);
+					}
 				case _:
 			}
 		}
@@ -74,9 +76,9 @@ class BorrowRegionAnalyzer {
 		return {errors: errors};
 	}
 
-	static function scanClassFieldExprs(fields:Array<ClassField>, add:(String, haxe.macro.Expr.Position) -> Void):Void {
+	static function scanClassFieldExprs(owner:ClassType, fields:Array<ClassField>, add:(String, haxe.macro.Expr.Position) -> Void):Void {
 		for (field in fields) {
-			var expr = field.expr();
+			var expr = reflaxe.rust.TypedFieldBodies.read(owner, field);
 			if (expr == null)
 				continue;
 			scanExpr(expr, new BorrowRegionEnv(), false, add);

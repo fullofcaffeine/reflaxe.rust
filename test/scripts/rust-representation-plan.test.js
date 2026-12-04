@@ -144,6 +144,53 @@ function main() {
     'no-hxrt|anonymous_object,dynamic,function_value,haxe_array_semantics,iterator_semantics,object_identity,reference_mutation'
   ])
 
+  // A declaration's name is remembered by its printed path only when no other declaration can print
+  // it (haxe_rust-cddt.1). A constant type argument `Tag<"tring">` prints `String`, so `String` is not
+  // remembered in a program that declares a type parameter accepting one.
+  for (const [fixture, expected] of [
+    ['DeclarationPathsConstFixture', [
+      'remember-string|false',
+      'string|String||String|remembered=false',
+      'const-argument|String|DeclarationPathsConstFixture|String',
+      'distinct-identities|true'
+    ]],
+    ['DeclarationPathsPlainFixture', [
+      'remember-string|true',
+      'string|String||String|remembered=true'
+    ]]
+  ]) {
+    const declarationPaths = run(process.execPath, [
+      path.join('node_modules', 'lix', 'bin', 'haxeshim.js'),
+      '-cp', 'src',
+      '-cp', 'std',
+      '-cp', 'test/compiler',
+      '-lib', 'reflaxe',
+      '-main', fixture,
+      '--macro', `DeclarationPathsContract.run('${fixture}')`,
+      '--no-output'
+    ])
+    assert.strictEqual(declarationPaths.status, 0, output(declarationPaths))
+    assert.deepStrictEqual(declarationPaths.stdout.trimEnd().split('\n'), expected, `${fixture} declaration-path rows`)
+  }
+  // `import declpaths.AliasTypes.UserId as Id` prints the same path as the private typedef `Id` in
+  // `declpaths.AliasTypes`, but the alias is not a declaration; neither may take the other's name.
+  const importAlias = run(process.execPath, [
+    path.join('node_modules', 'lix', 'bin', 'haxeshim.js'),
+    '-cp', 'src',
+    '-cp', 'std',
+    '-cp', 'test/compiler',
+    '-lib', 'reflaxe',
+    '-main', 'DeclarationPathsAliasFixture',
+    '--macro', "DeclarationPathsContract.runAlias('DeclarationPathsAliasFixture')",
+    '--no-output'
+  ])
+  assert.strictEqual(importAlias.status, 0, output(importAlias))
+  assert.deepStrictEqual(importAlias.stdout.trimEnd().split('\n'), [
+    'alias-path|declpaths._AliasTypes.Id|same-as-private=true|remember=false',
+    'private|declpaths.AliasTypes|Id',
+    'alias|DeclarationPathsAliasFixture|Id'
+  ], 'import-alias declaration-path rows')
+
   const controlFixture = path.join(repoRoot, 'test', 'negative', 'representation_dynamic_control')
   const controlOut = path.join(controlFixture, 'out')
   fs.rmSync(controlOut, { recursive: true, force: true })
