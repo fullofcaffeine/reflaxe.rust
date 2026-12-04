@@ -27632,6 +27632,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:FieldMutatingCall",
+          "kind": "enum-value",
+          "name": "FieldMutatingCall",
+          "signature": "var FieldMutatingCall = \"HXRS-FIELD-MUTATING-CALL\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:ReflectionUnsupported",
           "kind": "enum-value",
           "name": "ReflectionUnsupported",
