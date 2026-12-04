@@ -264,11 +264,11 @@ fn payload_from_value(value: crate::haxe_json_value::Value) -> crate::HxRef<hxrt
     }
 }
 
-fn make_binding_from_payload() -> crate::HxRef<crate::binding::Binding> {
+fn make_binding_from_payload() -> crate::binding::Binding {
     crate::binding::Binding::new(forward(4))
 }
 
-fn make_binding_from_literal() -> crate::HxRef<crate::binding::Binding> {
+fn make_binding_from_literal() -> crate::binding::Binding {
     crate::binding::Binding::new({
         let __o = crate::HxRef::new(hxrt::anon::Anon::new());
         {
@@ -288,7 +288,7 @@ fn make_binding_from_literal() -> crate::HxRef<crate::binding::Binding> {
     })
 }
 
-fn make_binding_from_json_value() -> crate::HxRef<crate::binding::Binding> {
+fn make_binding_from_json_value() -> crate::binding::Binding {
     let value: crate::haxe_json_value::Value =
         crate::haxe_json::Json::parse_value(hxrt::string::HxString::from(
             "{\"enabled\":true,\"label\":\"json\",\"mode\":\"run\",\"functionNumber\":12}",
@@ -343,7 +343,7 @@ fn main() {
         }
     });
     crate::sys::Sys::println({
-        let __hx_box_string = crate::binding::Binding::summary(&*make_binding_from_payload());
+        let __hx_box_string = crate::binding::Binding::summary(&make_binding_from_payload());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {
@@ -351,7 +351,7 @@ fn main() {
         }
     });
     crate::sys::Sys::println({
-        let __hx_box_string = crate::binding::Binding::summary(&*make_binding_from_literal());
+        let __hx_box_string = crate::binding::Binding::summary(&make_binding_from_literal());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {
@@ -359,7 +359,7 @@ fn main() {
         }
     });
     crate::sys::Sys::println({
-        let __hx_box_string = crate::binding::Binding::summary(&*make_binding_from_json_value());
+        let __hx_box_string = crate::binding::Binding::summary(&make_binding_from_json_value());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {

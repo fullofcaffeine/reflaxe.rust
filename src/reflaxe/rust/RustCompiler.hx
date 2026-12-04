@@ -2441,8 +2441,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		valueStructInference = {accepted: [], rejected: [], rejectLate: null};
 		if (Context.defined("rust_no_inferred_value_structs"))
 			return;
+		// A String is cheap to copy only as shared text (`HxString`); a Rust `String` copy allocates.
 		installValueStructInference(RustStructValidator.infer(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition,
-			classType -> isMainClass(classType) || !hasSourceFile(classType.pos)));
+			classType -> isMainClass(classType) || !hasSourceFile(classType.pos), useNullableStringRepresentation()));
 	}
 
 	/** Makes `result` the inference answer that `RustStructPolicy` gives for the rest of the compilation. **/
