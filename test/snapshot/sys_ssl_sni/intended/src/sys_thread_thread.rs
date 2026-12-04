@@ -53,7 +53,7 @@ impl Thread {
             return hxrt::string::HxString::from({
                 let __hx_dyn = raw;
                 if __hx_dyn.is_null() {
-                    hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+                    hxrt::string::HxString::null()
                 } else {
                     match __hx_dyn.downcast_ref::<String>() {
                         Some(__hx_other) => hxrt::string::HxString::from(__hx_other.clone()),

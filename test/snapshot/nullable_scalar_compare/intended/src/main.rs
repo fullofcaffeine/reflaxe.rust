@@ -40,7 +40,7 @@ fn assert_eq(label: hxrt::string::HxString, actual: bool, expected: bool) {
 }
 
 fn parsed(value: hxrt::string::HxString) -> Option<i32> {
-    hxrt::string::parse_int(value.as_str())
+    hxrt::string::parse_int_nullable(value.as_deref())
 }
 
 fn maybe_float(value: bool) -> Option<f64> {

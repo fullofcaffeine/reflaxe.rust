@@ -22,4 +22,27 @@ impl hxrt::dynamic::HxObject for C {
     fn __hx_to_string(_this: &crate::HxRefCell<C>) -> String {
         String::from("C")
     }
+    fn __hx_field_get(this: &crate::HxRefCell<C>, name: &str) -> Option<hxrt::dynamic::Dynamic> {
+        match name {
+            "n" => {
+                let __hx_field = this.borrow().n;
+                Some(hxrt::dynamic::from(__hx_field))
+            }
+            _ => None,
+        }
+    }
+    fn __hx_field_set(
+        this: &crate::HxRefCell<C>,
+        name: &str,
+        value: &hxrt::dynamic::Dynamic,
+    ) -> Result<bool, String> {
+        match name {
+            "n" => {
+                let __hx_value: i32 = hxrt::dynamic::to_int(value);
+                this.borrow_mut().n = __hx_value;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
 }

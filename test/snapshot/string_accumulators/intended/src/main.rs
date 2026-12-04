@@ -129,7 +129,8 @@ fn filled(count: i32) -> hxrt::string::HxString {
 }
 
 fn main() {
-    let count: Option<i32> = hxrt::string::parse_int(hxrt::string::HxString::from("3").as_str());
+    let count: Option<i32> =
+        hxrt::string::parse_int_nullable(hxrt::string::HxString::from("3").as_deref());
     crate::sys::Sys::println({
         let __hx_box_string = join(hxrt::array::Array::<hxrt::string::HxString>::from_vec(
             vec![

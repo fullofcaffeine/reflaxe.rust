@@ -151,15 +151,86 @@ impl<'de> serde::Deserialize<'de> for HxString {
     }
 }
 
+/// Skips the leading whitespace that Haxe's `Std.parseInt` and `Std.parseFloat` accept.
+///
+/// Haxe counts only space, horizontal tab, newline, vertical tab, form feed, and carriage
+/// return (`haxe/tests/unit/src/unit/teststd/TestStd.hx`). Rust's `trim_start` would also skip
+/// Unicode spaces such as U+00A0, which Haxe treats as text.
+fn skip_haxe_leading_space(s: &str) -> &str {
+    s.trim_start_matches(|c: char| c == ' ' || ('\u{9}'..='\u{d}').contains(&c))
+}
+
+/// Haxe `Std.parseFloat`.
+///
+/// Why
+/// - Rust's `str::parse::<f64>()` requires the whole string to be a number and accepts `inf` and
+///   `nan`. Haxe parses the longest decimal prefix: `"12 x"` is 12 and `"6e"` is 6.
+///
+/// What
+/// - Skips leading Haxe whitespace, then reads an optional sign, digits, an optional fraction, and
+///   an exponent only when at least one exponent digit follows.
+/// - Returns NaN when the prefix has no digit before the exponent. Hexadecimal, `inf`, and `nan`
+///   text read as their decimal prefix or NaN, as on the other Haxe targets.
+///
+/// How
+/// - Scans the prefix by bytes (every accepted character is ASCII), then lets Rust's correctly
+///   rounding parser convert exactly that slice, so overflow gives an infinity and underflow zero.
 pub fn parse_float(s: &str) -> f64 {
-    s.parse::<f64>().unwrap_or(f64::NAN)
+    let s = skip_haxe_leading_space(s);
+    let bytes = s.as_bytes();
+    let digits_from = |mut index: usize| {
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
+            index += 1;
+        }
+        index
+    };
+
+    let mut end = 0usize;
+    if matches!(bytes.first(), Some(b'+') | Some(b'-')) {
+        end = 1;
+    }
+    let integer_end = digits_from(end);
+    let mut saw_digit = integer_end > end;
+    end = integer_end;
+    if bytes.get(end) == Some(&b'.') {
+        let fraction_end = digits_from(end + 1);
+        saw_digit |= fraction_end > end + 1;
+        end = fraction_end;
+    }
+    if !saw_digit {
+        return f64::NAN;
+    }
+    if matches!(bytes.get(end), Some(b'e') | Some(b'E')) {
+        let mut exponent = end + 1;
+        if matches!(bytes.get(exponent), Some(b'+') | Some(b'-')) {
+            exponent += 1;
+        }
+        let exponent_end = digits_from(exponent);
+        if exponent_end > exponent {
+            end = exponent_end;
+        }
+    }
+    s[..end].parse::<f64>().unwrap_or(f64::NAN)
+}
+
+/// Haxe `Std.parseFloat` on a `String` that may be null: null gives NaN.
+#[inline]
+pub fn parse_float_nullable(s: Option<&str>) -> f64 {
+    s.map_or(f64::NAN, parse_float)
+}
+
+/// Haxe `Std.parseInt` on a `String` that may be null: null gives null.
+#[inline]
+pub fn parse_int_nullable(s: Option<&str>) -> Option<i32> {
+    s.and_then(parse_int)
 }
 
 /// Haxe `Std.parseInt`.
 ///
 /// Why
 /// - Rust's `str::parse::<i32>()` requires the whole string to be an integer.
-/// - Haxe parses a leading integer prefix, accepts leading whitespace/signs, supports `0x`/`0X`,
+/// - Haxe parses a leading integer prefix, accepts leading Haxe whitespace (see
+///   `skip_haxe_leading_space`) and a sign, supports `0x`/`0X`,
 ///   and returns `null` rather than throwing when no prefix or an overflow is encountered.
 ///
 /// What
@@ -170,7 +241,7 @@ pub fn parse_float(s: &str) -> f64 {
 /// - Accumulates into `i64` and checks the signed `i32` bound while parsing, so overflow is
 ///   fail-closed instead of relying on wrapping casts.
 pub fn parse_int(s: &str) -> Option<i32> {
-    let s = s.trim_start();
+    let s = skip_haxe_leading_space(s);
     if s.is_empty() {
         return None;
     }
@@ -448,7 +519,10 @@ pub fn hex_upper(n: i32, digits: Option<i32>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{last_index_of, split_hx, HxString};
+    use super::{
+        last_index_of, parse_float, parse_float_nullable, parse_int, parse_int_nullable, split_hx,
+        HxString,
+    };
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
 
@@ -559,5 +633,100 @@ mod tests {
         assert_eq!(last_index_of(s, "", Some(-1)), 0);
         assert_eq!(last_index_of(s, "", Some(3)), 3);
         assert_eq!(last_index_of(s, "", Some(999)), 16);
+    }
+    /// Cases from Haxe's cross-target `TestStd.hx` parseFloat block, which every target must pass
+    /// (the interpreter is excused only for `"6e"`), plus edge cases checked against `haxe --interp`.
+    #[test]
+    fn parse_float_reads_the_longest_decimal_prefix() {
+        let same = |text: &str, expected: f64| {
+            let actual = parse_float(text);
+            assert!(
+                actual == expected && actual.is_sign_negative() == expected.is_sign_negative(),
+                "parse_float({text:?}) = {actual}, expected {expected}"
+            );
+        };
+        same("0", 0.0);
+        same("0.0", 0.0);
+        same("0001", 1.0);
+        same("0010", 10.0);
+        same("100x123", 100.0);
+        same("12foo13", 12.0);
+        same("5.3 ", 5.3);
+        same("5.3 1", 5.3);
+        same("123.45", 123.45);
+        same("+123.45", 123.45);
+        same("-123.45", -123.45);
+        same("   5.2", 5.2);
+        same(" \t\n\x0b\x0c\r1.6", 1.6);
+        same("  \t-1.6", -1.6);
+        same("  \t+1.6", 1.6);
+        same("2.426670815e12", 2.426670815e12);
+        same("2.426670815E+12", 2.426670815e12);
+        same("2.426670815e-12", 2.426670815e-12);
+        same("6e", 6.0);
+        same("6E", 6.0);
+        same("1e+", 1.0);
+        same("1e-x", 1.0);
+        same("1.2.3", 1.2);
+        same("2e0.5", 2.0);
+        same("12 x", 12.0);
+        same("  3.5e2abc", 350.0);
+        same("-.5", -0.5);
+        same("+1.", 1.0);
+        same("1.e2", 100.0);
+        same("-0", -0.0);
+        same("-0x10", -0.0);
+        same("0x1A", 0.0);
+        same("1_000", 1.0);
+        same("1,5", 1.0);
+        same("7f", 7.0);
+        same("1e400", f64::INFINITY);
+        same("-1e400", f64::NEG_INFINITY);
+        same("1e-400", 0.0);
+        same("9007199254740993", 9007199254740992.0);
+        same("4.9e-324", 4.9e-324);
+
+        for text in [
+            "",
+            "   ",
+            ".",
+            "-",
+            "+",
+            ".e1",
+            "e5",
+            "abcd",
+            "a10",
+            "++12.3",
+            "+-12.3",
+            "-+12.3",
+            "--12.3",
+            "+ 12.3",
+            "- 12.3",
+            "Infinity",
+            "-Infinity",
+            "inf",
+            "NaN",
+            "nan",
+            "\u{a0}12",
+            "\u{3000}12",
+            "\u{661}\u{662}",
+        ] {
+            assert!(
+                parse_float(text).is_nan(),
+                "parse_float({text:?}) should be NaN"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_skips_only_haxe_whitespace_and_reads_null_as_haxe_does() {
+        assert_eq!(parse_int(" \t\n\x0b\x0c\r16"), Some(16));
+        assert_eq!(parse_int(" \t\n\x0b\x0c\r0xa"), Some(10));
+        assert_eq!(parse_int("\u{a0}12"), None);
+        assert_eq!(parse_int("\u{2003}12"), None);
+        assert_eq!(parse_int_nullable(None), None);
+        assert_eq!(parse_int_nullable(Some("42")), Some(42));
+        assert!(parse_float_nullable(None).is_nan());
+        assert_eq!(parse_float_nullable(Some("4.5kg")), 4.5);
     }
 }

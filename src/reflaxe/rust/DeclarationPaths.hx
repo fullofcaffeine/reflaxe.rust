@@ -56,7 +56,7 @@ final class DeclarationName {
 	- `start` reads every typed declaration once to find parameters that accept constant arguments.
 	  Almost every program looks up `String`, which needs that answer.
 	- Everything is per compilation: `start` clears the remembered names, and the compiler calls `reset`
-	  when it is constructed and when its output is complete, because a warm compile server keeps statics.
+	  when it is constructed and when its output is complete, so no remembered name outlives its compilation.
 **/
 class DeclarationPaths {
 	/** Printed paths tagged by kind (`C`, `E`, `T`, `A`) that exactly one typed declaration prints. **/
