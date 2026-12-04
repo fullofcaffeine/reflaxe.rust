@@ -18321,20 +18321,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								}
 							}
 
-						case "parseFloat": {
+						case "parseFloat" | "parseInt": {
 								if (args.length != 1)
-									return unsupported(fullExpr, "Std.parseFloat args");
-								var s = args[0];
-								var asStr = ECall(rustField(compileExpr(s), "as_str"), []);
-								return ECall(rustRelativeExpr(["hxrt", "string", "parse_float"]), [asStr]);
-							}
-
-						case "parseInt": {
-								if (args.length != 1)
-									return unsupported(fullExpr, "Std.parseInt args");
-								var s = args[0];
-								var asStr = ECall(rustField(compileExpr(s), "as_str"), []);
-								return ECall(rustRelativeExpr(["hxrt", "string", "parse_int"]), [asStr]);
+									return unsupported(fullExpr, "Std." + field.name + " args");
+								return compileStdParseCall(field.name == "parseFloat" ? "parse_float" : "parse_int", args[0]);
 							}
 
 						case _:
@@ -24724,6 +24714,31 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		#else
 		return TypeTools.follow(t);
 		#end
+	}
+
+	/**
+		Lowers `Std.parseFloat(text)` or `Std.parseInt(text)` to the `hxrt::string` parser.
+
+		Why
+		- Haxe returns NaN (parseFloat) or null (parseInt) for a null string. A portable `HxString`
+		  and a metal `Null<String>` (`Option<String>`) can hold null, and `as_str()` would throw on
+		  the first and does not exist on the second.
+
+		What
+		- A plain Rust `String` (metal, or `-D rust_string_non_nullable`) is passed as `&str` to
+		  `parse_float` / `parse_int`.
+		- Every other string representation is passed as `Option<&str>` through `as_deref()` to
+		  `parse_float_nullable` / `parse_int_nullable`. A `Dynamic` argument goes through
+		  `hxrt::dynamic::as_str`, so a null or non-String payload reads as null.
+	**/
+	function compileStdParseCall(parser:String, text:TypedExpr):RustExpr {
+		var compiled = compileExpr(text);
+		var rustType = toRustType(text.t, text.pos);
+		if (rustType.match(RString))
+			return ECall(rustRelativeExpr(["hxrt", "string", parser]), [ECall(rustField(compiled, "as_str"), [])]);
+		var optionalText = rustTypeIsDynamicCarrier(rustType) ? ECall(rustRelativeExpr(["hxrt", "dynamic", "as_str"]),
+			[EUnary("&", compiled)]) : ECall(rustField(compiled, "as_deref"), []);
+		return ECall(rustRelativeExpr(["hxrt", "string", parser + "_nullable"]), [optionalText]);
 	}
 
 	function isStringType(t:Type):Bool {

@@ -1,0 +1,9 @@
+plain 12.5 12
+maybe 6 6
+maybe null NaN null
+a 1.2 1
+b 0 31
+c NaN null
+d NaN null
+total 1.2
+label null

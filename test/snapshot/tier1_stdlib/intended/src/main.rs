@@ -56,14 +56,14 @@ fn main() {
     );
     println!(
         "{}",
-        hxrt::dynamic::from(hxrt::string::parse_float(
-            hxrt::string::HxString::from("1.25").as_str()
+        hxrt::dynamic::from(hxrt::string::parse_float_nullable(
+            hxrt::string::HxString::from("1.25").as_deref()
         ))
     );
     println!(
         "{}",
-        hxrt::dynamic::from(hxrt::string::parse_float(
-            hxrt::string::HxString::from("nope").as_str()
+        hxrt::dynamic::from(hxrt::string::parse_float_nullable(
+            hxrt::string::HxString::from("nope").as_deref()
         ))
     );
     println!(

@@ -94,8 +94,8 @@ fn quote(value: hxrt::string::HxString) -> hxrt::string::HxString {
 }
 
 fn parse_hex_byte(value: hxrt::string::HxString) -> i32 {
-    let parsed: Option<i32> = hxrt::string::parse_int(
-        hxrt::string::HxString::from(format!("{}{}", "0x", &value)).as_str(),
+    let parsed: Option<i32> = hxrt::string::parse_int_nullable(
+        hxrt::string::HxString::from(format!("{}{}", "0x", &value)).as_deref(),
     );
     if parsed.is_none() {
         return -1;
