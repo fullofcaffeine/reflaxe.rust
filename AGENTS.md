@@ -120,11 +120,14 @@ Agent policy:
 
 ## Top Priority Goals
 
-The owner set these as the top priorities on 2026-12-02. They come before new features. Judge them by measurements, not by inspection alone.
+The owner set these as the top priorities on 2026-12-02 and 2026-12-03. They come before new features. Judge them by measurements, not by inspection alone.
 
 1. **Fast compilation.** Compiling Haxe to Rust should feel almost instant. The Haxe step must never dominate the edit-build loop. Treat a compile-time regression as a bug.
 2. **Metal runs like Rust.** Metal is Rust with a Haxe surface. A metal program should match idiomatic handwritten Rust in speed, memory use, and shape. A runtime fallback in metal code (`HxRef`, locks, `Dynamic`, avoidable clones) is a defect: report it and remove it.
 3. **Portable runs as fast as the compiler can make it.** Portable keeps Haxe semantics, and the compiler optimizes automatically. When it can prove that a value is never shared, aliased, null, or reflected, it lowers that value the way metal would (plain structs, `Vec`, owned values, direct calls). The aim is for portable code to lower to metal code, so that portable Haxe produces Rust that an experienced Rust programmer could have written by hand.
+4. **Production ready, with two first-class paths.** `reflaxe.rust` must be reliable enough to ship: Haxe semantics are kept, the compiler does not crash on valid Haxe, a rejected program gets a clear diagnostic at its Haxe line, and the limits are documented. It serves two ways of working:
+   - **Safe Rust from Haxe.** Ordinary portable Haxe compiles to safe Rust automatically: no `unsafe` in generated code, and the program is sound by construction.
+   - **Rust written in Haxe.** Metal gives Haxe developers Rust itself through Haxe syntax and types: ownership and borrowing, traits, value types, and Rust APIs, so a team can write Rust via Haxe.
 
 A change that makes compilation or generated programs slower needs a measured reason. When choosing between equal fixes, pick the one whose generated Rust is closer to handwritten Rust.
 
