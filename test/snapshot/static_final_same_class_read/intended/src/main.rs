@@ -24,7 +24,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 static __HX_STATIC_COUNTER: std::sync::OnceLock<hxrt::cell::HxCell<i32>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_counter() -> &'static hxrt::cell::HxCell<i32> {
+pub(crate) fn __hx_static_cell_counter() -> &'static hxrt::cell::HxCell<i32> {
     __HX_STATIC_COUNTER.get_or_init(|| hxrt::cell::HxCell::new(1))
 }
 pub(crate) fn __hx_static_get_counter() -> i32 {

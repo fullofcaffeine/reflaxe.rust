@@ -2,7 +2,7 @@
 
 static __HX_STATIC_SELECTED: std::sync::OnceLock<hxrt::cell::HxCell<u32>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_selected() -> &'static hxrt::cell::HxCell<u32> {
+pub(crate) fn __hx_static_cell_selected() -> &'static hxrt::cell::HxCell<u32> {
     __HX_STATIC_SELECTED.get_or_init(|| hxrt::cell::HxCell::new(0xe4239e24u32))
 }
 pub(crate) fn __hx_static_get_selected() -> u32 {
@@ -15,7 +15,8 @@ pub(crate) fn __hx_static_set_selected(value: u32) {
 static __HX_STATIC_DYNAMIC_SELECTED: std::sync::OnceLock<
     hxrt::cell::HxCell<hxrt::dynamic::Dynamic>,
 > = std::sync::OnceLock::new();
-fn __hx_static_cell_dynamic_selected() -> &'static hxrt::cell::HxCell<hxrt::dynamic::Dynamic> {
+pub(crate) fn __hx_static_cell_dynamic_selected(
+) -> &'static hxrt::cell::HxCell<hxrt::dynamic::Dynamic> {
     __HX_STATIC_DYNAMIC_SELECTED
         .get_or_init(|| hxrt::cell::HxCell::new(hxrt::dynamic::from(0xe4239e24u32)))
 }

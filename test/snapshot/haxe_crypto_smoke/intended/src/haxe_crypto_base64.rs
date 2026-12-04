@@ -2,7 +2,7 @@
 
 static __HX_STATIC_CHARS: std::sync::OnceLock<hxrt::cell::HxCell<hxrt::string::HxString>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_chars() -> &'static hxrt::cell::HxCell<hxrt::string::HxString> {
+pub(crate) fn __hx_static_cell_chars() -> &'static hxrt::cell::HxCell<hxrt::string::HxString> {
     __HX_STATIC_CHARS.get_or_init(|| {
         hxrt::cell::HxCell::new(hxrt::string::HxString::from(
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
@@ -19,7 +19,8 @@ pub(crate) fn __hx_static_set_chars(value: hxrt::string::HxString) {
 static __HX_STATIC_BYTES: std::sync::OnceLock<
     hxrt::cell::HxCell<crate::HxRef<hxrt::bytes::Bytes>>,
 > = std::sync::OnceLock::new();
-fn __hx_static_cell_bytes() -> &'static hxrt::cell::HxCell<crate::HxRef<hxrt::bytes::Bytes>> {
+pub(crate) fn __hx_static_cell_bytes(
+) -> &'static hxrt::cell::HxCell<crate::HxRef<hxrt::bytes::Bytes>> {
     __HX_STATIC_BYTES.get_or_init(|| {
         hxrt::cell::HxCell::new(crate::HxRef::new(hxrt::bytes::Bytes::of_string(
             crate::haxe_crypto_base64::__hx_static_get_chars().as_str(),
