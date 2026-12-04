@@ -4428,6 +4428,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				addStaticStorageItem(RFn({
 					name: cellFn,
 					isPub: false,
+					// Crate-visible like the getter and setter: a native mutating call on the static from
+					// another module changes the value in its cell (haxe_rust-gwoe).
+					vis: RustVisibility.VPubCrate,
 					generics: RustGenericParameters.empty(),
 					args: [],
 					ret: RBorrow(cellType, false, RustLifetime.staticLifetime()),
@@ -19240,6 +19243,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										cellCall = coerceGenericNullReturnToExplicitNull(cellCall, cellReturn, owner, obj.t);
 										return coerceOptionDynamicReturn(cellCall, cellReturn, owner, obj.t);
 									}
+									var fieldReturn:Null<Type> = switch (TypeTools.follow(cf.type)) {
+										case TFun(_, r): r;
+										case _: null;
+									};
+									var fieldCall = compileFieldMutatingCall(obj, cf, args, () -> compilePositionalArgsFor(paramDefs),
+										fieldReturn == null || TypeHelper.isVoid(fieldReturn));
+									if (fieldCall != null) {
+										// The same result conversions as an ordinary extern call below.
+										fieldCall = coerceGenericNullReturnToExplicitNull(fieldCall, fieldReturn, owner, obj.t);
+										return coerceOptionDynamicReturn(fieldCall, fieldReturn, owner, obj.t);
+									}
 									var recv = compileExpr(obj);
 									var rustMember = rustExternInstanceMember(cf);
 									// Haxe object arrays require identity-based search semantics.
@@ -19849,6 +19863,270 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		stmts.push(RLet("__hx_result", false, null, call));
 		return EBlock({stmts: stmts, tail: rustSingleExpr("__hx_result")});
+	}
+
+	/**
+		Calls a native `&mut self` method (`@:rustMutating`, such as `rust.Vec.push`) on a class or static
+		field so the change reaches the field (haxe_rust-gwoe). Returns `null` when `obj` is not such a
+		field, and the caller compiles an ordinary call.
+
+		Why
+		- A field read returns an owned copy (`self_.borrow().items.clone()`), so calling the method on
+		  that read changed a temporary and silently lost the write.
+
+		How
+		- The receiver object is evaluated first, then the arguments into `let`s (an argument may read
+		  the same field and must not wait for the write guard), then the method runs in place under the
+		  object's write guard: `{ let __hx_arg0 = x; b.borrow_mut().items.push(__hx_arg0); }`. A native
+		  mutating method takes no callback, so no Haxe code runs while the guard is held. A value result
+		  is bound with `let`, so the guard ends with that statement.
+		- `this.f` uses the method's receiver; a local object is used in place (no handle clone) unless an
+		  argument assigns that local; any other object expression is bound to `__hx_recv` first.
+		- A field reached through a polymorphic class (a trait object) has only a getter and a setter, so
+		  it is read, changed, and written back: correct, at the cost of a copy.
+		- The field itself is read when the method runs, after the arguments: an argument that assigns
+		  the same field (`b.items.push({b.items = v; 1;})`) changes the new value, where Haxe changes
+		  the old one.
+		- A static field calls the method on its cell: `__hx_static_cell_x().borrow_mut().push(..)`.
+		- A property read through a getter, a nullable field or static, an array element, or an
+		  anonymous-structure or Dynamic field cannot be changed in place yet; that is a positioned error
+		  (`HXRS-FIELD-MUTATING-CALL`) instead of a lost write.
+	**/
+	function compileFieldMutatingCall(obj:TypedExpr, cf:ClassField, haxeArgs:Array<TypedExpr>, compileArgs:Void->Array<RustExpr>,
+			voidReturn:Bool):Null<RustExpr> {
+		if (cf == null || !(cf.meta.has(":rustMutating") || cf.meta.has("rustMutating")))
+			return null;
+		var member = rustExternInstanceMember(cf);
+		var place = unwrapFieldMutationPlace(obj);
+		switch (place.expr) {
+			case TField(target, FInstance(ownerRef, _, fieldRef)):
+				var owner = ownerRef.get();
+				var field = fieldRef.get();
+				if (owner.isExtern || !isClassReceiverForFieldMutation(target))
+					return null;
+				rejectUnmutableFieldPlace(field, place, cf);
+				if (isThisExpr(target)) {
+					return fieldMutatingCallInPlace([], () -> rustField(ECall(rustField(compileExpr(target), "borrow_mut"), []), rustFieldName(owner, field)),
+						member, compileArgs, voidReturn);
+				}
+				var stmts:Array<RustStmt> = [];
+				var recv = fieldMutationReceiver(target, haxeArgs, stmts);
+				// `new C()` is a concrete `HxRef<C>` even when `C` has subclasses; other expressions of such a
+				// type are trait objects with only a getter and a setter.
+				if (isPolymorphicClassType(target.t) && !isNewExpr(target)) {
+					var args = bindFieldMutationArgs(compileArgs(), stmts);
+					stmts.push(RLet("__hx_field", true, null, ECall(rustField(recv, rustGetterName(owner, field)), [])));
+					var call = ECall(EField(rustSingleExpr("__hx_field"), member), args);
+					if (voidReturn)
+						stmts.push(RSemi(call));
+					else
+						stmts.push(RLet("__hx_result", false, null, call));
+					stmts.push(RSemi(ECall(rustField(recv, rustSetterName(owner, field)), [rustSingleExpr("__hx_field")])));
+					return EBlock({stmts: stmts, tail: voidReturn ? null : rustSingleExpr("__hx_result")});
+				}
+				return fieldMutatingCallInPlace(stmts, () -> rustField(ECall(rustField(recv, "borrow_mut"), []), rustFieldName(owner, field)), member,
+					compileArgs, voidReturn);
+			case TField(_, FStatic(ownerRef, fieldRef)):
+				var owner = ownerRef.get();
+				var field = fieldRef.get();
+				if (owner.isExtern)
+					return null;
+				switch (field.kind) {
+					case FVar(_, _):
+					case _:
+						return null;
+				}
+				rejectUnmutableFieldPlace(field, place, cf);
+				var cellFn = staticVarHelperExpr(owner, rustStaticVarHelperName("__hx_static_cell", rustMethodName(owner, field)));
+				return fieldMutatingCallInPlace([], () -> ECall(rustField(ECall(cellFn, []), "borrow_mut"), []), member, compileArgs, voidReturn);
+			case TCall(callee, []):
+				// Haxe has already turned a property read `b.items` into its getter call `b.get_items()`.
+				var getterProperty = propertyOfGetterCall(callee);
+				if (getterProperty != null)
+					rejectFieldMutatingCall(cf, '`${getterProperty}`', "it is read through a getter, which returns a copy", place.pos);
+				return null;
+			case TArray(_, _):
+				rejectFieldMutatingCall(cf, "an array element", "it is read out of the array as a copy", place.pos);
+				return null;
+			case TField(_, FAnon(fieldRef)):
+				rejectFieldMutatingCall(cf, '`${fieldRef.get().name}`', "it is a field of an anonymous structure, read out as a copy", place.pos);
+				return null;
+			case TField(_, FDynamic(name)):
+				rejectFieldMutatingCall(cf, '`${name}`', "it is a Dynamic field, read out as a copy", place.pos); // dynamic-usage-guard: allow diagnostic names the Haxe Dynamic type the user wrote
+				return null;
+			case _:
+				return null;
+		}
+	}
+
+	/** The property name when `callee` is the getter `get_<name>` of a property with `get` access, else `null`. **/
+	function propertyOfGetterCall(callee:TypedExpr):Null<String> {
+		var found:Null<{owner:ClassType, method:ClassField, isStatic:Bool}> = switch (unwrapMetaParen(callee).expr) {
+			case TField(_, FInstance(ownerRef, _, methodRef)): {owner: ownerRef.get(), method: methodRef.get(), isStatic: false};
+			case TField(_, FStatic(ownerRef, methodRef)): {owner: ownerRef.get(), method: methodRef.get(), isStatic: true};
+			case _: null;
+		};
+		if (found == null || !StringTools.startsWith(found.method.name, "get_"))
+			return null;
+		var propertyName = found.method.name.substr(4);
+		var owner:Null<ClassType> = found.owner;
+		while (owner != null) {
+			var fields = found.isStatic ? owner.statics.get() : owner.fields.get();
+			for (field in fields) {
+				if (field.name != propertyName)
+					continue;
+				return switch (field.kind) {
+					case FVar(AccCall, _): propertyName;
+					case _: null;
+				};
+			}
+			owner = found.isStatic || owner.superClass == null ? null : owner.superClass.t.get();
+		}
+		return null;
+	}
+
+	/** Whether `target` is an object whose plain fields live behind a write guard: `this` or a shared class instance. **/
+	function isClassReceiverForFieldMutation(target:TypedExpr):Bool {
+		if (isThisExpr(target))
+			return true;
+		if (RustStructPolicy.isRustStructType(target.t))
+			return false;
+		return isHxRefValueType(target.t) || isPolymorphicClassType(target.t);
+	}
+
+	/**
+		The receiver object for a field mutation, evaluated before the arguments (Haxe's order). A plain
+		local is used in place unless an argument assigns it; anything else is bound to `__hx_recv` in
+		`stmts`. A non-captured local can change only through an assignment written in the arguments.
+	**/
+	function fieldMutationReceiver(target:TypedExpr, haxeArgs:Array<TypedExpr>, stmts:Array<RustStmt>):RustExpr {
+		switch (unwrapMetaParen(target).expr) {
+			case TLocal(v) if (!isCapturedCellLocal(v) && !isCapturedCellLocalName(rustLocalRefIdent(v))):
+				if (!argumentsAssignLocal(haxeArgs, v))
+					return compileExpr(target);
+				// A handle clone, so the local stays usable whether or not the argument reassigns it.
+				stmts.push(RLet("__hx_recv", false, null, ECall(rustField(compileExpr(target), "clone"), [])));
+				return rustSingleExpr("__hx_recv");
+			case _:
+				stmts.push(RLet("__hx_recv", false, null, compileExpr(target)));
+				return rustSingleExpr("__hx_recv");
+		}
+	}
+
+	function argumentsAssignLocal(haxeArgs:Array<TypedExpr>, v:TVar):Bool {
+		var found = false;
+		function scan(e:TypedExpr):Void {
+			if (found || e == null)
+				return;
+			switch (e.expr) {
+				case TBinop(OpAssign | OpAssignOp(_), lhs, _) | TUnop(OpIncrement | OpDecrement, _, lhs):
+					switch (unwrapMetaParen(lhs).expr) {
+						case TLocal(assigned) if (assigned.id == v.id):
+							found = true;
+							return;
+						case _:
+					}
+				case _:
+			}
+			haxe.macro.TypedExprTools.iter(e, scan);
+		}
+		if (haxeArgs != null)
+			for (arg in haxeArgs)
+				scan(arg);
+		return found;
+	}
+
+	/**
+		The field place under a mutating call: parentheses, metadata, and implicit casts (a `@:forward`
+		abstract over `rust.Vec` reaches its value through one) are looked through.
+	**/
+	function unwrapFieldMutationPlace(e:TypedExpr):TypedExpr {
+		var place = unwrapMetaParen(e);
+		while (true) {
+			switch (place.expr) {
+				case TCast(inner, null):
+					place = unwrapMetaParen(inner);
+				case _:
+					return place;
+			}
+		}
+	}
+
+	/**
+		The arguments of a field mutation: used in place when every one is a literal, a path, or an
+		operator over those (it can take no lock and has no side effect), else each bound to
+		`__hx_argN` in `stmts`, in order, before the write guard is taken.
+	**/
+	function bindFieldMutationArgs(args:Array<RustExpr>, stmts:Array<RustStmt>):Array<RustExpr> {
+		var allLockFree = true;
+		for (arg in args) {
+			if (!isLockFreeRustArg(arg)) {
+				allLockFree = false;
+				break;
+			}
+		}
+		if (allLockFree)
+			return args;
+		var paths:Array<RustExpr> = [];
+		for (i in 0...args.length) {
+			var argName = "__hx_arg" + i;
+			stmts.push(RLet(argName, false, null, args[i]));
+			paths.push(rustSingleExpr(argName));
+		}
+		return paths;
+	}
+
+	static final lockFreeBinaryOps = ["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "&&", "||", "&", "|", "^", "<<", ">>"];
+
+	function isLockFreeRustArg(e:RustExpr):Bool {
+		return switch (e) {
+			case ELitInt(_) | ELitFloat(_) | ELitBool(_) | ELitString(_) | EPath(_): true;
+			case EOrigin(_, inner) | ECast(inner, _): isLockFreeRustArg(inner);
+			case EUnary(op, inner): (op == "-" || op == "!") && isLockFreeRustArg(inner);
+			case EBinary(op, left, right): lockFreeBinaryOps.contains(op) && isLockFreeRustArg(left) && isLockFreeRustArg(right);
+			case _: false;
+		};
+	}
+
+	/**
+		`{ <stmts>; let __hx_argN = ..; <place>.method(..) }` with the place built after the arguments. A
+		void call with nothing to bind is the bare call, so it reads like `self_.borrow_mut().items.push(x)`.
+	**/
+	function fieldMutatingCallInPlace(stmts:Array<RustStmt>, place:Void->RustExpr, member:RustMember, compileArgs:Void->Array<RustExpr>,
+			voidReturn:Bool):RustExpr {
+		var args = bindFieldMutationArgs(compileArgs(), stmts);
+		var call = ECall(EField(place(), member), args);
+		if (voidReturn && stmts.length == 0)
+			return call;
+		if (voidReturn) {
+			stmts.push(RSemi(call));
+			return EBlock({stmts: stmts, tail: null});
+		}
+		stmts.push(RLet("__hx_result", false, null, call));
+		return EBlock({stmts: stmts, tail: rustSingleExpr("__hx_result")});
+	}
+
+	/** Rejects a native mutating call on a field that cannot be changed in place (haxe_rust-gwoe). **/
+	function rejectUnmutableFieldPlace(field:ClassField, place:TypedExpr, method:ClassField):Void {
+		// A getter read is already a `get_x()` call (`propertyOfGetterCall`), so a field place with `get`
+		// access is the physical field of an `@:isVar` property, read inside its own accessor.
+		var reason:Null<String> = switch (field.kind) {
+			case FVar(AccNormal | AccNo | AccCall, _):
+				isNullOptionType(field.type, place.pos) ? 'it is nullable (`Null<T>`)' : null;
+			case _:
+				'it is not a plain variable';
+		};
+		if (reason == null)
+			return;
+		rejectFieldMutatingCall(method, '`${field.name}`', reason, place.pos);
+	}
+
+	function rejectFieldMutatingCall(method:ClassField, placeName:String, reason:String, pos:haxe.macro.Expr.Position):Void {
+		#if eval
+		RustDiagnostic.error(RustDiagnosticId.FieldMutatingCall,
+			'Cannot call the mutating method `${method.name}` on ${placeName}: ${reason}, so the change would be lost. Copy it to a local, call the method on the local, and assign the local back.',
+			pos);
+		#end
 	}
 
 	/**

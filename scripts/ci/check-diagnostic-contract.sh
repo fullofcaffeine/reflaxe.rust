@@ -87,6 +87,10 @@ run_error_case test/negative/captured_cell_mutable_borrow compile.hxml HXRS-CAPT
 run_error_case test/negative/captured_cell_mutable_borrow_string compile.hxml HXRS-CAPTURED-CELL-MUTABLE-BORROW 'Cannot take a mutable Rust borrow of `text`' captured_cell_mutable_borrow_string
 run_error_case test/negative/field_mutable_borrow compile.hxml HXRS-FIELD-MUTABLE-BORROW 'Cannot take a mutable Rust borrow of the field `x`.*write the result back' field_mutable_borrow
 run_error_case test/negative/field_mutable_borrow_struct_in_class compile.hxml HXRS-FIELD-MUTABLE-BORROW 'Cannot take a mutable Rust borrow of the field `a`' field_mutable_borrow_struct_in_class
+run_error_case test/negative/field_mutating_call_getter compile.hxml HXRS-FIELD-MUTATING-CALL 'Cannot call the mutating method `push` on `items`: it is read through a getter.*assign the local back' field_mutating_call_getter
+run_error_case test/negative/field_mutating_call_nullable compile.hxml HXRS-FIELD-MUTATING-CALL 'Cannot call the mutating method `push` on `items`: it is nullable' field_mutating_call_nullable
+run_error_case test/negative/field_mutating_call_array compile.hxml HXRS-FIELD-MUTATING-CALL 'Cannot call the mutating method `push` on an array element' field_mutating_call_array
+run_error_case test/negative/field_mutating_call_anon compile.hxml HXRS-FIELD-MUTATING-CALL 'Cannot call the mutating method `push` on `values`: it is a field of an anonymous structure' field_mutating_call_anon
 run_error_case test/negative/type_create_enum_unsupported compile.hxml HXRS-REFLECTION-UNSUPPORTED 'Type\.createEnum is outside the admitted reflection contract' reflection-create-enum
 run_error_case test/negative/type_create_empty_instance_unsupported compile.hxml HXRS-REFLECTION-UNSUPPORTED 'Type\.createEmptyInstance is outside the admitted reflection contract' reflection-create-empty-instance
 run_error_case test/negative/rust_struct_shape_not_final compile.hxml HXRS-RUST-STRUCT-SHAPE 'must be declared `final class`' rust-struct-shape
