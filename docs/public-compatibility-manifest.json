@@ -31889,6 +31889,53 @@
       ]
     },
     {
+      "name": "reflaxe.rust.TypedFieldBodies",
+      "source": "src/reflaxe/rust/TypedFieldBodies.hx",
+      "kind": "class",
+      "signature": "class TypedFieldBodies",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:reset",
+          "kind": "function",
+          "name": "reset",
+          "signature": "public static function reset () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:start",
+          "kind": "function",
+          "name": "start",
+          "signature": "public static function start () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:read",
+          "kind": "function",
+          "name": "read",
+          "signature": "public static function read (owner : Null < ClassType >, field : ClassField) : Null < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "rust._internal.EnumValueMapStorageTools",
       "source": "std/rust/_internal/EnumValueMapStorageTools.hx",
       "kind": "class",
