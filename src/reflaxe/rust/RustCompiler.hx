@@ -1465,6 +1465,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		super();
 		RustSourcePosition.reset();
 		TypedFieldBodies.reset();
+		DeclarationPaths.reset();
 		DceLiveness.reset();
 		RepresentationTypeAnalyzer.resetCaches();
 		RepresentationDecisionAnalyzer.resetCaches();
@@ -2608,7 +2609,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		RustSourcePosition.freezePathEnvironment();
 		// Haxe has applied `@:native` names by now, so printed declaration paths are final. A previous
 		// warm request's prefixes are dropped: a path unique then may not be unique now.
-		uniqueDeclarationPaths = collectUniqueDeclarationPaths();
+		DeclarationPaths.start([for (moduleType in typedModuleSnapshotByIdentity) moduleType]);
 		classKeyPrefixByPath.clear();
 		enumKeyPrefixByPath.clear();
 		typedefKeyPrefixByPath.clear();
@@ -7728,6 +7729,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CompilePhaseTimes.mark("onOutputComplete begin (files written)");
 		// Release this compilation's shared typed bodies; a warm compile server keeps statics alive.
 		TypedFieldBodies.reset();
+		DeclarationPaths.reset();
 		emitMetalFallbackSummary();
 		analyzeMetalViability();
 		enforceMetalIslandContracts();
@@ -25225,7 +25227,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var classType = classRef.get();
 						var isTypeParameter = classType.kind.match(KTypeParameter(_));
 						prefix = (isTypeParameter ? "P" : "I") + classType.module + "#" + classType.pack.join(".") + "." + classType.name;
-						if (!isTypeParameter && pathCannotNameTypeParameter(path) && declarationPathIsUnique("C", path))
+						if (!isTypeParameter && DeclarationPaths.canRemember("C", path))
 							classKeyPrefixByPath.set(path, prefix);
 					}
 					prefix + p;
@@ -25238,7 +25240,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (prefix == null) {
 						var enumType = enumRef.get();
 						prefix = "E" + enumType.module + "#" + enumType.pack.join(".") + "." + enumType.name;
-						if (declarationPathIsUnique("E", path))
+						if (DeclarationPaths.canRemember("E", path))
 							enumKeyPrefixByPath.set(path, prefix);
 					}
 					prefix + p;
@@ -25251,7 +25253,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (prefix == null) {
 						var defType = typeRef.get();
 						prefix = "T" + defType.module + "#" + defType.pack.join(".") + "." + defType.name;
-						if (declarationPathIsUnique("T", path) && !pathMayNameImportAlias(path))
+						if (DeclarationPaths.canRemember("T", path))
 							typedefKeyPrefixByPath.set(path, prefix);
 					}
 					prefix + p;
@@ -25264,7 +25266,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (prefix == null) {
 						var abstractType = abstractRef.get();
 						prefix = "A" + abstractType.module + "#" + abstractType.pack.join(".") + "." + abstractType.name;
-						if (declarationPathIsUnique("A", path))
+						if (DeclarationPaths.canRemember("A", path))
 							abstractKeyPrefixByPath.set(path, prefix);
 					}
 					prefix + p;
@@ -25294,107 +25296,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		`rustTypeCacheKey` prefixes by printed path (`Ref.toString()`), one map per declaration kind.
 
-		Why
-		- A printed path does not always name one declaration. Before Reflaxe compiles, Haxe replaces a
-		  path with its `@:native` name (filters.ml `apply_native_paths`), so the extern `rust.Vec`
-		  prints as `Vec`, like a user's root-package class `Vec`, and several externs can share one
-		  native name. Private types print with their module (`pkg._Module.Name`).
-		- A type parameter is a class that is not a module type, and its printed path can match a real
-		  class: a method's parameter `U` prints as `map.U`, like a class `U` in package `map`.
-		- `import pkg.Mod.Foo as Bar` makes Haxe create a typedef that is not a module type
-		  (importHandling.ml `rebind`). It prints `pkg._Mod.Bar`, like a private typedef `Bar` declared in
-		  `pkg.Mod`, but it belongs to the importing module and names `Foo`.
-
-		How
-		- A prefix is remembered only when exactly one typed declaration of its kind prints that path
-		  (`declarationPathIsUnique`); for a class, only when the path cannot name a type parameter
-		  (`pathCannotNameTypeParameter`); and for a typedef, only when the path cannot name an import
-		  alias (`pathMayNameImportAlias`). Every other lookup reads the declaration, as before.
-		- A `@:const` type argument (`KExpr`) is also a class outside the module types; it prints a
-		  root-package name built from its value (`Tag<"tring">` prints `String`). Such a type already
-		  converted by its name, so sharing that name's prefix gives the same Rust type.
+		A prefix is remembered only when `DeclarationPaths.canRemember` allows its path: a printed path can
+		name several declarations (`@:native` names, type parameters, constant type arguments, import
+		aliases), and every other lookup reads the declaration, as before. The maps are cleared at each
+		`onCompileStart`.
 	**/
 	final classKeyPrefixByPath:Map<String, String> = [];
 
 	final enumKeyPrefixByPath:Map<String, String> = [];
 	final typedefKeyPrefixByPath:Map<String, String> = [];
 	final abstractKeyPrefixByPath:Map<String, String> = [];
-
-	/**
-		Printed paths, tagged by kind (`C`, `E`, `T`, `A`), that exactly one typed declaration prints.
-		`null` until `onCompileStart`, after Haxe has applied `@:native` names; until then nothing is
-		remembered.
-	**/
-	var uniqueDeclarationPaths:Null<Map<String, Bool>> = null;
-
-	function declarationPathIsUnique(kind:String, path:String):Bool {
-		return uniqueDeclarationPaths != null && uniqueDeclarationPaths.exists(kind + path);
-	}
-
-	/**
-		Counts the printed paths of every typed declaration (`typedModuleSnapshotByIdentity`, recorded
-		before dead-code elimination, so it includes every extern a type can name).
-	**/
-	function collectUniqueDeclarationPaths():Map<String, Bool> {
-		var counts:Map<String, Int> = [];
-		for (moduleType in typedModuleSnapshotByIdentity) {
-			var key = switch (moduleType) {
-				case TClassDecl(classRef): "C" + classRef.toString();
-				case TEnumDecl(enumRef): "E" + enumRef.toString();
-				case TTypeDecl(typeRef): "T" + typeRef.toString();
-				case TAbstract(abstractRef): "A" + abstractRef.toString();
-			};
-			var seen = counts.get(key);
-			counts.set(key, seen == null ? 1 : seen + 1);
-		}
-		var unique:Map<String, Bool> = [];
-		for (key => count in counts)
-			if (count == 1)
-				unique.set(key, true);
-		return unique;
-	}
-
-	/**
-		Whether a printed class path cannot belong to a type parameter.
-
-		Haxe 4.3 names a type parameter after its owner (typeload.ml `type_type_param`):
-		- a parameter of a type: the type's package, then the type's name, then the parameter's name
-		  (`pkg.sub.G.T`); a parameter's own parameters add the parameter's name the same way;
-		- a parameter of a method, constructor, local function, or enum constructor: that one name, then
-		  the parameter's name (`map.U`, `new.C`).
-		Type and parameter names must start with an uppercase letter (grammar.mly `type_name`). So a
-		type parameter's package has exactly one segment, or has a segment that does not start with a
-		lowercase letter. A path whose package is empty, or has two or more segments that all start with
-		a lowercase letter, names an ordinary class.
-	**/
-	static function pathCannotNameTypeParameter(path:String):Bool {
-		var lastDot = path.lastIndexOf(".");
-		if (lastDot < 0)
-			return true;
-		var segments = path.substr(0, lastDot).split(".");
-		if (segments.length < 2)
-			return false;
-		for (segment in segments) {
-			var first = segment.charCodeAt(0);
-			if (first == null || first < "a".code || first > "z".code)
-				return false;
-		}
-		return true;
-	}
-
-	/**
-		Whether a printed typedef path could belong to an import alias: its last package segment starts
-		with `_`. Haxe builds an alias's path from the imported module's private-type form (`pkg._Mod.Bar`,
-		or `_Mod.Bar` for a root module), and never counts the alias as a declaration.
-	**/
-	static function pathMayNameImportAlias(path:String):Bool {
-		var lastDot = path.lastIndexOf(".");
-		if (lastDot < 0)
-			return false;
-		var packageEnd = path.substr(0, lastDot);
-		var segmentStart = packageEnd.lastIndexOf(".") + 1;
-		return StringTools.fastCodeAt(packageEnd, segmentStart) == "_".code;
-	}
 
 	function toRustTypeComputed(t:Type, pos:haxe.macro.Expr.Position):reflaxe.rust.ast.RustAST.RustType {
 

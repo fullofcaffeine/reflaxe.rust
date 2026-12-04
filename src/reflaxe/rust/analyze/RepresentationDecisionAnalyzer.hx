@@ -212,8 +212,8 @@ class RepresentationDecisionAnalyzer {
 					return;
 				var definition:Null<String> = switch (current) {
 					case TType(typeRef, _):
-						var typedefType = typeRef.get();
-						typedefType == null ? null : "typedef:" + typedefType.module + ":" + typedefType.pack.join(".") + ":" + typedefType.name;
+						var typedefName = reflaxe.rust.DeclarationPaths.ofTypedef(typeRef);
+						typedefName == null ? null : "typedef:" + typedefName.module + ":" + typedefName.packPath + ":" + typedefName.name;
 					case TAnonymous(_): "anonymous:" + traversalIdentity(current);
 					case TLazy(_): "lazy:" + traversalIdentity(current);
 					case _: null;
