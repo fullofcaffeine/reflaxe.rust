@@ -33,6 +33,17 @@ final class SupportCratePlanningFailure {
 private final class SupportCratePlacementState {
 	public final anonymousTypes:ObjectMap<AnonType, Bool> = new ObjectMap();
 	public final fields:ObjectMap<ClassField, Bool> = new ObjectMap();
+	/**
+		Paths of ordinary classes (not type parameters or generic instances) already seen.
+
+		Reading `classRef.get()` builds a full copy of the class in the macro interpreter, and this walk
+		meets a class type at almost every expression. An ordinary class needs no check beyond its type
+		arguments, so later occurrences of its path skip the copy. Type parameters are never recorded.
+		A local function's type parameter `T` prints as `foo.T`, the same path as a class `T` in package
+		`foo`, so such an occurrence can skip its own metadata check. The check still runs on the
+		parameter's declaration (`rejectTypeParameterPlacements`), so the program is still rejected.
+	**/
+	public final ordinaryClassPaths:Map<String, Bool> = [];
 
 	public function new() {}
 }
@@ -490,34 +501,43 @@ class SupportCrateRequestPlanner {
 			rejectTypeMemberPlacement(overloadField, placement);
 	}
 
+	/**
+		Rejects support-crate metadata and types anywhere inside one typed expression.
+
+		Why
+		- Every typed expression read through the macro API is a fresh object tree, so no node can be
+		  reached twice and a visited set never matches. `haxe.ds.ObjectMap` is a linear scan in Haxe's
+		  macro interpreter, so a visited set made this check quadratic in the size of a function body:
+		  about 0.5 s of CPU on a 25,000-expression program (haxe_rust-sz3l).
+
+		How
+		- A plain tree walk. Variables are still visited once, by id, because a local's declaration and
+		  every read of it carry the same metadata and type.
+	**/
 	static function rejectExpressionPlacement(expression:TypedExpr, placement:SupportCratePlacementState):Void {
-		var visitedExpressions:ObjectMap<TypedExpr, Bool> = new ObjectMap();
 		var visitedVariables:Map<Int, Bool> = [];
-		rejectExpressionPlacementInner(expression, placement, visitedExpressions, visitedVariables);
+		rejectExpressionPlacementInner(expression, placement, visitedVariables);
 	}
 
 	static function rejectExpressionPlacementInner(expression:TypedExpr, placement:SupportCratePlacementState,
-		visitedExpressions:ObjectMap<TypedExpr, Bool>, visitedVariables:Map<Int, Bool>):Void {
-		if (visitedExpressions.exists(expression))
-			return;
-		visitedExpressions.set(expression, true);
+		visitedVariables:Map<Int, Bool>):Void {
 		rejectTypeFieldPlacement(expression.t, placement);
 		switch (expression.expr) {
 			case TVar(variable, _):
-				rejectVariablePlacement(variable, placement, visitedExpressions, visitedVariables);
+				rejectVariablePlacement(variable, placement, visitedVariables);
 			case TLocal(variable):
-				rejectVariablePlacement(variable, placement, visitedExpressions, visitedVariables);
+				rejectVariablePlacement(variable, placement, visitedVariables);
 			case TFor(variable, _, _):
-				rejectVariablePlacement(variable, placement, visitedExpressions, visitedVariables);
+				rejectVariablePlacement(variable, placement, visitedVariables);
 			case TTry(_, catches):
 				for (caught in catches)
-					rejectVariablePlacement(caught.v, placement, visitedExpressions, visitedVariables);
+					rejectVariablePlacement(caught.v, placement, visitedVariables);
 			case TFunction(functionValue):
 				rejectTypeFieldPlacement(functionValue.t, placement);
 				for (argument in functionValue.args) {
-					rejectVariablePlacement(argument.v, placement, visitedExpressions, visitedVariables);
+					rejectVariablePlacement(argument.v, placement, visitedVariables);
 					if (argument.value != null)
-						rejectExpressionPlacementInner(argument.value, placement, visitedExpressions, visitedVariables);
+						rejectExpressionPlacementInner(argument.value, placement, visitedVariables);
 				}
 			case TMeta(metadata, _):
 				if (isSupportMetadata(metadata.name))
@@ -525,11 +545,10 @@ class SupportCrateRequestPlanner {
 			case _:
 		}
 		TypedExprTools.iter(expression,
-			child -> rejectExpressionPlacementInner(child, placement, visitedExpressions, visitedVariables));
+			child -> rejectExpressionPlacementInner(child, placement, visitedVariables));
 	}
 
-	static function rejectVariablePlacement(variable:TVar, placement:SupportCratePlacementState, visitedExpressions:ObjectMap<TypedExpr, Bool>,
-		visitedVariables:Map<Int, Bool>):Void {
+	static function rejectVariablePlacement(variable:TVar, placement:SupportCratePlacementState, visitedVariables:Map<Int, Bool>):Void {
 		if (visitedVariables.exists(variable.id))
 			return;
 		visitedVariables.set(variable.id, true);
@@ -538,7 +557,7 @@ class SupportCrateRequestPlanner {
 		if (variable.extra != null) {
 			rejectTypeParameterPlacements(variable.extra.params, placement);
 			if (variable.extra.expr != null)
-				rejectExpressionPlacementInner(variable.extra.expr, placement, visitedExpressions, visitedVariables);
+				rejectExpressionPlacementInner(variable.extra.expr, placement, visitedVariables);
 		}
 	}
 
@@ -575,6 +594,12 @@ class SupportCrateRequestPlanner {
 					rejectTypeFieldPlacement(argument.t, placement);
 				rejectTypeFieldPlacement(result, placement);
 			case TInst(classRef, parameters):
+				var path = classRef.toString();
+				if (placement.ordinaryClassPaths.exists(path)) {
+					for (parameter in parameters)
+						rejectTypeFieldPlacement(parameter, placement);
+					return;
+				}
 				var classType = classRef.get();
 				switch (classType.kind) {
 					case KTypeParameter(_):
@@ -586,6 +611,7 @@ class SupportCrateRequestPlanner {
 						for (parameter in genericParameters)
 							rejectTypeFieldPlacement(parameter, placement);
 					case _:
+						placement.ordinaryClassPaths.set(path, true);
 				}
 				for (parameter in parameters)
 					rejectTypeFieldPlacement(parameter, placement);

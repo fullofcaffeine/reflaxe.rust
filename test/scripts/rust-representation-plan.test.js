@@ -588,6 +588,62 @@ function main() {
     fs.rmSync(externalClasspath, { recursive: true, force: true })
   }
 
+  // A classpath root that holds the project's relative source path (a library with its own
+  // `src/Main.hx`) must not move saved ranges into that other file. The private identity and the byte
+  // range both come from the file Haxe's relative position names, as in the early analyzer.
+  const shadowCacheRoot = path.join(repoRoot, 'test', '.cache')
+  fs.mkdirSync(shadowCacheRoot, { recursive: true })
+  const shadowProject = fs.mkdtempSync(path.join(shadowCacheRoot, 'shadowed-classpath-'))
+  const shadowLibrary = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-shadow-library-'))
+  try {
+    const shadowSource = [
+      'class Main {',
+      '\tstatic function add(a:Int, b:Int):Int {',
+      '\t\tvar total = a + b;',
+      '\t\ttrace("total " + total);',
+      '\t\treturn total * 2;',
+      '\t}',
+      '',
+      '\tstatic function main() {',
+      '\t\tvar value = add(1, 2);',
+      '\t\tSys.exit(value - 6);',
+      '\t}',
+      '}',
+      ''
+    ].join('\n')
+    fs.mkdirSync(path.join(shadowProject, 'src'))
+    fs.mkdirSync(path.join(shadowLibrary, 'src'))
+    fs.writeFileSync(path.join(shadowProject, 'src', 'Main.hx'), shadowSource)
+    fs.writeFileSync(path.join(shadowLibrary, 'src', 'Main.hx'), `// ${'κ'.repeat(3000)}\n${shadowSource}`)
+    const shadowed = runIn(shadowProject, process.execPath, [haxeShim,
+      '-cp', 'src',
+      '-cp', shadowLibrary,
+      '-lib', 'reflaxe.rust',
+      '-D', 'rust_no_build',
+      '-D', 'rust_output=out',
+      '-main', 'Main'])
+    assert.strictEqual(shadowed.status, 0,
+      `a classpath root holding the same relative path must not break saved representation ranges:\n${output(shadowed)}`)
+    const shadowMap = JSON.parse(fs.readFileSync(path.join(shadowProject, 'out', 'rust-source-map.json'), 'utf8'))
+    const shadowBytes = Buffer.from(shadowSource, 'utf8')
+    const shadowTexts = []
+    for (const file of shadowMap.files) {
+      for (const mapping of file.mappings) {
+        const source = mapping.origin && mapping.origin.source
+        if (!source || source.file !== 'src/Main.hx')
+          continue
+        assert.ok(source.endByte <= shadowBytes.length,
+          `a src/Main.hx range must lie inside the project's file, not the shadowing library's: ${JSON.stringify(source)}`)
+        shadowTexts.push(shadowBytes.subarray(source.startByte, source.endByte).toString('utf8'))
+      }
+    }
+    assert.ok(shadowTexts.includes('return total * 2'),
+      `the project's return statement must map to its own bytes; saw ${JSON.stringify(shadowTexts)}`)
+  } finally {
+    fs.rmSync(shadowProject, { recursive: true, force: true })
+    fs.rmSync(shadowLibrary, { recursive: true, force: true })
+  }
+
   for (const externalCase of [
     { main: 'ExternalThrow', needle: 'throw "βλάβη"' },
     { main: 'ExternalTry', needle: 'try {\n\t\t\tthrow "σφάλμα";\n\t\t} catch (_:String) {}' }
