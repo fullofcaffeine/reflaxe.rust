@@ -968,6 +968,15 @@ A change that makes compilation or generated programs slower needs a measured re
   clone is a reference-count increment. Build one from a `&str` directly (`HxString::from(slice)`);
   `HxString::from(slice.to_string())` copies the text twice. Converting an owned `String` copies once.
   Measure string changes with the `strings` perf case (`test/perf/strings`, per-case by name).
+- Text-accumulator gotcha (haxe_rust-ynlj): a portable `var s = "literal"` or `var b = new StringBuf()`
+  whose following statements only append (`s += x`, `b.add/addChar/addSub`, in statement position,
+  values not mentioning the local, no closure mention) is a local Rust `String` grown with `push_str`
+  and converted once where the text is first read (`TextAccumulatorAnalyzer`). Choose each appended
+  value's text exactly as the general concatenation does (String as itself, else
+  `stringifyThroughDynamic`), so saved Dynamic decisions stay used; a String `b.add(x)` retires its
+  saved crossing because nothing is boxed. A null or non-literal start value keeps the general path:
+  a region whose appends never run must still read `null`. Metal's Rust `String` locals append in place
+  anywhere outside a captured cell. An escaping StringBuf still rebuilds its field per append.
 - Source-map freshness gotcha: `rust-source-map.json` describes the compiler-emitted UTF-8 bytes and
   is guarded by the complete generated filename, byte length, and SHA-256. `cargo fmt`, `-D rustfmt`,
   or a manual `.rs` edit intentionally makes exact lookup fail. Never repair this by basename/line

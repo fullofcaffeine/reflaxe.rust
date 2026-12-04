@@ -15382,6 +15382,269 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.TextAccumulatorAnalyzer",
+      "source": "src/reflaxe/rust/analyze/TextAccumulatorAnalyzer.hx",
+      "kind": "class",
+      "signature": "class TextAccumulatorAnalyzer",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorPlan"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorKind",
+        "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorPlan"
+      ],
+      "operations": [
+        {
+          "id": "function:planAt",
+          "kind": "function",
+          "name": "planAt",
+          "signature": "public static function planAt (exprs : Array < TypedExpr >, index : Int, ?blockValueUsed : Bool = false) : Null < TextAccumulatorPlan >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorPlan"
+          ]
+        },
+        {
+          "id": "function:appendedStringValue",
+          "kind": "function",
+          "name": "appendedStringValue",
+          "signature": "public static function appendedStringValue (e : TypedExpr, id : Int) : Null < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:stringBufCall",
+          "kind": "function",
+          "name": "stringBufCall",
+          "signature": "public static function stringBufCall (e : TypedExpr, id : Int, ?methods : Array < String >) : Null < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isStringBufTextRead",
+          "kind": "function",
+          "name": "isStringBufTextRead",
+          "signature": "public static function isStringBufTextRead (e : TypedExpr, id : Int) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isStringBufClass",
+          "kind": "function",
+          "name": "isStringBufClass",
+          "signature": "public static function isStringBufClass (c : Null < ClassType >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:mentionsLocal",
+          "kind": "function",
+          "name": "mentionsLocal",
+          "signature": "public static function mentionsLocal (e : Null < TypedExpr >, id : Int) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.TextAccumulatorAnalyzer.ActiveTextAccumulator",
+      "source": "src/reflaxe/rust/analyze/TextAccumulatorAnalyzer.hx",
+      "kind": "typedef",
+      "signature": "typedef ActiveTextAccumulator =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorPlan"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorKind",
+        "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorPlan"
+      ],
+      "operations": [
+        {
+          "id": "field:plan",
+          "kind": "field",
+          "name": "plan",
+          "signature": "var plan : TextAccumulatorPlan",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorPlan"
+          ]
+        },
+        {
+          "id": "field:name",
+          "kind": "field",
+          "name": "name",
+          "signature": "var name : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:converted",
+          "kind": "field",
+          "name": "converted",
+          "signature": "var converted : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorKind",
+      "source": "src/reflaxe/rust/analyze/TextAccumulatorAnalyzer.hx",
+      "kind": "enum",
+      "signature": "enum TextAccumulatorKind",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-constructor:StringLocal",
+          "kind": "enum-constructor",
+          "name": "StringLocal",
+          "signature": "StringLocal",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:StringBufLocal",
+          "kind": "enum-constructor",
+          "name": "StringBufLocal",
+          "signature": "StringBufLocal",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorPlan",
+      "source": "src/reflaxe/rust/analyze/TextAccumulatorAnalyzer.hx",
+      "kind": "typedef",
+      "signature": "typedef TextAccumulatorPlan =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorKind"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorKind"
+      ],
+      "operations": [
+        {
+          "id": "field:kind",
+          "kind": "field",
+          "name": "kind",
+          "signature": "var kind : TextAccumulatorKind",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.TextAccumulatorAnalyzer.TextAccumulatorKind"
+          ]
+        },
+        {
+          "id": "field:local",
+          "kind": "field",
+          "name": "local",
+          "signature": "var local : TVar",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:initialText",
+          "kind": "field",
+          "name": "initialText",
+          "signature": "var initialText : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:restStart",
+          "kind": "field",
+          "name": "restStart",
+          "signature": "var restStart : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:restReads",
+          "kind": "field",
+          "name": "restReads",
+          "signature": "var restReads : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:restWrites",
+          "kind": "field",
+          "name": "restWrites",
+          "signature": "var restWrites : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.ThisReceiverUse",
       "source": "src/reflaxe/rust/analyze/ThisReceiverUse.hx",
       "kind": "class",
