@@ -111,7 +111,34 @@ The script benchmarks eleven cases:
      stopped creating an owned `HxRef` for it. The portable ordinary-class lane then retired 9% fewer
      instructions (10.28 to 9.36 billion, from `/usr/bin/time -l`) and its median time fell by about
      18%. Wall times on that loaded machine are not comparable with the earlier results above.
-11. `chat`:
+11. `strings`:
+   - `test/perf/strings` across `portable`, `metal`: ten cases over 2,000 generated words and
+     two-field records: `dto_copy` (copy each record of a shared array), `dto_read` (index a shared
+     array and copy both fields into locals), `copies` (local and argument copies), `map`
+     (`Map<String, Int>` get and set), `concat` (`a + b`), `interp` (string interpolation), `append`
+     (`+=` loop), `buf` (`StringBuf` loop), `split_join`, and `threads` (four `sys.thread` readers of
+     one shared array)
+   - hand-written reference: idiomatic Rust (`String` fields cloned when a record is copied, `&str`
+     borrows for reads and split fields, `push_str` accumulators, an `Arc<Vec<String>>` for the
+     readers)
+   - the harness times the whole workload; a binary given one case name runs only that case, for
+     per-case timing (`hx_app dto_read`, `pure_strings dto_read`)
+   - every lane must print the checksum an independent JavaScript replay predicts, for the whole
+     workload and for each case (`test/scripts/perf-strings-observability.test.js`)
+   - report-only (`strings_overhead`); it never fails a gate
+   - 2026-12-03 (haxe_rust-j7q4, one Apple Silicon machine, heavily loaded): portable `String`
+     became shared text (`HxString` holds an `Arc<str>`; a copy is a reference-count increment, and
+     `Display` no longer copies the text). Median of three interleaved runs (15 to 21 samples each),
+     whole process, before → after: whole workload 551 → 327 ms (handwritten Rust 115 ms, metal
+     473 ms); `copies` 76 → 22 ms; `dto_read` 62 → 31; `dto_copy` 35 → 25; `map` 47 → 28; `concat`
+     70 → 45; `interp` 77 → 53; `append` 35 → 30; `buf` 85 → 70; `split_join` 16 → 10; `threads`
+     97 → 73. Startup alone takes about 6 ms in every lane. Retired instructions (`/usr/bin/time -l`)
+     fell from 4.64 to 2.17 billion for the whole workload; without the 25 million of startup and
+     setup, `copies` needs 7.4 times fewer, `dto_read` 3.8 times, `dto_copy` and `map` 2.3 to 2.4
+     times. The records themselves (one shared, locked allocation each) are what remains in the two
+     record cases. `threads` retires 3 times fewer instructions, but its time varies widely (one run
+     showed no gain): the four readers now update the same reference counts.
+12. `chat`:
    - `examples/chat_loopback` via `compile.<profile>.ci.hxml` (headless deterministic mode)
    - cross-profile spread only (no pure Rust chat baseline)
 
@@ -185,6 +212,8 @@ Default process-batch sample counts are intentionally uneven:
   the sample count mostly burns CI time without improving decision quality.
 - `particles` uses `15` samples for every lane. The ordinary-class lane takes about one second per run,
   so more samples would add minutes to the PR job.
+- `strings` uses `15` samples for every lane (`HXRT_PERF_STRINGS_INPROC_RUNS`); the portable lane
+  takes about a third of a second per run on a loaded machine.
 
 Artifacts include protocol + runtime stats used in decisions:
 

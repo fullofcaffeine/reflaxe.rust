@@ -465,22 +465,30 @@ impl<T> Array<T> {
 
     /// Haxe `Array.join`. The elements are copied out before they are formatted, so an element's
     /// `toString` can change this array without waiting for its lock (haxe_rust-f3dc).
+    ///
+    /// Each element is formatted straight into the result, without a temporary `String` per
+    /// element (haxe_rust-j7q4). `Display` is the bound `ToString` was implemented through.
     pub fn join<S>(&self, sep: S) -> String
     where
         S: AsRef<str>,
-        T: ToString + Clone,
+        T: std::fmt::Display + Clone,
     {
-        self.to_vec()
-            .iter()
-            .map(|x| x.to_string())
-            .collect::<Vec<_>>()
-            .join(sep.as_ref())
+        use std::fmt::Write as _;
+        let sep = sep.as_ref();
+        let mut out = String::new();
+        for (index, item) in self.to_vec().iter().enumerate() {
+            if index > 0 {
+                out.push_str(sep);
+            }
+            let _ = write!(out, "{}", item);
+        }
+        out
     }
 
     #[allow(non_snake_case)]
     pub fn toString(&self) -> String
     where
-        T: ToString + Clone,
+        T: std::fmt::Display + Clone,
     {
         format!("[{}]", self.join(String::from(",")))
     }

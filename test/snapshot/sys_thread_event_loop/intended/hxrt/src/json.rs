@@ -87,7 +87,7 @@ fn dynamic_json_owned_string(v: &Dynamic) -> Option<String> {
 }
 
 fn replacer_key_dynamic(key: &str) -> Dynamic {
-    Dynamic::from(HxString::from(key.to_string()))
+    Dynamic::from(HxString::from(key))
 }
 
 /// `DynamicJson` serializes runtime `Dynamic` values directly into JSON.

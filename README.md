@@ -14,8 +14,9 @@
   builds a native binary from it.
 - **Who it is for:** Haxe teams that want native Rust binaries and Rust crates, and Rust-aware teams
   that want to write typed Haxe against Rust-first APIs.
-- **What it aims for:** near-instant compilation; `metal` code that runs like handwritten Rust; and
-  portable code that the compiler optimizes automatically toward the same Rust.
+- **What it aims for:** production-ready, near-instant compilation along two paths: ordinary Haxe that
+  becomes safe Rust the compiler optimizes automatically, and `metal`, which lets you write Rust itself
+  through Haxe and runs like handwritten Rust.
 - **How mature it is:** pre-1.0. It is usable in production only on the paths that your own
   application tests. See [Maturity](#maturity).
 - **Fastest first run:** three commands, in [Quick start](#quick-start).
@@ -141,6 +142,8 @@ Speed depends on which Haxe features a program uses.
   it was called with, and number or `Bool` field reads of `this` in one expression with no call
   between them share one lock. A shared array takes a lock on each element access. `Dynamic`, reflection, and exceptions also go
   through the runtime.
+- A portable `String` is shared, immutable text: copying one only counts a new reference. Building new
+  text allocates.
 
 Current measurements, as a ratio of generated-program time to handwritten Rust time:
 
@@ -154,13 +157,14 @@ Current measurements, as a ratio of generated-program time to handwritten Rust t
 | Particles with a `@:rustStruct` vector in a local array | about 1.0x to 1.6x idiomatic Rust across runs (24x before the `Vec` change) | one developer machine |
 | Particles updated in place through mutable `@:rustStruct` methods (`metal`) | about 1.1x idiomatic Rust | one developer machine |
 | Particles with an ordinary class vector | about 2.2x to 2.5x a handwritten `Rc<RefCell<..>>` model | one developer machine |
+| Strings: record copies, map keys, concatenation, `StringBuf`, split and join, thread readers | about 2.8x idiomatic Rust (4.8x before strings shared their text) | one developer machine |
 
 Limits of these numbers:
 
 - They are small benchmarks. There is no measurement of a large application.
 - Each timing covers the whole process, including startup and output. In a run of a few
   milliseconds, startup hides part of the difference in the loop.
-- The particles results are report-only: no CI gate checks them. The latest runs are in
+- The particles and strings results are report-only: no CI gate checks them. The latest runs are in
   [HXRT overhead benchmarks](docs/perf-hxrt-overhead.md) and, for mutable structs, in
   [Value structs](docs/value-structs.md#mutable-fields-in-metal).
 - Hot-loop ratios from before the benchmark was repaired are not valid. Read the

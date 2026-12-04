@@ -22,7 +22,7 @@ const columns = ["id", "case", "profile", "kind", "binary_bytes", "stripped_byte
   "runtime_mad_ms", "runtime_iterations"];
 const metrics = [columns.join("\t")];
 for (const family of ["hello", "array", "hot_loop", "hot_loop_inproc", "hot_loop_no_hxrt",
-  "bytes", "json", "json_schema_validate", "int64", "particles", "chat"]) {
+  "bytes", "json", "json_schema_validate", "int64", "particles", "strings", "chat"]) {
   const profiles = family === "hot_loop_no_hxrt" ? ["metal", "pure"]
     : family === "chat" ? ["portable", "metal"] : ["portable", "metal", "pure"];
   for (const profile of profiles) {

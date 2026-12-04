@@ -1,23 +1,43 @@
+use std::sync::Arc;
+
 /// Nullable Haxe `String` representation.
 ///
 /// Why
 /// - In Haxe, `String` is a reference type and can be `null` by default.
 /// - Rust's `String` is an owned value and cannot represent `null` without a wrapper.
+/// - Haxe strings are immutable, so every copy of a Haxe string may share one buffer. Portable code
+///   copies strings constantly (array reads, field reads, arguments, map keys, captures), and an
+///   owned `String` made each copy that keeps its source alive allocate and copy the text
+///   (haxe_rust-j7q4).
 ///
 /// What
-/// - Wraps `Option<String>`.
+/// - Wraps `Option<Arc<str>>`: shared, immutable text. A copy is a reference-count increment, and
+///   no copy can change the text another copy sees, which is exactly Haxe's string semantics.
 /// - `Default` is `null`, so uninitialized locals/fields match Haxe semantics.
+/// - Equality, ordering, hashing, `Debug`, `Display`, and serde give the same results as the former
+///   `Option<String>` field: they all compare or print the text.
 ///
 /// How
+/// - Building from an owned `String` copies the text once into the shared buffer (`Arc<str>` keeps
+///   its counts beside the text); building from `&str` allocates once, as before.
 /// - `as_str()` throws a catchable Haxe exception on null dereference ("Null Access").
 /// - `to_haxe_string()` matches `Std.string` behavior: null becomes `"null"`.
+///
+/// Why generated code cannot do this alone (runtime-helper austerity rule)
+/// - Whether a copy outlives or aliases its source is a run-time fact: strings flow through shared
+///   arrays, object fields, `Dynamic`, closures, and other threads, where the compiler cannot prove
+///   a single owner. Shared ownership of the text is that run-time state. `Arc`, not `Rc`, because
+///   `Dynamic` payloads and closures must be `Send + Sync`.
+/// - Where the compiler can prove a string is unshared it should still emit borrowed `&str` or an
+///   owned Rust `String` (metal always uses plain `String`); this type only makes the remaining
+///   copies cheap.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HxString(Option<String>);
+pub struct HxString(Option<Arc<str>>);
 
 impl HxString {
     #[inline]
     pub fn new(s: String) -> Self {
-        Self(Some(s))
+        Self(Some(Arc::from(s)))
     }
 
     #[inline]
@@ -43,7 +63,7 @@ impl HxString {
     #[inline]
     pub fn as_str(&self) -> &str {
         match &self.0 {
-            Some(s) => s.as_str(),
+            Some(s) => s,
             None => crate::exception::throw(crate::dynamic::from(String::from("Null Access"))),
         }
     }
@@ -51,7 +71,7 @@ impl HxString {
     #[inline]
     pub fn to_haxe_string(&self) -> String {
         match &self.0 {
-            Some(s) => s.clone(),
+            Some(s) => String::from(&**s),
             None => String::from("null"),
         }
     }
@@ -60,7 +80,7 @@ impl HxString {
 impl From<&str> for HxString {
     #[inline]
     fn from(value: &str) -> Self {
-        Self::new(String::from(value))
+        Self(Some(Arc::from(value)))
     }
 }
 
@@ -74,7 +94,7 @@ impl From<String> for HxString {
 impl From<Option<String>> for HxString {
     #[inline]
     fn from(value: Option<String>) -> Self {
-        Self(value)
+        Self(value.map(Arc::from))
     }
 }
 
@@ -105,8 +125,10 @@ impl std::ops::Deref for HxString {
 }
 
 impl std::fmt::Display for HxString {
+    /// Writes the text itself (or `null`) without a temporary copy. Like the former
+    /// `write!(f, "{}", self.to_haxe_string())`, this ignores width and padding flags.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.to_haxe_string())
+        f.write_str(self.as_deref().unwrap_or("null"))
     }
 }
 
@@ -115,7 +137,7 @@ impl serde::Serialize for HxString {
     where
         S: serde::Serializer,
     {
-        serde::Serialize::serialize(&self.0, serializer)
+        serde::Serialize::serialize(&self.as_deref(), serializer)
     }
 }
 
@@ -369,17 +391,17 @@ pub fn split(s: &str, delim: &str) -> crate::array::Array<String> {
     crate::array::Array::from_vec(s.split(delim).map(|x| x.to_string()).collect())
 }
 
+/// `split` for portable strings: each field is copied once, straight into its shared buffer.
 pub fn split_hx(s: &str, delim: &str) -> crate::array::Array<HxString> {
     if delim.is_empty() {
+        let mut utf8 = [0u8; 4];
         return crate::array::Array::from_vec(
-            s.chars().map(|c| HxString::from(c.to_string())).collect(),
+            s.chars()
+                .map(|c| HxString::from(&*c.encode_utf8(&mut utf8)))
+                .collect(),
         );
     }
-    crate::array::Array::from_vec(
-        s.split(delim)
-            .map(|x| HxString::from(x.to_string()))
-            .collect(),
-    )
+    crate::array::Array::from_vec(s.split(delim).map(HxString::from).collect())
 }
 
 /// Haxe `String.fromCharCode(code)`.
@@ -426,7 +448,102 @@ pub fn hex_upper(n: i32, digits: Option<i32>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::last_index_of;
+    use super::{last_index_of, split_hx, HxString};
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    fn hash_of<T: Hash>(value: &T) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        value.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    // haxe_rust-j7q4: a copy of a Haxe string shares the text instead of allocating a new buffer.
+    #[test]
+    fn copies_share_one_buffer() {
+        let original = HxString::from(String::from("shared text"));
+        let copy = original.clone();
+        assert_eq!(copy.as_str(), "shared text");
+        assert!(std::ptr::eq(original.as_str(), copy.as_str()));
+        // Text built separately is equal but not shared.
+        let rebuilt = HxString::from("shared text");
+        assert_eq!(rebuilt, original);
+        assert!(!std::ptr::eq(rebuilt.as_str(), original.as_str()));
+        // Values cross threads: Dynamic payloads and closures require Send + Sync.
+        fn assert_send_sync<T: Send + Sync + 'static>() {}
+        assert_send_sync::<HxString>();
+        let reader = std::thread::spawn(move || copy.len());
+        assert_eq!(reader.join().unwrap(), 11);
+        assert_eq!(original.as_str(), "shared text");
+    }
+
+    // The expected answers are the former `Option<String>` representation's results.
+    #[test]
+    fn null_equality_order_hash_and_formatting_match_option_string() {
+        let null = HxString::default();
+        assert!(null.is_null() && !null.is_some());
+        assert_eq!(null, HxString::null());
+        assert_eq!(null.as_deref(), None);
+        assert_eq!(null.to_haxe_string(), "null");
+        assert_eq!(format!("{}", null), "null");
+        assert_eq!(format!("{:?}", null), "HxString(None)");
+        assert_eq!(HxString::from(None::<String>), null);
+        assert_eq!(HxString::from(None::<HxString>), null);
+
+        let text = HxString::from(Some(String::from("b")));
+        assert_eq!(text.to_haxe_string(), "b");
+        assert_eq!(format!("{:?}", text), "HxString(Some(\"b\"))");
+        // Width flags were ignored before (`write!` of a temporary String) and still are.
+        assert_eq!(format!("[{:>3}]", text), "[b]");
+
+        let samples = [None, Some(""), Some("a"), Some("b"), Some("ab"), Some("é")];
+        for left in samples {
+            let hx_left = HxString::from(left.map(String::from));
+            let old_left = left.map(String::from);
+            assert_eq!(hash_of(&hx_left), hash_of(&old_left), "hash of {:?}", left);
+            for right in samples {
+                let hx_right = HxString::from(right.map(String::from));
+                let old_right = right.map(String::from);
+                assert_eq!(hx_left == hx_right, old_left == old_right);
+                assert_eq!(hx_left.cmp(&hx_right), old_left.cmp(&old_right));
+            }
+        }
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn serde_round_trips_text_and_null() {
+        assert_eq!(
+            serde_json::to_string(&HxString::from("q\"t")).unwrap(),
+            "\"q\\\"t\""
+        );
+        assert_eq!(serde_json::to_string(&HxString::null()).unwrap(), "null");
+        let back: HxString = serde_json::from_str("\"x\"").unwrap();
+        assert_eq!(back.as_str(), "x");
+        let null: HxString = serde_json::from_str("null").unwrap();
+        assert!(null.is_null());
+    }
+
+    #[test]
+    fn split_and_join_keep_haxe_results() {
+        let fields = split_hx("a,,bé,", ",");
+        let texts: Vec<String> = fields.to_vec().iter().map(|f| f.to_haxe_string()).collect();
+        assert_eq!(texts, ["a", "", "bé", ""]);
+        let chars = split_hx("aé😀", "");
+        let texts: Vec<String> = chars.to_vec().iter().map(|f| f.to_haxe_string()).collect();
+        assert_eq!(texts, ["a", "é", "😀"]);
+        assert_eq!(fields.join(";"), "a;;bé;");
+
+        let with_null = crate::array::Array::from_vec(vec![
+            HxString::from("x"),
+            HxString::null(),
+            HxString::from("y"),
+        ]);
+        assert_eq!(with_null.join(", "), "x, null, y");
+        assert_eq!(with_null.toString(), "[x,null,y]");
+        assert_eq!(crate::array::Array::from_vec(vec![1, -2]).join("|"), "1|-2");
+        assert_eq!(crate::array::Array::<HxString>::new().join(","), "");
+    }
 
     #[test]
     fn last_index_of_matches_haxe_start_index_edges() {
