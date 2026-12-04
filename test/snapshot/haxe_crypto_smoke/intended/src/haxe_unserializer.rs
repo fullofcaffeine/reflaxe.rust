@@ -249,7 +249,7 @@ impl Unserializer {
                 break;
             }
         }
-        hxrt::string::parse_float(
+        hxrt::string::parse_float_nullable(
             ({
                 let s: hxrt::string::HxString = hxrt::string::HxString::from({
                     let __b = self_.borrow();
@@ -261,7 +261,7 @@ impl Unserializer {
                 }) - p1;
                 hxrt::string::HxString::from(hxrt::string::substr(s.as_str(), p1, Some(length)))
             })
-            .as_str(),
+            .as_deref(),
         )
     }
 

@@ -112,6 +112,7 @@ test/semantic_diff/json_stringify_replacer/Main.hx:2
 test/semantic_diff/json_stringify_replacer/Main.hx:15
 test/semantic_diff/json_stringify_replacer/Main.hx:20
 test/semantic_diff/reflect_dynamic_receivers/Main.hx # FILE_SCOPE_JUSTIFICATION: Semantic diff fixture intentionally exercises Reflect over Dynamic anon/JSON receivers.
+test/semantic_diff/std_parse_numbers/Main.hx # FILE_SCOPE_JUSTIFICATION: Semantic diff fixture intentionally passes Dynamic values to Std.parseFloat and Std.parseInt to validate the Dynamic argument path (haxe_rust-1f27).
 test/semantic_diff/sys_core_failure_paths/Main.hx # FILE_SCOPE_JUSTIFICATION: Semantic diff fixture uses the upstream-compatible Dynamic exception catch-all to compare recovery and continuation across Haxe and Rust targets.
 test/semantic_diff/sys_net_failure_paths/Main.hx # FILE_SCOPE_JUSTIFICATION: Semantic diff fixture intentionally uses Dynamic catch-all handling for socket failure boundary coverage.
 test/semantic_diff/sys_process_failure_paths/Main.hx # FILE_SCOPE_JUSTIFICATION: Semantic diff fixture intentionally uses Dynamic catch-all handling for process failure boundary coverage.
