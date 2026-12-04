@@ -8220,6 +8220,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:keptInCompileOrder",
+          "kind": "function",
+          "name": "keptInCompileOrder",
+          "signature": "public static function keptInCompileOrder (moduleTypes : Array < ModuleType >) : Array < ModuleType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:isLiveOwner",
           "kind": "function",
           "name": "isLiveOwner",
@@ -43561,6 +43572,15 @@
       "contract": "build-controls",
       "valueGrammar": "portable|metal",
       "default": "portable",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_reverse_module_order",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"
       ]
