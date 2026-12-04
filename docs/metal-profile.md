@@ -116,6 +116,28 @@ Why this is rejected:
 
 If you need larger Rust blocks, prefer typed `extern` APIs and/or `@:rustExtraSrc` modules.
 
+### Rust value types in fields
+
+`rust.Vec`, `rust.HashMap`, and other native types are Rust values. A method that changes one
+(`push`, `pop`, `insert`, marked `@:rustMutating`) changes the value in place when it is called on:
+
+- a local;
+- a class field (`b.items.push(x)`, `this.items.push(x)`, `items.push(x)`, nested `a.b.items.push(x)`);
+- a static field (`Holder.shared.push(x)`).
+
+The object is evaluated first, then the arguments, then the method runs under the object's write lock.
+A field reached through a variable typed as a base class is read, changed, and written back.
+
+Some places would give the method a copy, so the change would be lost. The compiler rejects these with
+`[HXRS-FIELD-MUTATING-CALL]`:
+
+- a property read through a getter;
+- a nullable (`Null<T>`) field or static;
+- an array element;
+- a field of an anonymous structure or of `Dynamic`.
+
+Copy the value to a local, call the method on the local, and assign the local back.
+
 ### Rust-native wall-clock time
 
 Use Haxe `Date` when you want Haxe stdlib date/calendar semantics. In portable code, `Date`

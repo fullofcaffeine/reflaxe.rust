@@ -2,7 +2,7 @@
 
 static __HX_STATIC_USE_CACHE: std::sync::OnceLock<hxrt::cell::HxCell<bool>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_use_cache() -> &'static hxrt::cell::HxCell<bool> {
+pub(crate) fn __hx_static_cell_use_cache() -> &'static hxrt::cell::HxCell<bool> {
     __HX_STATIC_USE_CACHE.get_or_init(|| hxrt::cell::HxCell::new(false))
 }
 pub(crate) fn __hx_static_get_use_cache() -> bool {
@@ -14,7 +14,7 @@ pub(crate) fn __hx_static_set_use_cache(value: bool) {
 
 static __HX_STATIC_USE_ENUM_INDEX: std::sync::OnceLock<hxrt::cell::HxCell<bool>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_use_enum_index() -> &'static hxrt::cell::HxCell<bool> {
+pub(crate) fn __hx_static_cell_use_enum_index() -> &'static hxrt::cell::HxCell<bool> {
     __HX_STATIC_USE_ENUM_INDEX.get_or_init(|| hxrt::cell::HxCell::new(false))
 }
 pub(crate) fn __hx_static_get_use_enum_index() -> bool {
@@ -26,7 +26,7 @@ pub(crate) fn __hx_static_set_use_enum_index(value: bool) {
 
 static __HX_STATIC_BASE64: std::sync::OnceLock<hxrt::cell::HxCell<hxrt::string::HxString>> =
     std::sync::OnceLock::new();
-fn __hx_static_cell_base64() -> &'static hxrt::cell::HxCell<hxrt::string::HxString> {
+pub(crate) fn __hx_static_cell_base64() -> &'static hxrt::cell::HxCell<hxrt::string::HxString> {
     __HX_STATIC_BASE64.get_or_init(|| {
         hxrt::cell::HxCell::new(hxrt::string::HxString::from(
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%:",
@@ -43,7 +43,8 @@ pub(crate) fn __hx_static_set_base64(value: hxrt::string::HxString) {
 static __HX_STATIC_BASE64_CODES: std::sync::OnceLock<
     hxrt::cell::HxCell<hxrt::array::Array<Option<i32>>>,
 > = std::sync::OnceLock::new();
-fn __hx_static_cell_base64_codes() -> &'static hxrt::cell::HxCell<hxrt::array::Array<Option<i32>>> {
+pub(crate) fn __hx_static_cell_base64_codes(
+) -> &'static hxrt::cell::HxCell<hxrt::array::Array<Option<i32>>> {
     __HX_STATIC_BASE64_CODES
         .get_or_init(|| hxrt::cell::HxCell::new(hxrt::array::Array::<Option<i32>>::null()))
 }
