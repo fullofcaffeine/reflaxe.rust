@@ -2098,7 +2098,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (stableFile == null)
 			return null;
 
-		var byteRange = RustSourcePosition.utf8ByteRange(full, info.min, info.max);
+		// Measure the range in the file `stableFile` names, as the early analyzer does. `full` is resolved
+		// through the classpath first, so a classpath root holding the same relative path (a library with
+		// its own `src/Main.hx`) would measure the bytes in the wrong file.
+		var byteRange = RustSourcePosition.utf8ByteRange(info.file, info.min, info.max);
 		if (byteRange == null)
 			return null;
 		RustSourcePosition.rememberHaxePosition(stableFile, byteRange.startByte, byteRange.endByte);
