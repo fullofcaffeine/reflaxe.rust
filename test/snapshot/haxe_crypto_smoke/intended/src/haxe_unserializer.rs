@@ -643,9 +643,7 @@ impl Unserializer {
                             let __hx_dyn =
                                 crate::haxe_unserializer::Unserializer::unserialize(&*__hx_this);
                             if __hx_dyn.is_null() {
-                                hxrt::exception::throw(hxrt::dynamic::from(String::from(
-                                    "Null Access",
-                                )))
+                                crate::HxRef::<hxrt::anon::Anon>::null()
                             } else {
                                 __hx_dyn
                                     .downcast_ref::<crate::HxRef<hxrt::anon::Anon>>()
