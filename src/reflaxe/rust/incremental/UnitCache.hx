@@ -207,7 +207,9 @@ class UnitCache {
 			var query:FactQuery = cast question.substr(0, tab);
 			if (query == OutputFile)
 				continue;
+			var started = reflaxe.rust.CompilePhaseTimes.start();
 			var now = answer(query, question.substr(tab + 1));
+			reflaxe.rust.CompilePhaseTimes.add("incremental plan: " + query, started);
 			var saved = entry.reads.get(question);
 			if (now == null)
 				return "read has no answer: " + readable(question);

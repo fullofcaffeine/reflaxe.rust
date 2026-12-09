@@ -82,6 +82,9 @@ class RustOutputIterator {
 		// printing raised are raised again here, in print order.
 		var reused = UnitCache.reusedEntry(unitKind + ":" + unitKey);
 		var code:Null<String> = null;
+		// The first printed unit of a Haxe module registers the position module-level diagnostics use,
+		// whether or not it is reused.
+		context.setCurrentModule(moduleLabel(astData), modulePos(astData));
 		if (reused != null) {
 			code = reused.text;
 			EffectLedger.beginUnit(unitKind, unitKey, true);
@@ -90,7 +93,6 @@ class RustOutputIterator {
 		} else {
 			FactReadLog.beginUnit(unitKind, unitKey);
 			EffectLedger.beginUnit(unitKind, unitKey, true);
-			context.setCurrentModule(moduleLabel(astData), modulePos(astData));
 			var transformed = RustASTTransformer.transform(astData.data, context);
 			var printed = RustASTPrinter.printFileWithSourceMap(transformed, file);
 			recordSourceMap(file, printed);

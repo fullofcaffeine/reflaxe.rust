@@ -45473,7 +45473,7 @@
     {
       "name": "reflaxe_rust_phase_times",
       "contract": "build-internal",
-      "valueGrammar": "presence flag",
+      "valueGrammar": "presence flag, or a file path for the report",
       "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"

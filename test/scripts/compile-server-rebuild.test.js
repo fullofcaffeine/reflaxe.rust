@@ -15,7 +15,9 @@
 // `rust-source-map.json` and the reports) and every compiler message must equal a cold compile's.
 // The program uses the metal profile with `-D rust_debug_metal_raw`, and the helper class holds a raw Rust
 // expression, so the helper's unit raises a warning while it is printed: a reused helper must show it again,
-// in the same place among the main class's own raw-expression warning as in a cold compile.
+// in the same place among the main class's own raw-expression warning as in a cold compile. Four more
+// classes with raw code (one an override) make the order of their warnings depend on the order units are
+// lowered and printed in, which Haxe's module list changes between cached and freshly typed modules.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -99,9 +101,16 @@ function checkReuse(scratch, connect) {
   const helper = (value) => `@:rustAllowRaw\nclass Helper {\n\tpublic static function answer():Int {\n\t\tvar x:Int = untyped __rust__("${value}");\n`
     + "\t\treturn x;\n\t}\n}\n";
   const main = (extra) => `@:rustAllowRaw\nclass Main {\n\tstatic function main() {\n\t\tvar y:Int = untyped __rust__("1");\n`
-    + `\t\ttrace(Helper.answer() + y${extra});\n\t}\n}\n`;
+    + `\t\ttrace(Helper.answer() + y${extra});\n`
+    + "\t\ttrace(new Aa().get() + new Bb().get() + new Cc().get() + new Dd().get() + new Ss().get());\n\t}\n}\n";
   write("Main.hx", main(""));
   write("Helper.hx", helper("40 + 2"));
+  for (const name of ["Aa", "Bb", "Cc", "Dd"]) {
+    write(`${name}.hx`, `@:rustAllowRaw\nclass ${name} {\n\tpublic function new() {}\n\n\tpublic function get():Int {\n`
+      + `\t\tvar x:Int = untyped __rust__("${name.length}");\n\t\treturn x;\n\t}\n}\n`);
+  }
+  write("Ss.hx", "@:rustAllowRaw\nclass Ss extends Bb {\n\tpublic function new() {\n\t\tsuper();\n\t}\n\n\toverride public function get():Int {\n"
+    + '\t\tvar y:Int = untyped __rust__("7");\n\t\treturn y + super.get();\n\t}\n}\n');
   const logs = ["-D", "reflaxe_rust_effect_ledger_log", "-D", "reflaxe_rust_facts_log", "-D", "reflaxe_rust_profile=metal", "-D", "rust_metal_allow_fallback",
     "-D", "rust_metal_viability_report", "-D", "rust_debug_metal_raw"];
   const reuse = ["-D", "reflaxe_rust_incremental", "-D", "reflaxe_rust_incremental_log"];
