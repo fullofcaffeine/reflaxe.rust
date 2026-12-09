@@ -11,8 +11,9 @@
 
 	Classes with enum fields (`Mood*`) would become Clone structs (haxe_rust-weqr); the same rules keep
 	each one a shared class, and `MoodHolder` holds a rejected `MoodIdentity`. Classes that hold a String
-	(`Contact`, `ChannelOnly` over an enum abstract over String, `Annotated` with a String enum payload) stay
-	shared because a String clone allocates, and `ContactHolder` holds one of them.
+	(`Contact`, `ChannelOnly` over an enum abstract over String, `Annotated` with a String enum payload, and
+	`ContactHolder`, which holds one) stay shared in metal, where a String copy allocates; in portable they
+	are Clone structs (haxe_rust-j7q4), and their output here must not change.
 
 	Not here: a constant-name `Type.resolveClass` lives in this fixture, but a computed name (which
 	rejects every class of the program) has its own fixture, `inferred_value_struct_reflection_name`.
@@ -340,8 +341,8 @@ class MoodMap {
 }
 
 /**
-	Classes that hold a String stay shared (haxe_rust-weqr): a String clone allocates, so a struct copy would
-	cost more than sharing one object. Each is used in ways that would otherwise be accepted.
+	Classes that hold a String: shared in metal (a metal String copy allocates), Clone structs in portable
+	(haxe_rust-j7q4). Each is used in ways that inference accepts.
 **/
 class Contact {
 	public final name:String;

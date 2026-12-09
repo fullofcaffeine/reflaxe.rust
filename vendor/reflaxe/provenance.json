@@ -17,8 +17,8 @@
   },
   "localPatch": {
     "file": "reflaxe-rust.patch",
-    "sha256": "8221e5492d7a802a149c7d49243fe05b4e0de7bd0e11511ea459321696868d70",
-    "vendoredTreeSha256": "b49065ac48a754cd20ad0d6fcd5b7bdd8a67bcf34db965aad494263e854b9a8e",
+    "sha256": "71a7de80dd63148c6c7144914da6d46f2931e9d65033f73bd6c25e42c2d712a2",
+    "vendoredTreeSha256": "45c2a9d020024090329cac5efcac7136d12e3c2f4257e367717f35f1a8611f4d",
     "scope": [
       "Run.hx",
       "src"
@@ -67,11 +67,12 @@
           "src/reflaxe/preprocessors/implementations/MarkUnusedVariablesImpl.hx",
           "src/reflaxe/preprocessors/implementations/RemoveUnnecessaryBlocksImpl.hx"
         ],
-        "behavior": "Use APIs and map iteration shapes that work with the pinned Haxe compiler without adding target-only iterator modules as an accidental side effect.",
+        "behavior": "Use APIs and map iteration shapes that work with the pinned Haxe compiler without adding target-only iterator modules as an accidental side effect. TypeUsageTracker merges repeated references to a declaration by its kind and type path instead of copying the declaration for ModuleTypeHelper.getUniqueId; typedef paths with an underscore segment (import aliases, private typedefs) keep the getUniqueId key (haxe_rust-cddt.3).",
         "tests": [
           "bash test/run-snapshots.sh",
           "npm run test:package-smoke",
-          "npm run test:all"
+          "npm run test:all",
+          "npm run test:type-usage-tracker"
         ]
       },
       {

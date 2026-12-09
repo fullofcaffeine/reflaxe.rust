@@ -27,10 +27,66 @@ index d267779d5751a8fe56262470373d16fb3c27fca1..671153560165265a508b73d50171bf86
  				}
  			}
 diff --git a/src/reflaxe/compiler/TypeUsageTracker.hx b/src/reflaxe/compiler/TypeUsageTracker.hx
-index 72830f8063f058286f45d44aab8cf02bc0113c61..09a35e235ecaba8f89319170067066c470499ca6 100644
+index 72830f8063f058286f45d44aab8cf02bc0113c61..6dadcc3baadf2f2a9eb4f53e78361098c85bd4a2 100644
 --- a/src/reflaxe/compiler/TypeUsageTracker.hx
 +++ b/src/reflaxe/compiler/TypeUsageTracker.hx
-@@ -280,8 +280,14 @@ class TypeUsageTracker {
+@@ -93,6 +93,46 @@ class TypeUsageTracker {
+ 		#end
+ 	}
+ 
++	/**
++		The key that merges repeated references to one declaration.
++
++		Usually the declaration's kind and type path, read from the reference itself.
++		`ModuleTypeHelper.getUniqueId` calls `Ref.get()`, which copies the whole declaration in the macro
++		interpreter, and the tracker meets a reference at almost every expression, so that copy dominated
++		its cost. The key never leaves `trackTypesInModuleType`.
++
++		A path does not always name one declaration. An import alias (`import a.B.C as D`) creates a
++		typedef in the importing module whose path uses the target's module (`a._B.D`), so two modules
++		that alias the same type under the same name share a path. Typedef paths with a segment that
++		starts with `_` (aliases and private typedefs) therefore keep the copying `getUniqueId` key,
++		which includes the importing module. They are rare.
++
++		One known difference remains: a method's type parameter prints as `method.T` without its class,
++		so parameters of same-named methods in different classes share a key, where the old key told them
++		apart by module. The tracker would have to meet both in one module's report; no program we tried
++		does (haxe_rust-cddt.3).
++	**/
++	static function usageKey(mt: ModuleType): String {
++		return switch(mt) {
++			case TClassDecl(r): "C|" + r.toString();
++			case TEnumDecl(r): "E|" + r.toString();
++			case TTypeDecl(r): {
++				final path = r.toString();
++				hasUnderscoreSegment(path) ? "U|" + mt.getUniqueId() : "T|" + path;
++			}
++			case TAbstract(r): "A|" + r.toString();
++		}
++	}
++
++	/** Whether a package or module segment of a dotted type path starts with `_`. **/
++	static function hasUnderscoreSegment(path: String): Bool {
++		final segments = path.split(".");
++		for(i in 0...segments.length - 1) {
++			if(StringTools.startsWith(segments[i], "_")) return true;
++		}
++		return false;
++	}
++
+ 	/**
+ 		Get all the ModuleTypes by a single ModuleType.
+ 	**/
+@@ -119,7 +159,7 @@ class TypeUsageTracker {
+ 		// Helper function for tracking ModuleType.
+ 		function addModuleType(mt: Null<ModuleType>, level: TypeUsageLevel) {
+ 			if(mt == null) return;
+-			final id = mt.getUniqueId();
++			final id = usageKey(mt);
+ 			var newType = addToMap(id, { m: EModuleType(mt), level: level });
+ 			if(newType) {
+ 				switch(mt) {
+@@ -280,8 +320,14 @@ class TypeUsageTracker {
  			case TEnumDecl(e): {
  				final enm = e.get();
  
@@ -47,7 +103,7 @@ index 72830f8063f058286f45d44aab8cf02bc0113c61..09a35e235ecaba8f89319170067066c4
  				}
  			}
  
-@@ -302,7 +308,12 @@ class TypeUsageTracker {
+@@ -302,7 +348,12 @@ class TypeUsageTracker {
  			final level = Std.int(Math.pow(2, i));
  			result.set(cast level, []);
  		}
