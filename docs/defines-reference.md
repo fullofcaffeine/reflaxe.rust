@@ -60,6 +60,11 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   - Generated references use canonical nested paths such as `crate::foo::bar::baz::Baz`.
   - Root alias modules are still emitted as a compatibility bridge for handwritten extra Rust or
     raw snippets that refer to the older `crate::<flat_module>::...` shape.
+  - Two declarations must not lower to the same module path. Rust keywords get a trailing `_`, so
+    `app.Box` and `app.Box_` both become `app/box_.rs`; snake case makes root-package `FooBar` and
+    `Foo_bar` both `foo_bar.rs`. The build stops with `HXRS-GENERATED-MODULE-PATH-CONFLICT` naming
+    both; rename one of them. Packaged pairs whose flat names also match (`app.FooBar` and
+    `app.Foo_bar`) stop earlier with `HXRS-CARGO-CRATE-IDENTITY-CONFLICT`.
 
 ## Contracts and semantics
 

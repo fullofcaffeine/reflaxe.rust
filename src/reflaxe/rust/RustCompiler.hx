@@ -2769,6 +2769,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// a malformed dependency namespace without locating or executing the admission helper.
 		CargoMetaRegistry.collectFromContext();
 		validateCargoDependencyNamespaces(parsedSupportCrates);
+		reportGeneratedModulePathConflict();
 		validateSupportCrateCargoInput(parsedSupportCrates);
 
 		if (!parsedSupportCrates.isEmpty()) {
@@ -2948,6 +2949,50 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		for (source in extraRustSrcFiles)
 			owners.push({name: source.module, owner: "extra Rust module `" + source.module + "`"});
 		return owners;
+	}
+
+	/**
+		Stops the build when two declarations lower to the same nested Rust module.
+
+		Why / What / How
+		- With `-D rust_nested_modules`, a declaration's module path is its snake-cased package and name.
+		  Rust keywords are escaped with a trailing `_`, so `app.Box` and `app.Box_` both become
+		  `app::box_`, and root-package `FooBar` and `Foo_bar` both become `foo_bar`. Both declarations
+		  would be written into one file, which merges two units (and can define one type twice).
+		- The flat layout is covered by the root-name check in `validateCargoDependencyNamespaces`. Its
+		  nested part only sees first segments (deduplicated, so two root types merge silently) and flat
+		  aliases (which differ for `app_box` and `app_box_`). Packaged pairs whose flat aliases match,
+		  such as `app.FooBar` and `app.Foo_bar`, are reported there first.
+		- Compares the full module path of every planned class and enum. The main class is not planned:
+		  it is emitted into `main.rs` (haxe_rust-14ou tracks a root class `Main` colliding with it). The
+		  report names the first conflicting path in sorted order and its two first declarations, so it
+		  does not depend on module order.
+	**/
+	function reportGeneratedModulePathConflict():Void {
+		if (!nestedModuleOutputEnabled())
+			return;
+		var entries:Array<{path:String, key:String, owner:String, pos:Position}> = [];
+		for (classType in plannedUserClasses) {
+			var key = RustStructPolicy.classKey(classType);
+			entries.push({path: rustModuleSegmentsForClass(classType).join("::"), key: key, owner: "class `" + key + "`", pos: classType.pos});
+		}
+		for (enumType in plannedUserEnums) {
+			var key = enumType.pack.length == 0 ? enumType.name : enumType.pack.join(".") + "." + enumType.name;
+			entries.push({path: rustModuleSegmentsForEnum(enumType).join("::"), key: key, owner: "enum `" + key + "`", pos: enumType.pos});
+		}
+		entries.sort((a, b) -> a.path == b.path ? compareStrings(a.key, b.key) : compareStrings(a.path, b.path));
+		for (i in 1...entries.length) {
+			var first = entries[i - 1];
+			var second = entries[i];
+			if (first.path != second.path)
+				continue;
+			var segments = first.path.split("::");
+			RustDiagnostic.error(RustDiagnosticId.GeneratedModulePathConflict,
+				first.owner + " and " + second.owner + " both lower to Rust module `" + first.path + "` (file `"
+				+ rustOutputDirForSegments(segments) + "/" + segments[segments.length - 1] + ".rs`). Rename one of them.",
+				second.pos);
+			return;
+		}
 	}
 
 	function reportCargoIdentityConflict(owners:Array<CargoNameOwner>, namespace:String, pos:Position):Void {

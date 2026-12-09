@@ -55,6 +55,7 @@ enum abstract RustDiagnosticId(String) to String {
 	var CargoPackageName = "HXRS-CARGO-PACKAGE-NAME";
 	var CargoDependencyKey = "HXRS-CARGO-DEPENDENCY-KEY";
 	var CargoCrateIdentityConflict = "HXRS-CARGO-CRATE-IDENTITY-CONFLICT";
+	var GeneratedModulePathConflict = "HXRS-GENERATED-MODULE-PATH-CONFLICT";
 	var CargoDependencyConflict = "HXRS-CARGO-DEPENDENCY-CONFLICT";
 	var CargoInvocation = "HXRS-CARGO-INVOCATION";
 	var DynamicFieldOperator = "HXRS-DYNAMIC-FIELD-OPERATOR";
