@@ -19,11 +19,18 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     typing, Reflaxe's preparation, representation analysis, compiling each class and enum, the end
     checks, and writing output. Use it to find where compile time goes; it does not change output.
     Through a compile server, the first row also includes the CPU time of the server's earlier requests.
+- `reflaxe_rust_facts_log`
+  - Write `facts_read_log.txt` in the generated crate root. For each lowered class and enum it lists the
+    questions about the rest of the program that its Rust depended on, with the answers (for example
+    whether another module subclasses it). Use it to see why a file changed after an edit elsewhere.
+    It does not change the generated Rust; `npm run test:facts-read-log` checks that. One sorted
+    `unit<TAB>question<TAB>key<TAB>answer` line per entry; a review aid, not a stable schema.
 - `reflaxe_rust_reverse_module_order`
-  - Test-only. Lower classes and enums in the reverse of Reflaxe's order and print one line saying so to
-    stderr. The output must not change; `npm run test:module-order` checks that. Incremental generation
-    under the compile server will lower only the modules an edit re-typed, which needs this (but also
-    needs the effects of reused modules replayed, which this define does not test).
+  - Test-only. Reverse Haxe's module list in the order classes and enums are lowered in and in every
+    scan of `Context.getAllModuleTypes()`, and print one line saying so to stderr. The output
+    must not change; `npm run test:module-order` checks that. Incremental generation under the compile
+    server will lower only the modules an edit re-typed, which needs this (but also needs the effects
+    of reused modules replayed, which this define does not test).
 - `rust_build_release` or `rust_release`
   - Use release build mode (`cargo build --release`).
 - `rust_test_build`

@@ -1,0 +1,591 @@
+# Incremental Rust generation (haxe_rust-qpam)
+
+Goal: a warm compile-server rebuild after a one-module edit should take well under a second. Today every
+request regenerates the whole program, so a warm request costs nearly as much as a cold one.
+
+This document is the design for steps 8-10 of that plan. Steps 6 (find which modules Haxe re-typed) and
+7 (output does not depend on module order, `npm run test:module-order`) are done.
+
+## Status
+
+| Step | State |
+|---|---|
+| 7 | Done: `-D reflaxe_rust_reverse_module_order`, `test/scripts/module-order-independence.test.js` |
+| 8a | Done (haxe_rust-cddt.4): `reflaxe.rust.facts.FactReadLog`, `FactQuery`, `ProgramModules`, `-D reflaxe_rust_facts_log`, `test/scripts/facts-read-log.test.js` |
+| 8b | Next (haxe_rust-cddt.5): memo frames for shared caches, remaining questions |
+| 8c-10b | Planned, see section 6 |
+
+Where 8a differs from section 2:
+
+- `ProgramModules.all()` does not cache the list. Some scans run before dead-code elimination and
+  some after, and each must see the list of its own phase; a call costs almost nothing.
+- There is no `ProgramFacts` class yet. The five questions are recorded where `RustCompiler` already
+  answers them (`classHasSubclasses`, `needsCrateVisibility`, `dynamicFieldTable`,
+  `rustNestedChildModuleDeclItemsForSegments`), so 8a moves no index. Moving the indexes into one
+  owner belongs with step 9, which changes how they are built.
+- `any-dynamic-field-name` uses the key `*`.
+- The changed-answer check covers every lowered unit of one compilation, not only repeats inside
+  one unit.
+- `beginUnit` takes `(kind, key)`. The unit opens in `compileClassImpl`/`compileEnumImpl` around the
+  whole call, so it is open before the `shouldEmit...` early return; a class that is not emitted asks
+  no recorded question. There is no try/rethrow: errors go through `Context.error`, which ends the
+  compilation, and `compileClassImpl` is never re-entered, so a unit cannot stay open into another.
+- The typedef and abstract hooks emit nothing and get no unit. The output iterator is not wrapped yet;
+  its one cross-module read (metal island) is part of 8b.
+- `ProgramModules.all()` covers every `Context.getAllModuleTypes()` scan. Lists that Haxe hands to
+  `Context.onAfterTyping` callbacks are not reversed; those callbacks only fill sets and report
+  diagnostics.
+- Class keys print a top-level class as `.Name` (for example `.String`). That is the compiler's existing
+  `classKey`; normalize it before step 10 persists keys.
+- With the log on, `module-order-independence.test.js` compares the read logs too. 13 of its 14
+  fixtures give identical logs in both orders; `sys_db_mysql_compile` does not, because the Rust
+  type cache answers `class-has-subclass` for the first class that converts a type. That is the
+  hidden-cache case of section 2.4 and step 8b's first task.
+
+The rest of this document was written by reading `main` at `5de534ae`; `file:line` anchors refer to
+that commit and will drift. `RC` means `src/reflaxe/rust/RustCompiler.hx`. Points that could not be
+confirmed from the code are marked **Uncertain**.
+
+## 0. The model in one paragraph
+
+A class's Rust text is a function of three things: (a) its own typed code and
+the typed code of the modules it depends on, (b) answers to questions about the
+rest of the program ("does anyone subclass me?"), and (c) build settings. Haxe's
+re-typed signal (step 6) covers (a): if a dependency changes, the dependent is
+re-typed. Build settings (c) reset the macro context. So the only thing the
+compiler must track itself is (b). Step 8 writes down every (b) question a class
+asked and the answer it got. Step 10 reuses a class's old text only when the
+class was not re-typed and every recorded question still gets the same answer.
+
+The important split in the inventory below is therefore **forward reads**
+(reading a dependency's declaration: safe, covered by re-typing) versus
+**reverse or global reads** (facts that another module can change without this
+module being re-typed: must be logged).
+
+## 1. Inventory
+
+### 1.1 Facts that per-module lowering reads about other modules
+
+Legend for "log cost": **cheap** = the answer is already a Bool or short string
+keyed by a class or field key; **digest** = the answer is a list or structure,
+log a sorted join or short hash; **hard** = the read is hidden behind a
+cross-class memo cache or a static, needs the memo-frame mechanism of section 2.4.
+
+#### Group A. Program shape (which declarations exist and are emitted)
+
+| Fact | Main access points | Reverse? | Log cost |
+|---|---|---|---|
+| Planned user classes and enums (sorted) | `plannedUserClasses/Enums` RC:339-340, filled by `planGeneratedRootModules` RC:5318 from `discoverUserClassesForModules` RC:7195 and `discoverUserEnumsForModules` RC:7752; read through `getUserClassesForModules` RC:7191 (callers RC:903, 4550, 6002, 8025, 22118) | yes | digest, but see below |
+| Child `mod` declarations of a nested module | `rustNestedChildModuleDeclItemsForSegments` RC:5988 (callers RC:4600, 4611, 4618, 4936) via `rustAllGeneratedModuleSegments` RC:6000 | yes: a new class in `a.b.c` changes the text of `a/b.rs` | cheap if keyed per parent: `child-modules(parent segments) -> sorted child names` |
+| Is a class or enum emitted | `shouldEmitClass` RC:5104, `shouldEmitEnum` RC:5134; inputs are the class's own file and `noHxrtEnabled()` | no (own declaration plus settings) | not needed |
+| Which module types survived dead-code elimination | `filterTypes` RC:5234, `DceLiveness.keptModuleTypes` `analyze/DceLiveness.hx:53` | yes | see risk R2 |
+| Main class | `isMainClass` RC:5037 (13 callers), `resolveMainClass` RC:5045 | global, but fixed by `-main` | cheap; one `main-class -> key` entry |
+| Unique printed declaration paths (type-key prefixes) | `uniqueDeclarationPaths` RC:25731, `collectUniqueDeclarationPaths` RC:25741, used by `rustTypeCacheKey` RC:25603 | yes in principle (a second declaration with the same printed path), but it only gates a cache key, not output | not logged; keep recomputing per request (cheap, O(types)) |
+| Extra Rust source modules | `extraRustSrcFiles` RC:335, read in main only (RC:4546, 4555) | global | main is always regenerated (section 5) |
+
+Only the main class reads the whole class and enum list (RC:4550-4551). Other
+classes read it through narrower questions (children of my module, do I have a
+subclass). So the list itself never needs to appear in a non-main read log.
+
+#### Group B. Class hierarchy, reverse direction
+
+| Fact | Main access points | Log cost |
+|---|---|---|
+| `classHasSubclasses(C)` | index built lazily in `ensureSubclassIndex` RC:22112, query RC:22130; 17 direct call sites plus `isPolymorphicClassType` RC:22071 (41 callers), `classTraitParent` RC:22617, `classNeedsHxObjectImpl` RC:22205, and passed as an oracle into `RepresentationTypeAnalyzer` (RC:2145, 2173, 2253, 2488) | cheap at the query; **hard** overall because it is consumed inside `toRustType`'s cache (`rustTypeByCacheKey` RC:25581), `representationDecisionByTypeKey` RC:2152, `classTraitMethodSlots` RC:343/22709, and the static `RepresentationTypeAnalyzer.declarationKinds`/`decisionsByInput` (`analyze/RepresentationTypeAnalyzer.hx:905-911`) |
+| Generic bounds contributed by overriding methods in subclasses and implementers | `rustGenericParamsForClassTraitMethod` RC:9642 scans `getEmittedClassesForTypeIdRegistry()` RC:9648 | digest: `overrider-bounds(owner.method/arity) -> printed merged bounds` |
+| Concrete subtypes for typed `catch` | `emittedCatchSubtypeCandidates` RC:14722 | digest: `catch-subtypes(classKey) -> sorted class keys` |
+| Does any subclass (or main) touch a stored field | `varFieldHasPhysicalStorage` RC:7939, subclass scan RC:8024-8030, memo `physicalVarFieldCache` RC:513 | cheap: `stored-field(classKey::field) -> 0/1`; the memo is keyed by exactly this, so tap at the memo |
+| Class trait method slot | `classTraitMethodSlot` RC:22707; walks **up** the chain, so it is a forward read, but each step asks `classHasSubclasses(parent)` through `classTraitParent` | covered by logging `classHasSubclasses`; no separate entry needed if memo frames are in place |
+
+#### Group C. Access and visibility
+
+| Fact | Main access points | Log cost |
+|---|---|---|
+| Private field accessed from another class (needs `pub(crate)`) | built by `collectHaxeCrateVisibleFieldKeys` RC:6260 (whole-program body walk, 0.27 s); query `needsCrateVisibility` RC:6337; 8 callers (RC:4701, 8464, 8620, 9347, 9380, 9442, 9457) | cheap: `crate-visible(classKey#field) -> 0/1` |
+
+#### Group D. Representation decisions
+
+| Fact | Main access points | Log cost |
+|---|---|---|
+| Is class K a value struct, and which kind (explicit, inferred Copy, inferred Clone) | static `RustStructPolicy.isRustStruct/isInferredRustStruct/isCloneStruct/...` `analyze/RustStructPolicy.hx:83-135`; 45 call sites in RC and more inside analyzers; set by `inferValueStructs` RC:2451 and `installValueStructInference` RC:2462 | cheap per query (`struct-kind(classKey) -> none/explicit/copy/clone`), but **hard** to place: it is a static with no compiler instance, and it is also consumed under the type caches |
+| Saved value struct record | `savedValueStructs` RC:490, `requireSavedValueStruct` RC:8425 | covered by `struct-kind` |
+| `programHasRustStructs` | RC:885, read at RC:879, 925, 935, 10479, 10799, 12266 | cheap: one global Bool. It gates checks, and I did not find a place where it changes output, but log it (one entry) |
+| Saved Dynamic crossing for an expression | `consumeRepresentationCrossing` RC:2166 -> `RustSavedCrossingTracker.consume` `analyze/RepresentationAnalysisSnapshot.hx:328`; callers RC:13052, 16300 | The saved action is keyed by module path + file + bytes (`baseKeyFor` `RepresentationAnalysisSnapshot.hx:244`), so it belongs to the module being lowered or to a dependency (inherited method bodies, defaults). Log `crossing(baseKey#ordinal) -> decision key`; cheap |
+| Saved owned local array | `savedOwnedLocalArrays` RC:480, read RC:12696 | cheap: `owned-array(key) -> decision key or none`. This one is truly cross-module: see section 3 |
+| Decision for a type | `representationDecisionForType` RC:2129 (12 callers) | derived from `classHasSubclasses` and `struct-kind`; no own entry |
+
+#### Group E. Dynamic and reflection
+
+| Fact | Main access points | Log cost |
+|---|---|---|
+| Field names used on a `Dynamic` anywhere in the program | `scanEmittedBodiesForDynamicUse` RC:7328 (whole-program body walk, lazy, not in the phase table), `dynamicFieldAccessNames` RC:7321; consumed per class by `dynamicFieldTable` RC:22276-22295 | cheap if asked per name: `dynamic-field-name(name) -> 0/1` plus `any-dynamic-field-name -> 0/1`. Today the consumer takes the whole map; the facts API should expose the per-name question |
+| Reflection registry needed, and its plan | `needsReflectionSupport` RC:7294, `getReflectionRegistryPlan` RC:7433 (reads `Context.getAllModuleTypes()` RC:7435) | main only (RC:4595) |
+| Subtype type-id registry | `emitSubtypeTypeIdRegistryItem` RC:7646 over `getEmittedClassesForTypeIdRegistry` RC:7244 | main only (RC:4902) |
+| Type ids | `typeIdExprForClass` RC:23280, `fnv1a32` RC:23292 of the class key | pure function of the key; nothing to log |
+
+#### Group F. Other
+
+| Fact | Main access points | Log cost |
+|---|---|---|
+| Metal island module set | `metalIslandSnapshot` RC:512/2785, passed into `RustBuildContext` RC:1513, read per module by `MetalRestrictionsPass.hx:43` at print time | cheap: `metal-island(module label) -> 0/1`. Note this read happens in the output iterator, not in `compileClassImpl` |
+| `@:rustTest` wrappers | `collectRustTests` RC:6489 (scan RC:6586), `rustTestSpecs` RC:450 | main only (RC:6714) |
+| Build settings | `compileFlag` RC:561, `profile` RC:355, `crateName` RC:311, `Context.defined(...)` throughout | constant for a macro context. Store one settings digest in the cache header as a guard, do not log per module |
+| Rust names of another class's members | `ensureRustNamesForClass` RC:6048, `rustNamesByClass` RC:448 | forward read (owner and its ancestors); not logged |
+| Base constructor bodies, inherited method bodies, callee defaults, read-only static initializers | RC:4619-4676 (`baseCtorCallsThisMethods`), `collectInheritedInstanceMethodShims` RC:23448, `calleeDefaultArguments` RC:8231, `staticReadOnlyConstantExpr` RC:6182 | forward reads; not logged |
+
+#### The ~20 direct whole-program scans
+
+These call `Context.getAllModuleTypes()` themselves: RC:1753, 1858, 1950, 1997,
+2358, 2399, 2785, 2794, 3240, 6367, 6586, 7199, 7248, 7435, 7756,
+`macros/CargoMetaRegistry.hx:65`, `macros/RustExtraSrcRegistry.hx:44`,
+`analyze/DceLiveness.hx:53`, plus the after-typing capture RC:1480. None runs
+inside `compileClassImpl` directly; lowering reaches RC:7199/7248/7756 only
+through the cached lists above. They are step 9's subject (each becomes "merge
+per-module summaries"), and step 8 only needs to give them one shared provider
+so the reversal define covers them (Beads note (a)).
+
+### 1.2 State that lowering writes and end-of-compile output depends on
+
+| Effect | Written at | Consumed at |
+|---|---|---|
+| Used module paths (drives hxrt features, Cargo `hxrt` dependency line, `hxrt_plan.*`) | `collectTypeUsageFromCurrentModule` RC:1549, called first thing in RC:4331, 4925, 4994, 5000; input is Reflaxe's per-module `typeUsage` built in `BaseCompiler.setupModule` `vendor/reflaxe/src/reflaxe/BaseCompiler.hx:647` | `createCompilationContext` RC:1510 -> `selectHxrtFeatureSelection` RC:1555; `renderHxrtDependencyLine` RC:1570 in `onCompileEnd` RC:3087; `emitHxrtPlanReports` RC:3687 |
+| Consumed Dynamic crossings (counts per saved action, replay counts) | `RustSavedCrossingTracker.consume` (state: `nextByBaseKey`, `consumedByKey`, `replayUsesByKey`, `primaryReplayEmission`) | `validateRepresentationCrossingConsumption` RC:3130, `emitRepresentationCrossingAudit` RC:3162 |
+| Used owned local arrays | `usedOwnedLocalArrays` RC:12699 | RC:3134-3135 |
+| Emitted value structs | `emittedValueStructs` RC:8433 | `emitValueStructInferenceReport` RC:2529 |
+| Compiler-generated Dynamic crossing facts | `generatedDynamicCrossingFacts` RC:1446, 2255, 2329 | audit RC:3174 |
+| Optimizer counters from lowering | `pendingOptimizer*ById` RC:1224 | RC:1518 -> `optimizer_plan.*` RC:3879 |
+| Optimizer counters and raw-fallback counts from print-time passes | `CompilationContext.recordOptimizerApplied/Skipped/recordMetalRawExpr` (`CompilationContext.hx:97, 199, 217`) | `emitMetalFallbackSummary` RC:3192, `analyzeMetalViability` RC:3232, reports |
+| Main markers | `didEmitMain`, `mainBaseType`, `mainClassKey` RC:4343-4345 | `onCompileEnd` RC:3008, `onOutputComplete` RC:7787 |
+| Crate scaffolding uses | `currentCrateScaffoldingUses` RC:635 | main only, RC:4900 |
+| Output file placement | `setOutputFileDir/Name` RC:4341-4348, 4928-4929 | Reflaxe `OutputManager` |
+| The Rust AST itself | `compiler.classes/enums/...` (Reflaxe `GenericCompiler.compileClass` `vendor/reflaxe/src/reflaxe/GenericCompiler.hx:75`) | `RustOutputIterator.next` `RustOutputIterator.hx:35-58`: transform, print, record source-map chunk |
+| Source map | `context.recordSourceMapFile` `RustOutputIterator.hx:52`; encoded once at the last module `RustOutputIterator.hx:53-56` by `RustSourceMap.encode` `RustSourceMap.hx:473` (per-file sort, SHA-256 at :522) | `rust-source-map.json` |
+| Remembered Haxe positions | `RustSourcePosition.rememberHaxePosition` (called from RC:2115 and the analyzer's `resolveOrigin`) | later diagnostics |
+| Diagnostics (warnings) | 12 `Context.warning` sites in RC, for example the unresolved-monomorph warning guarded by `warnedUnresolvedMonomorphPos` RC:25929 | the user's terminal. A reused module must replay them or they vanish on warm builds |
+| `_GeneratedFiles.json` and stale-file deletion | Reflaxe `OutputManager.recordOutputFile` / `deleteOldOutputFiles` / `recordAllOutputMetadata` `vendor/reflaxe/src/reflaxe/output/OutputManager.hx:330-400`: every saved path must be recorded each request or the file is deleted as stale | disk |
+| Cargo.toml, `.gitignore`, hxrt copy, support crates, extra Rust sources | `onCompileEnd` RC:2997-3127, `emitRuntimeCrate` RC:4289, support files RC:3015-3018 | not per-module; built from registries (`CargoMetaRegistry`, `supportCratePublication`) each request |
+
+The print-time passes read only build settings from the context
+(`context.build`, `context.profile`, `context.currentModuleLabel`,
+`context.diagnosticPos`) and write only counters. So transform + print of one
+module is a pure function of its Rust AST and the build settings, plus the one
+`metal-island(module)` fact. That is what makes a per-module text cache possible.
+
+## 2. Step 8: the facts interface and the read log
+
+### 2.1 Shape
+
+Two new files under `src/reflaxe/rust/facts/`.
+
+```haxe
+/** Names of the whole-program questions lowering may ask. One spelling, used in logs and tests. */
+enum abstract FactQuery(String) to String {
+	var ClassHasSubclass = "class-has-subclass";       // key: classKey            answer: "0" | "1"
+	var CrateVisibleField = "crate-visible-field";     // key: classKey#field      answer: "0" | "1"
+	var StructKind = "struct-kind";                    // key: classKey            answer: none|explicit|copy|clone
+	var DynamicFieldName = "dynamic-field-name";       // key: field name          answer: "0" | "1"
+	var AnyDynamicFieldName = "any-dynamic-field-name";// key: ""                  answer: "0" | "1"
+	var ChildModules = "child-modules";                // key: parent segments     answer: sorted names joined by ","
+	// second PR:
+	var StoredField = "stored-field";                  // key: classKey::field
+	var OverriderBounds = "overrider-bounds";          // key: classKey.method/arity   answer: printed bounds
+	var CatchSubtypes = "catch-subtypes";              // key: classKey                answer: sorted class keys
+	var MetalIsland = "metal-island";                  // key: module label
+	var SavedCrossing = "saved-crossing";              // key: baseKey#ordinal         answer: decision canonical key
+	var OwnedLocalArray = "owned-local-array";         // key: array key               answer: decision key | "none"
+	var ProgramHasStructs = "program-has-structs";
+	var MainClass = "main-class";
+}
+
+/** Passive recorder. Static, because RustStructPolicy and the representation analyzers are static. */
+class FactReadLog {
+	public static var enabled(default, null):Bool = false;
+	public static function reset(enabled:Bool):Void;
+	/** Start recording for one compilation unit, for example "class:pack.Name" or "enum:pack.Name". */
+	public static function beginUnit(unitId:String):Void;
+	public static function endUnit():Void;
+	/** Called by every fact query, after the answer is known, including on a cache hit. */
+	public static inline function record(query:FactQuery, key:String, answer:String):Void {
+		if (enabled) recordEnabled(query, key, answer);
+	}
+	/** Memo helper, section 2.4. */
+	public static function memo<T>(cache:Map<String, FactMemoEntry<T>>, key:String, compute:() -> T):T;
+	/** Sorted lines "unit\tquery\tkey\tanswer". */
+	public static function dump():String;
+}
+
+/** Owns the per-request indexes and answers the questions. Constructed in onCompileStart. */
+class ProgramFacts {
+	public function new(modules:ProgramModules, ...);
+	public function classHasSubclass(cls:ClassType):Bool;
+	public function crateVisibleField(owner:ClassType, field:ClassField):Bool;
+	public function dynamicFieldNameUsed(name:String):Bool;
+	public function anyDynamicFieldName():Bool;
+	public function childModules(parentSegments:Array<String>):Array<Array<String>>;
+	...
+}
+
+/** The one place that calls Context.getAllModuleTypes(). */
+class ProgramModules {
+	/** Haxe's list, reversed under -D reflaxe_rust_reverse_module_order. Cached for the request. */
+	public static function all():Array<ModuleType>;
+}
+```
+
+Design choices, and why:
+
+- **Queries take typed arguments, the log stores strings.** Call sites keep
+  passing `ClassType`/`ClassField`; the facade derives the detached key
+  (`classKey`, `haxeCrateVisibleFieldKey` RC:6233). The log never holds a typed
+  value, so it can be persisted in step 10 unchanged.
+- **The existing methods stay and delegate.** `classHasSubclasses` RC:22130,
+  `needsCrateVisibility` RC:6337, `dynamicFieldAccessNames` RC:7321 keep their
+  names and signatures and become one-line calls into `ProgramFacts`. The 17 +
+  41 + 8 call sites are not touched. This is what keeps the first PR small and
+  byte-identical by construction.
+- **Record at the outermost query, after any cache.** The tap is at the public
+  question, not where the index is built. A second class asking the same
+  question must get its own log entry even though the index already exists.
+- **One entry per (unit, query, key).** Recording the same question twice in one
+  unit stores it once. If the second answer differs from the first, throw an
+  internal compiler error: an answer that changes during lowering is exactly the
+  bug class this work must exclude (lazy indexes built half-way, an oracle that
+  changes after `installValueStructInference`). This check is cheap and is
+  useful on its own.
+- **Static recorder.** `RustStructPolicy` is static and is called from
+  analyzers that have no compiler instance. A static sink avoids threading a
+  parameter through about 60 call sites. The macro interpreter re-runs static
+  initializers each request, and `RustCompiler.new` (RC:1470-1479) already
+  resets the other statics; add `FactReadLog.reset(...)` there.
+
+### 2.2 How lowering is routed through it
+
+- `onCompileStart` (RC:2614): construct `ProgramFacts`; replace the reset lines
+  for `classHasSubclass` (RC:2654) and `haxeCrateVisibleFieldKeys` (RC:2639,
+  2717) with handing those maps to it.
+- `compileClassImplTimed` RC:4330 and `compileEnumImplTimed` RC:4924 (and the
+  typedef/abstract hooks RC:4993, 4999): `FactReadLog.beginUnit(...)` after the
+  `shouldEmit...` early return, `endUnit()` before the return. Use a
+  `try`/rethrow as `withSavedCrossingReplay` RC:2197 does, so a failed class
+  cannot leave a unit open.
+- `RustOutputIterator.next` (`RustOutputIterator.hx:35`): reopen the same unit
+  around transform + print, because `MetalRestrictionsPass` reads the metal
+  island fact there.
+- The ~20 `Context.getAllModuleTypes()` calls: replace with
+  `ProgramModules.all()`. This is mechanical and gives Beads note (a) its fix:
+  the reversal define now also reverses what the scans see.
+
+### 2.3 What the read log records
+
+Per unit, a set of `(query, key, answer)` triples, and nothing else. Not
+recorded on purpose:
+
+- forward reads of a dependency's declaration (covered by re-typing);
+- build settings (one digest per cache, step 10);
+- questions asked outside any unit (start-of-compile analyses, end-of-compile
+  output). Those belong to step 9's per-module summaries, which get their own
+  units (`analysis:<module>`) with the same recorder.
+
+Debug output: `-D reflaxe_rust_facts_log` writes `facts_read_log.txt` next to
+the other opt-in reports (`emitValueStructInferenceReport` RC:2529 is the
+pattern). One line per triple, tab-separated, sorted by unit, query, key. No
+absolute paths: keys are class keys and module labels. Without the define,
+`enabled` is false and every tap is one Bool test.
+
+### 2.4 The hard part: reads hidden by caches
+
+Several caches are shared between classes and are filled by whichever class asks
+first:
+
+- `rustTypeByCacheKey` RC:25581 (`toRustType` RC:25560),
+- `representationDecisionByTypeKey` RC:2152,
+- `classTraitMethodSlots` RC:343,
+- `physicalVarFieldCache` RC:513,
+- `RepresentationTypeAnalyzer.declarationKinds` and `decisionsByInput`
+  (`analyze/RepresentationTypeAnalyzer.hx:905, 911`).
+
+If class B converts type `Foo` first, B's log gets `class-has-subclass(Foo)`.
+Class C then hits the cache and its log gets nothing, although C's text depends
+on that answer just as much. A log with that hole would make step 10 unsound.
+
+Mechanism: **memo frames**. `FactReadLog.memo(cache, key, compute)` pushes a
+frame, runs `compute`, pops the frame, stores the frame's triples next to the
+value, and adds them to the enclosing frame (the unit, or an outer memo). On a
+hit it adds the stored triples to the enclosing frame. Cost on a hit is one
+array append of a usually empty or one-element list. Each of the caches above is
+converted to this helper, one at a time, in the second PR. When logging is off,
+`memo` is the plain lookup it is today.
+
+How we know no cache was missed: **the read log must not depend on lowering
+order.** Under `-D reflaxe_rust_reverse_module_order` a different class is first
+at every shared cache. If any cache hides reads, some unit's log differs between
+the two orders. So the step-7 test, extended to compare `facts_read_log.txt`,
+is a direct detector for this bug class. That is the central test of step 8.
+
+### 2.5 Staying byte-identical
+
+- The recorder never returns a value to lowering; it cannot change a decision.
+- The first PR moves no decision logic except the two index builders, moved
+  verbatim.
+- `ProgramModules.all()` returns Haxe's order unless the reversal define is set.
+- Evidence: the existing snapshot suite (183 cases) with the define off, and the
+  14-fixture order test with it on.
+
+### 2.6 First PR (8a): small, useful on its own
+
+Scope:
+
+1. `FactQuery`, `FactReadLog` (units, dedupe, the changed-answer check, dump;
+   no memo frames yet), `ProgramModules.all()`.
+2. `ProgramFacts` with five questions: `class-has-subclass`,
+   `crate-visible-field`, `dynamic-field-name`, `any-dynamic-field-name`,
+   `child-modules`. Existing methods delegate.
+3. Replace the direct `Context.getAllModuleTypes()` calls with
+   `ProgramModules.all()`.
+4. `-D reflaxe_rust_facts_log`.
+
+Tests:
+
+- `test/scripts/facts-read-log.test.js`, new. A three-file fixture: `Base`,
+  `Child extends Base` in another module, `Other` that reads a private field of
+  `Base` through `@:access`. Assert exact log lines, for example
+  `class:Base  class-has-subclass  Base  1` and
+  `class:Base  crate-visible-field  Base#secret  1`. Then compile the same
+  fixture without `Child` and assert that `Base.rs` changed **and** that
+  `class:Base`'s log changed. This is the "new subclass elsewhere" case from the
+  Beads description, shown end to end with cold compiles only.
+- Snapshot suite unchanged with the define off.
+- Extend `module-order-independence.test.js` to run with the log on and compare
+  the log in both orders. In 8a this comparison is **expected to fail** for
+  fixtures where the type cache hides `class-has-subclass`. Land it as a
+  recorded list of failing fixtures (or restricted to the five questions on
+  fixtures where it passes), and make it strict in 8b. I would not hide this:
+  the failing list is the work list for 8b.
+
+Why this is useful alone: it gives one audited list of whole-program
+questions, the changed-answer check, one module-list provider that the reversal
+define covers, and a tool that answers "why did this file change" for five
+common causes.
+
+## 3. Step 9: making representation analysis per-module
+
+`collectRepresentationSnapshotWithInference` RC:2484 calls
+`RepresentationDecisionAnalyzer.collectSnapshot`
+(`analyze/RepresentationDecisionAnalyzer.hx:78`) over all user modules and loops
+when an inferred struct crosses into Dynamic.
+
+### 3.1 What in `collectSnapshot` is per-module
+
+The module loop (`:1015-1052`) already calls `scanFields(modulePath, ...)` once
+per class, abstract implementation, or enum. Almost all the time is in there:
+
+- `scanFields` `:953`, `scanExpr` `:529`, `addType` `:200`, `addCrossing` `:285`,
+  `addAnchoredCrossing` `:431`, `addImplicitResultCrossing` `:507`;
+- `collectOwnedLocalArrays` `:150` (runs `LocalArrayOwnershipAnalyzer.analyze`
+  per method body).
+
+Every origin, subject id, and crossing base key these produce starts with the
+module path (`subject = modulePath + "#" + label + "@" + ...` `:234, :309, :440`;
+`baseKeyFor` includes `origin.modulePath`). So a module's decisions and
+crossings are a function of that module's typed code plus the oracle answers
+below. All saved value types (`RustRepresentationDecision`,
+`RustSavedRepresentationCrossing`, `RustDecisionOrigin`, `TypedExprReplayFamily`)
+hold only strings, numbers, and enum values: I found no `Position`, `Type`, or
+`TypedExpr` field in `RepresentationPlan.hx` or
+`RepresentationAnalysisSnapshot.hx`.
+
+### 3.2 What crosses modules
+
+Inputs read from elsewhere (become logged fact reads of unit
+`analysis:<module>`):
+
+1. `classHasSubclasses` oracle, passed into every `RepresentationTypeAnalyzer`
+   call (`classify`, `tryDecide`, `tryDecideCrossing`, ...).
+2. `RustStructPolicy` answers: `mentionsStructValue`, `mentionedStructClasses`,
+   `isExplicitRustStruct` in `rejectStructDynamicCrossing` `:267`, and inside
+   the type analyzer.
+3. `RustStructMutation` `:148` (does a struct method mutate): reads the struct
+   class's method bodies. Forward read; no log entry.
+4. Callee default expressions and constructor data (`:664-676`, `:776-783`).
+   Forward reads.
+
+State shared across the module loop (becomes the merge step):
+
+| State (`collectSnapshot`) | Why it is shared | Merge rule |
+|---|---|---|
+| `seen` + `out` `:81, 85` | de-duplicate decisions by canonical key | union by key, then the existing sort `:1070` |
+| `seenCoverage` + `coverage` `:91` | de-duplicate coverage facts | union by key |
+| `crossings` `:82` | one list | concatenate; `RustSavedCrossingTracker` and the snapshot already sort (`RepresentationAnalysisSnapshot.hx:287, 593`) |
+| `nextCrossingOrdinal` `:90` | action numbers per base key | per-module, because the base key contains the module path. Exception: the next row |
+| `seenReplayDefinitions` `:86` (`beginReplayedDefinition` `:409`) | a default-argument or constructor-default expression is analyzed once, when the **first caller anywhere** omits it, and its crossings are filed under the **callee's** module (`definitionModulePath` `:693, :789, :827`) | each caller's summary stores "definition contribution" records keyed by family id + definition origin; merge keeps one per key. Two callers must produce identical records (same expression); assert it |
+| `arrayDeclarationKeyCounts` `:94` | an owned-array key is file + bytes + local name **without** the module path (`keyFor` `RepresentationAnalysisSnapshot.hx:514`), so inlined copies of one declaration in several modules collide on purpose, and any collision disqualifies the whole group (`savedOwnedLocalArrays` `:181`) | each summary stores its candidates and its per-key declaration counts; merge sums counts and applies the group exclusion |
+| `crossingByExpression`, `contextualFunctionReturnByExpression` `:84, 87` | keyed by expression object identity | per-module except for shared default expressions, handled by the contribution rule |
+| `savedValueStructs` `:1054-1069` | built from the inference result | built at merge from the inference result |
+| `onInferredStructCrossing` callback + the loop at RC:2484-2509 | a crossing found in any module can demote an inferred struct, then everything is re-analyzed | each summary records the "late rejection" requests it raised. Merge collects them, updates the inferred set, and re-runs only the modules whose logged `struct-kind` answers changed |
+
+**Uncertain:** that the action numbers of a default expression's crossings come
+only from the replayed-definition scan, and never mix with numbers given by the
+callee's own body scan. I believe so because `scanFields` scans `field.expr()`
+and default expressions are reached only through the call-site path, but I did
+not trace every path. The `incremental_check` and a fixture with a Dynamic-typed
+default used from two modules should settle it.
+
+### 3.3 Proposed shape
+
+```haxe
+/** Plain data. Everything a module contributes to the representation snapshot. */
+typedef RepresentationModuleSummary = {
+	decisions:Array<RustRepresentationDecision>,
+	crossings:Array<RustSavedRepresentationCrossing>,
+	coverage:Array<RustRuntimeRequirementCoverage>,
+	ownedArrayCandidates:Array<OwnedArrayCandidate>,   // key, origin, name, mutated, movedOut, group
+	arrayDeclarationCounts:Map<String, Int>,
+	definitionContributions:Array<{key:String, crossings:..., decisions:...}>,
+	lateStructRejections:Array<{classKey:String, file:String, start:Int, end:Int}>,
+	diagnostics:Array<SavedDiagnostic>,                // errors raised inside the scan
+	reads:Array<FactTriple>                            // from FactReadLog, unit "analysis:<module>"
+}
+class RepresentationDecisionAnalyzer {
+	public static function collectModule(moduleType, ...):RepresentationModuleSummary;
+	public static function merge(summaries:Array<RepresentationModuleSummary>, inferred...):RustRepresentationAnalysisSnapshot;
+	// collectSnapshot = merge(map(collectModule))  -- kept as the reference implementation for the check
+}
+```
+
+A summary is reused in a later request when its module was not re-typed and its
+`reads` replay to the same answers. That is the same rule as the output cache,
+so step 9 and step 10 share one validity check.
+
+### 3.4 The same treatment is needed for the other start-up passes
+
+Representation analysis is the largest item, but a warm request under 1 s needs
+every body walk gone. Each of these is a whole-program walk today:
+
+| Pass | Anchor | Cold cost | Summary content |
+|---|---|---|---|
+| Crate-visible field keys | RC:6260 | 0.27 s | the set of `owner#field` keys this class's bodies access; merge = union. Note it also scans inherited bodies as the child (RC:6321-6328): forward read |
+| Struct contracts and value-struct inference | `enforceRustStructContracts` RC:2417, `inferValueStructs` RC:2451, `RustStructValidator.infer` | 0.37 s | per module: the disqualifying uses it contains (class key, rule, position) and field types; merge = the existing fixed point over summaries. **Uncertain:** I did not read the 2,731-line validator; whether its walk separates this cleanly is the largest unknown in step 9 |
+| Borrow-region contracts | `enforceBorrowRegionContracts` RC:2589 | 0.19 s | diagnostics only; per-module if it reads no cross-module state (not checked) |
+| Dynamic use scan | `scanEmittedBodiesForDynamicUse` RC:7328 | not in the table (lazy) | per class: names used, registry call seen; merge = union / or |
+| `@:rustTest` collection | RC:6489 | small | per class: its test specs |
+| Subclass index | RC:22112 | small | per class: its ancestor keys; needs no body walk already |
+| Metal island / viability / send-sync / profile contracts | RC:2785, 3232, 2397, 1590 | part of the 0.5 s end phase | diagnostics and reports; per-module where possible, otherwise keep running them (they are not in the lowering path) |
+
+## 4. Step 10 notes that affect the design now
+
+- **Unit of reuse:** one emitted class or enum = one Rust file (two classes
+  mapping to one Rust module are rejected, Beads note (c)). Record per unit:
+  printed text; the source-map file fragment as text (the writer emits each file
+  as an independent JSON object, `RustSourceMap.hx:560-577`, so fragments can be
+  joined in name order without re-resolving or re-hashing); output dir and file
+  stem; the effects of section 1.2 as plain data (used module paths, consumed
+  crossing keys and replay counts, used owned arrays, emitted value struct,
+  generated crossing facts, optimizer counters, raw-fallback count, warnings as
+  message + file + byte range); the read log.
+- **The main class is always regenerated.** It holds the `mod` list, the
+  registries, test wrappers, and scaffolding (RC:4526-4597, 4840-4904), and it
+  depends on most of the program, so it is re-typed by almost any edit anyway.
+- **A hit must skip Reflaxe's preparation too.** `setupModule`
+  (`BaseCompiler.hx:647`) runs `TypeUsageTracker` on every module and
+  `transpileClass` (`ReflectCompiler.hx:513`) builds field data and runs the
+  expression preprocessors before `compileClass`. Both are overridable from
+  `RustCompiler` (`setupModule`, `shouldGenerateClass` `BaseCompiler.hx:321`)
+  without patching the vendored tree. The output iterator then yields the cached
+  text for that unit.
+- **`_GeneratedFiles.json`:** every reused file must still pass through
+  `saveFile`/`recordOutputFile`, or `deleteOldOutputFiles` removes it. Do not
+  turn Reflaxe's own `isCachedRebuild` path back on.
+- **`-D reflaxe_rust_incremental_check`:** run the full path into a second set
+  of in-memory outputs, then compare every file's bytes, the source map, the
+  effect ledger, and the list of diagnostics.
+- **Persistence:** the cache lives in `@:persistent` statics holding strings,
+  numbers, and arrays/maps of them. The saved analysis values are detached, but
+  they are class instances. **Uncertain** whether instances of macro-side
+  classes are acceptable under the "plain data" rule; if not, they need a string
+  encoding, and decoding tens of thousands of decisions per request would cost
+  real time. The reports are their only whole-list consumer, so pre-rendering
+  report lines per module avoids the decode.
+
+## 5. Risks
+
+R1. **Hidden reads behind caches** (section 2.4). Mitigation: memo frames; the
+order-independent-log test; then `incremental_check`.
+
+R2. **Dead-code elimination changes a class that was not re-typed.**
+`markFrameworkStdForDce` RC:5184 marks framework std classes `@:dce`, and those
+classes are emitted (`shouldEmitClass` RC:5128-5131). If a user edit removes the
+last call to a std method, Haxe removes that field, and the std class's Rust
+changes although the std module was not re-typed. `-dce full` does the same to
+user classes. **Uncertain:** I did not check in Haxe's source how field removal
+interacts with cached modules (I believe the server restores class state and
+re-runs the filters each request, but that is from memory). Mitigation that
+does not depend on the answer: add a per-unit `shape` entry to the read log, a
+digest of the class's current field names, static names, constructor presence,
+and kept status, computed from the live declaration each request. It costs one
+pass over field lists and turns DCE into an ordinary replayed fact. Test: an
+edit sequence that removes the last use of a framework std method.
+
+R3. **Reverse reads I did not find.** The inventory came from reading the named
+index fields and the `getAllModuleTypes` callers, not from tracing all 26,500
+lines. A read that goes through `classRef.get()` on a class that is not a Haxe
+dependency of the current module would be missed. Mitigation: the edit-sequence
+test in 8b (every changed file must be either re-typed or have a changed log).
+
+R4. **The re-typed signal's granularity.** The probe covered classes and enums.
+**Uncertain** for typedef-only modules and abstracts (a global `@:build` runs on
+the abstract's implementation class; a typedef has none). A typedef edit should
+re-type its users, which is enough, but add a fixture.
+
+R5. **Output that depends on per-request numbers.** Local variable ids
+(`TVar.id`) and anything from a global counter differ between a cold request and
+a warm re-type. If any generated name uses one, the reused text of an unchanged
+module stays valid, but a re-typed module could print differently from a cold
+compile. Step 7's test cannot see this. `incremental_check` compares within one
+request and will not see it either; the existing
+`compile-server-rebuild.test.js` (warm tree equals cold tree) does.
+
+R6. **Diagnostics lost on reuse.** Warnings raised during lowering of a reused
+module must be replayed from the ledger. Errors stop the build, so a unit that
+raised one is never cached.
+
+R7. **Crossing consumption is validated program-wide** (RC:3130). Replay
+families span modules: a base method body is consumed by the base and replayed
+by each subclass, and which emission is "primary" is first-come
+(`primaryReplayEmission`, `RepresentationAnalysisSnapshot.hx:346-349`). The
+ledger must record primary and replay uses in a form whose merged result does
+not depend on which units were reused. Suggestion: record `(saved key, emission
+id)` pairs per unit and decide "primary" at merge by smallest emission id.
+**Uncertain** whether today's first-come choice already equals that; the order
+test passing suggests the counts do not depend on it.
+
+R8. **The 1 s target may need more than these steps.** With full reuse the
+request still pays Haxe's own warm typing and filters, `getAllModuleTypes`,
+`filterTypes`, `ClassHierarchyTracker` (if enabled), key computation, and replay
+of every unit's log. `classRef.get()` costs about 7-10 µs each in the
+interpreter (comments at `RustStructPolicy.hx:69` and RC:25598). Replay must
+resolve keys through one per-request index and must not call `get()` per triple.
+Measure the floor early: a request that does everything except lowering and
+printing.
+
+R9. **Scope growth in `RustCompiler.hx`.** Keep `ProgramFacts` the only owner of
+whole-program indexes from 8a on, so step 9 can change how an index is built
+(from summaries) without touching call sites.
+
+## 6. PR order
+
+| PR | Content | Test |
+|---|---|---|
+| 8a | `FactQuery`, `FactReadLog` (units, dedupe, changed-answer check, dump), `ProgramModules.all()` replacing direct `getAllModuleTypes`, `ProgramFacts` with five questions, `-D reflaxe_rust_facts_log` | new `facts-read-log.test.js` (exact lines; "remove the subclass" changes both `Base.rs` and `class:Base`'s log); snapshots byte-identical; order test still green for output |
+| 8b | memo frames on the five shared caches; `struct-kind` tap in `RustStructPolicy`; remaining questions (stored field, overrider bounds, catch subtypes, metal island, saved crossing, owned array, program-has-structs, main class); per-unit `shape` entry (R2) | order test now also requires identical read logs in both orders on all 14 fixtures |
+| 8c | wire the step-6 re-typed hook as a report (`-D reflaxe_rust_retyped_log`); scripted edit sequences on a real server | `incremental-explain.test.js`: after each edit, every file whose bytes changed is re-typed or has a changed log. Edits: body edit, add subclass in another module, add private access from another module, add `d.field` on a Dynamic, add class in a nested package, remove last use of a std method, typedef edit |
+| 8d | effect ledger without caching: lowering writes effects per unit, and end-of-compile outputs (used module paths, crossing counts, optimizer counters, source-map fragments, warnings) are rebuilt from the ledger | snapshots byte-identical including `rust-source-map.json` and the report files; ledger dump identical in both orders |
+| 9a | `collectModule` + `merge` for representation analysis, no reuse; old `collectSnapshot` kept behind a check define that compares both results | snapshots and representation reports byte-identical; fixtures: Dynamic default used from two modules, inlined array declaration in two modules, inferred struct demoted by a crossing in another module |
+| 9b | same split for crate-visible keys, dynamic-use scan, rust tests, struct validation/inference, borrow regions | byte-identical outputs and identical diagnostics on the negative fixtures |
+| 9c | keep summaries across requests (`@:persistent`), reuse when not re-typed and reads replay; check define recomputes and compares | edit sequences from 8c with the check on; instruction count of the start-up phase on the codex harness |
+| 10a | per-unit output cache + `-D reflaxe_rust_incremental_check`; main always regenerated | edit sequences with the check on in CI; `compile-server-rebuild.test.js` (warm tree equals cold tree) on every step of each sequence |
+| 10b | skip Reflaxe preparation for reused units (`setupModule`, `shouldGenerateClass` overrides) | same as 10a, plus the performance gate: warm one-module edit on the codex harness, counted in instructions as in `scripts/ci/compile-time-report.js` |
+
+8a through 8d and 9a/9b change no behaviour and can each be reverted alone.
+9c is the first PR where a wrong answer is possible; it and 10a should stay
+behind an opt-in define until the edit-sequence suite has run with the check on
+for a while.

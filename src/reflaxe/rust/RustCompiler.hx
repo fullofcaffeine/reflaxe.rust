@@ -155,6 +155,9 @@ import reflaxe.rust.emit.ProjectEmitter.HxrtFeatureSelection;
 import reflaxe.rust.emit.SupportCrateProjectEmitter;
 import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication;
 import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublicationFailure;
+import reflaxe.rust.facts.FactQuery;
+import reflaxe.rust.facts.FactReadLog;
+import reflaxe.rust.facts.ProgramModules;
 import reflaxe.rust.lower.StringLowering;
 
 using reflaxe.helpers.BaseTypeHelper;
@@ -1476,6 +1479,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		DceLiveness.reset();
 		RepresentationTypeAnalyzer.resetCaches();
 		RepresentationDecisionAnalyzer.resetCaches();
+		FactReadLog.reset(Context.defined("reflaxe_rust_facts_log"));
 		// Clear explicitly instead of relying on each server request re-running static initializers; the
 		// after-typing capture below must not see the previous request's struct sets.
 		RustStructPolicy.clearInferred();
@@ -1752,7 +1756,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function userProjectModuleTypes(?sourceTypes:Array<ModuleType>):Array<ModuleType> {
 		var out:Array<ModuleType> = [];
-		var moduleTypes = sourceTypes == null ? Context.getAllModuleTypes() : sourceTypes;
+		var moduleTypes = sourceTypes == null ? ProgramModules.all() : sourceTypes;
 		for (moduleType in moduleTypes) {
 			var sourceFile = moduleSourceFile(moduleType);
 			if (sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile))
@@ -1857,7 +1861,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				out.set(module, pos);
 		}
 
-		for (moduleType in Context.getAllModuleTypes()) {
+		for (moduleType in ProgramModules.all()) {
 			var sourceFile = moduleSourceFile(moduleType);
 			add(modulePathForModuleType(moduleType), moduleType.getPos(), sourceFile);
 		}
@@ -1949,7 +1953,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var out:Array<String> = [];
 		var seen:Map<String, Bool> = [];
 		var scannedFiles:Map<String, Bool> = [];
-		for (mt in Context.getAllModuleTypes()) {
+		for (mt in ProgramModules.all()) {
 			var file = moduleSourceFile(mt);
 			if (file == null || file.length == 0)
 				continue;
@@ -1996,7 +2000,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var seenFiles:Map<String, Bool> = [];
 		var seenPaths:Map<String, Bool> = [];
 
-		for (moduleType in Context.getAllModuleTypes()) {
+		for (moduleType in ProgramModules.all()) {
 			var file = moduleSourceFile(moduleType);
 			if (file == null || file.length == 0 || seenFiles.exists(file) || !isApplicationSourceFile(file) || !FileSystem.exists(file))
 				continue;
@@ -2357,7 +2361,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		toRustTypeUncacheableCount = 0;
 		frameworkStdSourceFiles = [];
 
-		for (moduleType in Context.getAllModuleTypes()) {
+		for (moduleType in ProgramModules.all()) {
 			var sourceFile = moduleSourceFile(moduleType);
 			if (sourceFile == null || sourceFile.length == 0)
 				continue;
@@ -2398,7 +2402,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function enforceSendSyncContracts():Void {
 		var strict = Context.defined("rust_send_sync_strict");
-		var diagnostics = SendSyncAnalyzer.analyze(Context.getAllModuleTypes(), strict);
+		var diagnostics = SendSyncAnalyzer.analyze(ProgramModules.all(), strict);
 		#if eval
 		for (warning in diagnostics.warnings)
 			RustDiagnostic.warning(RustDiagnosticId.SendSyncWarning, "Rust concurrency contract: " + warning.message, warning.pos);
@@ -2553,6 +2557,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		lines.sort(compareStrings);
 		setExtraFile(OutputPath.fromStr("value_struct_inference.txt"), lines.join("\n") + (lines.length == 0 ? "" : "\n"));
+	}
+
+	/**
+		Writes `facts_read_log.txt` in the generated crate root when `-D reflaxe_rust_facts_log` is set.
+
+		Why / What / How
+		- Lists, for each lowered class and enum, the questions about the rest of the program its Rust
+		  depended on and the answers (`FactReadLog`, haxe_rust-qpam step 8). It explains why a file changed
+		  after an edit elsewhere, and later steps use the same entries to decide whether saved Rust is
+		  still valid.
+		- One sorted `unit<TAB>query<TAB>key<TAB>answer` line per entry; keys are class keys and Rust module
+		  paths, never machine paths. It is a review aid, not a stable schema.
+	**/
+	function emitFactsReadLog():Void {
+		if (FactReadLog.enabled)
+			setExtraFile(OutputPath.fromStr("facts_read_log.txt"), FactReadLog.dump());
 	}
 
 	static function valueStructRuleId(rule:RustStructInferenceRule):String {
@@ -2788,7 +2808,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// Collect optional metal-lane declarations (`@:rustMetal` canonical, `@:haxeMetal` alias)
 		// for strict island checks in portable mode.
-		metalIslandSnapshot = MetalIslandAnalyzer.collect(Context.getAllModuleTypes());
+		metalIslandSnapshot = MetalIslandAnalyzer.collect(ProgramModules.all());
 		CompilePhaseTimes.mark("  onCompileStart: metal island snapshot");
 
 		prepareSupportCratePublication();
@@ -2797,7 +2817,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Capture representation-bearing expressions before Reflaxe extracts/consumes ClassField
 		// bodies. Later report and no-hxrt stages must reuse this exact typed snapshot.
 		if (completeTypedModules.length == 0)
-			completeTypedModules = Context.getAllModuleTypes();
+			completeTypedModules = ProgramModules.all();
 		// Borrow-only aliases must be rejected from the complete typed Haxe tree before Rust
 		// construction starts. Waiting until onCompileEnd lets an invalid escaped token reach an
 		// unrelated conversion (for example Slice<T> -> Dynamic) and replace the useful source error
@@ -3008,6 +3028,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			validateRepresentationCrossingConsumption();
 		emitRepresentationCrossingAudit();
 		emitValueStructInferenceReport();
+		emitFactsReadLog();
 		enforceProfileContracts();
 		enforceSendSyncContracts();
 
@@ -3243,7 +3264,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return;
 
 		var analyzeAsMetalProfile = profile == Metal;
-		var snapshot = MetalViabilityAnalyzer.analyze(Context.getAllModuleTypes(), ctx.metalRawExprByModuleSnapshot(), {
+		var snapshot = MetalViabilityAnalyzer.analyze(ProgramModules.all(), ctx.metalRawExprByModuleSnapshot(), {
 			allowFallback: analyzeAsMetalProfile && Context.defined("rust_metal_allow_fallback"),
 			allowUnresolvedMonomorphDynamic: analyzeAsMetalProfile && Context.defined("rust_allow_unresolved_monomorph_dynamic"),
 			allowUnmappedCoreTypeDynamic: analyzeAsMetalProfile && Context.defined("rust_allow_unmapped_coretype_dynamic"),
@@ -4328,7 +4349,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	public function compileClassImpl(classType:ClassType, varFields:Array<ClassVarData>, funcFields:Array<ClassFuncData>):Null<RustFile> {
 		CompilePhaseTimes.markOnce("first class compile (onCompileStart done)");
 		var started = CompilePhaseTimes.start();
+		FactReadLog.beginUnit("class", classKey(classType));
 		var compiled = compileClassImplTimed(classType, varFields, funcFields);
+		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileClassImpl", started);
 		return compiled;
 	}
@@ -4922,7 +4945,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	public function compileEnumImpl(enumType:EnumType, options:Array<EnumOptionData>):Null<RustFile> {
 		var started = CompilePhaseTimes.start();
+		FactReadLog.beginUnit("enum", enumKey(enumType));
 		var compiled = compileEnumImplTimed(enumType, options);
+		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileEnumImpl", started);
 		return compiled;
 	}
@@ -5995,10 +6020,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!nestedModuleOutputEnabled())
 			return [];
 		var tree = new RustModuleDeclTree();
+		var descendants:Array<String> = [];
 		for (segments in rustAllGeneratedModuleSegments()) {
 			if (!isStrictModuleDescendant(parentSegments, segments))
 				continue;
-			addRustModuleDeclPath(tree, segments.slice(parentSegments.length));
+			var relative = segments.slice(parentSegments.length);
+			addRustModuleDeclPath(tree, relative);
+			if (FactReadLog.enabled)
+				descendants.push(relative.join("::"));
+		}
+		if (FactReadLog.enabled) {
+			descendants.sort(compareStrings);
+			FactReadLog.record(ChildModules, parentSegments.join("::"), descendants.join(","));
 		}
 		return rustModuleDeclItems(tree);
 	}
@@ -6341,13 +6374,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Returns whether one exact Haxe-private member is used across generated Rust modules. */
 	function needsCrateVisibility(cls:ClassType, cf:ClassField):Bool {
-		if (haxeCrateVisibleFieldKeys.exists(haxeCrateVisibleFieldKey(cls, cf)))
-			return true;
-		// Typed catch lowering calls the private `haxe.Exception.caught` from any module (haxe_rust-875u).
-		if (cf.name == "caught" && cls.pack.length == 1 && cls.pack[0] == "haxe" && cls.name == "Exception")
-			return true;
-		// String formatting calls a private `toString` from any module (haxe_rust-4uuz).
-		return RepresentationTypeAnalyzer.isFormattingToString(cf);
+		var key = haxeCrateVisibleFieldKey(cls, cf);
+		var answer = haxeCrateVisibleFieldKeys.exists(key)
+			// Typed catch lowering calls the private `haxe.Exception.caught` from any module (haxe_rust-875u).
+			|| (cf.name == "caught" && cls.pack.length == 1 && cls.pack[0] == "haxe" && cls.name == "Exception")
+			// String formatting calls a private `toString` from any module (haxe_rust-4uuz).
+			|| RepresentationTypeAnalyzer.isFormattingToString(cf);
+		FactReadLog.record(CrateVisibleField, key, answer ? "1" : "0");
+		return answer;
 	}
 
 	/**
@@ -6370,7 +6404,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Support-crate placement and parsing belong to `SupportCrateRequestPlanner`.
 	**/
 	function rejectReservedRustMetadata():Void {
-		for (moduleType in Context.getAllModuleTypes()) {
+		for (moduleType in ProgramModules.all()) {
 			switch (moduleType) {
 				case TClassDecl(clsRef):
 					var cls = clsRef.get();
@@ -6590,7 +6624,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return cfg;
 		}
 
-		for (moduleType in Context.getAllModuleTypes()) {
+		for (moduleType in ProgramModules.all()) {
 			switch (moduleType) {
 				case TClassDecl(clsRef):
 					var cls = clsRef.get();
@@ -7203,7 +7237,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var out:Array<ClassType> = [];
 		var seen = new Map<String, Bool>();
 
-		for (mt in Context.getAllModuleTypes()) {
+		for (mt in ProgramModules.all()) {
 			switch (mt) {
 				case TClassDecl(clsRef):
 					{
@@ -7252,7 +7286,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var out:Array<ClassType> = [];
 		var seen = new Map<String, Bool>();
 
-		for (mt in Context.getAllModuleTypes()) {
+		for (mt in ProgramModules.all()) {
 			switch (mt) {
 				case TClassDecl(clsRef):
 					{
@@ -7439,7 +7473,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function getReflectionRegistryPlan():ReflectionRegistryPlanData {
 		if (cachedReflectionRegistryPlan == null) {
-			cachedReflectionRegistryPlan = ReflectionRegistryPlan.build(Context.getAllModuleTypes(), fnv1a32);
+			cachedReflectionRegistryPlan = ReflectionRegistryPlan.build(ProgramModules.all(), fnv1a32);
 			if (cachedReflectionRegistryPlan.issues.length > 0) {
 				var issue = cachedReflectionRegistryPlan.issues[0];
 				RustDiagnostic.error(RustDiagnosticId.ReflectionRegistryCollision, issue.message, issue.pos);
@@ -7760,7 +7794,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var out:Array<EnumType> = [];
 		var seen = new Map<String, Bool>();
 
-		for (mt in Context.getAllModuleTypes()) {
+		for (mt in ProgramModules.all()) {
 			switch (mt) {
 				case TEnumDecl(enumRef):
 					{
@@ -22139,7 +22173,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function classHasSubclasses(cls:ClassType):Bool {
 		ensureSubclassIndex();
-		return classHasSubclass != null && classHasSubclass.exists(classKey(cls));
+		var key = classKey(cls);
+		var answer = classHasSubclass != null && classHasSubclass.exists(key);
+		FactReadLog.record(ClassHasSubclass, key, answer ? "1" : "0");
+		return answer;
 	}
 
 	/**
@@ -22297,11 +22334,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function dynamicFieldTable(classType:ClassType):Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}> {
 		var out:Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}> = [];
 		var names = dynamicFieldAccessNames();
-		if (!names.keys().hasNext())
+		var anyName = names.keys().hasNext();
+		FactReadLog.record(AnyDynamicFieldName, "*", anyName ? "1" : "0");
+		if (!anyName)
 			return out;
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
 			var key = spec.field.name;
-			if (!names.exists(key))
+			var used = names.exists(key);
+			FactReadLog.record(DynamicFieldName, key, used ? "1" : "0");
+			if (!used)
 				continue;
 			var fieldType = specializeAncestorType(classType, spec.owner, spec.field.type);
 			if (typeMentionsTypeParameter(fieldType) || typeMentionsRustStruct(fieldType))
