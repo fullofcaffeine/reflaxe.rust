@@ -2167,7 +2167,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return null;
 		var typeCheck = RepresentationTypeAnalyzer.tryDynamicCrossingTypeCheck(valueExpr.t, expected, useNullableStringRepresentation(),
 			classHasSubclasses);
-		return typeCheck == null ? null : savedCrossingTracker.consume(origin, typeCheck, currentSavedCrossingReplay);
+		if (typeCheck == null)
+			return null;
+		var crossing = savedCrossingTracker.consume(origin, typeCheck, currentSavedCrossingReplay);
+		if (crossing != null)
+			EffectLedger.add(CrossingUse, RustSavedCrossingTracker.useKey(crossing, currentSavedCrossingReplay));
+		return crossing;
 	}
 
 	/**
@@ -3142,7 +3147,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		setExtraFile(OutputPath.fromStr("Cargo.toml"), cargo);
 	}
 
-	/** Ensures every saved user-authored Dynamic action was consumed exactly once by lowering. */
+	/**
+		Ensures every saved user-authored Dynamic action was consumed exactly once by lowering.
+
+		The counts come from the units' recorded uses (`crossing-use`), so a reused unit's uses still count.
+		Until incremental generation reuses units, they are also compared with the live counters, and uses
+		that would make one unit's lowering depend on another's stop the build; both are internal errors.
+	**/
 	function validateRepresentationCrossingConsumption():Void {
 		#if eval
 		// An owned local array the analysis saved but lowering never declared means the lowered body
@@ -3154,7 +3165,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			Context.error('Internal Rust representation error: saved owned local array `${owned.localName}` was never declared during lowering',
 				pos == null ? Context.currentPos() : pos);
 		}
-		for (problem in savedCrossingTracker.countProblems()) {
+		var tally = savedCrossingTracker.tally(EffectLedger.total(CrossingUse));
+		for (use in tally.unknownUses)
+			Context.error("internal compiler error: a recorded Dynamic crossing use names no saved action: `" + use + "`; please report this", // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
+				Context.currentPos());
+		for (problem in savedCrossingTracker.tallyProblems(tally)) {
 			var crossing = problem.crossing;
 			var pos = RustSourcePosition.haxePosition(crossing.origin.sourceFile, crossing.origin.startByte, crossing.origin.endByte);
 			if (pos == null)
@@ -3163,6 +3178,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			Context.error('Internal Rust representation error: saved Dynamic crossing action ${crossing.ordinal} ' // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
 				+ '(${crossing.materialization}, ${crossing.decision.subjectId}) $state during lowering', pos);
 		}
+		for (difference in savedCrossingTracker.tallyDifferences(tally)) {
+			var crossing = difference.crossing;
+			var pos = RustSourcePosition.haxePosition(crossing.origin.sourceFile, crossing.origin.startByte, crossing.origin.endByte);
+			Context.error('internal compiler error: the recorded uses of saved Dynamic crossing action ${crossing.ordinal} ' // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
+				+ '(${crossing.decision.subjectId}) count ${difference.tallyConsumed} consumed and ${difference.tallyReplayed} replayed, '
+				+ 'but lowering counted ${difference.liveConsumed} and ${difference.liveReplayed}; please report this',
+				pos == null ? Context.currentPos() : pos);
+		}
+		for (problem in savedCrossingTracker.crossUnitUses(EffectLedger.countsByUnit(CrossingUse)))
+			Context.error("internal compiler error: " + problem + "; one unit's lowering would depend on another's. Please report this",
+				Context.currentPos());
 		#end
 	}
 
@@ -3179,12 +3205,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!Context.defined("rust_representation_crossing_audit"))
 			return;
 		var lines:Array<String> = [];
+		var tally = savedCrossingTracker.tally(EffectLedger.total(CrossingUse));
 		for (crossing in typedRepresentationCrossings) {
 			var replayFamily = crossing.replayFamily == null ? "none" : crossing.replayFamily.id;
 			lines.push("user|" + crossing.origin.sourceFile + ":" + crossing.origin.startByte + "-" + crossing.origin.endByte + "|"
 				+ "boundary=" + crossing.boundaryOrigin.sourceFile + ":" + crossing.boundaryOrigin.startByte + "-" + crossing.boundaryOrigin.endByte + "|"
-				+ crossing.materialization + "|reuse=" + crossing.decision.reuse.id() + "|consumed=" + savedCrossingTracker.countFor(crossing)
-				+ "|replayed=" + savedCrossingTracker.replayCountFor(crossing) + "|replay-family=" + replayFamily + "|action=" + crossing.ordinal + "|"
+				+ crossing.materialization + "|reuse=" + crossing.decision.reuse.id() + "|consumed=" + tally.consumedCount(crossing)
+				+ "|replayed=" + tally.replayedCount(crossing) + "|replay-family=" + replayFamily + "|action=" + crossing.ordinal + "|"
 				+ crossing.decision.subjectId);
 		}
 		// Each generated fact once per occurrence, as the audit listed them before they moved to the ledger.

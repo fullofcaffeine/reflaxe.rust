@@ -20,9 +20,12 @@
 //    joined from the units' `source-map` values: each row's length and MD5 must be those of its file's
 //    entry in the document. Its `compile.shared.hxml` program has two units that print one file
 //    (`src/main.rs`, haxe_rust-14ou); the file is recorded once.
+//    Each saved Dynamic crossing use (`crossing-use`) is recorded by the unit that lowered it, and the
+//    crossing audit's consumed and replayed counts add up to those uses. In `compile.replay.hxml` one
+//    span saves two actions that three classes emit; each action is consumed once and replayed twice.
 // 3. For each kind, `-D reflaxe_rust_effect_ledger_forget=<kind>` (test only) drops its effects. The
-//    output that reads the kind must then change: a report or Cargo.toml differs, or, for owned arrays,
-//    the end-of-compile check fails. That shows the output reads the kind from the ledger. The
+//    output that reads the kind must then change: a report or Cargo.toml differs, or, for owned arrays
+//    and crossing uses, the end-of-compile check fails. That shows the output reads the kind from the ledger. The
 //    `output-file` value has no reader yet (step 10 adds one), so forgetting it changes only the ledger.
 // `test/scripts/module-order-independence.test.js` checks that the ledger does not depend on the order
 // classes are lowered in.
@@ -48,6 +51,8 @@ const pinnedRows = [
   /^class:ledger\.Main\towned-array\tledger\/Main\.hx:\d+-\d+:numbers\t1$/,
   /^class:ledger\.Point\tvalue-struct\tledger\.Point\t1$/,
   /^class:ledger\.Main\tgenerated-crossing\tcompiler-number\|dynamic-operator-result\t2$/,
+  /^class:ledger\.ChildA\tcrossing-use\tconstructor-output:ledger\.ChildA\|ledger\.Base\|ledger\/Base\.hx\|\d+\|\d+\|dynamic\|Int\|[^\t]*\|0\t1$/,
+  /^class:ledger\.Main\tcrossing-use\t\|ledger\.Main\|ledger\/Main\.hx\|\d+\|\d+\|dynamic\|String\|nullable_string_compat\|[^\t]*\|0\t1$/,
   /^class:ledger\.Main\toptimizer-applied\tloop_optimizations\.applied\.array_iter_borrowed\.desugared_for\t3$/,
   /^class:ledger\.Main\toptimizer-skipped\tloop_optimizations\.skipped\.array_iter_borrowed\.desugared_for\.alias_hazard\t1$/,
   /^class:ledger\.Main\toptimizer-applied\tclone_elision\.applied\.last_use_match_scrutinee\t2$/,
@@ -68,6 +73,7 @@ const forgets = [
   { kind: "owned-array", fails: /saved owned local array `(items|numbers)` was never declared during lowering/ },
   { kind: "value-struct", changes: "value_struct_inference.txt" },
   { kind: "generated-crossing", changes: "representation_crossing_audit.txt" },
+  { kind: "crossing-use", fails: /saved Dynamic crossing action \d+ \([^)]*\) was never consumed during lowering/ },
   { kind: "optimizer-applied", changes: "optimizer_plan.json" },
   { kind: "optimizer-skipped", changes: "optimizer_plan.json" },
   { kind: "main", changes: "Cargo.toml" },
@@ -149,6 +155,7 @@ function main() {
       .reduce((sum, row) => sum + Number(row.split("\t")[3]), 0);
     const auditLines = full["representation_crossing_audit.txt"].toString("utf8").split("\n").filter(line => line.startsWith("generated|"));
     assert.equal(auditLines.length, generatedCount, "the crossing audit must list each generated Dynamic box once per counted occurrence");
+    checkCrossingUses(full, rows);
     for (const { kind } of forgets)
       assert.ok(rows.some(row => row.split("\t")[1] === kind), `the fixture must leave at least one \`${kind}\` effect`);
 
@@ -167,6 +174,16 @@ function main() {
     checkForgets(scratch, metal, metalForgets, "compile.metal.hxml");
     checkPrintedFiles(metal, metalLedger);
 
+    const replay = compile(path.join(scratch, "replay"), ["reflaxe_rust_effect_ledger_log"], "compile.replay.hxml");
+    const replayRows = ledgerRows(replay);
+    const replayUserLines = checkCrossingUses(replay, replayRows);
+    assert.equal(replayUserLines.length, 4, `the replay program must save two actions in each of two spans; got:\n${replayUserLines.join("\n")}`);
+    for (const line of replayUserLines)
+      assert.match(line, /\|consumed=1\|replayed=2\|/, `each action of a replayed span must be consumed once and replayed twice; got: ${line}`);
+    for (const unit of ["class:.Base", "class:.ChildA", "class:.ChildB"])
+      assert.equal(replayRows.filter(row => row.startsWith(unit + "\tcrossing-use\t")).length, 4,
+        `${unit} must record a use of both actions of both spans`);
+
     const shared = compile(path.join(scratch, "shared"), ["reflaxe_rust_effect_ledger_log"], "compile.shared.hxml");
     const sharedRows = ledgerRows(shared);
     const writers = sharedRows.filter(row => /^[^\t]+\toutput-file\t-\tsrc\/main\.rs$/.test(row));
@@ -183,6 +200,19 @@ function main() {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
   console.log(`[effect-ledger] OK (passive; ${pinnedRows.length + metalRows.length} pinned rows; ${forgets.length + metalForgets.length} kinds each reach their output)`);
+}
+
+/**
+	Every recorded use of a saved Dynamic action is its consumption or a replay in the crossing audit.
+	Returns the audit's `user|` lines.
+*/
+function checkCrossingUses(tree, rows) {
+  const useCount = rows.filter(row => row.split("\t")[1] === "crossing-use").reduce((sum, row) => sum + Number(row.split("\t")[3]), 0);
+  const userLines = tree["representation_crossing_audit.txt"].toString("utf8").split("\n").filter(line => line.startsWith("user|"));
+  const auditUses = userLines.reduce((sum, line) => sum + Number(/\|consumed=(\d+)\|/.exec(line)[1]) + Number(/\|replayed=(\d+)\|/.exec(line)[1]), 0);
+  assert.ok(userLines.length > 0, "the program must save user Dynamic crossing actions");
+  assert.equal(auditUses, useCount, "the audit's consumed and replayed counts must add up to the recorded crossing uses");
+  return userLines;
 }
 
 /**

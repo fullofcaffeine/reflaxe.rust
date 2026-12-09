@@ -24,6 +24,12 @@ enum abstract EffectKind(String) to String {
 	/** Count. Key: a compiler-generated Dynamic crossing fact (the audit lists each occurrence). **/
 	var GeneratedCrossing = "generated-crossing";
 
+	/**
+		Count. Key: one use of a saved Dynamic crossing action, `RustSavedCrossingTracker.useKey`: the
+		replay emission id (empty for an ordinary use), NUL, the saved action key. The dump shows NUL as `|`.
+	**/
+	var CrossingUse = "crossing-use";
+
 	/** Count. Key: an optimizer metric id, recorded while lowering or by a print-time pass. **/
 	var OptimizerApplied = "optimizer-applied";
 
@@ -96,8 +102,8 @@ class EffectLedger {
 	public static var logging(default, null):Bool = false;
 
 	static final knownKinds:Array<String> = [
-		UsedModule, AppUsedModule, OwnedArray, ValueStruct, GeneratedCrossing, OptimizerApplied, OptimizerSkipped, RawExpr, Main, OutputFile,
-		Printed, SourceMap
+		UsedModule, AppUsedModule, OwnedArray, ValueStruct, GeneratedCrossing, CrossingUse, OptimizerApplied, OptimizerSkipped, RawExpr, Main,
+		OutputFile, Printed, SourceMap
 	];
 
 	/** Starts an empty ledger for this compilation. **/
@@ -173,6 +179,17 @@ class EffectLedger {
 		return byKey != null && byKey.exists(key);
 	}
 
+	/** The counts of `kind` by unit name, then key. Units without that kind are left out. Read only. **/
+	public static function countsByUnit(kind:EffectKind):Map<String, Map<String, Int>> {
+		var out:Map<String, Map<String, Int>> = [];
+		for (unit => entry in units) {
+			var byKey = entry.counts.get(kind);
+			if (byKey != null)
+				out.set(unit, byKey);
+		}
+		return out;
+	}
+
 	/** The values of `kind` from every unit, by key. A key recorded by two units is an internal compiler error. **/
 	public static function valuesOf(kind:EffectKind):Map<String, String> {
 		var out:Map<String, String> = [];
@@ -193,15 +210,15 @@ class EffectLedger {
 	}
 
 	/**
-		Every unit's effects as sorted `unit<TAB>kind<TAB>key<TAB>count-or-value` lines. A `source-map` value
-		(a file's JSON) is shown as its length and the start of its MD5.
+		Every unit's effects as sorted `unit<TAB>kind<TAB>key<TAB>count-or-value` lines. A NUL in a key is
+		shown as `|`, and a `source-map` value (a file's JSON) as its length and the start of its MD5.
 	**/
 	public static function dump():String {
 		var lines:Array<String> = [];
 		for (unit => entry in units) {
 			for (kind => byKey in entry.counts)
 				for (key => count in byKey)
-					lines.push(unit + "\t" + kind + "\t" + key + "\t" + count);
+					lines.push(unit + "\t" + kind + "\t" + StringTools.replace(key, "\u0000", "|") + "\t" + count);
 			for (kind => byKey in entry.values)
 				for (key => value in byKey)
 					lines.push(unit + "\t" + kind + "\t" + key + "\t"

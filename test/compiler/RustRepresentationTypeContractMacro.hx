@@ -199,6 +199,50 @@ class RustRepresentationTypeContractMacro {
 		if (ordinaryReplayTracker.consume(scalarOrigin, scalarTypeCheck, firstReplay) != null)
 			throw "an ordinary saved action must reject an invented replay context";
 
+		// Counts recomputed from per-unit recorded uses (incremental generation step 8d-3).
+		var firstUse = RustSavedCrossingTracker.useKey(savedReplay, firstReplay);
+		var secondUse = RustSavedCrossingTracker.useKey(savedReplay, secondReplay);
+		var replayTally = replayTracker.tally([firstUse => 1, secondUse => 1]);
+		if (replayTally.consumedCount(savedReplay) != 1 || replayTally.replayedCount(savedReplay) != 1
+			|| replayTracker.tallyDifferences(replayTally).length != 0 || replayTracker.tallyProblems(replayTally).length != 0)
+			throw "the recorded-use tally must equal the live counters when every emission uses the same actions";
+		var laterOnly = replayTracker.tally([secondUse => 1]);
+		if (laterOnly.consumedCount(savedReplay) != 1 || laterOnly.replayedCount(savedReplay) != 0)
+			throw "an action used by any one emission must count as consumed once, whichever emission it was";
+		if (replayTracker.tallyDifferences(laterOnly).length != 1)
+			throw "a tally that differs from the live counters must be reported";
+		// Uneven emissions: `call:b`, lowered first, uses both actions of one span; `call:a` uses only the first.
+		var savedReplaySecond = RustSavedRepresentationCrossing.of(scalarOrigin, scalarBoundary, scalarTypeCheck, 1, scalarOrigin, replayFamily);
+		var unevenTracker = RustSavedCrossingTracker.of([savedReplay, savedReplaySecond]);
+		if (unevenTracker.consume(scalarOrigin, scalarTypeCheck, secondReplay) != savedReplay
+			|| unevenTracker.consume(scalarOrigin, scalarTypeCheck, secondReplay) != savedReplaySecond
+			|| unevenTracker.consume(scalarOrigin, scalarTypeCheck, firstReplay) != savedReplay)
+			throw "each replay emission must walk the saved actions of its span in order";
+		var unevenTally = unevenTracker.tally([
+			RustSavedCrossingTracker.useKey(savedReplay, secondReplay) => 1,
+			RustSavedCrossingTracker.useKey(savedReplaySecond, secondReplay) => 1,
+			RustSavedCrossingTracker.useKey(savedReplay, firstReplay) => 1
+		]);
+		if (unevenTracker.tallyDifferences(unevenTally).length != 0 || unevenTracker.tallyProblems(unevenTally).length != 0
+			|| unevenTally.replayedCount(savedReplay) != 1 || unevenTally.replayedCount(savedReplaySecond) != 0)
+			throw "the tally must equal the live counters when a later emission uses fewer actions than the first";
+		var ordinaryTally = sameSpanTracker.tally([RustSavedCrossingTracker.useKey(savedScalar) => 1]);
+		var ordinaryProblems = sameSpanTracker.tallyProblems(ordinaryTally);
+		if (ordinaryTally.consumedCount(savedScalar) != 1 || ordinaryProblems.length != 1 || ordinaryProblems[0].crossing != savedScalarSecond)
+			throw "a saved action with no recorded use must fail the tally's consumption check";
+		var unknownTally = replayTracker.tally([RustSavedCrossingTracker.useKey(savedScalarSecond) => 1]);
+		if (unknownTally.unknownUses.length != 1 || unknownTally.consumedCount(savedScalarSecond) != 0)
+			throw "a recorded use naming no saved action must be listed, not counted";
+		if (sameSpanTracker.crossUnitUses([
+			"class:A" => [RustSavedCrossingTracker.useKey(savedScalar) => 1],
+			"class:B" => [RustSavedCrossingTracker.useKey(savedScalarSecond) => 1]
+		]).length != 1)
+			throw "ordinary uses of one source span from two units must be reported, because they share one cursor";
+		if (replayTracker.crossUnitUses(["class:A" => [firstUse => 1], "class:B" => [firstUse => 1]]).length != 1)
+			throw "one replay emission recorded by two units must be reported";
+		if (replayTracker.crossUnitUses(["class:A" => [firstUse => 1], "class:B" => [secondUse => 1]]).length != 0)
+			throw "distinct replay emissions in different units must be allowed";
+
 		Sys.println(rows.join("\n"));
 		Sys.println("function-runtime-v4|" + runtimeDecisionReasonIds(decisions.get("functionValue")));
 		Sys.println("iterator-runtime-v4|" + runtimeDecisionReasonIds(decisions.get("iteratorValue")));

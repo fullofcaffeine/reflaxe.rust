@@ -10512,6 +10512,178 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally",
+      "source": "src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx",
+      "kind": "class",
+      "signature": "@:allow (reflaxe.rust.analyze.RustSavedCrossingTracker) class RustSavedCrossingTally",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustMutationFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullEncoding",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustOwnershipPolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationReason",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRequiredBound",
+        "reflaxe.rust.analyze.RepresentationPlan.RustReusePolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
+        "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
+        "reflaxe.rust.analyze.TypedExprReplayFamily"
+      ],
+      "operations": [
+        {
+          "id": "field:unknownUses",
+          "kind": "field",
+          "name": "unknownUses",
+          "signature": "public final unknownUses : Array < String > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:consumedCount",
+          "kind": "function",
+          "name": "consumedCount",
+          "signature": "public function consumedCount (crossing : RustSavedRepresentationCrossing) : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+          ]
+        },
+        {
+          "id": "function:replayedCount",
+          "kind": "function",
+          "name": "replayedCount",
+          "signature": "public function replayedCount (crossing : RustSavedRepresentationCrossing) : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTallyDifference",
+      "source": "src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx",
+      "kind": "typedef",
+      "signature": "typedef RustSavedCrossingTallyDifference =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustMutationFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullEncoding",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustOwnershipPolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationReason",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRequiredBound",
+        "reflaxe.rust.analyze.RepresentationPlan.RustReusePolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
+        "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
+        "reflaxe.rust.analyze.TypedExprReplayFamily"
+      ],
+      "operations": [
+        {
+          "id": "field:crossing",
+          "kind": "field",
+          "name": "crossing",
+          "signature": "var crossing : RustSavedRepresentationCrossing",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+          ]
+        },
+        {
+          "id": "field:liveConsumed",
+          "kind": "field",
+          "name": "liveConsumed",
+          "signature": "var liveConsumed : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:liveReplayed",
+          "kind": "field",
+          "name": "liveReplayed",
+          "signature": "var liveReplayed : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:tallyConsumed",
+          "kind": "field",
+          "name": "tallyConsumed",
+          "signature": "var tallyConsumed : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:tallyReplayed",
+          "kind": "field",
+          "name": "tallyReplayed",
+          "signature": "var tallyReplayed : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTracker",
       "source": "src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx",
       "kind": "class",
@@ -10524,6 +10696,8 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingCountProblem",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingReplayContext",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTallyDifference",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin"
       ],
@@ -10533,6 +10707,8 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingCountProblem",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingReplayContext",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTallyDifference",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
         "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
@@ -10632,6 +10808,72 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingCountProblem"
           ]
+        },
+        {
+          "id": "function:useKey",
+          "kind": "function",
+          "name": "useKey",
+          "signature": "public static function useKey (crossing : RustSavedRepresentationCrossing, ?replay : RustSavedCrossingReplayContext) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingReplayContext",
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+          ]
+        },
+        {
+          "id": "function:tally",
+          "kind": "function",
+          "name": "tally",
+          "signature": "public function tally (uses : Map < String, Int >) : RustSavedCrossingTally",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally"
+          ]
+        },
+        {
+          "id": "function:tallyProblems",
+          "kind": "function",
+          "name": "tallyProblems",
+          "signature": "public function tallyProblems (tally : RustSavedCrossingTally) : Array < RustSavedCrossingCountProblem >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingCountProblem",
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally"
+          ]
+        },
+        {
+          "id": "function:tallyDifferences",
+          "kind": "function",
+          "name": "tallyDifferences",
+          "signature": "public function tallyDifferences (tally : RustSavedCrossingTally) : Array < RustSavedCrossingTallyDifference >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally",
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTallyDifference"
+          ]
+        },
+        {
+          "id": "function:crossUnitUses",
+          "kind": "function",
+          "name": "crossUnitUses",
+          "signature": "public function crossUnitUses (usesByUnit : Map < String, Map < String, Int >>) : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -25080,6 +25322,19 @@
           ]
         },
         {
+          "id": "function:countsByUnit",
+          "kind": "function",
+          "name": "countsByUnit",
+          "signature": "public static function countsByUnit (kind : EffectKind) : Map < String, Map < String, Int >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
           "id": "function:valuesOf",
           "kind": "function",
           "name": "valuesOf",
@@ -25166,6 +25421,17 @@
           "kind": "enum-value",
           "name": "GeneratedCrossing",
           "signature": "var GeneratedCrossing = \"generated-crossing\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CrossingUse",
+          "kind": "enum-value",
+          "name": "CrossingUse",
+          "signature": "var CrossingUse = \"crossing-use\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

@@ -263,6 +263,44 @@ typedef RustSavedCrossingCountProblem = {
 	var count:Int;
 }
 
+/** One saved action whose recorded-use tally differs from the live counters. */
+typedef RustSavedCrossingTallyDifference = {
+	var crossing:RustSavedRepresentationCrossing;
+	var liveConsumed:Int;
+	var liveReplayed:Int;
+	var tallyConsumed:Int;
+	var tallyReplayed:Int;
+}
+
+/**
+	Use counts of saved Dynamic actions, recomputed from recorded uses by `RustSavedCrossingTracker.tally`.
+**/
+@:allow(reflaxe.rust.analyze.RustSavedCrossingTracker)
+class RustSavedCrossingTally {
+	final consumed:Map<String, Int> = [];
+	final replayed:Map<String, Int> = [];
+
+	/** Recorded uses that name no saved action, sorted, with NUL shown as `|`. */
+	public final unknownUses:Array<String> = [];
+
+	private function new() {}
+
+	/** How many times lowering consumed `crossing` (ordinary uses and the primary replay emission). */
+	public function consumedCount(crossing:RustSavedRepresentationCrossing):Int {
+		var count = consumed.get(crossing.key);
+		return count == null ? 0 : count;
+	}
+
+	/** How many later replay emissions reused `crossing`. */
+	public function replayedCount(crossing:RustSavedRepresentationCrossing):Int {
+		var count = replayed.get(crossing.key);
+		return count == null ? 0 : count;
+	}
+
+	static function bump(map:Map<String, Int>, key:String, count:Int):Void
+		map.set(key, (map.exists(key) ? map.get(key) : 0) + count);
+}
+
 /**
 	Tracks which saved Dynamic actions Rust lowering has used.
 
@@ -275,6 +313,7 @@ typedef RustSavedCrossingCountProblem = {
 **/
 class RustSavedCrossingTracker {
 	final saved:Array<RustSavedRepresentationCrossing>;
+	final savedByKey:Map<String, RustSavedRepresentationCrossing>;
 	final savedByBaseKey:Map<String, Array<RustSavedRepresentationCrossing>>;
 	final nextByBaseKey:Map<String, Int>;
 	final consumedByKey:Map<String, Int>;
@@ -285,19 +324,19 @@ class RustSavedCrossingTracker {
 	private function new(crossings:Array<RustSavedRepresentationCrossing>) {
 		saved = crossings.copy();
 		saved.sort(compareCrossings);
+		savedByKey = [];
 		savedByBaseKey = [];
 		nextByBaseKey = [];
 		consumedByKey = [];
 		primaryReplayEmission = [];
 		nextByReplayEmission = [];
 		replayUsesByKey = [];
-		var seenKeys:Map<String, Bool> = [];
 		for (crossing in saved) {
 			if (crossing == null)
 				throw "Saved Dynamic crossing trackers cannot contain null actions";
-			if (seenKeys.exists(crossing.key))
+			if (savedByKey.exists(crossing.key))
 				throw 'Duplicate saved Dynamic crossing key `${crossing.key}`';
-			seenKeys.set(crossing.key, true);
+			savedByKey.set(crossing.key, crossing);
 			var bucket = savedByBaseKey.get(crossing.baseKey);
 			if (bucket == null) {
 				bucket = [];
@@ -398,6 +437,124 @@ class RustSavedCrossingTracker {
 			var count = countFor(crossing);
 			if (count != 1)
 				problems.push({crossing: crossing, count: count});
+		}
+		return problems;
+	}
+
+	/**
+		The key under which one successful `consume` is recorded (effect `crossing-use`): the replay emission
+		id, empty for an ordinary use, then NUL, then the saved action key. Emission ids contain no NUL.
+	**/
+	public static function useKey(crossing:RustSavedRepresentationCrossing, ?replay:RustSavedCrossingReplayContext):String
+		return (replay == null ? "" : replay.emissionId) + "\u0000" + crossing.key;
+
+	/**
+		Recomputes the use counts from recorded uses, without knowing the order they happened in.
+
+		Why / What / How
+		- Incremental generation reuses a unit's recorded effects without lowering it again, so the final
+		  consumption check and the audit must be computable from per-unit records (`useKey` counts).
+		- An ordinary use counts as consumed. An action of a repeated source definition counts as consumed
+		  once if any emission used it, and each further use counts as replayed.
+		- The live counters credit the first emission lowered instead. Both agree whenever that emission used
+		  the action, which always holds for a span with one action; `RustCompiler` compares them on every build.
+		- A recorded use that names no saved action is listed in `unknownUses`, not counted.
+	**/
+	public function tally(uses:Map<String, Int>):RustSavedCrossingTally {
+		var tally = new RustSavedCrossingTally();
+		var replayUses:Map<String, Int> = [];
+		for (key => count in uses) {
+			var split = key.indexOf("\u0000");
+			var crossing = split < 0 ? null : savedByKey.get(key.substr(split + 1));
+			if (crossing == null) {
+				tally.unknownUses.push(StringTools.replace(key, "\u0000", "|"));
+				continue;
+			}
+			RustSavedCrossingTally.bump(split == 0 ? tally.consumed : replayUses, crossing.key, count);
+		}
+		for (key => count in replayUses) {
+			RustSavedCrossingTally.bump(tally.consumed, key, 1);
+			if (count > 1)
+				RustSavedCrossingTally.bump(tally.replayed, key, count - 1);
+		}
+		tally.unknownUses.sort(compare);
+		return tally;
+	}
+
+	/** Every saved action that `tally` does not count exactly once, in stable key order. */
+	public function tallyProblems(tally:RustSavedCrossingTally):Array<RustSavedCrossingCountProblem> {
+		var problems:Array<RustSavedCrossingCountProblem> = [];
+		for (crossing in saved) {
+			var count = tally.consumedCount(crossing);
+			if (count != 1)
+				problems.push({crossing: crossing, count: count});
+		}
+		return problems;
+	}
+
+	/** Every saved action whose `tally` counts differ from the live counters, in stable key order. */
+	public function tallyDifferences(tally:RustSavedCrossingTally):Array<RustSavedCrossingTallyDifference> {
+		var differences:Array<RustSavedCrossingTallyDifference> = [];
+		for (crossing in saved) {
+			var liveConsumed = countFor(crossing);
+			var liveReplayed = replayCountFor(crossing);
+			var tallyConsumed = tally.consumedCount(crossing);
+			var tallyReplayed = tally.replayedCount(crossing);
+			if (liveConsumed != tallyConsumed || liveReplayed != tallyReplayed)
+				differences.push({
+					crossing: crossing,
+					liveConsumed: liveConsumed,
+					liveReplayed: liveReplayed,
+					tallyConsumed: tallyConsumed,
+					tallyReplayed: tallyReplayed
+				});
+		}
+		return differences;
+	}
+
+	/**
+		Uses that make what `consume` returns depend on another unit's lowering.
+
+		Why / What / How
+		- `consume` keeps a cursor per base key for ordinary uses and one per replay emission. A reused
+		  unit is not lowered again, so neither cursor may be advanced by two units.
+		- `usesByUnit` maps a unit name to its `useKey` counts. Returns one message per base key with
+		  ordinary uses from two units, and per replayed action and emission recorded by two units.
+	**/
+	public function crossUnitUses(usesByUnit:Map<String, Map<String, Int>>):Array<String> {
+		var problems = crossUnitUsesIn(usesByUnit, false);
+		// Map order picks which unit is named first; on the error path walk again in sorted order so the
+		// messages are stable.
+		return problems.length == 0 ? problems : crossUnitUsesIn(usesByUnit, true);
+	}
+
+	function crossUnitUsesIn(usesByUnit:Map<String, Map<String, Int>>, sorted:Bool):Array<String> {
+		var units = [for (unit in usesByUnit.keys()) unit];
+		if (sorted)
+			units.sort(compare);
+		var ordinaryOwner:Map<String, String> = [];
+		var replayOwner:Map<String, String> = [];
+		var problems:Array<String> = [];
+		for (unit in units) {
+			var useKeys = [for (key in usesByUnit.get(unit).keys()) key];
+			if (sorted)
+				useKeys.sort(compare);
+			for (key in useKeys) {
+				var split = key.indexOf("\u0000");
+				var crossing = split < 0 ? null : savedByKey.get(key.substr(split + 1));
+				if (crossing == null)
+					continue;
+				var ordinary = split == 0;
+				var owners = ordinary ? ordinaryOwner : replayOwner;
+				var ownerKey = ordinary ? crossing.baseKey : key;
+				var owner = owners.get(ownerKey);
+				if (owner == null)
+					owners.set(ownerKey, unit);
+				else if (owner != unit)
+					problems.push((ordinary ? "ordinary uses of the saved actions at `" + crossing.baseKey + "`" : "replay emission `"
+						+ key.substr(0, split) + "` of saved action `" + crossing.key + "`").split("\u0000").join("|")
+						+ " were recorded by both `" + owner + "` and `" + unit + "`");
+			}
 		}
 		return problems;
 	}

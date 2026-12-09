@@ -18,7 +18,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 8d-1 | Done (haxe_rust-cddt.9): `reflaxe.rust.facts.EffectLedger` keeps the count effects of lowering per unit (used module paths, owned arrays, value structs, generated Dynamic crossing facts, lowering's optimizer counters, the main class, the output file); end-of-compile output reads the merged ledger. `-D reflaxe_rust_effect_ledger_log`, `test/scripts/effect-ledger.test.js`, and the order test compares ledgers |
 | 8d-2a | Done (haxe_rust-cddt.10, part 1): `RustOutputIterator` opens the unit that lowered each file while it transforms and prints it. The print-time passes' optimizer counters and raw-expression counts are ledger effects (`CompilationContext` keeps no counters), the `metal-island` question is logged, and the logs are written after the last file |
 | 8d-2b | Done (haxe_rust-cddt.10, part 2): `RustSourceMap.beginEncoding/encodeFile/joinFiles`. The output iterator encodes each file when its last chunk is printed and records the file's source-map JSON (`source-map`) and its length and SHA-256 (`printed`) on the unit; `rust-source-map.json` is joined from the ledger. A file several units print is recorded by the last of them, so such units cannot be reused |
-| 8d-3 to 10b | Planned, see section 6. Not in the ledger yet: consumed Dynamic crossings and warnings (8d-3) |
+| 8d-3a | Done (haxe_rust-cddt.11, part 1): crossing uses in the ledger (`crossing-use`); `RustSavedCrossingTracker.tally` recomputes the counts from them: an ordinary use is consumed; an action of a repeated definition is consumed once if any emission used it, and its other uses are replays. That needs no "primary" emission and equals the first-come counters whenever the first emission used the action. Every build compares the tally with the live counters and checks that no ordinary base key and no replay emission is used by two units; each failure is an internal compiler error. The fixtures and the order test found no uneven family and no shared cursor (R7) |
+| 8d-3b to 10b | Planned, see section 6. Not in the ledger yet: warnings (8d-3b) |
 
 Found while reviewing 8d-1, for step 10:
 
@@ -261,7 +262,7 @@ so the reversal define covers them (Beads note (a)).
 | Effect | Written at | Consumed at |
 |---|---|---|
 | Used module paths (drives hxrt features, Cargo `hxrt` dependency line, `hxrt_plan.*`) | ledger `used-module`/`app-used-module` (8d-1), recorded by `collectTypeUsageFromCurrentModule`, called first thing in RC:4331, 4925, 4994, 5000; input is Reflaxe's per-module `typeUsage` built in `BaseCompiler.setupModule` `vendor/reflaxe/src/reflaxe/BaseCompiler.hx:647` | `createCompilationContext` RC:1510 -> `selectHxrtFeatureSelection` RC:1555; `renderHxrtDependencyLine` RC:1570 in `onCompileEnd` RC:3087; `emitHxrtPlanReports` RC:3687 |
-| Consumed Dynamic crossings (counts per saved action, replay counts) | `RustSavedCrossingTracker.consume` (state: `nextByBaseKey`, `consumedByKey`, `replayUsesByKey`, `primaryReplayEmission`) | `validateRepresentationCrossingConsumption` RC:3130, `emitRepresentationCrossingAudit` RC:3162 |
+| Consumed Dynamic crossings (counts per saved action, replay counts) | ledger `crossing-use` (8d-3a), one count per `RustSavedCrossingTracker.useKey` (replay emission id, saved action key), recorded by `consumeRepresentationCrossing` after a successful `consume`. The tracker's live cursors still choose what `consume` returns | `RustSavedCrossingTracker.tally` over the ledger total, read by `validateRepresentationCrossingConsumption` and `emitRepresentationCrossingAudit` |
 | Used owned local arrays | ledger `owned-array` (8d-1; was `usedOwnedLocalArrays`) | `validateRepresentationCrossingConsumption` |
 | Emitted value structs | ledger `value-struct` (8d-1; was `emittedValueStructs`) | `emitValueStructInferenceReport` |
 | Compiler-generated Dynamic crossing facts | ledger `generated-crossing` (8d-1; was `generatedDynamicCrossingFacts`) | `emitRepresentationCrossingAudit` |
@@ -667,8 +668,13 @@ by each subclass, and which emission is "primary" is first-come
 ledger must record primary and replay uses in a form whose merged result does
 not depend on which units were reused. Suggestion: record `(saved key, emission
 id)` pairs per unit and decide "primary" at merge by smallest emission id.
-**Uncertain** whether today's first-come choice already equals that; the order
-test passing suggests the counts do not depend on it.
+Step 8d-3a records those pairs, but its tally (`RustSavedCrossingTracker.tally`)
+needs no primary: an action used by any emission counts as consumed once and
+the other uses as replays. It is compared with the first-come counters on every
+build; no fixture has found a difference. Step 10 must drop that comparison
+(a reused unit has no live counts) and must treat a recorded use that names no
+saved action (`unknownUses`, the unit's source changed) as a reason not to
+reuse the unit.
 
 R8. **The 1 s target may need more than these steps.** With full reuse the
 request still pays Haxe's own warm typing and filters, `getAllModuleTypes`,
