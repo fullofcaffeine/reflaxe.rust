@@ -120,6 +120,7 @@
     "ci:local": "bash scripts/ci/local.sh",
     "dev:watch": "bash scripts/dev/watch-haxe-rust.sh",
     "dev:hx": "bash scripts/dev/cargo-hx.sh",
+    "dev:output-tree-diff": "node scripts/dev/output-tree-diff.js",
     "dev:new-project": "bash scripts/dev/new-project.sh",
     "dev:sync-template-tools": "node scripts/dev/sync-template-dev-tools.js --write",
     "guard:template-dev-tools": "node scripts/dev/sync-template-dev-tools.js --check",
