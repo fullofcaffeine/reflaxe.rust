@@ -6,6 +6,7 @@ import haxe.macro.Expr.Position;
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
 import reflaxe.helpers.TypeHelper;
+import reflaxe.rust.DeclarationPaths;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
 import reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact;
@@ -114,6 +115,11 @@ private class RustTypeTraversalState {
 		return kind + ":" + (module == null ? "" : module) + ":" + (pack == null ? "" : pack.join(".")) + ":" + name;
 	}
 
+	/** `namedDefinitionKey` for a name read through `DeclarationPaths`, which does not copy the declaration. **/
+	public static function declarationNameKey(kind:String, name:DeclarationName):String {
+		return kind + ":" + (name.module == null ? "" : name.module) + ":" + name.packPath + ":" + name.name;
+	}
+
 	function typeListFingerprint(types:Array<Type>, visiting:ObjectMap<{}, Bool>):String {
 		if (types == null || types.length == 0)
 			return "[]";
@@ -134,20 +140,20 @@ private class RustTypeTraversalState {
 			case TLazy(resolve):
 				fingerprint(resolve(), visiting);
 			case TType(typeRef, parameters):
-				var definition = typeRef.get();
-				(definition == null ? "typedef-ref:" + objectId(typeRef) : namedDefinitionKey("typedef", definition.module, definition.pack, definition.name))
+				var definition = DeclarationPaths.ofTypedef(typeRef);
+				(definition == null ? "typedef-ref:" + objectId(typeRef) : declarationNameKey("typedef", definition))
 					+ typeListFingerprint(parameters, visiting);
 			case TAbstract(abstractRef, parameters):
-				var definition = abstractRef.get();
-				(definition == null ? "abstract-ref:" + objectId(abstractRef) : namedDefinitionKey("abstract", definition.module, definition.pack, definition.name))
+				var definition = DeclarationPaths.ofAbstract(abstractRef);
+				(definition == null ? "abstract-ref:" + objectId(abstractRef) : declarationNameKey("abstract", definition))
 					+ typeListFingerprint(parameters, visiting);
 			case TInst(classRef, parameters):
-				var definition = classRef.get();
-				(definition == null ? "class-ref:" + objectId(classRef) : namedDefinitionKey("class", definition.module, definition.pack, definition.name))
+				var definition = DeclarationPaths.ofClass(classRef);
+				(definition == null ? "class-ref:" + objectId(classRef) : declarationNameKey("class", definition))
 					+ typeListFingerprint(parameters, visiting);
 			case TEnum(enumRef, parameters):
-				var definition = enumRef.get();
-				(definition == null ? "enum-ref:" + objectId(enumRef) : namedDefinitionKey("enum", definition.module, definition.pack, definition.name))
+				var definition = DeclarationPaths.ofEnum(enumRef);
+				(definition == null ? "enum-ref:" + objectId(enumRef) : declarationNameKey("enum", definition))
 					+ typeListFingerprint(parameters, visiting);
 			case TAnonymous(anonymousRef):
 				"anonymous:" + objectId(anonymousRef.get() == null ? (cast anonymousRef : Dynamic) : (cast anonymousRef.get() : Dynamic));

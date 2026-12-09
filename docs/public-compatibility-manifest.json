@@ -24440,6 +24440,189 @@
       ]
     },
     {
+      "name": "reflaxe.rust.DeclarationPaths",
+      "source": "src/reflaxe/rust/DeclarationPaths.hx",
+      "kind": "class",
+      "signature": "class DeclarationPaths",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.DeclarationPaths.DeclarationName"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.DeclarationPaths.DeclarationName"
+      ],
+      "operations": [
+        {
+          "id": "function:reset",
+          "kind": "function",
+          "name": "reset",
+          "signature": "public static function reset () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:start",
+          "kind": "function",
+          "name": "start",
+          "signature": "public static function start (typedDeclarations : Array < ModuleType >) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:canRemember",
+          "kind": "function",
+          "name": "canRemember",
+          "signature": "public static function canRemember (kind : String, path : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:ofClass",
+          "kind": "function",
+          "name": "ofClass",
+          "signature": "public static function ofClass (classRef : Ref < ClassType >) : Null < DeclarationName >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.DeclarationPaths.DeclarationName"
+          ]
+        },
+        {
+          "id": "function:ofEnum",
+          "kind": "function",
+          "name": "ofEnum",
+          "signature": "public static function ofEnum (enumRef : Ref < EnumType >) : Null < DeclarationName >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.DeclarationPaths.DeclarationName"
+          ]
+        },
+        {
+          "id": "function:ofTypedef",
+          "kind": "function",
+          "name": "ofTypedef",
+          "signature": "public static function ofTypedef (typeRef : Ref < DefType >) : Null < DeclarationName >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.DeclarationPaths.DeclarationName"
+          ]
+        },
+        {
+          "id": "function:ofAbstract",
+          "kind": "function",
+          "name": "ofAbstract",
+          "signature": "public static function ofAbstract (abstractRef : Ref < AbstractType >) : Null < DeclarationName >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.DeclarationPaths.DeclarationName"
+          ]
+        },
+        {
+          "id": "function:pathCannotNameTypeParameter",
+          "kind": "function",
+          "name": "pathCannotNameTypeParameter",
+          "signature": "public static function pathCannotNameTypeParameter (path : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:pathMayNameImportAlias",
+          "kind": "function",
+          "name": "pathMayNameImportAlias",
+          "signature": "public static function pathMayNameImportAlias (path : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.DeclarationPaths.DeclarationName",
+      "source": "src/reflaxe/rust/DeclarationPaths.hx",
+      "kind": "class",
+      "signature": "@:structInit final class DeclarationName",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:module",
+          "kind": "field",
+          "name": "module",
+          "signature": "public final module : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:packPath",
+          "kind": "field",
+          "name": "packPath",
+          "signature": "public final packPath : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:name",
+          "kind": "field",
+          "name": "name",
+          "signature": "public final name : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:typeParameter",
+          "kind": "field",
+          "name": "typeParameter",
+          "signature": "public final typeParameter : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.DynamicBoundary",
       "source": "src/reflaxe/rust/DynamicBoundary.hx",
       "kind": "class",
@@ -32087,6 +32270,53 @@
           "typeReferences": [
             "reflaxe.rust.RustDiagnostic.RustDiagnosticId"
           ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.TypedFieldBodies",
+      "source": "src/reflaxe/rust/TypedFieldBodies.hx",
+      "kind": "class",
+      "signature": "class TypedFieldBodies",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:reset",
+          "kind": "function",
+          "name": "reset",
+          "signature": "public static function reset () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:start",
+          "kind": "function",
+          "name": "start",
+          "signature": "public static function start () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:read",
+          "kind": "function",
+          "name": "read",
+          "signature": "public static function read (owner : Null < ClassType >, field : ClassField) : Null < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
