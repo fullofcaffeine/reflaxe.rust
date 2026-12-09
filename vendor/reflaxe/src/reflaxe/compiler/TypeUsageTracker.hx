@@ -94,6 +94,46 @@ class TypeUsageTracker {
 	}
 
 	/**
+		The key that merges repeated references to one declaration.
+
+		Usually the declaration's kind and type path, read from the reference itself.
+		`ModuleTypeHelper.getUniqueId` calls `Ref.get()`, which copies the whole declaration in the macro
+		interpreter, and the tracker meets a reference at almost every expression, so that copy dominated
+		its cost. The key never leaves `trackTypesInModuleType`.
+
+		A path does not always name one declaration. An import alias (`import a.B.C as D`) creates a
+		typedef in the importing module whose path uses the target's module (`a._B.D`), so two modules
+		that alias the same type under the same name share a path. Typedef paths with a segment that
+		starts with `_` (aliases and private typedefs) therefore keep the copying `getUniqueId` key,
+		which includes the importing module. They are rare.
+
+		One known difference remains: a method's type parameter prints as `method.T` without its class,
+		so parameters of same-named methods in different classes share a key, where the old key told them
+		apart by module. The tracker would have to meet both in one module's report; no program we tried
+		does (haxe_rust-cddt.3).
+	**/
+	static function usageKey(mt: ModuleType): String {
+		return switch(mt) {
+			case TClassDecl(r): "C|" + r.toString();
+			case TEnumDecl(r): "E|" + r.toString();
+			case TTypeDecl(r): {
+				final path = r.toString();
+				hasUnderscoreSegment(path) ? "U|" + mt.getUniqueId() : "T|" + path;
+			}
+			case TAbstract(r): "A|" + r.toString();
+		}
+	}
+
+	/** Whether a package or module segment of a dotted type path starts with `_`. **/
+	static function hasUnderscoreSegment(path: String): Bool {
+		final segments = path.split(".");
+		for(i in 0...segments.length - 1) {
+			if(StringTools.startsWith(segments[i], "_")) return true;
+		}
+		return false;
+	}
+
+	/**
 		Get all the ModuleTypes by a single ModuleType.
 	**/
 	public static function trackTypesInModuleType(moduleType: ModuleType): TypeUsageMap {
@@ -119,7 +159,7 @@ class TypeUsageTracker {
 		// Helper function for tracking ModuleType.
 		function addModuleType(mt: Null<ModuleType>, level: TypeUsageLevel) {
 			if(mt == null) return;
-			final id = mt.getUniqueId();
+			final id = usageKey(mt);
 			var newType = addToMap(id, { m: EModuleType(mt), level: level });
 			if(newType) {
 				switch(mt) {
