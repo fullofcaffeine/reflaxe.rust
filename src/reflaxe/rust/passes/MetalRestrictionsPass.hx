@@ -60,7 +60,7 @@ class MetalRestrictionsPass implements RustPass {
 							case OriginHaxeSource(pos): pos;
 							case OriginCompilerGenerated(_): diagPos;
 						};
-						Context.warning("metal raw expr [" + moduleLabel + "] [" + raw.authorityId() + ":" + raw.reasonId() + "] "
+						reflaxe.rust.facts.EffectLedger.warning("metal raw expr [" + moduleLabel + "] [" + raw.authorityId() + ":" + raw.reasonId() + "] "
 							+ debugSnippet(raw.code), warningPos);
 					}
 					#end

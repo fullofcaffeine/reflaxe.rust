@@ -25283,6 +25283,28 @@
           ]
         },
         {
+          "id": "function:warning",
+          "kind": "function",
+          "name": "warning",
+          "signature": "public static function warning (message : String, pos : haxe.macro.Expr.Position, ?once : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:positionKey",
+          "kind": "function",
+          "name": "positionKey",
+          "signature": "public static function positionKey (pos : haxe.macro.Expr.Position) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:total",
           "kind": "function",
           "name": "total",
@@ -25514,6 +25536,17 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "enum-value:Warning",
+          "kind": "enum-value",
+          "name": "Warning",
+          "signature": "var Warning = \"warning\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -25526,8 +25559,12 @@
       "evidenceIds": [
         "test:public-compatibility"
       ],
-      "directTypeReferences": [],
-      "transitiveTypeReferences": [],
+      "directTypeReferences": [
+        "reflaxe.rust.facts.EffectLedger.UnitWarning"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.facts.EffectLedger.UnitWarning"
+      ],
       "operations": [
         {
           "id": "field:counts",
@@ -25545,6 +25582,88 @@
           "kind": "field",
           "name": "values",
           "signature": "var values : Map < String, Map < String, String >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:warnings",
+          "kind": "field",
+          "name": "warnings",
+          "signature": "var warnings : Array < UnitWarning >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.UnitWarning"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.facts.EffectLedger.UnitWarning",
+      "source": "src/reflaxe/rust/facts/EffectLedger.hx",
+      "kind": "typedef",
+      "signature": "typedef UnitWarning =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:message",
+          "kind": "field",
+          "name": "message",
+          "signature": "var message : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:file",
+          "kind": "field",
+          "name": "file",
+          "signature": "var file : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:min",
+          "kind": "field",
+          "name": "min",
+          "signature": "var min : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:max",
+          "kind": "field",
+          "name": "max",
+          "signature": "var max : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:once",
+          "kind": "field",
+          "name": "once",
+          "signature": "var once : Null < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25720,6 +25839,17 @@
           "kind": "function",
           "name": "reset",
           "signature": "public static function reset (enable : Bool, recompute : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:noteEffect",
+          "kind": "function",
+          "name": "noteEffect",
+          "signature": "public static inline function noteEffect () : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

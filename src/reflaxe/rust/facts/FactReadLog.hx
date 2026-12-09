@@ -50,6 +50,9 @@ class FactReadLog {
 	static var recomputeAll:Bool = false;
 	static var muted:Int = 0;
 
+	/** How many of the innermost-last open frames saw an effect (`noteEffect`); frames below this index did. **/
+	static var framesWithEffect:Int = 0;
+
 	/**
 		Starts a new compilation's log. `enabled` comes from `-D reflaxe_rust_facts_log`; `recompute` from
 		`-D reflaxe_rust_facts_no_memo`, under which framed caches never answer from a stored value.
@@ -63,6 +66,17 @@ class FactReadLog {
 		frames = [];
 		savedReads = [];
 		muted = 0;
+		framesWithEffect = 0;
+	}
+
+	/**
+		Called by `EffectLedger` for every effect. A cache that keeps a value computed while it recorded an
+		effect would drop the effect on a hit, so closing such a frame with `keep` is an internal compiler
+		error. Checked only while frames are tracked (`-D reflaxe_rust_facts_log`), as the order test runs.
+	**/
+	public static inline function noteEffect():Void {
+		if (enabled && frames.length > 0)
+			framesWithEffect = frames.length;
 	}
 
 	/**
@@ -180,6 +194,12 @@ class FactReadLog {
 				Context.currentPos());
 		var reads = frames[token];
 		frames.resize(token);
+		var hadEffect = token < framesWithEffect;
+		if (framesWithEffect > token)
+			framesWithEffect = token;
+		if (savedKey != null && hadEffect)
+			Context.error("internal compiler error: cache `" + savedKey.split("\n")[0] + "` kept a value whose computation recorded an effect; "
+				+ "a cache hit would drop the effect. Please report this", Context.currentPos());
 		if (savedKey != null)
 			savedReads.set(savedKey, reads);
 	}

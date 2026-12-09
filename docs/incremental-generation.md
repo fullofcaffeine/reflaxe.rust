@@ -19,7 +19,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 8d-2a | Done (haxe_rust-cddt.10, part 1): `RustOutputIterator` opens the unit that lowered each file while it transforms and prints it. The print-time passes' optimizer counters and raw-expression counts are ledger effects (`CompilationContext` keeps no counters), the `metal-island` question is logged, and the logs are written after the last file |
 | 8d-2b | Done (haxe_rust-cddt.10, part 2): `RustSourceMap.beginEncoding/encodeFile/joinFiles`. The output iterator encodes each file when its last chunk is printed and records the file's source-map JSON (`source-map`) and its length and SHA-256 (`printed`) on the unit; `rust-source-map.json` is joined from the ledger. A file several units print is recorded by the last of them, so such units cannot be reused |
 | 8d-3a | Done (haxe_rust-cddt.11, part 1): crossing uses in the ledger (`crossing-use`); `RustSavedCrossingTracker.tally` recomputes the counts from them: an ordinary use is consumed; an action of a repeated definition is consumed once if any emission used it, and its other uses are replays. That needs no "primary" emission and equals the first-come counters whenever the first emission used the action. Every build compares the tally with the live counters and checks that no ordinary base key and no replay emission is used by two units; each failure is an internal compiler error. The fixtures and the order test found no uneven family and no shared cursor (R7) |
-| 8d-3b to 10b | Planned, see section 6. Not in the ledger yet: warnings (8d-3b) |
+| 8d-3b | Done (haxe_rust-cddt.11, part 2): a unit's own warnings (unresolved monomorph, unmapped `@:coreType`, `rust_debug_string_types`, `rust_debug_metal_raw`) go through `EffectLedger.warning`, which shows them as before and records them in the unit with Haxe's exact position. Both fallback warnings are `once` per position (`file:min-max`): shown for the first unit that meets it, recorded by every unit that meets it (the `@:coreType` one used to repeat at every conversion). A class-trait method slot whose computation warned is no longer cached, so each asking unit meets the warning. The other warning sites are whole-compilation checks, marked `// effect-ledger: request-level`; a source check in `effect-ledger.test.js` keeps new sites honest. Under `-D reflaxe_rust_facts_log`, a cache frame that saw an effect and is kept stops the build (`FactReadLog.noteEffect`); the order test found none, and the Fable review found the method-slot case above. Warnings raised outside any unit are not kept (that code runs every request); the dump lists them under `request`. Not captured: Reflaxe's own warnings in `vendor/reflaxe` (one is per field) |
+| 9 to 10b | Planned, see section 6 |
 
 Found while reviewing 8d-1, for step 10:
 
@@ -659,7 +660,9 @@ request and will not see it either; the existing
 
 R6. **Diagnostics lost on reuse.** Warnings raised during lowering of a reused
 module must be replayed from the ledger. Errors stop the build, so a unit that
-raised one is never cached.
+raised one is never cached. Step 8d-3b records them (`UnitEffects.warnings`);
+step 10 must raise a reused unit's warnings through `EffectLedger.warning` at
+its place in the walk, so `once` keys still give today's first-come result.
 
 R7. **Crossing consumption is validated program-wide** (RC:3130). Replay
 families span modules: a base method body is consumed by the base and replayed

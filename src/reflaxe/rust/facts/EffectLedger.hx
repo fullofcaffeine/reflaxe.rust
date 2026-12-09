@@ -53,12 +53,29 @@ enum abstract EffectKind(String) to String {
 		(`RustSourceMap.encodeFile`). A file printed by several units is recorded by the last of them.
 	**/
 	var SourceMap = "source-map";
+
+	/** A warning the unit raised, kept in `UnitEffects.warnings` by `EffectLedger.warning`. Only for the dump and forget. **/
+	var Warning = "warning";
 }
 
-/** The effects one unit recorded: counts and values by kind, then key. Plain data only (step 10 keeps it). **/
+/** The effects one unit recorded: counts and values by kind, then key, and its warnings in order. Plain data only (step 10 keeps it). **/
 typedef UnitEffects = {
 	var counts:Map<String, Map<String, Int>>;
 	var values:Map<String, Map<String, String>>;
+	var warnings:Array<UnitWarning>;
+}
+
+/**
+	One warning a unit raised. `file`, `min` and `max` are exactly what `Context.getPosInfos` returned, so
+	`Context.makePosition` rebuilds the position when step 10 raises it again.
+**/
+typedef UnitWarning = {
+	var message:String;
+	var file:String;
+	var min:Int;
+	var max:Int;
+	/** Non-null: Haxe shows the warning only for the first unit in a compilation that meets this key. **/
+	var once:Null<String>;
 }
 
 /**
@@ -97,13 +114,15 @@ class EffectLedger {
 	static var totals:Map<String, Map<String, Int>> = [];
 	static var currentUnit:Null<String> = null;
 	static var forgotten:Null<String> = null;
+	static var shownOnce:Map<String, Bool> = [];
+	static var requestWarnings:Array<UnitWarning> = [];
 
 	/** Whether `-D reflaxe_rust_effect_ledger_log` is on, so the compiler writes `effect_ledger.txt`. **/
 	public static var logging(default, null):Bool = false;
 
 	static final knownKinds:Array<String> = [
 		UsedModule, AppUsedModule, OwnedArray, ValueStruct, GeneratedCrossing, CrossingUse, OptimizerApplied, OptimizerSkipped, RawExpr, Main,
-		OutputFile, Printed, SourceMap
+		OutputFile, Printed, SourceMap, Warning
 	];
 
 	/** Starts an empty ledger for this compilation. **/
@@ -116,6 +135,8 @@ class EffectLedger {
 		currentUnit = null;
 		logging = log;
 		forgotten = forgetKind;
+		shownOnce = [];
+		requestWarnings = [];
 	}
 
 	/** Starts (or reopens) the unit `kind:key`, for example `beginUnit("class", "pack.Name")`. **/
@@ -131,6 +152,7 @@ class EffectLedger {
 
 	/** Adds `count` to effect `kind`/`key` of the current unit and to the total. **/
 	public static function add(kind:EffectKind, key:String, count:Int = 1):Void {
+		FactReadLog.noteEffect();
 		if (count <= 0 || forgotten == (kind : String))
 			return;
 		var unit = unitEntry(kind, key);
@@ -150,6 +172,7 @@ class EffectLedger {
 
 	/** Stores `value` for effect `kind`/`key` of the current unit. **/
 	public static function set(kind:EffectKind, key:String, value:String):Void {
+		FactReadLog.noteEffect();
 		if (forgotten == (kind : String))
 			return;
 		var unit = unitEntry(kind, key);
@@ -159,6 +182,39 @@ class EffectLedger {
 			unit.values.set(kind, byKey);
 		}
 		byKey.set(key, value);
+	}
+
+	/**
+		Raises a warning that belongs to the current unit's lowering or printing, and records it in the unit
+		so a reused unit can raise it again (step 10). Warnings of whole-compilation checks call
+		`Context.warning` directly, on a line marked `// effect-ledger: request-level`.
+
+		With `once`, Haxe shows the warning only for the first unit in this compilation that meets the key,
+		but every unit that meets it records it (once), so the record does not depend on lowering order.
+		Raised outside any unit (a request-level caller of a shared helper), it is not kept for reuse, because
+		that code runs again on every request; with the log on, the dump lists it under `request`. Step 10
+		must raise a reused unit's warnings through this function so `once` keys still apply.
+	**/
+	public static function warning(message:String, pos:haxe.macro.Expr.Position, ?once:String):Void {
+		FactReadLog.noteEffect();
+		var recorded:Null<Array<UnitWarning>> = if (forgotten == (Warning : String)) null else if (currentUnit != null)
+			unitEntry(Warning, message).warnings else if (logging) requestWarnings else null;
+		if (recorded != null && (once == null || !Lambda.exists(recorded, earlier -> earlier.once == once))) {
+			var info = Context.getPosInfos(pos);
+			recorded.push({message: message, file: info.file, min: info.min, max: info.max, once: once});
+		}
+		if (once != null) {
+			if (shownOnce.exists(once))
+				return;
+			shownOnce.set(once, true);
+		}
+		Context.warning(message, pos);
+	}
+
+	/** A position as `file:min-max`, exactly as Haxe reports it, for `once` keys. **/
+	public static function positionKey(pos:haxe.macro.Expr.Position):String {
+		var info = Context.getPosInfos(pos);
+		return info.file + ":" + info.min + "-" + info.max;
 	}
 
 	/** The summed counts of `kind` over all units, by key. Read only. **/
@@ -211,7 +267,9 @@ class EffectLedger {
 
 	/**
 		Every unit's effects as sorted `unit<TAB>kind<TAB>key<TAB>count-or-value` lines. A NUL in a key is
-		shown as `|`, and a `source-map` value (a file's JSON) as its length and the start of its MD5.
+		shown as `|`, and a `source-map` value (a file's JSON) as its length and the start of its MD5. A
+		warning's key is its file (relative to the working directory, or `.../name` outside it) and Haxe's
+		`min-max`; its value is the message, after `once ` when it has a once key.
 	**/
 	public static function dump():String {
 		var lines:Array<String> = [];
@@ -223,7 +281,11 @@ class EffectLedger {
 				for (key => value in byKey)
 					lines.push(unit + "\t" + kind + "\t" + key + "\t"
 						+ (kind == (SourceMap : String) ? "<" + value.length + " chars, md5 " + haxe.crypto.Md5.encode(value).substr(0, 12) + ">" : value));
+			for (warning in entry.warnings)
+				lines.push(warningLine(unit, warning));
 		}
+		for (warning in requestWarnings)
+			lines.push(warningLine("request", warning));
 		lines.sort(compareStrings);
 		return lines.length == 0 ? "" : lines.join("\n") + "\n";
 	}
@@ -233,14 +295,28 @@ class EffectLedger {
 		if (unit == null) {
 			Context.error("internal compiler error: effect `" + (kind : String) + "` for `" + key + "` recorded outside any unit; please report this",
 				Context.currentPos());
-			return {counts: [], values: []};
+			return {counts: [], values: [], warnings: []};
 		}
 		var entry = units.get(unit);
 		if (entry == null) {
-			entry = {counts: [], values: []};
+			entry = {counts: [], values: [], warnings: []};
 			units.set(unit, entry);
 		}
 		return entry;
+	}
+
+	static function warningLine(unit:String, warning:UnitWarning):String {
+		return unit + "\t" + (Warning : String) + "\t" + displayFile(warning.file) + ":" + warning.min + "-" + warning.max + "\t"
+			+ (warning.once == null ? "" : "once ") + warning.message;
+	}
+
+	/** A source file for the dump, without the machine's checkout or library paths. **/
+	static function displayFile(file:String):String {
+		var normalized = file.split("\\").join("/");
+		var cwd = Sys.getCwd().split("\\").join("/");
+		if (StringTools.startsWith(normalized, cwd))
+			return normalized.substr(cwd.length);
+		return haxe.io.Path.isAbsolute(normalized) ? ".../" + haxe.io.Path.withoutDirectory(normalized) : normalized;
 	}
 
 	static function compareStrings(a:String, b:String):Int {

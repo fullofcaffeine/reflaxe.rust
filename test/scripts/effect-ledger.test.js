@@ -27,6 +27,15 @@
 //    output that reads the kind must then change: a report or Cargo.toml differs, or, for owned arrays
 //    and crossing uses, the end-of-compile check fails. That shows the output reads the kind from the ledger. The
 //    `output-file` value has no reader yet (step 10 adds one), so forgetting it changes only the ledger.
+// 4. Warnings (step 8d-3b): a unit's own warnings go through `EffectLedger.warning` and are recorded in
+//    the unit. With `-D rust_debug_metal_raw` the metal program records its raw-expression warning in
+//    `class:.Main`; forgetting `warning` changes only the ledger (step 10 will replay it). The macro
+//    contract `EffectLedgerWarningContract` checks that a `once` warning is shown once but recorded by
+//    every unit that meets it, and that a cache frame which saw an effect cannot be kept. In
+//    `compile.coretype.hxml` a cached class-trait method slot meets the unmapped-`@:coreType` warning;
+//    the warning rows must be the same in both class orders, and each position is shown once. A source check
+//    fails on any other `Context.warning(` or `RustDiagnostic.warning(` call in `src/` that is not
+//    marked `// effect-ledger: request-level`.
 // `test/scripts/module-order-independence.test.js` checks that the ledger does not depend on the order
 // classes are lowered in.
 
@@ -173,6 +182,7 @@ function main() {
       assert.ok(metalLedger.some(row => pattern.test(row)), `the metal program's ledger must contain a row matching ${pattern}; got:\n${metalLedger.join("\n")}`);
     checkForgets(scratch, metal, metalForgets, "compile.metal.hxml");
     checkPrintedFiles(metal, metalLedger);
+    checkWarnings(scratch);
 
     const replay = compile(path.join(scratch, "replay"), ["reflaxe_rust_effect_ledger_log"], "compile.replay.hxml");
     const replayRows = ledgerRows(replay);
@@ -200,6 +210,78 @@ function main() {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
   console.log(`[effect-ledger] OK (passive; ${pinnedRows.length + metalRows.length} pinned rows; ${forgets.length + metalForgets.length} kinds each reach their output)`);
+}
+
+/** Step 8d-3b: recorded warnings, the warning contract, the cached-effect rule and the source check. */
+function checkWarnings(scratch) {
+  const debugDefines = ["reflaxe_rust_effect_ledger_log", "rust_debug_metal_raw"];
+  const warned = run(path.join(scratch, "metal-warning"), debugDefines, "compile.metal.hxml");
+  assert.equal(warned.status, 0, `the metal program with rust_debug_metal_raw failed:\n${warned.stdout}${warned.stderr}`);
+  const warnedTree = outputTree(path.join(scratch, "metal-warning"));
+  const warningRows = ledgerRows(warnedTree).filter(row => row.split("\t")[1] === "warning");
+  assert.equal(warningRows.length, 1, `the metal program must record one warning; got:\n${warningRows.join("\n")}`);
+  assert.match(warningRows[0], /^class:\.Main\twarning\tmetal\/Main\.hx:\d+-\d+\tmetal raw expr \[Main\] /);
+  const forgot = run(path.join(scratch, "metal-warning-forget"), [...debugDefines, "reflaxe_rust_effect_ledger_forget=warning"], "compile.metal.hxml");
+  assert.equal(forgot.status, 0, `forgetting warnings failed:\n${forgot.stdout}${forgot.stderr}`);
+  assert.match(forgot.stdout + forgot.stderr, /metal raw expr \[Main\]/, "a forgotten warning must still be shown");
+  const forgotTree = outputTree(path.join(scratch, "metal-warning-forget"));
+  assert.ok(!ledgerRows(forgotTree).some(row => row.split("\t")[1] === "warning"), "forgetting warnings must drop their rows");
+  assert.deepEqual(changedFiles(warnedTree, forgotTree), [], "forgetting warnings must change only the ledger until step 10 replays them");
+
+  const contract = (entry) => spawnSync(haxe, ["-cp", "src", "-cp", "test/compiler", "-D", "reflaxe_runtime", "--macro", `EffectLedgerWarningContract.${entry}()`, "--no-output"],
+    { cwd: root, encoding: "utf8", timeout: compileTimeoutMs });
+  const result = contract("run");
+  assert.ifError(result.error);
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, 0, `the warning contract failed:\n${output}`);
+  const dump = result.stdout.split("\n").filter(line => line.includes("\twarning\t"));
+  assert.deepEqual(dump, [
+    "class:A\twarning\ttest/compiler/EffectLedgerWarningContract.hx:0-6\tcontract plain warning",
+    "class:A\twarning\ttest/compiler/EffectLedgerWarningContract.hx:0-6\tonce contract once warning",
+    "class:B\twarning\ttest/compiler/EffectLedgerWarningContract.hx:0-6\tonce contract once warning",
+    "request\twarning\ttest/compiler/EffectLedgerWarningContract.hx:0-6\tcontract outside warning",
+  ], "each unit records a once warning it meets, once; a warning outside any unit is listed under `request`");
+  const shown = (message) => output.split("\n").filter(line => line.includes(" : Warning : " + message)).length;
+  assert.equal(shown("contract once warning"), 1, `a once warning must be shown once per compilation:\n${output}`);
+  assert.equal(shown("contract plain warning"), 1, "a plain warning must be shown");
+  assert.equal(shown("contract outside warning"), 1, "a warning outside any unit must be shown");
+  assert.equal(shown("contract forgotten warning"), 1, "a forgotten warning must still be shown");
+  assert.match(result.stdout, /frames-ok/);
+  const kept = contract("keepFrameWithEffect");
+  assert.notEqual(kept.status, 0, "keeping a cache frame that saw an effect must stop the compile");
+  assert.match(kept.stdout + kept.stderr, /cache `contract` kept a value whose computation recorded an effect/);
+
+  const coreTypeRows = {};
+  for (const [order, defines] of [["forward", []], ["reversed", ["reflaxe_rust_reverse_module_order"]]]) {
+    const dir = path.join(scratch, `coretype-${order}`);
+    const result = run(dir, ["reflaxe_rust_effect_ledger_log", "reflaxe_rust_facts_log", ...defines], "compile.coretype.hxml");
+    assert.equal(result.status, 0, `the coretype program (${order}) failed:\n${result.stdout}${result.stderr}`);
+    const rows = ledgerRows(outputTree(dir)).filter(row => row.split("\t")[1] === "warning");
+    const positions = new Set(rows.map(row => row.split("\t")[2]));
+    const shownCoreType = (result.stdout + result.stderr).split("\n").filter(line => line.includes(" : Warning : Rust backend: unmapped @:coreType")).length;
+    assert.ok(positions.size >= 3, `the coretype program must warn at the three overriding methods; got:\n${rows.join("\n")}`);
+    assert.equal(shownCoreType, positions.size, `each unmapped @:coreType position must be shown once (${order})`);
+    coreTypeRows[order] = rows;
+  }
+  assert.deepEqual(coreTypeRows.reversed, coreTypeRows.forward, "the recorded warnings must not depend on the order classes are lowered in");
+  assert.ok(new Set(coreTypeRows.forward.map(row => row.split("\t")[0])).size >= 3, "several units must record the warnings they meet");
+
+  // Source check: a unit's warning must go through the sink, or step 10 could not raise it again.
+  const allowedFiles = new Set(["src/reflaxe/rust/facts/EffectLedger.hx", "src/reflaxe/rust/RustDiagnostic.hx"]);
+  const unmarked = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walk(rel);
+      else if (entry.name.endsWith(".hx") && !allowedFiles.has(rel))
+        fs.readFileSync(path.join(root, rel), "utf8").split("\n").forEach((line, index) => {
+          if (/\b(Context|RustDiagnostic)\.warning\(/.test(line) && !line.trim().startsWith("//") && !line.includes("// effect-ledger: request-level"))
+            unmarked.push(`${rel}:${index + 1}: ${line.trim()}`);
+        });
+    }
+  };
+  walk("src");
+  assert.deepEqual(unmarked, [], "a warning call in src/ must use EffectLedger.warning or be marked `// effect-ledger: request-level`");
 }
 
 /**

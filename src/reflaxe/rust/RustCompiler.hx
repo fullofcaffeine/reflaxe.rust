@@ -409,7 +409,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// Generated framework crossings need a conservative reusable-handle clone only when the
 	// emitted expression can run again in a loop condition/body.
 	var currentRuntimeLoopDepth:Int = 0;
-	var warnedUnresolvedMonomorphPos:Map<String, Bool> = [];
 	// Rust identifier to use for Haxe `this` (`TThis`) in the current function body.
 	// - constructors: `"self_"` (a local `HxRef<T>`)
 	// - instance methods/super thunks that use `this` as a value: `"__hx_this"` (materialized from
@@ -1586,7 +1585,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var modulePosIndex = profileContractModulePosIndex();
 		#if eval
 		for (warning in diagnostics.warnings)
-			Context.warning(warning, profileContractDiagnosticPos(warning, modulePosIndex));
+			Context.warning(warning, profileContractDiagnosticPos(warning, modulePosIndex)); // effect-ledger: request-level
 		if (diagnostics.errors.length > 0) {
 			var first = diagnostics.errors[0];
 			var remaining = diagnostics.errors.slice(1);
@@ -2400,7 +2399,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var diagnostics = SendSyncAnalyzer.analyze(ProgramModules.all(), strict);
 		#if eval
 		for (warning in diagnostics.warnings)
-			RustDiagnostic.warning(RustDiagnosticId.SendSyncWarning, "Rust concurrency contract: " + warning.message, warning.pos);
+			RustDiagnostic.warning(RustDiagnosticId.SendSyncWarning, "Rust concurrency contract: " + warning.message, warning.pos); // effect-ledger: request-level
 		for (error in diagnostics.errors)
 			RustDiagnostic.error(RustDiagnosticId.SendSyncError, "Rust concurrency contract violation: " + error.message, error.pos);
 		#end
@@ -2699,7 +2698,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		representationDecisionByTypeKey = [];
 		toRustTypeUncacheableCount = 0;
 		frameworkStdSourceFiles = [];
-		warnedUnresolvedMonomorphPos = [];
 		rustTestSpecs = [];
 		plannedUserClasses = [];
 		plannedUserEnums = [];
@@ -2729,7 +2727,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		#if eval
 		if (Context.defined("rust_debug_string_types")) {
-			Context.warning("rust_debug_string_types active", Context.currentPos());
+			Context.warning("rust_debug_string_types active", Context.currentPos()); // effect-ledger: request-level
 		}
 		#end
 
@@ -3249,7 +3247,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var top = ctx.topMetalRawExprModules(5);
 		var topSummary = top.map(entry -> entry.module + ":" + entry.count).join(", ");
 		#if eval
-		Context.warning("Metal fallback active: generated output contains "
+		Context.warning("Metal fallback active: generated output contains " // effect-ledger: request-level
 			+ total
 			+ " raw Rust expression node(s) (`ERaw`) across "
 			+ moduleCount
@@ -3303,7 +3301,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			globalBlockers = "<none>";
 
 		#if eval
-		Context.warning("Metal viability: overall score " + snapshot.overallScore + "/100, modules=" + snapshot.moduleCount + ", ready="
+		Context.warning("Metal viability: overall score " + snapshot.overallScore + "/100, modules=" + snapshot.moduleCount + ", ready=" // effect-ledger: request-level
 			+ snapshot.moduleReadyCount + ", blockers=" + snapshot.blockerCount + ". Top modules: " + topModules + ". Global blockers: " + globalBlockers + ".",
 			Context.currentPos());
 		#end
@@ -7944,7 +7942,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var code = Sys.command("cargo", ["fmt", "--manifest-path", manifest]);
 			if (code != 0) {
 				#if eval
-				Context.warning("`cargo fmt` failed (exit " + code + ") for output: " + manifest, Context.currentPos());
+				Context.warning("`cargo fmt` failed (exit " + code + ") for output: " + manifest, Context.currentPos()); // effect-ledger: request-level
 				#end
 			}
 		}
@@ -8040,7 +8038,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				FileSystem.deleteDirectory(path);
 		} catch (error:haxe.Exception) {
 			#if eval
-			Context.warning("Could not remove empty compiler-owned support directory `" + displayPath + "`.", Context.currentPos());
+			Context.warning("Could not remove empty compiler-owned support directory `" + displayPath + "`.", Context.currentPos()); // effect-ledger: request-level
 			#end
 		}
 	}
@@ -10695,7 +10693,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									&& rustTypesEqual(rustTy, RString)) {
 									var vt = TypeTools.toString(v.t);
 									var it = init != null ? TypeTools.toString(init.t) : "<none>";
-									Context.warning("rust_debug_string_types nullable-init TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
+									EffectLedger.warning("rust_debug_string_types nullable-init TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
 								}
 								#end
 								function countDirectAssignsTo(target:TVar, expr:TypedExpr):Int {
@@ -10790,7 +10788,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									&& rustTypesEqual(rustTy, RString)) {
 									var vt = TypeTools.toString(v.t);
 									var it = init != null ? TypeTools.toString(init.t) : "<none>";
-									Context.warning("rust_debug_string_types move-opt TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
+									EffectLedger.warning("rust_debug_string_types move-opt TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
 								}
 								#end
 								var initExpr = wrapBorrowIfNeeded(compileExpr(init), rustTy, init);
@@ -11442,7 +11440,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						&& rustTypesEqual(rustTy, RString)) {
 						var vt = TypeTools.toString(v.t);
 						var it = init != null ? TypeTools.toString(init.t) : "<none>";
-						Context.warning("rust_debug_string_types TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
+						EffectLedger.warning("rust_debug_string_types TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
 					}
 					#end
 					var initExpr = init != null ? compileExprWithExpectedFunction(init, v.t) : null;
@@ -22864,6 +22862,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (classTraitMethodSlots.exists(key) && FactReadLog.useSaved("class-trait-method-slot", key))
 			return classTraitMethodSlots.get(key);
 		var frame = FactReadLog.openFrame();
+		var warningsBefore = toRustTypeUncacheableCount;
 		var own = ownClassTraitMethodField(cls, name, arity);
 		var parent = classTraitParent(cls);
 		var slot:Null<ClassTraitMethodSlot> = null;
@@ -22890,8 +22889,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				slot = rustTypesEqual(ownReturn, inheritedReturn) ? inherited : {owner: cls, field: own, name: classTraitCovariantMethodName(cls, own)};
 			}
 		}
-		FactReadLog.closeFrame(frame, "class-trait-method-slot", key, true);
-		classTraitMethodSlots.set(key, slot);
+		// A slot whose return types raised a position-dependent warning is not kept, as in `toRustType`: every
+		// unit that asks must meet (and record) the warning, or the record would depend on lowering order.
+		var keep = toRustTypeUncacheableCount == warningsBefore;
+		FactReadLog.closeFrame(frame, "class-trait-method-slot", key, keep);
+		if (keep)
+			classTraitMethodSlots.set(key, slot);
 		return slot;
 	}
 
@@ -25994,11 +25997,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					#end
 					#if eval
-					var key = Std.string(pos);
-					if (shouldWarnUnresolvedMonomorph(pos) && !warnedUnresolvedMonomorphPos.exists(key)) {
-						warnedUnresolvedMonomorphPos.set(key, true);
+					if (shouldWarnUnresolvedMonomorph(pos)) {
+						// Every unit that meets the position records the warning; Haxe shows it once per compilation.
 						toRustTypeUncacheableCount++;
-						Context.warning("Rust backend: unresolved monomorph, lowering to runtime dynamic carrier.", pos);
+						EffectLedger.warning("Rust backend: unresolved monomorph, lowering to runtime dynamic carrier.", pos,
+							"unresolved-monomorph@" + EffectLedger.positionKey(pos));
 					}
 					#end
 					return rustDynamicType();
@@ -26110,7 +26113,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								pos);
 						}
 						if (shouldWarnUnmappedCoreType(pos)) {
-							Context.warning('Rust backend: unmapped @:coreType abstract `' + key + '`, lowering to runtime dynamic carrier for now.', pos);
+							// Once per position, like the monomorph warning: every unit that meets it records it.
+							EffectLedger.warning('Rust backend: unmapped @:coreType abstract `' + key + '`, lowering to runtime dynamic carrier for now.', pos,
+								"unmapped-coretype@" + EffectLedger.positionKey(pos));
 						}
 						#end
 					return rustDynamicType();
