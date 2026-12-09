@@ -38,6 +38,15 @@ enum abstract EffectKind(String) to String {
 
 	/** Value. Key: `-`. Value: the generated file the unit writes, for example `src/a/b.rs`. **/
 	var OutputFile = "output-file";
+
+	/** Value. Key: a generated file the unit printed. Value: its UTF-8 byte length, `:`, its SHA-256. **/
+	var Printed = "printed";
+
+	/**
+		Value. Key: a generated file the unit printed. Value: the file's JSON object in `rust-source-map.json`
+		(`RustSourceMap.encodeFile`). A file printed by several units is recorded by the last of them.
+	**/
+	var SourceMap = "source-map";
 }
 
 /** The effects one unit recorded: counts and values by kind, then key. Plain data only (step 10 keeps it). **/
@@ -87,7 +96,8 @@ class EffectLedger {
 	public static var logging(default, null):Bool = false;
 
 	static final knownKinds:Array<String> = [
-		UsedModule, AppUsedModule, OwnedArray, ValueStruct, GeneratedCrossing, OptimizerApplied, OptimizerSkipped, RawExpr, Main, OutputFile
+		UsedModule, AppUsedModule, OwnedArray, ValueStruct, GeneratedCrossing, OptimizerApplied, OptimizerSkipped, RawExpr, Main, OutputFile,
+		Printed, SourceMap
 	];
 
 	/** Starts an empty ledger for this compilation. **/
@@ -163,7 +173,29 @@ class EffectLedger {
 		return byKey != null && byKey.exists(key);
 	}
 
-	/** Every unit's effects as sorted `unit<TAB>kind<TAB>key<TAB>count-or-value` lines. **/
+	/** The values of `kind` from every unit, by key. A key recorded by two units is an internal compiler error. **/
+	public static function valuesOf(kind:EffectKind):Map<String, String> {
+		var out:Map<String, String> = [];
+		var owner:Map<String, String> = [];
+		for (unit => entry in units) {
+			var byKey = entry.values.get(kind);
+			if (byKey == null)
+				continue;
+			for (key => value in byKey) {
+				if (owner.exists(key))
+					Context.error("internal compiler error: effect `" + (kind : String) + "` for `" + key + "` recorded by both `" + owner.get(key)
+						+ "` and `" + unit + "`", Context.currentPos());
+				owner.set(key, unit);
+				out.set(key, value);
+			}
+		}
+		return out;
+	}
+
+	/**
+		Every unit's effects as sorted `unit<TAB>kind<TAB>key<TAB>count-or-value` lines. A `source-map` value
+		(a file's JSON) is shown as its length and the start of its MD5.
+	**/
 	public static function dump():String {
 		var lines:Array<String> = [];
 		for (unit => entry in units) {
@@ -172,7 +204,8 @@ class EffectLedger {
 					lines.push(unit + "\t" + kind + "\t" + key + "\t" + count);
 			for (kind => byKey in entry.values)
 				for (key => value in byKey)
-					lines.push(unit + "\t" + kind + "\t" + key + "\t" + value);
+					lines.push(unit + "\t" + kind + "\t" + key + "\t"
+						+ (kind == (SourceMap : String) ? "<" + value.length + " chars, md5 " + haxe.crypto.Md5.encode(value).substr(0, 12) + ">" : value));
 		}
 		lines.sort(compareStrings);
 		return lines.length == 0 ? "" : lines.join("\n") + "\n";

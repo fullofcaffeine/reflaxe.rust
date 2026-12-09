@@ -25,7 +25,7 @@ src/reflaxe/rust/SupportCrateExecutionPlanner.hx:539
 src/reflaxe/rust/SupportCrateExecutionPlanner.hx:548
 src/reflaxe/rust/SupportCrateExecutionPlanner.hx:554
 src/reflaxe/rust/SupportCrateExecutionPlanner.hx:560
-src/reflaxe/rust/RustSourceMap.hx:397
+src/reflaxe/rust/RustSourceMap.hx:426
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:78
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:82
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:86

@@ -23089,17 +23089,12 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilityBlocker",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilitySnapshot",
         "reflaxe.rust.analyze.ProfileContractAnalyzer.ProfileContractDiagnostics",
-        "reflaxe.rust.ast.RustAST.RustGeneratedOriginReason",
-        "reflaxe.rust.ast.RustAST.RustOrigin",
         "reflaxe.rust.compiler.RustBuildContext"
       ],
       "operations": [
@@ -23642,7 +23637,6 @@
       ],
       "directTypeReferences": [
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilitySnapshot",
         "reflaxe.rust.analyze.ProfileContractAnalyzer.ProfileContractDiagnostics",
@@ -23650,17 +23644,12 @@
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilityBlocker",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilitySnapshot",
         "reflaxe.rust.analyze.ProfileContractAnalyzer.ProfileContractDiagnostics",
-        "reflaxe.rust.ast.RustAST.RustGeneratedOriginReason",
-        "reflaxe.rust.ast.RustAST.RustOrigin",
         "reflaxe.rust.compiler.RustBuildContext"
       ],
       "operations": [
@@ -23988,32 +23977,6 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
-        },
-        {
-          "id": "function:recordSourceMapFile",
-          "kind": "function",
-          "name": "recordSourceMapFile",
-          "signature": "public function recordSourceMapFile (file : RustPrintedSourceFile) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "reflaxe.rust.RustSourceMap.RustPrintedSourceFile"
-          ]
-        },
-        {
-          "id": "function:sourceMapFileSnapshot",
-          "kind": "function",
-          "name": "sourceMapFileSnapshot",
-          "signature": "public function sourceMapFileSnapshot () : Array < RustPrintedSourceFile >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "reflaxe.rust.RustSourceMap.RustPrintedSourceFile"
-          ]
         }
       ]
     },
@@ -25117,6 +25080,19 @@
           ]
         },
         {
+          "id": "function:valuesOf",
+          "kind": "function",
+          "name": "valuesOf",
+          "signature": "public static function valuesOf (kind : EffectKind) : Map < String, String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
           "id": "function:dump",
           "kind": "function",
           "name": "dump",
@@ -25245,6 +25221,28 @@
           "kind": "enum-value",
           "name": "OutputFile",
           "signature": "var OutputFile = \"output-file\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Printed",
+          "kind": "enum-value",
+          "name": "Printed",
+          "signature": "var Printed = \"printed\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:SourceMap",
+          "kind": "enum-value",
+          "name": "SourceMap",
+          "signature": "var SourceMap = \"source-map\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26475,9 +26473,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -26602,9 +26597,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -26729,9 +26721,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -26856,9 +26845,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -26983,9 +26969,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27110,9 +27093,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27236,9 +27216,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27339,9 +27316,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27606,9 +27580,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27777,9 +27748,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -28588,9 +28556,6 @@
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustCompiler",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -28742,18 +28707,22 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapping",
         "reflaxe.rust.RustSourceMap.RustcGeneratedSpan"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
         "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
         "reflaxe.rust.RustSourceMap.RustMappedOrigin",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
         "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.RustSourceMap.RustSourceMapping",
@@ -28795,6 +28764,47 @@
           ],
           "typeReferences": [
             "reflaxe.rust.RustSourceMap.RustPrintedSourceFile"
+          ]
+        },
+        {
+          "id": "function:beginEncoding",
+          "kind": "function",
+          "name": "beginEncoding",
+          "signature": "public static function beginEncoding (sourceRoot : String) : RustSourceMapEncoding",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.RustSourceMap.RustSourceMapEncoding"
+          ]
+        },
+        {
+          "id": "function:encodeFile",
+          "kind": "function",
+          "name": "encodeFile",
+          "signature": "public static function encodeFile (encoding : RustSourceMapEncoding, chunks : Array < RustPrintedSourceFile >) : RustEncodedSourceMapFile",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
+            "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
+            "reflaxe.rust.RustSourceMap.RustSourceMapEncoding"
+          ]
+        },
+        {
+          "id": "function:joinFiles",
+          "kind": "function",
+          "name": "joinFiles",
+          "signature": "public static function joinFiles (encoding : RustSourceMapEncoding, jsonByFile : Map < String, String >) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.RustSourceMap.RustSourceMapEncoding"
           ]
         },
         {
@@ -28888,6 +28898,64 @@
           "kind": "function",
           "name": "at",
           "signature": "public static function at (generatedFile : String, startByte : Int, endByte : Int) : RustcGeneratedSpan",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
+      "source": "src/reflaxe/rust/RustSourceMap.hx",
+      "kind": "typedef",
+      "signature": "typedef RustEncodedSourceMapFile =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:generatedFile",
+          "kind": "field",
+          "name": "generatedFile",
+          "signature": "final generatedFile : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:json",
+          "kind": "field",
+          "name": "json",
+          "signature": "final json : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:byteLength",
+          "kind": "field",
+          "name": "byteLength",
+          "signature": "final byteLength : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:contentHash",
+          "kind": "field",
+          "name": "contentHash",
+          "signature": "final contentHash : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -29359,11 +29427,13 @@
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.RustSourceMap",
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
         "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
         "reflaxe.rust.RustSourceMap.RustMappedOrigin",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.RustSourceMap.RustSourceMapping",
@@ -29434,6 +29504,36 @@
       ]
     },
     {
+      "name": "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
+      "source": "src/reflaxe/rust/RustSourceMap.hx",
+      "kind": "class",
+      "signature": "@:allow (reflaxe.rust.RustSourceMap) class RustSourceMapEncoding",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.RustSourceMap"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.RustSourceMap",
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
+        "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
+        "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
+        "reflaxe.rust.RustSourceMap.RustMappedOrigin",
+        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
+        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
+        "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapFile",
+        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
+        "reflaxe.rust.RustSourceMap.RustSourceMapping",
+        "reflaxe.rust.RustSourceMap.RustcGeneratedSpan",
+        "reflaxe.rust.ast.RustAST.RustGeneratedOriginReason",
+        "reflaxe.rust.ast.RustAST.RustOrigin"
+      ],
+      "operations": []
+    },
+    {
       "name": "reflaxe.rust.RustSourceMap.RustSourceMapFile",
       "source": "src/reflaxe/rust/RustSourceMap.hx",
       "kind": "class",
@@ -29448,12 +29548,14 @@
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.RustSourceMap",
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
         "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
         "reflaxe.rust.RustSourceMap.RustMappedOrigin",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
         "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.RustSourceMap.RustSourceMapping",
         "reflaxe.rust.RustSourceMap.RustcGeneratedSpan",
@@ -29608,12 +29710,14 @@
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.RustSourceMap",
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
         "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
         "reflaxe.rust.RustSourceMap.RustMappedOrigin",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
         "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.RustSourceMap.RustcGeneratedSpan",

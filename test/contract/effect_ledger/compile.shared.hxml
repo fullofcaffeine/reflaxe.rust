@@ -1,0 +1,4 @@
+-cp shared
+-lib reflaxe.rust
+-main app.Main
+-D rust_no_build

@@ -15,7 +15,11 @@
 //    the other carries `@:rustMetal`.
 // 2. The fixture leaves every kind of effect. For each kind, the rows that carry it are pinned to the
 //    unit that produced it. Effects of application source are recorded only for application units.
-//    Effects of the print-time passes (step 8d-2) belong to the unit whose Rust was printed.
+//    Effects of the print-time passes (step 8d-2) belong to the unit whose Rust was printed. Each
+//    `printed` value must be the length and SHA-256 of the file on disk, and `rust-source-map.json` is
+//    joined from the units' `source-map` values: each row's length and MD5 must be those of its file's
+//    entry in the document. Its `compile.shared.hxml` program has two units that print one file
+//    (`src/main.rs`, haxe_rust-14ou); the file is recorded once.
 // 3. For each kind, `-D reflaxe_rust_effect_ledger_forget=<kind>` (test only) drops its effects. The
 //    output that reads the kind must then change: a report or Cargo.toml differs, or, for owned arrays,
 //    the end-of-compile check fails. That shows the output reads the kind from the ledger. The
@@ -28,6 +32,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const crypto = require("node:crypto");
 
 const root = path.resolve(__dirname, "../..");
 const haxe = path.join(root, "node_modules", ".bin", process.platform === "win32" ? "haxe.cmd" : "haxe");
@@ -49,6 +54,8 @@ const pinnedRows = [
   /^class:ledger\.ChildB\toptimizer-skipped\tclone_elision\.skipped\.last_use_dynamic_from\.shadowed_binding\t1$/,
   /^class:ledger\.Main\tmain\tledger\.Main\t1$/,
   /^class:ledger\.Main\toutput-file\t-\tsrc\/main\.rs$/,
+  /^class:ledger\.Main\tprinted\tsrc\/main\.rs\t\d+:[0-9a-f]{64}$/,
+  /^class:ledger\.Main\tsource-map\tsrc\/main\.rs\t<\d+ chars, md5 [0-9a-f]{12}>$/,
   /^enum:ledger\.Mode\toutput-file\t-\tsrc\/ledger\/mode\.rs$/,
   /^abstract:\.Int\tused-module\tStdTypes\.Int\t1$/,
 ];
@@ -65,6 +72,8 @@ const forgets = [
   { kind: "optimizer-skipped", changes: "optimizer_plan.json" },
   { kind: "main", changes: "Cargo.toml" },
   { kind: "output-file", changes: null },
+  { kind: "source-map", changes: "rust-source-map.json" },
+  { kind: "printed", changes: null },
 ];
 
 // The metal program: its raw expression is counted by a print-time pass.
@@ -130,10 +139,11 @@ function main() {
     for (const pattern of pinnedRows)
       assert.ok(rows.some(row => pattern.test(row)), `${ledgerLog} must contain a row matching ${pattern}; got:\n${rows.join("\n")}`);
     for (const row of rows) {
-      const [unit, kind] = row.split("\t");
+      const [unit, kind, key, value] = row.split("\t");
       if (kind === "app-used-module")
         assert.match(unit, /^(class|enum):ledger\./, `only application units record app-used-module; got: ${row}`);
     }
+    checkPrintedFiles(full, rows);
     // The audit lists each generated box once per occurrence: the sum of the ledger's counts.
     const generatedCount = rows.filter(row => row.split("\t")[1] === "generated-crossing")
       .reduce((sum, row) => sum + Number(row.split("\t")[3]), 0);
@@ -155,6 +165,15 @@ function main() {
     for (const pattern of metalRows)
       assert.ok(metalLedger.some(row => pattern.test(row)), `the metal program's ledger must contain a row matching ${pattern}; got:\n${metalLedger.join("\n")}`);
     checkForgets(scratch, metal, metalForgets, "compile.metal.hxml");
+    checkPrintedFiles(metal, metalLedger);
+
+    const shared = compile(path.join(scratch, "shared"), ["reflaxe_rust_effect_ledger_log"], "compile.shared.hxml");
+    const sharedRows = ledgerRows(shared);
+    const writers = sharedRows.filter(row => /^[^\t]+\toutput-file\t-\tsrc\/main\.rs$/.test(row));
+    assert.equal(writers.length, 2, `two units must write src/main.rs in the shared program; got:\n${writers.join("\n")}`);
+    const printedMain = sharedRows.filter(row => /^[^\t]+\tprinted\tsrc\/main\.rs\t/.test(row));
+    assert.equal(printedMain.length, 1, "a file printed by two units must be recorded once");
+    checkPrintedFiles(shared, sharedRows);
 
     const island = compile(path.join(scratch, "island"), ["reflaxe_rust_effect_ledger_log", "reflaxe_rust_facts_log"], "compile.island.hxml");
     const islandFacts = island["facts_read_log.txt"].toString("utf8").split("\n");
@@ -164,6 +183,31 @@ function main() {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
   console.log(`[effect-ledger] OK (passive; ${pinnedRows.length + metalRows.length} pinned rows; ${forgets.length + metalForgets.length} kinds each reach their output)`);
+}
+
+/**
+	Each `printed` row must give the length and SHA-256 of the written file, and each `source-map` row the
+	length and MD5 of that file's entry in `rust-source-map.json`.
+*/
+function checkPrintedFiles(tree, rows) {
+  const documentFiles = JSON.parse(tree["rust-source-map.json"].toString("utf8")).files;
+  const entries = new Map(documentFiles.map(file => [file.generatedFile, JSON.stringify(file)]));
+  let sourceMapRows = 0;
+  for (const row of rows) {
+    const [, kind, key, value] = row.split("\t");
+    if (kind === "printed") {
+      assert.ok(tree[key], `a \`printed\` row names ${key}, which was not written`);
+      const actual = tree[key].length + ":" + crypto.createHash("sha256").update(tree[key]).digest("hex");
+      assert.equal(value, actual, `the \`printed\` value of ${key} must be the length and SHA-256 of the written file`);
+    } else if (kind === "source-map") {
+      sourceMapRows++;
+      const entry = entries.get(key);
+      assert.ok(entry !== undefined, `a \`source-map\` row names ${key}, which rust-source-map.json does not list`);
+      const expected = `<${entry.length} chars, md5 ${crypto.createHash("md5").update(entry).digest("hex").slice(0, 12)}>`;
+      assert.equal(value, expected, `the \`source-map\` value of ${key} must be its entry in rust-source-map.json`);
+    }
+  }
+  assert.equal(sourceMapRows, documentFiles.length, "rust-source-map.json must list exactly the files with a `source-map` row");
 }
 
 /** Compiles once per kind with that kind forgotten and checks the output that reads it changes. */

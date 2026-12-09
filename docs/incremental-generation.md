@@ -17,7 +17,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 8b+ | Part 1 done (haxe_rust-cddt.6): `shape`, `struct-kind`, `catch-subtypes`; the test's known gaps are empty, but the reads listed below are not logged yet |
 | 8d-1 | Done (haxe_rust-cddt.9): `reflaxe.rust.facts.EffectLedger` keeps the count effects of lowering per unit (used module paths, owned arrays, value structs, generated Dynamic crossing facts, lowering's optimizer counters, the main class, the output file); end-of-compile output reads the merged ledger. `-D reflaxe_rust_effect_ledger_log`, `test/scripts/effect-ledger.test.js`, and the order test compares ledgers |
 | 8d-2a | Done (haxe_rust-cddt.10, part 1): `RustOutputIterator` opens the unit that lowered each file while it transforms and prints it. The print-time passes' optimizer counters and raw-expression counts are ledger effects (`CompilationContext` keeps no counters), the `metal-island` question is logged, and the logs are written after the last file |
-| 8d-2b to 10b | Planned, see section 6. Not in the ledger yet: the source map (8d-2b), consumed Dynamic crossings and warnings (8d-3) |
+| 8d-2b | Done (haxe_rust-cddt.10, part 2): `RustSourceMap.beginEncoding/encodeFile/joinFiles`. The output iterator encodes each file when its last chunk is printed and records the file's source-map JSON (`source-map`) and its length and SHA-256 (`printed`) on the unit; `rust-source-map.json` is joined from the ledger. A file several units print is recorded by the last of them, so such units cannot be reused |
+| 8d-3 to 10b | Planned, see section 6. Not in the ledger yet: consumed Dynamic crossings and warnings (8d-3) |
 
 Found while reviewing 8d-1, for step 10:
 
@@ -28,6 +29,9 @@ Found while reviewing 8d-1, for step 10:
   Step 10 must always run those hooks, or save and check them like classes.
 - The output iterator derives a file's unit from its declaration (`RustCompiler.declarationKey`), so a
   reused unit's saved file must still arrive with its `baseType`.
+- `RustSourceMap.joinFiles` keeps only the digests of files encoded in this request for the next one.
+  A reused unit's file is not encoded, so its digest would be computed again when it is next printed.
+  Step 10 should carry those entries forward, or take the hash from the unit's `printed` value.
 
 What 8c added:
 

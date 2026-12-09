@@ -183,6 +183,15 @@ class RustSourceMapContract {
 		runs it in two requests to one compile server: the second must reuse the first's digest, which
 		only works because `RustSourceMap.previousDigests` is `@:persistent` (haxe_rust-8xlv).
 	**/
+	/**
+		Prints, once this request has written its output, how many generated-file digests it computed. The
+		compile-server test uses it on real requests: a repeated request must reuse every digest.
+	**/
+	public static function printDigestsComputedAfterGenerate():Void {
+		var before = RustSourceMap.digestsComputed;
+		haxe.macro.Context.onAfterGenerate(() -> Sys.println("digests-computed=" + (RustSourceMap.digestsComputed - before)));
+	}
+
 	public static function printDigestsComputedForFixedFile():Void {
 		var before = RustSourceMap.digestsComputed;
 		RustSourceMap.encode([RustPrintedSourceFile.of("src/server_reuse.rs", "fn server_reuse() {}\n", [])], Sys.getCwd());
