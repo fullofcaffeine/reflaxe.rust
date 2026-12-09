@@ -28439,6 +28439,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:GeneratedModulePathConflict",
+          "kind": "enum-value",
+          "name": "GeneratedModulePathConflict",
+          "signature": "var GeneratedModulePathConflict = \"HXRS-GENERATED-MODULE-PATH-CONFLICT\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:CargoDependencyConflict",
           "kind": "enum-value",
           "name": "CargoDependencyConflict",
