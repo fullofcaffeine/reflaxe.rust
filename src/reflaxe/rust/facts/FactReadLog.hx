@@ -31,8 +31,13 @@ import haxe.macro.Context;
 	  `RustCompiler.new`, so nothing outlives one compilation.
 	- When recording is off, `record` is one Bool test.
 	- Recording happens at the outermost question, after any index or cache, so a second class asking
-	  the same question gets its own entry. Answers hidden inside shared caches (for example the Rust
-	  type cache) are not seen yet; that is step 8b.
+	  the same question gets its own entry.
+	- A cache shared by all classes would hide reads from every class after the first that computes a
+	  value. Such a cache opens a frame around the computation (`openFrame`/`closeFrame`); the frame
+	  collects every read made inside it, the reads are saved with the cached value, and a cache hit
+	  replays them into the asking class (`useSaved`). Frames nest, and they collect reads even
+	  outside a unit, so a value computed before lowering still reports its reads to the classes that
+	  use it.
 **/
 class FactReadLog {
 	public static var enabled(default, null):Bool = false;
@@ -40,19 +45,37 @@ class FactReadLog {
 	static var currentUnit:Null<String> = null;
 	static var unitEntries:Map<String, Map<String, String>> = [];
 	static var answerByQuestion:Map<String, String> = [];
+	static var frames:Array<Array<FactRead>> = [];
+	static var savedReads:Map<String, Array<FactRead>> = [];
+	static var recomputeAll:Bool = false;
 
-	/** Starts a new compilation's log; `enabled` comes from `-D reflaxe_rust_facts_log`. **/
-	public static function reset(enable:Bool):Void {
+	/**
+		Starts a new compilation's log. `enabled` comes from `-D reflaxe_rust_facts_log`; `recompute` from
+		`-D reflaxe_rust_facts_no_memo`, under which framed caches never answer from a stored value.
+	**/
+	public static function reset(enable:Bool, recompute:Bool):Void {
 		enabled = enable;
+		recomputeAll = recompute;
 		currentUnit = null;
 		unitEntries = [];
 		answerByQuestion = [];
+		frames = [];
+		savedReads = [];
 	}
 
 	/** Starts recording for one lowered declaration, for example `beginUnit("class", "pack.Name")`. **/
 	public static inline function beginUnit(kind:String, key:String):Void {
 		if (enabled)
-			currentUnit = kind + ":" + key;
+			beginUnitEnabled(kind + ":" + key);
+	}
+
+	static function beginUnitEnabled(unit:String):Void {
+		// A frame still open here was left by a computation that did not reach `closeFrame`; it would
+		// collect this unit's reads into an unrelated cached value.
+		if (frames.length > 0)
+			Context.error('internal compiler error: whole-program read log has ${frames.length} cache frame(s) open when unit `$unit` starts',
+				Context.currentPos());
+		currentUnit = unit;
 	}
 
 	public static inline function endUnit():Void {
@@ -65,7 +88,66 @@ class FactReadLog {
 			recordEnabled(query, key, answer);
 	}
 
+	/**
+		Starts collecting the reads of a value a shared cache is about to compute. Returns the token for
+		`closeFrame`; `-1` when recording is off.
+	**/
+	public static inline function openFrame():Int {
+		return enabled ? openFrameEnabled() : -1;
+	}
+
+	/**
+		Ends the frame `openFrame` returned, and any frame left open inside it. When `keep` is true the
+		cache stored the value, and the frame's reads are saved under `cache` and `key` for `useSaved`.
+		Call it on every path after the computation, cached or not.
+	**/
+	public static inline function closeFrame(token:Int, cache:String, key:String, keep:Bool):Void {
+		if (token >= 0)
+			closeFrameEnabled(token, keep ? cache + "\n" + key : null);
+	}
+
+	/**
+		Call on a cache hit, as `if (cached != null && FactReadLog.useSaved("cache", key)) return cached;`.
+		Records the reads saved with the value again, as if it were computed now, and returns true. Under
+		`-D reflaxe_rust_facts_no_memo` it returns false, so the caller computes the value again; a test
+		compares that build with the normal one to find reads a cache hides, including caches that are
+		filled before lowering starts, which module order cannot reveal.
+	**/
+	public static inline function useSaved(cache:String, key:String):Bool {
+		return recomputeAll ? false : (enabled ? replaySavedEnabled(cache + "\n" + key) : true);
+	}
+
+	static function openFrameEnabled():Int {
+		frames.push([]);
+		return frames.length - 1;
+	}
+
+	static function closeFrameEnabled(token:Int, savedKey:Null<String>):Void {
+		// Frames close innermost first, so a token past the stack means a frame was closed twice or out of
+		// order; the cache would then keep a value whose reads were not saved.
+		if (token >= frames.length)
+			Context.error('internal compiler error: whole-program read log closed cache frame $token, but only ${frames.length} are open',
+				Context.currentPos());
+		var reads = frames[token];
+		frames.resize(token);
+		if (savedKey != null)
+			savedReads.set(savedKey, reads);
+	}
+
+	static function replaySavedEnabled(savedKey:String):Bool {
+		var reads = savedReads.get(savedKey);
+		if (reads != null)
+			for (read in reads)
+				recordEnabled(read.query, read.key, read.answer);
+		return true;
+	}
+
 	static function recordEnabled(query:FactQuery, key:String, answer:String):Void {
+		if (frames.length > 0) {
+			var read:FactRead = {query: query, key: key, answer: answer};
+			for (frame in frames)
+				frame.push(read);
+		}
 		if (currentUnit == null)
 			return;
 		var question = (query : String) + "\t" + key;
@@ -95,5 +177,12 @@ class FactReadLog {
 		lines.sort((a, b) -> a < b ? -1 : (a > b ? 1 : 0));
 		return lines.length == 0 ? "" : lines.join("\n") + "\n";
 	}
+}
+
+/** One recorded read, kept in a frame or saved with a cached value. **/
+private typedef FactRead = {
+	final query:FactQuery;
+	final key:String;
+	final answer:String;
 }
 #end

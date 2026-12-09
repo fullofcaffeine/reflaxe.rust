@@ -1477,7 +1477,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		DceLiveness.reset();
 		RepresentationTypeAnalyzer.resetCaches();
 		RepresentationDecisionAnalyzer.resetCaches();
-		FactReadLog.reset(Context.defined("reflaxe_rust_facts_log"));
+		FactReadLog.reset(Context.defined("reflaxe_rust_facts_log"), Context.defined("reflaxe_rust_facts_no_memo"));
 		// A warm compile server keeps statics; the after-typing capture below must not see the previous
 		// request's struct sets.
 		RustStructPolicy.clearInferred();
@@ -2141,12 +2141,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// representation); the position only names the decision. One decision per type serves every
 		// position, which skips TypeTools.toString and the analyzer key on repeat requests (haxe_rust-sdrx).
 		var typeKey = rustTypeCacheKey(specialized);
-		if (typeKey != null && representationDecisionByTypeKey.exists(typeKey))
+		if (typeKey != null && representationDecisionByTypeKey.exists(typeKey) && FactReadLog.useSaved("representation-decision", typeKey))
 			return representationDecisionByTypeKey.get(typeKey);
 		var modulePath = origin.modulePath;
 		var subjectId = modulePath + ":" + TypeTools.toString(specialized);
+		var frame = FactReadLog.openFrame();
 		var decision = RepresentationTypeAnalyzer.tryDecide(subjectId, specialized, pos, origin, useNullableStringRepresentation(), null,
 			classHasSubclasses);
+		FactReadLog.closeFrame(frame, "representation-decision", typeKey, typeKey != null);
 		if (typeKey != null)
 			representationDecisionByTypeKey.set(typeKey, decision);
 		return decision;
@@ -6080,8 +6082,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function ensureRustNamesForClass(classType:ClassType):Void {
 		var key = classKey(classType);
-		if (rustNamesByClass.exists(key))
+		if (rustNamesByClass.exists(key) && FactReadLog.useSaved("rust-names", key))
 			return;
+		var frame = FactReadLog.openFrame();
 
 		var fieldUsed:Map<String, Bool> = [];
 		var methodUsed:Map<String, Bool> = [];
@@ -6148,6 +6151,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			methodMap.set(name, RustNaming.stableUnique(base, methodUsed));
 		}
 
+		FactReadLog.closeFrame(frame, "rust-names", key, true);
 		rustNamesByClass.set(key, {fields: fieldMap, methods: methodMap});
 	}
 
@@ -7975,11 +7979,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (haxeName == null || haxeName.length == 0)
 			return false;
 		var cacheKey = classKey(classType) + "::" + haxeName;
-		if (physicalVarFieldCache.exists(cacheKey))
-			return physicalVarFieldCache.get(cacheKey);
+		// The answer can depend on any class in the program (a subclass that touches the stored value), so it
+		// is recorded as a whole-program question on every call, cached or not.
+		if (physicalVarFieldCache.exists(cacheKey)) {
+			var cached = physicalVarFieldCache.get(cacheKey);
+			FactReadLog.record(StoredField, cacheKey, cached ? "1" : "0");
+			return cached;
+		}
 
 		function finish(value:Bool):Bool {
 			physicalVarFieldCache.set(cacheKey, value);
+			FactReadLog.record(StoredField, cacheKey, value ? "1" : "0");
 			return value;
 		}
 
@@ -22747,8 +22757,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function classTraitMethodSlot(cls:ClassType, name:String, arity:Int):Null<ClassTraitMethodSlot> {
 		var key = classKey(cls) + "." + name + "/" + arity;
-		if (classTraitMethodSlots.exists(key))
+		if (classTraitMethodSlots.exists(key) && FactReadLog.useSaved("class-trait-method-slot", key))
 			return classTraitMethodSlots.get(key);
+		var frame = FactReadLog.openFrame();
 		var own = ownClassTraitMethodField(cls, name, arity);
 		var parent = classTraitParent(cls);
 		var slot:Null<ClassTraitMethodSlot> = null;
@@ -22775,6 +22786,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				slot = rustTypesEqual(ownReturn, inheritedReturn) ? inherited : {owner: cls, field: own, name: classTraitCovariantMethodName(cls, own)};
 			}
 		}
+		FactReadLog.closeFrame(frame, "class-trait-method-slot", key, true);
 		classTraitMethodSlots.set(key, slot);
 		return slot;
 	}
@@ -25607,13 +25619,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (cacheKey == null)
 			return toRustTypeComputed(t, pos);
 		var cached = rustTypeByCacheKey.get(cacheKey);
-		if (cached != null)
+		if (cached != null && FactReadLog.useSaved("rust-type", cacheKey))
 			return cached;
 		var warningsBefore = toRustTypeUncacheableCount;
+		var frame = FactReadLog.openFrame();
 		var computed = toRustTypeComputed(t, pos);
 		// A conversion whose answer or diagnostics depend on the position is not cached, so a warning or an
 		// error still appears at every position.
-		if (toRustTypeUncacheableCount == warningsBefore)
+		var cacheable = toRustTypeUncacheableCount == warningsBefore;
+		FactReadLog.closeFrame(frame, "rust-type", cacheKey, cacheable);
+		if (cacheable)
 			rustTypeByCacheKey.set(cacheKey, computed);
 		return computed;
 	}
