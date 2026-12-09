@@ -47,6 +47,10 @@ control live in the [public compatibility manifest](public-compatibility-manifes
 - `reflaxe_rust_effect_ledger_forget=<kind>`
   - Test-only. Drop every effect of one kind (for example `used-module`), so a test can show which output
     reads it. The output is wrong on purpose; never use it for real builds.
+- `reflaxe_rust_facts_answer_mutate=<question>`
+  - Test-only. With `reflaxe_rust_facts_log`, the compiler re-asks every recorded read by its key at the
+    end of the compilation and stops on a different answer. This define changes the answers of one
+    question (for example `shape`) during that check, so a test can show the question is compared.
 - `reflaxe_rust_facts_no_memo`
   - Test-only. The compiler's shared caches that save whole-program reads with their values (see
     `docs/incremental-generation.md`, memo frames) compute every value again instead of answering from

@@ -23,7 +23,10 @@ import reflaxe.rust.facts.FactReadLog;
 	  internal compiler error. So must a unit that starts with a cache frame open
 	  (`-D facts_contract_open_frame`), a frame closed twice (`-D facts_contract_stale_frame`), a unit
 	  that starts while muted (`-D facts_contract_muted_unit`), a frame opened while muted
-	  (`-D facts_contract_muted_frame`) and an `unmute` without a `mute` (`-D facts_contract_unmute_underflow`).
+	  (`-D facts_contract_muted_frame`), an `unmute` without a `mute` (`-D facts_contract_unmute_underflow`),
+	  a frame opened while paused (`-D facts_contract_paused_frame`) and `pause` twice
+	  (`-D facts_contract_paused_twice`).
+	- `pause`/`resume` drop reads in between, and `reads()` lists the recorded rows.
 
 	How
 	- Runs as an initialization macro; `test/scripts/facts-read-log.test.js` compares its output.
@@ -106,6 +109,18 @@ class FactReadLogContract {
 		FactReadLog.record(ClassHasSubclass, "pack.Base", "0");
 		FactReadLog.endUnit();
 		Sys.println("disabled entries: " + FactReadLog.dump().length + ", uses saved value: " + FactReadLog.useSaved("test-cache", "outer"));
+		Sys.println("--");
+
+		// `pause` drops reads until `resume`; the self-check re-asks questions this way.
+		FactReadLog.reset(true, false);
+		FactReadLog.beginUnit("class", "pause.Unit");
+		FactReadLog.pause();
+		FactReadLog.record(Shape, "pause.Hidden", "1");
+		FactReadLog.resume();
+		FactReadLog.record(Shape, "pause.Shown", "1");
+		FactReadLog.endUnit();
+		Sys.print(FactReadLog.dump());
+		Sys.println("reads: " + [for (row in FactReadLog.reads()) row.unit + " " + row.key].join(", "));
 
 		if (haxe.macro.Context.defined("facts_contract_conflict")) {
 			FactReadLog.reset(true, false);
@@ -141,6 +156,18 @@ class FactReadLogContract {
 			FactReadLog.mute();
 			FactReadLog.openFrame();
 			Sys.println("muted frame not reported");
+		}
+		if (haxe.macro.Context.defined("facts_contract_paused_frame")) {
+			FactReadLog.reset(true, false);
+			FactReadLog.pause();
+			FactReadLog.openFrame();
+			Sys.println("paused frame not reported");
+		}
+		if (haxe.macro.Context.defined("facts_contract_paused_twice")) {
+			FactReadLog.reset(true, false);
+			FactReadLog.pause();
+			FactReadLog.pause();
+			Sys.println("paused twice not reported");
 		}
 		if (haxe.macro.Context.defined("facts_contract_unmute_underflow")) {
 			FactReadLog.reset(true, false);

@@ -19,6 +19,10 @@
 //    `metal-island` question is pinned here as `0`; `effect-ledger.test.js` checks its `1`.
 //    Only the rows that carry each scenario are pinned, so adding or removing an incidental question
 //    on some lowering path does not break this test.
+// 4. Every logged compile re-asks each recorded read by its key at the end (`answerFact`, step 10a) and
+//    fails on a different answer. With `-D reflaxe_rust_facts_answer_mutate=<question>` (test only)
+//    that check must fail for each of the ten questions, compiled with a program that records it (the
+//    fixture, a variant, or `incremental_explain` for `catch-subtypes`).
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -31,6 +35,9 @@ const haxe = path.join(root, "node_modules", ".bin", process.platform === "win32
 const fixtureRoot = path.join(root, "test", "contract", "facts_read_log");
 const compileTimeoutMs = 300_000;
 const factsLog = "facts_read_log.txt";
+// Every question `FactReadLog` records (`FactQuery`), except the recorded `output-file`.
+const allQuestions = ["any-dynamic-field-name", "catch-subtypes", "child-modules", "class-has-subclass", "crate-visible-field",
+  "dynamic-field-name", "metal-island", "shape", "stored-field", "struct-kind"];
 
 const expectedContractRows = [
   "class:pack.A\tclass-has-subclass\tpack.Base\t1",
@@ -51,6 +58,9 @@ const expectedContractRows = [
   "class:mute.Unit\tstruct-kind\tmute.UnitShown\t0",
   "--",
   "disabled entries: 0, uses saved value: true",
+  "--",
+  "class:pause.Unit\tshape\tpause.Shown\t1",
+  "reads: class:pause.Unit pause.Shown",
 ];
 
 // Rows each variant's log must contain (other rows may come and go).
@@ -145,6 +155,8 @@ function checkRecorderContract() {
     ["facts_contract_muted_unit", "internal compiler error: whole-program read log is muted when unit `class:pack.Muted` starts", /muted unit not reported/],
     ["facts_contract_muted_frame", "internal compiler error: whole-program read log opened a cache frame while muted", /muted frame not reported/],
     ["facts_contract_unmute_underflow", "internal compiler error: whole-program read log `unmute` without a matching `mute`", /unmute underflow not reported/],
+    ["facts_contract_paused_frame", "internal compiler error: whole-program read log opened a cache frame while paused", /paused frame not reported/],
+    ["facts_contract_paused_twice", "internal compiler error: whole-program read log paused twice", /paused twice not reported/],
   ];
   for (const [define, message, notReported] of frameErrors) {
     const failed = runContract(["-D", define]);
@@ -241,6 +253,34 @@ function checkFixture(scratch) {
     }
   }
 
+  // Each question must be compared by the end-of-compile check. The sources below record them all: the
+  // full fixture, its variants, and `incremental_explain` (whose typed catch records `catch-subtypes`).
+  const explainArgs = ["-cp", path.join(root, "test", "contract", "incremental_explain"), "-lib", "reflaxe.rust", "-main", "incr.Main"];
+  const runSource = (args, output, defines) => spawnSync(haxe, [...args, "-D", "rust_no_build", "-D", `rust_output=${path.join(scratch, output)}`,
+    ...defines.flatMap(define => ["-D", define])], { cwd: args[0] === "compile.hxml" ? fixtureRoot : root, encoding: "utf8", timeout: compileTimeoutMs });
+  const explain = runSource(explainArgs, "explain", ["reflaxe_rust_facts_log"]);
+  assert.ifError(explain.error);
+  assert.equal(explain.status, 0, `incremental_explain with the read log failed:\n${explain.stdout}${explain.stderr}`);
+  const sources = [
+    { args: ["compile.hxml"], output: "full", defines: [] },
+    ...variants.map(variant => ({ args: ["compile.hxml"], output: variant.define, defines: [variant.define] })),
+    { args: explainArgs, output: "explain", defines: [] },
+  ];
+  const questionsOf = (source) => new Set(fs.readFileSync(path.join(scratch, source.output, factsLog), "utf8").split("\n")
+    .filter(line => line).map(line => line.split("\t")[1]));
+  const recorded = new Set(sources.flatMap(source => [...questionsOf(source)]));
+  recorded.delete("output-file");
+  assert.deepEqual([...recorded].sort(), allQuestions, "the compiles must record every question");
+  for (const question of allQuestions) {
+    const source = sources.find(candidate => questionsOf(candidate).has(question));
+    const defines = ["reflaxe_rust_facts_log", `reflaxe_rust_facts_answer_mutate=${question}`, ...source.defines];
+    const result = runSource(source.args, `mutate-${question}`, defines);
+    assert.ifError(result.error);
+    assert.notEqual(result.status, 0, `mutating \`${question}\` answers must fail the end-of-compile check`);
+    assert.match(result.stdout + result.stderr, new RegExp(`whole-program question \`${question}\` for \`[^\`]*\` was answered \`[^\`]*\` in [^ ]+ but \`[^\`]*~\` by its key`),
+      `mutating \`${question}\`: unexpected failure`);
+  }
+
   const largeCase = path.join(root, "test", "snapshot", "sys_db_mysql_compile");
   assertPassive("sys_db_mysql_compile",
     compile(largeCase, "compile.hxml", path.join(scratch, "large-plain"), []),
@@ -255,7 +295,7 @@ function main() {
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
-  console.log(`[facts-read-log] OK (recorder contract; passive on 2 programs; ${variants.length} variants explained by the log)`);
+  console.log(`[facts-read-log] OK (recorder contract; passive on 2 programs; ${variants.length} variants explained by the log; ${allQuestions.length} questions re-asked by key)`);
 }
 
 try {

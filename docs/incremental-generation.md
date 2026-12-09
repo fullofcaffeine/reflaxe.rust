@@ -20,7 +20,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 8d-2b | Done (haxe_rust-cddt.10, part 2): `RustSourceMap.beginEncoding/encodeFile/joinFiles`. The output iterator encodes each file when its last chunk is printed and records the file's source-map JSON (`source-map`) and its length and SHA-256 (`printed`) on the unit; `rust-source-map.json` is joined from the ledger. A file several units print is recorded by the last of them, so such units cannot be reused |
 | 8d-3a | Done (haxe_rust-cddt.11, part 1): crossing uses in the ledger (`crossing-use`); `RustSavedCrossingTracker.tally` recomputes the counts from them: an ordinary use is consumed; an action of a repeated definition is consumed once if any emission used it, and its other uses are replays. That needs no "primary" emission and equals the first-come counters whenever the first emission used the action. Every build compares the tally with the live counters and checks that no ordinary base key and no replay emission is used by two units; each failure is an internal compiler error. The fixtures and the order test found no uneven family and no shared cursor (R7) |
 | 8d-3b | Done (haxe_rust-cddt.11, part 2): a unit's own warnings (unresolved monomorph, unmapped `@:coreType`, `rust_debug_string_types`, `rust_debug_metal_raw`) go through `EffectLedger.warning`, which shows them as before and records them in the unit with Haxe's exact position. Both fallback warnings are `once` per position (`file:min-max`): shown for the first unit that meets it, recorded by every unit that meets it (the `@:coreType` one used to repeat at every conversion). A class-trait method slot whose computation warned is no longer cached, so each asking unit meets the warning. The other warning sites are whole-compilation checks, marked `// effect-ledger: request-level`; a source check in `effect-ledger.test.js` keeps new sites honest. Under `-D reflaxe_rust_facts_log`, a cache frame that saw an effect and is kept stops the build (`FactReadLog.noteEffect`); the order test found none, and the Fable review found the method-slot case above. Warnings raised outside any unit are not kept (that code runs every request); the dump lists them under `request`. Not captured: Reflaxe's own warnings in `vendor/reflaxe` (one is per field) |
-| 9 to 10b | Planned, see section 6 |
+| 10a-1 | Done (haxe_rust-cddt.12): `answerFact(query, key)` answers every logged question from its key alone. Under `-D reflaxe_rust_facts_log` each recorded question is asked again at the end of the compilation, with the lowering caches emptied as in a later request, and a different answer stops the build. A key that two declarations share (an extern's `@:native` path equal to a class path) has no answer, so a unit that read it will not be reused. `FactReadLog.pause` stops recording and forbids cache frames. See section 4a |
+| 9 to 10b | Planned, see sections 4a and 6. Section 4a recommends 10a before 9 |
 
 Found while reviewing 8d-1, for step 10:
 
@@ -619,6 +620,218 @@ every body walk gone. Each of these is a whole-program walk today:
   encoding, and decoding tens of thousands of decisions per request would cost
   real time. The reports are their only whole-list consumer, so pre-rendering
   report lines per module avoids the decode.
+
+## 4a. Step 10a design
+
+Written by a Fable design review on 2026-12-09 against the finished step-8d stack, with measurements of
+warm requests. It refines section 4. Line anchors were taken on branch `claude/effect-ledger-warnings`
+and drift as the code changes. PR 1 of its order is haxe_rust-cddt.12, PR 2 is haxe_rust-cddt.6, PR 3
+is haxe_rust-cddt.13 and PR 4 is haxe_rust-cddt.14.
+
+Anchors are `file:line` in worktree `wt-ledger4` (branch `claude/effect-ledger-warnings`).
+`RC` = `src/reflaxe/rust/RustCompiler.hx`. "Unit" = one lowered class or enum.
+
+### 4a.1. Order: 10a before step 9
+
+#### How I measured
+
+- Private real Haxe 4.3.7 server (not the lix shim) on port 7410, `-D reflaxe_rust_phase_times`.
+- The server drops `Sys.stderr`, so a shadow copy of `CompilePhaseTimes` on a later class path wrote
+  the report to a file (millisecond digits). No worktree was edited.
+- Phase shares are `Sys.cpuTime` differences between the existing marks (RC:1477, 2641, 4365, 3017,
+  2636, 7916). Request totals are retired instructions of the server process (`proc_pid_rusage`).
+- Edit = insert one statement in a function body, then change its number. Numbers below are the
+  second edit (pure body edit). A full harness was running elsewhere; CPU shares moved by about 5 %
+  between requests, instruction totals by about 2 %.
+
+#### Result (warm request after a one-body edit of the main module)
+
+| Phase | codex app-protocol harness (25 units, 16,100 Rust lines) | `examples/chat_loopback` (43 units) |
+|---|---|---|
+| Whole request | 6.65 CPU s, 21.7 G instructions | 1.52 CPU s, 5.0 G |
+| Haxe typing | 0.02 s (0.4 %) | 0.01 s (0.6 %) |
+| After-typing capture, Haxe filters, Reflaxe type filter | 0.21 s (3 %) | 0.09 s (6 %) |
+| Start-up analysis (`onCompileStart`) | 2.32 s (35 %) | 0.55 s (36 %) |
+| Lowering (`compileClassImpl` + `compileEnumImpl`) | 2.56 s (38 %) | 0.55 s (36 %) |
+| Reflaxe preparation (loop time minus lowering; step 10b) | 0.23 s (3 %) | 0.06 s (4 %) |
+| `onCompileEnd` | 0.34 s (5 %) | 0.07 s (4 %) |
+| Transform, print, source map, write | 0.97 s (15 %) | 0.20 s (13 %) |
+
+Inside codex start-up: representation analysis 1.47 s, value-struct inference 0.49 s, crate-visible
+keys 0.23 s, borrow regions 0.09 s.
+
+#### Recommendation
+
+Do 10a first.
+
+- It removes the larger share: lowering plus printing is 53 % (codex) and 49 % (chat); start-up
+  analysis is 35 %.
+- Its inputs exist (read log, ledger, per-file source map). Step 9 still needs the 9a/9b splits, and the
+  struct validator split is marked uncertain in the plan (section 3.4).
+- 9c uses the same validity rule and cache (plan 3.3), so 10a builds what 9c needs.
+- Turning on the read log costs nothing measurable (codex: 21.5 G with the log, 21.7 G without; 861
+  rows to replay).
+
+Neither step reaches 1 s alone. Estimate for the codex main edit, assuming cost follows Rust lines
+(`main.rs` is 8 %): after 10a about 3.4 s; after 10a and 9 about 1.1 s; 10b, `onCompileEnd` and the
+after-typing capture (0.8 s together) then decide the target. This is an estimate, not a measurement.
+
+#### A limit that both steps share
+
+Haxe re-types every module that depends on an edited module. A body edit in
+`codexhx/protocol/json/CodexJson.hx` re-typed 11 of 25 units, including `AppProtocol`, which is 85 % of
+the Rust lines. 10a would save under 10 % on that request, and step 9c no more. In chat, edits re-typed
+1 to 4 of 43 units. The first edit of the codex main module (it added a `trace` call) re-typed 23
+units; I did not find why. Reuse for re-typed but unchanged dependents needs a content signal and is
+outside 10a (section 4, risk 1).
+
+### 4a.2. Design
+
+#### 2.1 Cache
+
+New `reflaxe.rust.incremental.UnitCache`, one `@:persistent static var entries:Map<String, CachedUnit>`,
+as `RustSourceMap.previousDigests` (`RustSourceMap.hx:523`) and `RetypedLog.seenByHook`
+(`facts/RetypedLog.hx:45`) already do. Strings, numbers, arrays and maps only:
+
+```haxe
+typedef CachedUnit = {
+  outputDir:String, outputStem:String,      // for setOutputFileDir/Name
+  text:String,                              // the printed file
+  effects:UnitEffects,                      // facts/EffectLedger.hx:63
+  reads:Map<String, String>                 // "query\tkey" -> answer, from FactReadLog
+}
+```
+
+A second persistent string, `buildKey`: compiler version, output folder, main class, sorted defines and
+class paths. A different key empties the cache.
+
+#### 2.2 Validity rule
+
+A unit is reused when all of these hold:
+
+1. It has an entry. The build hook that `RetypedLog` installs (`RetypedLog.hx:47-71`) is always on
+   with 10a and **removes the entry of every type it sees**. A request that fails after typing
+   therefore cannot leave a stale entry for the next one, and display requests are safe.
+2. The hook has seen the type in this server's lifetime (`seenByHook`). Not-tracked types (`@:generic`
+   instances, types loaded before the init macro, for example `haxe.Exception`) get no entry.
+3. It is not the main class (`isMainClass`, RC:5110).
+4. Every saved read gets the same answer now.
+5. Every saved `crossing-use` key names a saved action of this request (`tally.unknownUses` empty for
+   that unit alone, `RepresentationAnalysisSnapshot.hx:463-470`), and every saved `owned-array` key is
+   in `savedOwnedLocalArrays` (RC:3159).
+6. Its file is written by this unit only (the `printed` value exists for its own `output-file`).
+
+Rule 4 needs answers by key, without lowering. New `facts/FactAnswers.answer(query, key):String`
+becomes the one place each of the eleven questions is answered; the eleven record sites (RC:5780,
+6121, 6477, 8086, 14884, 22280, 22440, `RustBuildContext.hx:57`, `RustStructPolicy.hx:99`) call it.
+It resolves class keys through one per-request key-to-class index (risk R8: no `get()` per row).
+Normalize `.Name` keys here.
+
+One new question closes the "saved Dynamic crossings" and "owned-array decisions" carry-forwards
+without tracing each read: `representation-digest`, key = Haxe module path, answer = digest of that
+module's saved decisions, crossings and owned arrays (all carry `origin.modulePath`). A unit records
+it for its own module and for the module of every action it consumes. Step 9 will produce the same
+digest from the module summary.
+
+#### 2.3 Request flow
+
+1. End of `onCompileStart` (after RC:2845): `UnitCache.plan(types)` walks the list `filterTypes`
+   returned (RC:5307), applies the rule, and marks units as reused.
+2. For each reused unit, before any unit lowers: `EffectLedger.adopt(unit, effects)` installs the unit
+   and adds its counts to the totals; `FactReadLog.adopt(unit, reads)` installs its rows through
+   `recordEnabled`, so the changed-answer check still applies and both dumps equal a cold compile's.
+   This is the first carry-forward: `enforceNoHxrtEligibility` (RC:1613) reads the totals inside every
+   unit.
+3. `compileClassImpl` / `compileEnumImpl` (RC:4364, 4971), for a reused unit: open the unit, raise its
+   saved warnings through `EffectLedger.warning` (`EffectLedger.hx:196`) with `Context.makePosition`, so
+   `once` keys keep first-come order; call `setOutputFileDir/Name`; return an empty `RustFile`. Reflaxe
+   then stores it with the live `baseType` (`GenericCompiler.hx:89`), which is the third carry-forward.
+4. `RustOutputIterator.next` (`RustOutputIterator.hx:57`): for a reused unit, skip transform and print
+   and return `astData.withOutput(cached.text)`. Reflaxe's `saveFile` compares with the file on disk,
+   does not rewrite it, and records it (`OutputManager.hx:295-345`), so `_GeneratedFiles.json` and
+   stale-file deletion work with no vendor change.
+5. Source map: `joinFiles` already reads `EffectLedger.valuesOf(SourceMap)`
+   (`RustOutputIterator.hx:83`), which now includes adopted values. Fourth carry-forward: stop keeping
+   file bytes in `previousDigests` for cached units; `encodeFile` takes the hash from the cached
+   `printed` value when the bytes equal `cached.text`.
+6. `validateRepresentationCrossingConsumption` (RC:3156): drop the `tallyDifferences` comparison when
+   any unit was reused (R7). Keep `tallyProblems` and `crossUnitUses`.
+7. Commit in `onOutputComplete` (RC:7915), only when the request got that far: store an entry for every
+   lowered unit that passes rules 2, 3 and 6. An error ends the request before this.
+8. `onCompileEnd` stops with an internal error if a planned unit was never reached.
+
+#### 2.4 `-D reflaxe_rust_incremental_check`
+
+Plan as usual, but adopt nothing and lower and print every unit. At commit, for each unit the plan
+would have reused, compare fresh with cached: text bytes, `UnitEffects` (counts, values including
+`source-map` and `printed`, warnings in order), the read rows and the output file. A difference is an
+internal compiler error naming the unit and the first differing row. The request's output is the
+fresh one, so the check can never write wrong files.
+
+#### 2.5 Not skipped in 10a
+
+Haxe typing and filters; the after-typing capture; all of `onCompileStart`; Reflaxe's `setupModule`
+and `transpileClass` for every class (10b); the typedef and abstract hooks (second carry-forward: they
+still run); the main class and crate root; `onCompileEnd`; the disk compare of every file.
+
+Reuse is opt-in (`-D reflaxe_rust_incremental`) until the check has run in CI for a while.
+
+### 4a.3. Test plan (contract first)
+
+- **`facts-read-log.test.js`, `module-order-independence.test.js`**: with the log on, the compiler
+  re-asks every recorded row through `FactAnswers.answer` at the end and fails on a difference. All 14
+  order fixtures then prove the by-key answers.
+- **`incremental-explain.test.js`**: run its 15 edit steps three ways: as today; with the check define
+  (must pass every step); with reuse on (tree must equal a cold compile, as today). Add: pinned units
+  must be listed as reused (new `incremental_log.txt`: unit, `reused` or the failed rule). New steps:
+  - a request that fails with a type error in a dependent, then the fix (rule 1);
+  - a warning-raising unit that is reused (warning shown again, once);
+  - an edit that changes another module's Dynamic crossing or default argument
+    (`representation-digest`);
+  - an edit that adds an overrider, and one that removes the last struct (open 8b reads);
+  - delete a class (its file goes away; child-modules of the parent change);
+  - change a define between requests (cache emptied);
+  - two units in one Rust file are never reused.
+- **`compile-server-rebuild.test.js`**: same sequence with reuse on; compare the whole tree,
+  `effect_ledger.txt`, `facts_read_log.txt`, `rust-source-map.json`, reports and stderr with a cold
+  compile after every request. This covers adoption and the iterator, which the check does not run.
+- **`effect-ledger.test.js`**: `adopt` plus `dump` equals the dump of a lowered unit; the `forget` kinds
+  still reach output through an adopted unit.
+- **Performance report**: `compile-time-report.js` gains an instruction count for the warm request and
+  a non-main edit target.
+
+### 4a.4. Risks, ranked
+
+1. **Re-typing fan-out caps the gain** (measured above). Not a correctness risk. Follow-up: a
+   per-unit digest of the typed input, so a re-typed dependent whose input is unchanged is reused.
+   Measure fan-out on the full codex program before promising a number.
+2. **Reads not logged yet block reuse** (status notes, 8b "not done yet"): overrider bounds,
+   "program has structs", the main class, member-list reads outside the unit's ancestry, and
+   `RustStructMutation.mutatingMethods`. Each needs a question or a written proof before reuse is on.
+   Saved crossings and owned arrays are covered by `representation-digest`.
+3. **The hook is the only re-typed signal.** I believe Haxe runs expression filters only on newly
+   typed modules and dead-code elimination on all (from memory of Haxe 4.3; the 1-3 ms of Haxe time
+   per warm request agrees). `shape` covers removed fields. Anything else Haxe changes on a cached
+   class is invisible; the check define is the detector.
+4. **Lowering order.** A reused unit never lowers, so a lowered unit meets state the others did not
+   leave. The order test shows each unit's Rust is the same whether another unit lowered before it or
+   not, for pairs; replay families of three or more are not proven. The reuse-on tree comparison
+   covers it.
+5. **R5, per-request numbers in output.** Only the warm-equals-cold comparison sees it.
+6. **Reflaxe's own warnings** (`vendor/reflaxe`) are not in the ledger; in 10a preparation still runs,
+   so they still appear. This becomes a 10b problem.
+7. **Memory**: every file's text and source-map JSON stay in the server (about twice the output size).
+
+#### PR order
+
+1. **Smallest first PR:** `FactAnswers.answer(query, key)` with the record sites routed through it,
+   key normalization, and the end-of-compile self-check under `-D reflaxe_rust_facts_log`. No behaviour
+   change, no cache.
+2. The missing questions of risk 2 plus `representation-digest`, each with an explain step.
+3. `UnitCache`, hook eviction, plan, commit, `incremental_log.txt` and the check define. Nothing is
+   reused yet, so output cannot be wrong.
+4. Reuse behind `-D reflaxe_rust_incremental` (adopt, iterator, source map, tally), with the tree
+   comparison on every edit step.
 
 ## 5. Risks
 

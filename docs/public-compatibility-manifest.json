@@ -14558,6 +14558,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:structKindAnswer",
+          "kind": "function",
+          "name": "structKindAnswer",
+          "signature": "public static function structKindAnswer (path : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:isExplicitRustStruct",
           "kind": "function",
           "name": "isExplicitRustStruct",
@@ -25844,6 +25855,41 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:pause",
+          "kind": "function",
+          "name": "pause",
+          "signature": "public static function pause () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:resume",
+          "kind": "function",
+          "name": "resume",
+          "signature": "public static function resume () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:reads",
+          "kind": "function",
+          "name": "reads",
+          "signature": "public static function reads () : Array < {unit : String, query : FactQuery, key : String, answer : String} >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.FactQuery"
+          ]
         },
         {
           "id": "function:noteEffect",
@@ -45038,6 +45084,15 @@
       "name": "reflaxe_rust_effect_ledger_forget",
       "contract": "build-internal",
       "valueGrammar": "one effect kind name (test only)",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_facts_answer_mutate",
+      "contract": "build-internal",
+      "valueGrammar": "one read-log question name (test only)",
       "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"
