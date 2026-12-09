@@ -96,8 +96,13 @@ class RustStructPolicy {
 	static function isInferredPath(path:String):Bool {
 		var inferred = anyInferred && inferredPaths.exists(path);
 		if (FactReadLog.enabled)
-			FactReadLog.record(StructKind, path, inferred ? (clonePaths.exists(path) ? "clone" : "copy") : "0");
+			FactReadLog.record(StructKind, path, structKindAnswer(path));
 		return inferred;
+	}
+
+	/** The read log's answer for `struct-kind` at `path`: `clone`, `copy`, or `0` when inference did not accept it. **/
+	public static function structKindAnswer(path:String):String {
+		return anyInferred && inferredPaths.exists(path) ? (clonePaths.exists(path) ? "clone" : "copy") : "0";
 	}
 
 	/** Whether `classType` carries `@:rustStruct` (the explicit opt-in, whose rule violations are build errors). **/

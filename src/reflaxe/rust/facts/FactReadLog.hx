@@ -49,6 +49,8 @@ class FactReadLog {
 	static var savedReads:Map<String, Array<FactRead>> = [];
 	static var recomputeAll:Bool = false;
 	static var muted:Int = 0;
+	static var paused:Bool = false;
+	static var enabledBeforePause:Bool = false;
 
 	/** How many of the innermost-last open frames saw an effect (`noteEffect`); frames below this index did. **/
 	static var framesWithEffect:Int = 0;
@@ -67,6 +69,46 @@ class FactReadLog {
 		savedReads = [];
 		muted = 0;
 		framesWithEffect = 0;
+		paused = false;
+		enabledBeforePause = false;
+	}
+
+	/**
+		Stops recording and frame tracking until `resume`, so the compiler can ask questions again (the
+		end-of-compile self-check, and step 10 before it reuses a unit) without adding reads. As under
+		`mute`, a cache must not open a frame while paused: its value would be saved without the reads
+		that made it, and a later hit would replay nothing. Does not nest.
+	**/
+	public static function pause():Void {
+		if (paused)
+			Context.error("internal compiler error: whole-program read log paused twice", Context.currentPos());
+		paused = true;
+		enabledBeforePause = enabled;
+		enabled = false;
+	}
+
+	public static function resume():Void {
+		enabled = enabledBeforePause;
+		enabledBeforePause = false;
+		paused = false;
+	}
+
+	/** Every recorded read except output files, as sorted `{unit, query, key, answer}` rows. **/
+	public static function reads():Array<{unit:String, query:FactQuery, key:String, answer:String}> {
+		var rows = [];
+		for (unit => entries in unitEntries)
+			for (question => answer in entries) {
+				var tab = question.indexOf("\t");
+				var query:FactQuery = cast question.substr(0, tab);
+				if (query != OutputFile)
+					rows.push({unit: unit, query: query, key: question.substr(tab + 1), answer: answer});
+			}
+		rows.sort((a, b) -> {
+			var left = a.unit + "\t" + (a.query : String) + "\t" + a.key;
+			var right = b.unit + "\t" + (b.query : String) + "\t" + b.key;
+			return left < right ? -1 : (left > right ? 1 : 0);
+		});
+		return rows;
 	}
 
 	/**
@@ -155,7 +197,12 @@ class FactReadLog {
 		`closeFrame`; `-1` when recording is off.
 	**/
 	public static inline function openFrame():Int {
-		return enabled ? openFrameEnabled() : -1;
+		return enabled ? openFrameEnabled() : (paused ? openFramePaused() : -1);
+	}
+
+	static function openFramePaused():Int {
+		Context.error("internal compiler error: whole-program read log opened a cache frame while paused", Context.currentPos());
+		return -1;
 	}
 
 	/**

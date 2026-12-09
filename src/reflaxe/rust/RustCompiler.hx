@@ -2567,14 +2567,158 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  calls it after the last file is printed, so reads and effects of the print-time passes are in.
 	**/
 	function emitFactsReadLog():Void {
-		if (FactReadLog.enabled)
+		if (FactReadLog.enabled) {
+			checkFactAnswers();
 			setExtraFile(OutputPath.fromStr("facts_read_log.txt"), FactReadLog.dump());
+		}
 		// `-D reflaxe_rust_effect_ledger_log`: what each unit left for end-of-compile output (`EffectLedger`).
 		if (EffectLedger.logging)
 			setExtraFile(OutputPath.fromStr("effect_ledger.txt"), EffectLedger.dump());
 		// `-D reflaxe_rust_retyped_log`: the classes and enums Haxe typed in this request (`RetypedLog`).
 		if (RetypedLog.enabled)
 			setExtraFile(OutputPath.fromStr("retyped_log.txt"), RetypedLog.dump());
+	}
+
+	/**
+		Re-asks every recorded read by its key (`answerFact`) and stops with an internal compiler error when
+		an answer differs. Step 10 re-asks a reused unit's reads this way before it trusts the unit, so
+		every question must be answerable from its key alone. Runs under `-D reflaxe_rust_facts_log`.
+		`-D reflaxe_rust_facts_answer_mutate=<question>` (test only) changes that question's answers here,
+		so a test can show each question is compared.
+	**/
+	function checkFactAnswers():Void {
+		var rows = FactReadLog.reads();
+		var mutate = Context.definedValue("reflaxe_rust_facts_answer_mutate");
+		if (mutate != null && !Lambda.exists(rows, row -> (row.query : String) == mutate))
+			Context.error("-D reflaxe_rust_facts_answer_mutate=" + mutate + " names no question this compilation recorded", Context.currentPos());
+		FactReadLog.pause();
+		// Step 10 asks in a later request, before any unit is lowered. Empty the caches lowering filled, so
+		// these answers are computed as they would be then (the other questions read no lowering cache).
+		physicalVarFieldCache = [];
+		classHasSubclass = null;
+		cachedDynamicFieldNames = null;
+		// The read log already stops on two answers to one question, so each question is asked once.
+		var asked:Map<String, Bool> = [];
+		for (row in rows) {
+			var question = (row.query : String) + "\t" + row.key;
+			if (asked.exists(question))
+				continue;
+			asked.set(question, true);
+			ambiguousClassKeyAsked = false;
+			var answer = answerFact(row.query, row.key);
+			// Two declarations share the key (an extern's `@:native` path can equal a class's path): step 10
+			// will not reuse such a unit, so there is nothing to compare.
+			if (answer == null && ambiguousClassKeyAsked)
+				continue;
+			if (mutate == (row.query : String))
+				answer = answer + "~";
+			if (answer != row.answer) {
+				FactReadLog.resume();
+				Context.error("internal compiler error: whole-program question `" + (row.query : String) + "` for `" + row.key + "` was answered `"
+					+ row.answer + "` in " + row.unit + " but `" + answer + "` by its key; please report this", Context.currentPos());
+				return;
+			}
+		}
+		FactReadLog.resume();
+	}
+
+	/**
+		Answers one read-log question from its key alone, as lowering answered it. Returns null when the
+		key names no single class or field of this compilation (`ambiguousClassKeyAsked` tells the two
+		cases apart); a unit with such a read cannot be reused. Call it with the read log paused
+		(`checkFactAnswers`).
+	**/
+	function answerFact(query:FactQuery, key:String):Null<String> {
+		return switch (query) {
+			case ClassHasSubclass:
+				ensureSubclassIndex();
+				classHasSubclass != null && classHasSubclass.exists(key) ? "1" : "0";
+			case CrateVisibleField:
+				var owner = classFieldByKey(key, "#");
+				owner == null ? null : (crateVisibilityAnswer(owner.cls, owner.field, key) ? "1" : "0");
+			case DynamicFieldName:
+				dynamicFieldAccessNames().exists(key) ? "1" : "0";
+			case AnyDynamicFieldName:
+				dynamicFieldAccessNames().keys().hasNext() ? "1" : "0";
+			case ChildModules:
+				rustChildModulesAnswer(key == "" ? [] : key.split("::"));
+			case StoredField:
+				var owner = classFieldByKey(key, "::");
+				owner == null ? null : (varFieldHasPhysicalStorage(owner.cls, owner.field) ? "1" : "0");
+			case CatchSubtypes:
+				var expected = classByKey(key);
+				expected == null ? null : [for (cls in emittedCatchSubtypeCandidates(expected)) classKey(cls)].join(",");
+			case Shape:
+				var cls = classByKey(key);
+				cls == null ? null : classShapeDigest(cls);
+			case StructKind:
+				RustStructPolicy.structKindAnswer(key);
+			case MetalIsland:
+				metalIslandSnapshot.modules.indexOf(key) != -1 ? "1" : "0";
+			case _:
+				null;
+		}
+	}
+
+	/** Every class declaration of the program by `classKey`, built once per compilation for `answerFact`. **/
+	var classesByKey:Null<Map<String, Array<ClassType>>> = null;
+
+	/** Set when `classByKey` met a key that two declarations share; see `checkFactAnswers`. **/
+	var ambiguousClassKeyAsked:Bool = false;
+
+	/** The one class declared under `key`; null when there is none, or more than one. **/
+	function classByKey(key:String):Null<ClassType> {
+		if (classesByKey == null) {
+			classesByKey = [];
+			var seen:Map<String, Bool> = [];
+			for (moduleType in ProgramModules.all())
+				switch (moduleType) {
+					case TClassDecl(classRef):
+						var cls = classRef.get();
+						var declaration = cls.module + "\n" + cls.name + "\n" + cls.pack.join(".");
+						if (seen.exists(declaration))
+							continue;
+						seen.set(declaration, true);
+						var clsKey = classKey(cls);
+						if (!classesByKey.exists(clsKey))
+							classesByKey.set(clsKey, []);
+						classesByKey.get(clsKey).push(cls);
+					case _:
+				}
+		}
+		var found = classesByKey.get(key);
+		if (found == null)
+			return null;
+		if (found.length > 1) {
+			ambiguousClassKeyAsked = true;
+			return null;
+		}
+		return found[0];
+	}
+
+	/**
+		The class and member named by `classKey + separator + Haxe name`, as the crate-visibility and
+		stored-field keys spell them. The class is the one being lowered; the member may be inherited, so
+		the class's statics are searched, then instance members up the superclass chain (Haxe rejects a
+		static named like an inherited instance field).
+	**/
+	function classFieldByKey(key:String, separator:String):Null<{cls:ClassType, field:ClassField}> {
+		var split = key.lastIndexOf(separator);
+		var cls = split < 0 ? null : classByKey(key.substr(0, split));
+		if (cls == null)
+			return null;
+		var name = key.substr(split + separator.length);
+		for (field in cls.statics.get())
+			if (field.getHaxeName() == name)
+				return {cls: cls, field: field};
+		var current = cls;
+		while (current != null) {
+			for (field in current.fields.get())
+				if (field.getHaxeName() == name)
+					return {cls: cls, field: field};
+			current = current.superClass == null ? null : current.superClass.t.get();
+		}
+		return null;
 	}
 
 	static function valueStructRuleId(rule:RustStructInferenceRule):String {
@@ -6152,20 +6296,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!nestedModuleOutputEnabled())
 			return [];
 		var tree = new RustModuleDeclTree();
-		var descendants:Array<String> = [];
 		for (segments in rustAllGeneratedModuleSegments()) {
-			if (!isStrictModuleDescendant(parentSegments, segments))
-				continue;
-			var relative = segments.slice(parentSegments.length);
-			addRustModuleDeclPath(tree, relative);
-			if (FactReadLog.enabled)
-				descendants.push(relative.join("::"));
+			if (isStrictModuleDescendant(parentSegments, segments))
+				addRustModuleDeclPath(tree, segments.slice(parentSegments.length));
 		}
-		if (FactReadLog.enabled) {
-			descendants.sort(compareStrings);
-			FactReadLog.record(ChildModules, parentSegments.join("::"), descendants.join(","));
-		}
+		if (FactReadLog.enabled)
+			FactReadLog.record(ChildModules, parentSegments.join("::"), rustChildModulesAnswer(parentSegments));
 		return rustModuleDeclItems(tree);
+	}
+
+	/** The read log's answer for `child-modules`: every generated module below `parentSegments`, relative and sorted. **/
+	function rustChildModulesAnswer(parentSegments:Array<String>):String {
+		var descendants:Array<String> = [];
+		for (segments in rustAllGeneratedModuleSegments())
+			if (isStrictModuleDescendant(parentSegments, segments))
+				descendants.push(segments.slice(parentSegments.length).join("::"));
+		descendants.sort(compareStrings);
+		return descendants.join(",");
 	}
 
 	function rustAllGeneratedModuleSegments():Array<Array<String>> {
@@ -6514,13 +6661,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** Returns whether one exact Haxe-private member is used across generated Rust modules. */
 	function needsCrateVisibility(cls:ClassType, cf:ClassField):Bool {
 		var key = haxeCrateVisibleFieldKey(cls, cf);
-		var answer = haxeCrateVisibleFieldKeys.exists(key)
+		var answer = crateVisibilityAnswer(cls, cf, key);
+		FactReadLog.record(CrateVisibleField, key, answer ? "1" : "0");
+		return answer;
+	}
+
+	function crateVisibilityAnswer(cls:ClassType, cf:ClassField, key:String):Bool {
+		return haxeCrateVisibleFieldKeys.exists(key)
 			// Typed catch lowering calls the private `haxe.Exception.caught` from any module (haxe_rust-875u).
 			|| (cf.name == "caught" && cls.pack.length == 1 && cls.pack[0] == "haxe" && cls.name == "Exception")
 			// String formatting calls a private `toString` from any module (haxe_rust-4uuz).
 			|| RepresentationTypeAnalyzer.isFormattingToString(cf);
-		FactReadLog.record(CrateVisibleField, key, answer ? "1" : "0");
-		return answer;
 	}
 
 	/**

@@ -71,6 +71,8 @@ const fixtures = [
   ["tui_todo", "compile.hxml"],
   ["haxe_crypto_smoke", "compile.hxml"],
   ["sys_db_mysql_compile", "compile.hxml"],
+  // A class and an extern share one read-log key; the end-of-compile self-check must not depend on order.
+  ["contract/module_order_native_collision", "compile.hxml"],
 ];
 
 /** Source text with comments blanked out, keeping line breaks so line numbers stay right. */
@@ -115,7 +117,8 @@ function outputTree(dir) {
 }
 
 function compile(fixture, hxml, output, extraDefines) {
-  const cwd = path.join(root, "test", "snapshot", fixture);
+  // Fixtures are snapshot cases unless named by their path under `test/`.
+  const cwd = path.join(root, "test", fixture.startsWith("contract/") ? fixture : path.join("snapshot", fixture));
   const args = [hxml, "-D", "rust_no_build", "-D", `rust_output=${output}`];
   for (const define of extraDefines) args.push("-D", define);
   const result = spawnSync(haxe, args, { cwd, encoding: "utf8", timeout: compileTimeoutMs });
