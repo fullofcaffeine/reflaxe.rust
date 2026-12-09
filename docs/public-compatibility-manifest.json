@@ -25068,6 +25068,50 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "enum-value:StructKind",
+          "kind": "enum-value",
+          "name": "StructKind",
+          "signature": "var StructKind = \"struct-kind\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CatchSubtypes",
+          "kind": "enum-value",
+          "name": "CatchSubtypes",
+          "signature": "var CatchSubtypes = \"catch-subtypes\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Shape",
+          "kind": "enum-value",
+          "name": "Shape",
+          "signature": "var Shape = \"shape\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:OutputFile",
+          "kind": "enum-value",
+          "name": "OutputFile",
+          "signature": "var OutputFile = \"output-file\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -25110,6 +25154,28 @@
           "typeReferences": []
         },
         {
+          "id": "function:mute",
+          "kind": "function",
+          "name": "mute",
+          "signature": "public static inline function mute () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:unmute",
+          "kind": "function",
+          "name": "unmute",
+          "signature": "public static inline function unmute () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:beginUnit",
           "kind": "function",
           "name": "beginUnit",
@@ -25125,6 +25191,17 @@
           "kind": "function",
           "name": "endUnit",
           "signature": "public static inline function endUnit () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:recordOutputFile",
+          "kind": "function",
+          "name": "recordOutputFile",
+          "signature": "public static inline function recordOutputFile (path : String) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25218,6 +25295,75 @@
           "kind": "function",
           "name": "reversed",
           "signature": "public static inline function reversed () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.facts.RetypedLog",
+      "source": "src/reflaxe/rust/facts/RetypedLog.hx",
+      "kind": "class",
+      "signature": "class RetypedLog",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:enabled",
+          "kind": "field",
+          "name": "enabled",
+          "signature": "public static var enabled (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:install",
+          "kind": "function",
+          "name": "install",
+          "signature": "public static function install () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:onTyped",
+          "kind": "function",
+          "name": "onTyped",
+          "signature": "public static function onTyped () : Null < Array < Field >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:noteLoweredUnit",
+          "kind": "function",
+          "name": "noteLoweredUnit",
+          "signature": "public static function noteLoweredUnit (unit : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:dump",
+          "kind": "function",
+          "name": "dump",
+          "signature": "public static function dump () : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -44063,6 +44209,15 @@
     },
     {
       "name": "reflaxe_rust_facts_no_memo",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_retyped_log",
       "contract": "build-internal",
       "valueGrammar": "presence flag",
       "default": "disabled",

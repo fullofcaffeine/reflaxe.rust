@@ -42,4 +42,34 @@ enum abstract FactQuery(String) to String {
 		subclass anywhere in the program touching the stored value, else `0`.
 	**/
 	var StoredField = "stored-field";
+
+	/**
+		Key: `pack.Name` (a top-level class prints as `Name`). Answer: `copy` or `clone` when value-struct
+		inference accepted the class in this compilation, else `0`. Inference depends on how every module
+		uses the class, so a use elsewhere can change it. Explicit `@:rustStruct` is the class's own
+		declaration and is not asked.
+	**/
+	var StructKind = "struct-kind";
+
+	/**
+		Key: the caught class, `pack.Name`. Answer: the emitted concrete classes a typed `catch` of it must
+		accept, as sorted class keys joined by `,`. A new subclass in any module changes it.
+	**/
+	var CatchSubtypes = "catch-subtypes";
+
+	/**
+		Key: a class key: the unit's class, each class whose member Rust names the unit resolves, and their
+		superclasses and implemented interfaces. Answer: the counts and a digest of the member names the
+		class still has after dead-code elimination. Removing the last use of a framework std method removes
+		the field from a class Haxe does not type again, so its Rust changes without a re-type, and so can
+		the Rust of subclasses (they repeat inherited methods) and of callers (member names are made unique
+		over the kept members).
+	**/
+	var Shape = "shape";
+
+	/**
+		Not a question: the generated file the unit writes (key `-`, answer the path relative to the crate
+		root, for example `src/pack/name.rs`). Tools use it to map a changed file back to its unit.
+	**/
+	var OutputFile = "output-file";
 }

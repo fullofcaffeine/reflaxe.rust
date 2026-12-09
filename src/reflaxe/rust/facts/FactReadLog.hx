@@ -48,6 +48,7 @@ class FactReadLog {
 	static var frames:Array<Array<FactRead>> = [];
 	static var savedReads:Map<String, Array<FactRead>> = [];
 	static var recomputeAll:Bool = false;
+	static var muted:Int = 0;
 
 	/**
 		Starts a new compilation's log. `enabled` comes from `-D reflaxe_rust_facts_log`; `recompute` from
@@ -61,6 +62,33 @@ class FactReadLog {
 		answerByQuestion = [];
 		frames = [];
 		savedReads = [];
+		muted = 0;
+	}
+
+	/**
+		Stops recording until the matching `unmute`. Only for whole-program values whose answers can stop
+		the build but cannot change its output (a fail-closed internal check): a compilation that stops
+		with an error is never reused, so those reads need no log entry. Calls nest.
+
+		A muted section must not start a unit or open a cache frame: a frame filled there would save an
+		incomplete read list and replay it on every hit. Both stop compilation with an internal compiler
+		error, and so do a unit that starts while muted (an `unmute` was skipped) and an `unmute` without
+		a `mute`.
+	**/
+	public static inline function mute():Void {
+		if (enabled)
+			muted++;
+	}
+
+	public static inline function unmute():Void {
+		if (enabled)
+			unmuteEnabled();
+	}
+
+	static function unmuteEnabled():Void {
+		if (muted == 0)
+			Context.error("internal compiler error: whole-program read log `unmute` without a matching `mute`", Context.currentPos());
+		muted--;
 	}
 
 	/** Starts recording for one lowered declaration, for example `beginUnit("class", "pack.Name")`. **/
@@ -75,11 +103,31 @@ class FactReadLog {
 		if (frames.length > 0)
 			Context.error('internal compiler error: whole-program read log has ${frames.length} cache frame(s) open when unit `$unit` starts',
 				Context.currentPos());
+		if (muted > 0)
+			Context.error('internal compiler error: whole-program read log is muted when unit `$unit` starts', Context.currentPos());
 		currentUnit = unit;
 	}
 
 	public static inline function endUnit():Void {
 		currentUnit = null;
+	}
+
+	/**
+		Notes the file the current unit writes, as an `output-file` entry. It is not a whole-program
+		question, so the changed-answer check does not apply.
+	**/
+	public static inline function recordOutputFile(path:String):Void {
+		if (enabled && currentUnit != null)
+			entriesOf(currentUnit).set((FactQuery.OutputFile : String) + "\t-", path);
+	}
+
+	static function entriesOf(unit:String):Map<String, String> {
+		var entries = unitEntries.get(unit);
+		if (entries == null) {
+			entries = [];
+			unitEntries.set(unit, entries);
+		}
+		return entries;
 	}
 
 	/** Records the answer lowering acted on. Call it after any index or cache lookup. **/
@@ -118,6 +166,8 @@ class FactReadLog {
 	}
 
 	static function openFrameEnabled():Int {
+		if (muted > 0)
+			Context.error("internal compiler error: whole-program read log opened a cache frame while muted", Context.currentPos());
 		frames.push([]);
 		return frames.length - 1;
 	}
@@ -143,6 +193,8 @@ class FactReadLog {
 	}
 
 	static function recordEnabled(query:FactQuery, key:String, answer:String):Void {
+		if (muted > 0)
+			return;
 		if (frames.length > 0) {
 			var read:FactRead = {query: query, key: key, answer: answer};
 			for (frame in frames)
@@ -159,12 +211,7 @@ class FactReadLog {
 				+ "` was answered `" + earlier + "` and later `" + answer + "` (in " + currentUnit
 				+ ") during one compilation; please report this", Context.currentPos());
 		}
-		var entries = unitEntries.get(currentUnit);
-		if (entries == null) {
-			entries = [];
-			unitEntries.set(currentUnit, entries);
-		}
-		entries.set(question, answer);
+		entriesOf(currentUnit).set(question, answer);
 	}
 
 	/** Every recorded entry, one sorted `unit<TAB>query<TAB>key<TAB>answer` line each. **/

@@ -157,6 +157,7 @@ import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication;
 import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublicationFailure;
 import reflaxe.rust.facts.FactQuery;
 import reflaxe.rust.facts.FactReadLog;
+import reflaxe.rust.facts.RetypedLog;
 import reflaxe.rust.facts.ProgramModules;
 import reflaxe.rust.lower.StringLowering;
 
@@ -907,12 +908,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (planned.length == 0)
 				return;
 			rustStructTypeKeys = [];
+			// Whichever class reaches this check first builds the set from every class's struct kind. The
+			// set can only stop the build here, never change output, so its reads stay out of the read log.
+			FactReadLog.mute();
 			for (cls in planned)
 				if (RustStructPolicy.isRustStruct(cls))
 					switch (rustCrateNominalType(rustModuleSegmentsForClass(cls), rustTypeNameForClass(cls), [])) {
 						case RNamed(path): rustStructTypeKeys.set(reflaxe.rust.ast.RustASTPrinter.printTypePath(path), true);
 						case _:
 					}
+			FactReadLog.unmute();
 		}
 		switch (inner) {
 			case RNamed(path) if (rustStructTypeKeys.exists(reflaxe.rust.ast.RustASTPrinter.printTypePath(path))):
@@ -2575,6 +2580,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function emitFactsReadLog():Void {
 		if (FactReadLog.enabled)
 			setExtraFile(OutputPath.fromStr("facts_read_log.txt"), FactReadLog.dump());
+		// `-D reflaxe_rust_retyped_log`: the classes and enums Haxe typed in this request (`RetypedLog`).
+		if (RetypedLog.enabled)
+			setExtraFile(OutputPath.fromStr("retyped_log.txt"), RetypedLog.dump());
 	}
 
 	static function valueStructRuleId(rule:RustStructInferenceRule):String {
@@ -4397,6 +4405,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CompilePhaseTimes.markOnce("first class compile (onCompileStart done)");
 		var started = CompilePhaseTimes.start();
 		FactReadLog.beginUnit("class", classKey(classType));
+		if (FactReadLog.enabled)
+			recordClassShapes(classType, []);
+		if (RetypedLog.enabled)
+			RetypedLog.noteLoweredUnit("class:" + classKey(classType));
 		var compiled = compileClassImplTimed(classType, varFields, funcFields);
 		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileClassImpl", started);
@@ -4423,6 +4435,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			setOutputFileDir(rustOutputDirForClass(classType));
 			setOutputFileName(rustModuleFileStemForClass(classType));
 		}
+		if (FactReadLog.enabled)
+			FactReadLog.recordOutputFile(isMain ? "src/main.rs" : rustOutputDirForClass(classType) + "/" + rustModuleFileStemForClass(classType) + ".rs");
 
 		var classKeyValue = classKey(classType);
 		currentClassKey = classKeyValue;
@@ -4993,6 +5007,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	public function compileEnumImpl(enumType:EnumType, options:Array<EnumOptionData>):Null<RustFile> {
 		var started = CompilePhaseTimes.start();
 		FactReadLog.beginUnit("enum", enumKey(enumType));
+		if (RetypedLog.enabled)
+			RetypedLog.noteLoweredUnit("enum:" + enumKey(enumType));
 		var compiled = compileEnumImplTimed(enumType, options);
 		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileEnumImpl", started);
@@ -5008,6 +5024,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		setOutputFileDir(rustOutputDirForEnum(enumType));
 		setOutputFileName(rustModuleFileStemForEnum(enumType));
+		if (FactReadLog.enabled)
+			FactReadLog.recordOutputFile(rustOutputDirForEnum(enumType) + "/" + rustModuleFileStemForEnum(enumType) + ".rs");
 
 		var items:Array<RustItem> = [];
 		items.push(RComment(RustComment.generatedFileMarker()));
@@ -5765,6 +5783,43 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Records `shape` for `classType`, its superclasses and every interface any of them implements.
+		A subclass's Rust repeats inherited methods and implements its interfaces' traits, so dead-code
+		elimination in an ancestor changes the subclass's file without typing the subclass again.
+	**/
+	function recordClassShapes(classType:ClassType, seen:Map<String, Bool>):Void {
+		var key = classKey(classType);
+		if (seen.exists(key))
+			return;
+		seen.set(key, true);
+		FactReadLog.record(Shape, key, classShapeDigest(classType));
+		if (classType.superClass != null)
+			recordClassShapes(classType.superClass.t.get(), seen);
+		for (implemented in classType.interfaces)
+			recordClassShapes(implemented.t.get(), seen);
+	}
+
+	/**
+		The `shape` answer of a class's read log: the member names it still has in this compilation.
+
+		Why / What / How
+		- Dead-code elimination removes fields from framework std classes (marked `@:dce`) and, with
+		  `-dce full`, from user classes, when no code uses them any more. The class is not typed again,
+		  but its Rust loses the field (risk R2 in docs/incremental-generation.md).
+		- Lists instance fields, static fields and whether a constructor exists, sorted, and returns the
+		  counts plus a short MD5 digest of that list, so a log line stays short for large classes.
+	**/
+	static function classShapeDigest(classType:ClassType):String {
+		var instance = [for (field in classType.fields.get()) field.name];
+		var statics = [for (field in classType.statics.get()) field.name];
+		instance.sort(Reflect.compare);
+		statics.sort(Reflect.compare);
+		var listed = instance.join(",") + "|" + statics.join(",") + "|" + (classType.constructor != null ? "new" : "");
+		return instance.length + "+" + statics.length + (classType.constructor != null ? "+new " : " ")
+			+ haxe.crypto.Md5.encode(listed).substr(0, 12);
+	}
+
+	/**
 		Resolves an ancestor's type parameters in the concrete type context of a descendant.
 
 		Why
@@ -6136,6 +6191,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (rustNamesByClass.exists(key) && FactReadLog.useSaved("rust-names", key))
 			return;
 		var frame = FactReadLog.openFrame();
+		// Member Rust names are made unique over the class's kept members, so dead-code elimination of one
+		// member can rename another. Every unit that resolves a member name of this class depends on its
+		// shape (and its ancestors'), so record it here, where the frame replays it on every cache hit.
+		if (FactReadLog.enabled)
+			recordClassShapes(classType, []);
 
 		var fieldUsed:Map<String, Bool> = [];
 		var methodUsed:Map<String, Bool> = [];
@@ -14835,6 +14895,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			out.push(cls);
 		}
 		out.sort((a, b) -> compareStrings(classKey(a), classKey(b)));
+		if (FactReadLog.enabled)
+			FactReadLog.record(CatchSubtypes, classKey(expectedClass), [for (cls in out) classKey(cls)].join(","));
 		return out;
 	}
 

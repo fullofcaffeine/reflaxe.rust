@@ -2,6 +2,7 @@ package reflaxe.rust.analyze;
 
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
+import reflaxe.rust.facts.FactReadLog;
 
 /**
 	RustStructPolicy
@@ -85,7 +86,18 @@ class RustStructPolicy {
 			return false;
 		if (classType.meta != null && classType.meta.has(META))
 			return true;
-		return anyInferred && inferredPaths.exists(classKey(classType));
+		return isInferredPath(classKey(classType));
+	}
+
+	/**
+		Whether inference accepted the class at `path`. Every inferred-set lookup goes through here, so
+		the read log (`FactReadLog`, question `struct-kind`) sees each class whose Rust depends on it.
+	**/
+	static function isInferredPath(path:String):Bool {
+		var inferred = anyInferred && inferredPaths.exists(path);
+		if (FactReadLog.enabled)
+			FactReadLog.record(StructKind, path, inferred ? (clonePaths.exists(path) ? "clone" : "copy") : "0");
+		return inferred;
 	}
 
 	/** Whether `classType` carries `@:rustStruct` (the explicit opt-in, whose rule violations are build errors). **/
@@ -95,7 +107,7 @@ class RustStructPolicy {
 
 	/** Whether `classType` is a value struct only because inference accepted it in this compilation. **/
 	public static function isInferredRustStruct(classType:Null<ClassType>):Bool {
-		return classType != null && anyInferred && inferredPaths.exists(classKey(classType)) && !isExplicitRustStruct(classType);
+		return classType != null && !isExplicitRustStruct(classType) && isInferredPath(classKey(classType));
 	}
 
 	/**
@@ -120,7 +132,10 @@ class RustStructPolicy {
 		field holds a String, an enum abstract over String, a Haxe enum, or another Clone struct.
 	**/
 	public static function isCloneStruct(classType:Null<ClassType>):Bool {
-		return classType != null && anyInferred && clonePaths.exists(classKey(classType));
+		if (classType == null)
+			return false;
+		var path = classKey(classType);
+		return isInferredPath(path) && clonePaths.exists(path);
 	}
 
 	/** Whether `type` (after typedefs and `Null<T>`) is a value struct that lowers to a `Clone` struct. **/
@@ -258,7 +273,7 @@ class RustStructPolicy {
 		if (explicitPaths == null)
 			return isRustStruct(classRef.get());
 		var path = classRef.toString();
-		return explicitPaths.exists(path) || (anyInferred && inferredPaths.exists(path));
+		return explicitPaths.exists(path) || isInferredPath(path);
 	}
 
 	/** The identity of a class within one compilation: its Haxe type path (`pack.Name`), as `Ref.toString()` prints it. **/

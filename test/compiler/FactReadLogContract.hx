@@ -16,11 +16,14 @@ import reflaxe.rust.facts.FactReadLog;
 	  value; units that hit the cache get those reads; an inner frame left open is closed by its outer
 	  frame; a value not kept by its cache saves nothing. In recompute mode (`-D reflaxe_rust_facts_no_memo`)
 	  a hit is refused and replays nothing.
+	- `mute`/`unmute` drop reads from units and frames, and nest.
 	- After `reset(false, false)` nothing is recorded, and a cache hit is still used.
 	- With `-D facts_contract_conflict`, a second unit gets a different answer to the same question, and
 	  with `-D facts_contract_conflict_same_unit` the same unit does; both must stop compilation with an
 	  internal compiler error. So must a unit that starts with a cache frame open
-	  (`-D facts_contract_open_frame`) and a frame closed twice (`-D facts_contract_stale_frame`).
+	  (`-D facts_contract_open_frame`), a frame closed twice (`-D facts_contract_stale_frame`), a unit
+	  that starts while muted (`-D facts_contract_muted_unit`), a frame opened while muted
+	  (`-D facts_contract_muted_frame`) and an `unmute` without a `mute` (`-D facts_contract_unmute_underflow`).
 
 	How
 	- Runs as an initialization macro; `test/scripts/facts-read-log.test.js` compares its output.
@@ -75,6 +78,29 @@ class FactReadLogContract {
 		Sys.println("recompute entries: " + FactReadLog.dump().length);
 		Sys.println("--");
 
+		// mute/unmute: reads inside are dropped from units and frames; calls nest.
+		FactReadLog.reset(true, false);
+		var mutedFrame = FactReadLog.openFrame();
+		FactReadLog.mute();
+		FactReadLog.record(StructKind, "mute.Hidden", "copy");
+		FactReadLog.mute();
+		FactReadLog.unmute();
+		FactReadLog.record(StructKind, "mute.StillHidden", "copy");
+		FactReadLog.unmute();
+		FactReadLog.record(StructKind, "mute.Shown", "0");
+		FactReadLog.closeFrame(mutedFrame, "test-cache", "muted", true);
+		FactReadLog.beginUnit("class", "mute.Unit");
+		FactReadLog.mute();
+		FactReadLog.record(StructKind, "mute.UnitHidden", "copy");
+		FactReadLog.unmute();
+		FactReadLog.record(StructKind, "mute.UnitShown", "0");
+		FactReadLog.endUnit();
+		FactReadLog.beginUnit("class", "mute.Replays");
+		FactReadLog.useSaved("test-cache", "muted");
+		FactReadLog.endUnit();
+		Sys.print(FactReadLog.dump());
+		Sys.println("--");
+
 		FactReadLog.reset(false, false);
 		FactReadLog.beginUnit("class", "pack.Off");
 		FactReadLog.record(ClassHasSubclass, "pack.Base", "0");
@@ -103,6 +129,23 @@ class FactReadLogContract {
 			FactReadLog.closeFrame(frame, "test-cache", "twice", true);
 			FactReadLog.closeFrame(frame, "test-cache", "twice", true);
 			Sys.println("stale frame not reported");
+		}
+		if (haxe.macro.Context.defined("facts_contract_muted_unit")) {
+			FactReadLog.reset(true, false);
+			FactReadLog.mute();
+			FactReadLog.beginUnit("class", "pack.Muted");
+			Sys.println("muted unit not reported");
+		}
+		if (haxe.macro.Context.defined("facts_contract_muted_frame")) {
+			FactReadLog.reset(true, false);
+			FactReadLog.mute();
+			FactReadLog.openFrame();
+			Sys.println("muted frame not reported");
+		}
+		if (haxe.macro.Context.defined("facts_contract_unmute_underflow")) {
+			FactReadLog.reset(true, false);
+			FactReadLog.unmute();
+			Sys.println("unmute underflow not reported");
 		}
 		if (haxe.macro.Context.defined("facts_contract_conflict_same_unit")) {
 			FactReadLog.reset(true, false);
