@@ -97,6 +97,24 @@ class FactReadLog {
 		paused = false;
 	}
 
+	/**
+		Installs a reused unit's saved entries in the current unit (`UnitCache`), so the log and the next
+		cache entry equal what lowering would have recorded. The saved answers still hold: the plan asked
+		each again.
+	**/
+	public static function adopt(reads:Map<String, String>):Void {
+		if (!enabled)
+			return;
+		for (question => answer in reads) {
+			var tab = question.indexOf("\t");
+			var query:FactQuery = cast question.substr(0, tab);
+			if (query == OutputFile)
+				recordOutputFile(answer);
+			else
+				recordEnabled(query, question.substr(tab + 1), answer);
+		}
+	}
+
 	/** A copy of one unit's entries (`query<TAB>key` to answer, output file included), for `UnitCache`. **/
 	public static function unitReadsCopy(unit:String):Map<String, String> {
 		var entries = unitEntries.get(unit);

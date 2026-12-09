@@ -25321,7 +25321,7 @@
           "id": "function:beginUnit",
           "kind": "function",
           "name": "beginUnit",
-          "signature": "public static function beginUnit (kind : String, key : String) : Void",
+          "signature": "public static function beginUnit (kind : String, key : String, printing = false) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25462,6 +25462,19 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:adopt",
+          "kind": "function",
+          "name": "adopt",
+          "signature": "public static function adopt (effects : UnitEffects, printed : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.UnitEffects"
+          ]
         },
         {
           "id": "function:unitHas",
@@ -25778,6 +25791,17 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "field:printed",
+          "kind": "field",
+          "name": "printed",
+          "signature": "var printed : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -26014,6 +26038,17 @@
           "kind": "function",
           "name": "resume",
           "signature": "public static function resume () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:adopt",
+          "kind": "function",
+          "name": "adopt",
+          "signature": "public static function adopt (reads : Map < String, String >) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26284,10 +26319,14 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
-        "reflaxe.rust.facts.FactQuery"
+        "reflaxe.rust.facts.FactQuery",
+        "reflaxe.rust.incremental.UnitCache.CachedUnit"
       ],
       "transitiveTypeReferences": [
-        "reflaxe.rust.facts.FactQuery"
+        "reflaxe.rust.facts.EffectLedger.UnitEffects",
+        "reflaxe.rust.facts.EffectLedger.UnitWarning",
+        "reflaxe.rust.facts.FactQuery",
+        "reflaxe.rust.incremental.UnitCache.CachedUnit"
       ],
       "operations": [
         {
@@ -26295,6 +26334,17 @@
           "kind": "field",
           "name": "enabled",
           "signature": "public static var enabled (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:reusing",
+          "kind": "field",
+          "name": "reusing",
+          "signature": "public static var reusing (default, null) : Bool = false",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26317,6 +26367,17 @@
           "kind": "field",
           "name": "logging",
           "signature": "public static var logging (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:reusedAny",
+          "kind": "field",
+          "name": "reusedAny",
+          "signature": "public static var reusedAny (default, null) : Bool = false",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26349,13 +26410,39 @@
           "id": "function:plan",
           "kind": "function",
           "name": "plan",
-          "signature": "public static function plan (answer : (FactQuery, String) -> Null < String >, knowsCrossingUse : String -> Bool, knowsOwnedArray : String -> Bool) : Void",
+          "signature": "public static function plan (answer : (FactQuery, String) -> Null < String >, knowsCrossingUse : String -> Bool, knowsOwnedArray : String -> Bool, plannedFiles : Array < String >) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
             "reflaxe.rust.facts.FactQuery"
+          ]
+        },
+        {
+          "id": "function:reusable",
+          "kind": "function",
+          "name": "reusable",
+          "signature": "public static function reusable (unit : String, type : BaseType, isMain : Bool) : Null < CachedUnit >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.incremental.UnitCache.CachedUnit"
+          ]
+        },
+        {
+          "id": "function:reusedEntry",
+          "kind": "function",
+          "name": "reusedEntry",
+          "signature": "public static function reusedEntry (unit : String) : Null < CachedUnit >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.incremental.UnitCache.CachedUnit"
           ]
         },
         {
@@ -45441,6 +45528,15 @@
       "name": "reflaxe_rust_facts_answer_mutate",
       "contract": "build-internal",
       "valueGrammar": "one read-log question name (test only)",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_incremental",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag",
       "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"

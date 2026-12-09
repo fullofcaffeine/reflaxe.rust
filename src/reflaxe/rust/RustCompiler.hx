@@ -477,6 +477,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var typedRepresentationDecisions:Array<RustRepresentationDecision> = [];
 	var typedRepresentationCrossings:Array<RustSavedRepresentationCrossing> = [];
 	var typedRepresentationCoverage:Array<RustRuntimeRequirementCoverage> = [];
+	/** The module types `filterTypes` returned, in compile order (incremental cache, `plannedOutputFiles`). **/
+	var compileOrderTypes:Array<ModuleType> = [];
+
 	var savedCrossingTracker:RustSavedCrossingTracker = RustSavedCrossingTracker.empty();
 
 	/** Saved owned local arrays (haxe_rust-wmo1) by declaration key, and the keys lowering has used. **/
@@ -3088,7 +3091,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		collectRustTests();
 		CompilePhaseTimes.mark("  onCompileStart: rust tests");
 		// Every whole-program answer is ready now; decide which cached units still hold (step 10a).
-		UnitCache.plan(answerFact, use -> savedCrossingTracker.knowsUse(use), array -> savedOwnedLocalArrays.exists(array));
+		UnitCache.plan(answerFact, use -> savedCrossingTracker.knowsUse(use), array -> savedOwnedLocalArrays.exists(array),
+			UnitCache.enabled ? plannedOutputFiles() : []);
 		CompilePhaseTimes.mark("  onCompileStart: incremental plan");
 
 	}
@@ -3467,7 +3471,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			Context.error('Internal Rust representation error: saved Dynamic crossing action ${crossing.ordinal} ' // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
 				+ '(${crossing.materialization}, ${crossing.decision.subjectId}) $state during lowering', pos);
 		}
-		for (difference in savedCrossingTracker.tallyDifferences(tally)) {
+		// A reused unit does not lower, so the live counters miss its uses; the ledger tally above has them.
+		for (difference in (UnitCache.reusedAny ? [] : savedCrossingTracker.tallyDifferences(tally))) {
 			var crossing = difference.crossing;
 			var pos = RustSourcePosition.haxePosition(crossing.origin.sourceFile, crossing.origin.startByte, crossing.origin.endByte);
 			Context.error('internal compiler error: the recorded uses of saved Dynamic crossing action ${crossing.ordinal} ' // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
@@ -4661,11 +4666,57 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ClassShape.record(classType);
 		if (RetypedLog.enabled)
 			RetypedLog.noteLoweredUnit("class:" + classKey(classType));
-		var compiled = compileClassImplTimed(classType, varFields, funcFields);
+		var isMain = isMainClass(classType);
+		var cached = UnitCache.reusing && shouldEmitClass(classType, isMain) ? UnitCache.reusable("class:" + classKey(classType), classType, isMain) : null;
+		var compiled = cached != null ? reuseUnit(cached) : compileClassImplTimed(classType, varFields, funcFields);
 		EffectLedger.endUnit();
 		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileClassImpl", started);
 		return compiled;
+	}
+
+	/**
+		Stands in for lowering a class or enum that the incremental cache reuses (step 10a-4,
+		`UnitCache.reusable`), inside the unit that `compileClassImpl`/`compileEnumImpl` opened.
+
+		Why / What / How
+		- The unit's saved effects and reads go into this request's ledger and read log at the unit's turn in
+		  the compile order, so every total the later units read (`enforceNoHxrtEligibility`) grows exactly
+		  as when the unit lowers. The warnings its lowering raised are raised again on the way; the output
+		  iterator raises the ones its printing raised (`EffectLedger.adopt`).
+		- The output file comes from the entry. The returned file is empty: Reflaxe keeps it with the live
+		  declaration, and the output iterator writes the saved text instead (`UnitCache.reusedEntry`).
+	**/
+	function reuseUnit(cached:reflaxe.rust.incremental.UnitCache.CachedUnit):RustFile {
+		EffectLedger.adopt(cached.effects, false);
+		FactReadLog.adopt(cached.reads);
+		enforceNoHxrtEligibility();
+		var slash = cached.outputFile.lastIndexOf("/");
+		setOutputFileDir(cached.outputFile.substr(0, slash));
+		setOutputFileName(Path.withoutExtension(cached.outputFile.substr(slash + 1)));
+		return {items: []};
+	}
+
+	/**
+		The file of every class and enum this compilation may print, one entry per declaration, for the
+		incremental cache's one-unit-per-file rule (`UnitCache.plan`).
+	**/
+	function plannedOutputFiles():Array<String> {
+		var files = [];
+		for (moduleType in compileOrderTypes)
+			switch (moduleType) {
+				case TClassDecl(ref):
+					var classType = ref.get();
+					var isMain = isMainClass(classType);
+					if (shouldEmitClass(classType, isMain))
+						files.push(isMain ? "src/main.rs" : rustOutputDirForClass(classType) + "/" + rustModuleFileStemForClass(classType) + ".rs");
+				case TEnumDecl(ref):
+					var enumType = ref.get();
+					if (shouldEmitEnum(enumType))
+						files.push(rustOutputDirForEnum(enumType) + "/" + rustModuleFileStemForEnum(enumType) + ".rs");
+				default:
+			}
+		return files;
 	}
 
 	function compileClassImplTimed(classType:ClassType, varFields:Array<ClassVarData>, funcFields:Array<ClassFuncData>):Null<RustFile> {
@@ -5265,7 +5316,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		EffectLedger.beginUnit("enum", enumKey(enumType));
 		if (RetypedLog.enabled)
 			RetypedLog.noteLoweredUnit("enum:" + enumKey(enumType));
-		var compiled = compileEnumImplTimed(enumType, options);
+		var cached = UnitCache.reusing && shouldEmitEnum(enumType) ? UnitCache.reusable("enum:" + enumKey(enumType), enumType, false) : null;
+		var compiled = cached != null ? reuseUnit(cached) : compileEnumImplTimed(enumType, options);
 		EffectLedger.endUnit();
 		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileEnumImpl", started);
@@ -5600,7 +5652,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		@:privateAccess reflaxe.ReflectCompiler.rebuiltClasses = null;
 		#end
 		// `keptInCompileOrder` also applies the test-only `-D reflaxe_rust_reverse_module_order`.
-		return DceLiveness.keptInCompileOrder(moduleTypes);
+		compileOrderTypes = DceLiveness.keptInCompileOrder(moduleTypes);
+		return compileOrderTypes;
 	}
 
 	/** Canonical `<library>/std` directory, resolved once per compilation for `markFrameworkStdForDce`. **/

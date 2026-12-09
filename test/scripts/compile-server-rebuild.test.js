@@ -8,6 +8,14 @@
 // partial rebuild fails ("saved Dynamic crossing ... was never consumed") or leaves stale crate-wide files.
 // The library's hxml files set `-D reflaxe.disallow_build_cache_check`, and RustCompiler.filterTypes turns
 // the partial rebuild off for projects whose hand-copied hxml lacks that define.
+//
+// The last part runs the same kind of sequence with incremental reuse on (`-D reflaxe_rust_incremental`,
+// step 10a-4): units that did not change are not lowered, and their saved text, effects, reads and warnings
+// are used. After every request the whole tree (with `effect_ledger.txt`, `facts_read_log.txt`,
+// `rust-source-map.json` and the reports) and every compiler message must equal a cold compile's.
+// The program uses the metal profile with `-D rust_debug_metal_raw`, and the helper class holds a raw Rust
+// expression, so the helper's unit raises a warning while it is printed: a reused helper must show it again,
+// in the same place among the main class's own raw-expression warning as in a cold compile.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -72,6 +80,62 @@ function compile(label, source, output, connect) {
   assert.equal(result.status, 0, `${label} failed:\n${result.stdout}${result.stderr}`);
   return outputTree(output);
 }
+
+/** Compiles and returns the tree plus the compiler's messages; `extra` adds arguments. */
+function compileWithMessages(label, source, output, connect, extra) {
+  fs.rmSync(output, { recursive: true, force: true });
+  const args = [...connect, "-cp", source, "-lib", "reflaxe.rust", "-D", "rust_no_build", "-D", `rust_output=${output}`, "-main", "Main", ...extra];
+  const result = spawnSync(haxe, args, { cwd: root, encoding: "utf8", timeout: compileTimeoutMs });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, `${label} failed:\n${result.stdout}${result.stderr}`);
+  return { tree: outputTree(output), messages: `${result.stdout}${result.stderr}` };
+}
+
+/** The reuse part: see the header. Returns how many units the requests reused. */
+function checkReuse(scratch, connect) {
+  const source = path.join(scratch, "reuse-src");
+  fs.mkdirSync(source);
+  const write = (name, text) => fs.writeFileSync(path.join(source, name), text);
+  const helper = (value) => `@:rustAllowRaw\nclass Helper {\n\tpublic static function answer():Int {\n\t\tvar x:Int = untyped __rust__("${value}");\n`
+    + "\t\treturn x;\n\t}\n}\n";
+  const main = (extra) => `@:rustAllowRaw\nclass Main {\n\tstatic function main() {\n\t\tvar y:Int = untyped __rust__("1");\n`
+    + `\t\ttrace(Helper.answer() + y${extra});\n\t}\n}\n`;
+  write("Main.hx", main(""));
+  write("Helper.hx", helper("40 + 2"));
+  const logs = ["-D", "reflaxe_rust_effect_ledger_log", "-D", "reflaxe_rust_facts_log", "-D", "reflaxe_rust_profile=metal", "-D", "rust_metal_allow_fallback",
+    "-D", "rust_metal_viability_report", "-D", "rust_debug_metal_raw"];
+  const reuse = ["-D", "reflaxe_rust_incremental", "-D", "reflaxe_rust_incremental_log"];
+  const verdictsOf = (tree) => new Map(tree["incremental_log.txt"].split("\n").filter((line) => line.length > 0).map((line) => line.split("\t")));
+  const withoutLog = (tree) => {
+    const copy = { ...tree };
+    delete copy["incremental_log.txt"];
+    const listed = JSON.parse(copy["_GeneratedFiles.json"]);
+    listed.filesGenerated = listed.filesGenerated.filter((file) => file !== "incremental_log.txt");
+    copy["_GeneratedFiles.json"] = JSON.stringify(listed);
+    return copy;
+  };
+  let reusedTotal = 0;
+  const request = (label, expectHelper) => {
+    const warm = compileWithMessages(label, source, path.join(scratch, "reuse-out"), connect, [...logs, ...reuse]);
+    const cold = compileWithMessages(`${label} (cold)`, source, path.join(scratch, "reuse-cold"), [], logs);
+    assert.ok(warm.messages.includes("metal raw expr [Helper]") && warm.messages.includes("metal raw expr [Main]"),
+      `${label}: the helper's and the main class's warnings must be shown:\n${warm.messages}`);
+    assert.equal(warm.messages, cold.messages, `${label}: the server must show what a cold compile shows`);
+    assert.deepEqual(withoutLog(warm.tree), cold.tree, `${label}: the server must write what a cold compile writes`);
+    const verdicts = verdictsOf(warm.tree);
+    assert.equal(verdicts.get("class:.Helper"), expectHelper, `${label}: verdict of class:.Helper`);
+    reusedTotal += [...verdicts.values()].filter((verdict) => verdict === "reused").length;
+  };
+  request("reuse: first request", "no entry");
+  request("reuse: repeated request", "reused");
+  write("Main.hx", main(" + 1"));
+  request("reuse: edit of Main only", "reused");
+  write("Helper.hx", helper("40 + 3"));
+  request("reuse: edit of Helper", "re-typed");
+  request("reuse: repeated request after the edit", "reused");
+  return reusedTotal;
+}
+
 
 async function main() {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "hxrust-compile-server-"));
@@ -139,7 +203,8 @@ async function main() {
     assert.equal(digestProbe("second digest probe"), "digests-computed=0",
       "a later request must reuse the digest of a generated file whose bytes did not change (haxe_rust-8xlv)");
 
-    console.log("[compile-server-rebuild] OK");
+    const reused = checkReuse(scratch, connect);
+    console.log(`[compile-server-rebuild] OK (with incremental reuse: ${reused} units reused over 5 requests, output and messages equal to cold)`);
   } finally {
     server.kill("SIGTERM");
     fs.rmSync(scratch, { recursive: true, force: true });

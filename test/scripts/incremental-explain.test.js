@@ -33,9 +33,15 @@
 //   unit must not be reusable, because Haxe typed it again); a display request between two builds (the
 //   cache must survive it); a new define set (nothing reusable); `-D reflaxe_rust_incremental_check_tamper`,
 //   which changes one cached entry, so the check must stop the request and the next request must find the
-//   cache empty; and the first define set again, where the second request must reuse units again. In its
+//   cache empty (check mode only); and the first define set again, where the second request must reuse
+//   units again. In its
 //   own define set, an initialization macro types `Early` before the build hook exists, so `Early` has no
 //   typing mark and must stay `not tracked`, also after an edit.
+// - The whole sequence runs twice, each time with a new server and a new copy of the fixture: with
+//   `-D reflaxe_rust_incremental_check` (verdict `reusable`: the entry is compared with a fresh lowering)
+//   and with `-D reflaxe_rust_incremental` (step 10a-4, verdict `reused`: the unit is not lowered and its
+//   saved text, effects and reads are used). In reuse mode the comparison with a cold compile after every
+//   step covers the whole output tree, the read log, the effect ledger and the source map.
 //
 // What it does not cover:
 // - Added and removed files. Incremental generation takes the list of units from Haxe in each request, so
@@ -58,6 +64,13 @@ const factsLog = "facts_read_log.txt";
 const retypedLog = "retyped_log.txt";
 const incrementalLog = "incremental_log.txt";
 const generatedList = "_GeneratedFiles.json";
+
+// The incremental define of each mode, and the log verdict of an entry that holds.
+const modes = {
+  check: { define: "reflaxe_rust_incremental_check", ok: "reusable" },
+  reuse: { define: "reflaxe_rust_incremental", ok: "reused" },
+};
+let mode = "check";
 const crateRoot = "src/main.rs";
 
 // Files that change without an explanation today, by step. Each entry is a known gap; fixing one makes this
@@ -272,7 +285,7 @@ function compile(label, src, output, connect, options = {}) {
   fs.rmSync(output, { recursive: true, force: true });
   const args = [...connect, ...(options.beforeLib || []), "-cp", src, "-lib", "reflaxe.rust", "-main", "incr.Main", "-D", "rust_no_build",
     "-D", "rust_nested_modules", "-D", `rust_output=${output}`, "-D", "reflaxe_rust_facts_log", "-D", "reflaxe_rust_retyped_log"];
-  if (connect.length > 0) args.push("-D", "reflaxe_rust_incremental_check", "-D", "reflaxe_rust_incremental_log");
+  if (connect.length > 0) args.push("-D", modes[mode].define, "-D", "reflaxe_rust_incremental_log");
   args.push(...(options.extra || []));
   const result = spawnSync(haxe, args, { cwd: root, encoding: "utf8", timeout: compileTimeoutMs });
   assert.ifError(result.error);
@@ -381,7 +394,7 @@ function incrementalVerdicts(tree) {
 }
 
 function assertNoneReusable(tree, label) {
-  const reusable = [...incrementalVerdicts(tree)].filter(([, verdict]) => verdict === "reusable").map(([unit]) => unit);
+  const reusable = [...incrementalVerdicts(tree)].filter(([, verdict]) => verdict === modes[mode].ok).map(([unit]) => unit);
   assert.deepEqual(reusable, [], `${label}: no cached entry may be reusable`);
 }
 
@@ -390,7 +403,7 @@ const neverCached = new Set(["main", "shared file", "not tracked"]);
 
 function assertAllReusable(tree, label) {
   for (const [unit, verdict] of incrementalVerdicts(tree)) {
-    if (!neverCached.has(verdict)) assert.equal(verdict, "reusable", `${label}: ${unit}'s entry must hold`);
+    if (!neverCached.has(verdict)) assert.equal(verdict, modes[mode].ok, `${label}: ${unit}'s entry must hold`);
   }
 }
 
@@ -399,21 +412,22 @@ function checkVerdicts(label, before, after, changed, retyped, notRetyped = []) 
   const fileUnit = readLog(after).fileUnit;
   for (const file of changed) {
     const unit = fileUnit.get(file);
-    assert.notEqual(verdicts.get(unit), "reusable", `${label}: ${file} changed, so ${unit}'s cached entry must not be reusable`);
+    assert.notEqual(verdicts.get(unit), modes[mode].ok, `${label}: ${file} changed, so ${unit}'s cached entry must not hold`);
   }
   for (const [unit, verdict] of verdicts) {
     if (verdict === "re-typed") assert.ok(retyped.has(unit), `${label}: ${unit} is logged as re-typed but Haxe did not type it again`);
   }
   const changedUnits = new Set(changed.map((file) => fileUnit.get(file)));
   for (const unit of notRetyped) {
-    if (!changedUnits.has(unit)) assert.equal(verdicts.get(unit), "reusable", `${label}: ${unit} was not typed again and its file did not change`);
+    if (!changedUnits.has(unit)) assert.equal(verdicts.get(unit), modes[mode].ok, `${label}: ${unit} was not typed again and its file did not change`);
   }
-  const reusable = [...verdicts.values()].filter((verdict) => verdict === "reusable").length;
-  assert.ok(reusable > 0, `${label}: no unit was reusable, so the incremental check compared nothing`);
+  const reusable = [...verdicts.values()].filter((verdict) => verdict === modes[mode].ok).length;
+  assert.ok(reusable > 0, `${label}: no entry held, so the step tested no cached unit`);
   return reusable;
 }
 
-async function main() {
+/** One server and one copy of the fixture, through every step, in the current `mode`. */
+async function runMode() {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "hxrust-incremental-explain-"));
   const src = path.join(scratch, "src");
   fs.cpSync(fixture, src, { recursive: true });
@@ -464,7 +478,7 @@ async function main() {
       const reusable = checkVerdicts(step.name, previous, current, changed, retyped, step.notRetyped);
       const cold = compile(`${step.name} (cold)`, src, path.join(scratch, "cold"), []);
       assert.deepEqual(withoutRetypedLog(current), withoutRetypedLog(cold), `${step.name}: the server must write what a cold compile writes`);
-      report.push(`${step.name}: ${changed.length} changed, ${reusable} reusable`);
+      report.push(`${step.name}: ${changed.length} changed, ${reusable} ${modes[mode].ok}`);
       previous = current;
     }
 
@@ -477,18 +491,18 @@ async function main() {
     assert.match(typeError, /String should be Int/, `the type error must be reported:\n${typeError}`);
     fs.writeFileSync(utilFile, utilText);
     const restored = compile("the previous text after a failed request", src, warmOut, connect);
-    assert.notEqual(incrementalVerdicts(restored).get("class:incr.Util"), "reusable",
-      "Haxe typed Util again in the failed request, so its entry must not be reusable");
+    assert.notEqual(incrementalVerdicts(restored).get("class:incr.Util"), modes[mode].ok,
+      "Haxe typed Util again in the failed request, so its entry must not hold");
     const restoredReusable = checkVerdicts("the previous text after a failed request", previous, restored, [], retypedUnits(restored));
     assert.deepEqual(withoutRetypedLog(restored), withoutRetypedLog(compile("the previous text (cold)", src, path.join(scratch, "cold"), [])),
       "after a failed request, the server must write what a cold compile writes");
-    report.push(`failed request, then the previous text: ${restoredReusable} reusable`);
+    report.push(`failed request, then the previous text: ${restoredReusable} ${modes[mode].ok}`);
 
     // An editor's display request types files but writes nothing; the next build must still reuse.
     compile("the build before a display request", src, warmOut, connect);
     const display = spawnSync(haxe, ["--connect", String(port), "-cp", src, "-lib", "reflaxe.rust", "-main", "incr.Main", "-D", "rust_no_build",
       "-D", "rust_nested_modules", "-D", `rust_output=${warmOut}`, "-D", "reflaxe_rust_facts_log", "-D", "reflaxe_rust_retyped_log",
-      "-D", "reflaxe_rust_incremental_check", "-D", "reflaxe_rust_incremental_log", "--display", `${path.join(src, "incr/Main.hx")}@0@diagnostics`],
+      "-D", modes[mode].define, "-D", "reflaxe_rust_incremental_log", "--display", `${path.join(src, "incr/Main.hx")}@0@diagnostics`],
       { cwd: root, encoding: "utf8", timeout: compileTimeoutMs });
     assert.ifError(display.error);
     assert.equal(display.status, 0, `the display request failed:\n${display.stdout}${display.stderr}`);
@@ -512,21 +526,32 @@ async function main() {
     // request and empty the cache.
     const tamper = ["-D", "reflaxe_rust_incremental_check_tamper"];
     assertNoneReusable(compile("a new define set", src, warmOut, connect, { extra: tamper }), "a new define set");
-    const tampered = compile("a changed cache entry", src, warmOut, connect, { extra: tamper, fails: true });
-    assert.match(tampered, /incremental check: the cached entry of `[^`]+` differs from what this request generated/,
-      `the check must name the changed entry:\n${tampered}`);
-    assertNoneReusable(compile("the request after a failed check", src, warmOut, connect, { extra: tamper }), "after a failed check");
+    if (mode === "check") {
+      const tampered = compile("a changed cache entry", src, warmOut, connect, { extra: tamper, fails: true });
+      assert.match(tampered, /incremental check: the cached entry of `[^`]+` differs from what this request generated/,
+        `the check must name the changed entry:\n${tampered}`);
+      assertNoneReusable(compile("the request after a failed check", src, warmOut, connect, { extra: tamper }), "after a failed check");
+    }
 
     // Back to the first define set: Haxe still has its typed classes, and the cache refills on the first
     // request, so the second one reuses again (haxe_rust-cddt.15).
     assertNoneReusable(compile("the first define set again", src, warmOut, connect), "the first define set again");
     assertAllReusable(compile("the first define set, second request", src, warmOut, connect), "the first define set, second request");
 
-    console.log(`[incremental-explain] OK (${steps.length} edits; ${report.join("; ")}; a changed entry stops the request)`);
+    return `${mode}: ${report.join("; ")}${mode === "check" ? "; a changed entry stops the request" : ""}`;
   } finally {
     server.kill("SIGTERM");
     fs.rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+async function main() {
+  const reports = [];
+  for (const each of Object.keys(modes)) {
+    mode = each;
+    reports.push(await runMode());
+  }
+  console.log(`[incremental-explain] OK (${steps.length} edits, each with the check and with reuse; ${reports.join(" | ")})`);
 }
 
 main().catch((error) => {
