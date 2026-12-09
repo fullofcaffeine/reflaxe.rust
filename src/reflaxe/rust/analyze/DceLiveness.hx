@@ -59,17 +59,28 @@ class DceLiveness {
 	}
 
 	/**
-		The module types Haxe kept, in the order Reflaxe should lower them.
+		The module types Haxe kept, in the order Reflaxe should lower them: sorted by declaration
+		(`getUniqueId`).
 
-		Keeps the order of `moduleTypes` unless `-D reflaxe_rust_reverse_module_order` is set. That test-only
-		define reverses the list and says so on stderr, so `test/scripts/module-order-independence.test.js`
-		can check that the generated Rust does not depend on the order classes are lowered in.
+		Haxe lists cached modules in a different order from freshly typed ones, so a compile-server request
+		lowered and printed in another order than a cold compile, and its warnings came out in another
+		order (Fable review of incremental step 10a-4). The sort makes every request use one order.
+		`-D reflaxe_rust_reverse_module_order` (test only) reverses the sorted list and says so on stderr,
+		so `test/scripts/module-order-independence.test.js` can check that the generated Rust does not
+		depend on the order classes are lowered in.
 		`ProgramModules.all()` reverses the list every whole-program scan reads under the same define. Incremental
 		generation under the compile server relies on that: it will lower only re-typed modules.
 	**/
 	public static function keptInCompileOrder(moduleTypes:Array<ModuleType>):Array<ModuleType> {
 		var kept = keptModuleTypes();
-		var ordered = moduleTypes.filter(moduleType -> kept.exists(moduleType.getUniqueId()));
+		var keyed:Array<{id:String, moduleType:ModuleType}> = [];
+		for (moduleType in moduleTypes) {
+			var id = moduleType.getUniqueId();
+			if (kept.exists(id))
+				keyed.push({id: id, moduleType: moduleType});
+		}
+		keyed.sort((a, b) -> a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
+		var ordered = [for (entry in keyed) entry.moduleType];
 		if (ProgramModules.reversed()) {
 			ordered.reverse();
 			Sys.stderr().writeString('reflaxe_rust_reverse_module_order: lowering ${ordered.length} module types in reverse order\n');

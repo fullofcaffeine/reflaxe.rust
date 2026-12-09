@@ -186,6 +186,15 @@ const steps = [
     notRetyped: ["class:incr.Matcher"],
   },
   {
+    // The bounds Matcher's trait takes from the override stay the same, but lowering Matcher scans the
+    // override's body, which now converts `String`. Those conversions belong to StrictMatcher's unit, so
+    // a reused Matcher must still log what a cold compile logs (Fable review of step 10a-4).
+    name: "mention a new type in an override without changing its bounds",
+    edit: (src) => replaceIn(src, "incr/StrictMatcher.hx", "\t\treturn first == second;", "\t\treturn first == second && Std.string(first) != \"\";"),
+    mustChange: ["src/incr/strict_matcher.rs"],
+    notRetyped: ["class:incr.Matcher"],
+  },
+  {
     name: "store a value struct in a Dynamic",
     edit: (src) => replaceIn(src, "incr/Main.hx", "trace(Holder.sum(new Point(1, 2)));",
       "trace(Holder.sum(new Point(1, 2)));\n\t\tvar loosePoint:Dynamic = new Point(3, 4);\n\t\ttrace(loosePoint != null);"),
@@ -547,7 +556,9 @@ async function runMode() {
 
 async function main() {
   const reports = [];
-  for (const each of Object.keys(modes)) {
+  // INCREMENTAL_EXPLAIN_MODES=reuse (or check) runs one mode, for development.
+  const only = process.env.INCREMENTAL_EXPLAIN_MODES;
+  for (const each of Object.keys(modes).filter((name) => !only || only.split(",").includes(name))) {
     mode = each;
     reports.push(await runMode());
   }

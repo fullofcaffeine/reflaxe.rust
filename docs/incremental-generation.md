@@ -234,6 +234,30 @@ What 8b added, and where it differs from section 2.4:
     invalid Rust (duplicate definitions) and, under the read log, stops with an internal error because
     both classes share a key (haxe_rust-6fgj: report a compile error instead). The shared-file rule stays
     as a safety net.
+  - Fable's review of the reuse commit found no wrong Rust, but three ways the claim "a warm request writes
+    and says what a cold compile writes and says" failed, all fixed here:
+    - Trait bounds that a base class takes from its overrides (`overrider-bounds`) are computed by
+      scanning the override bodies. The reads and warnings of that scan were recorded in the base class's
+      unit, so a reused base kept those of an override body that had since changed, while its answer
+      stayed the same; a replayed warning could point at code that no longer exists. The scan now runs
+      with the read log paused and warnings quiet (`overriderGenericContractsDetached`); the override's
+      own unit meets them when it lowers. Step "mention a new type in an override without changing its
+      bounds" covers it.
+    - Haxe lists cached modules in another order than freshly typed ones, so a warm request lowered and
+      printed in another order and its warnings came out in another order, with or without reuse.
+      `DceLiveness.keptInCompileOrder` now sorts by declaration, so every request uses one order.
+    - A reused unit did not register its module's position for module-level diagnostics; the output
+      iterator now registers it for every unit.
+  - Measured on codex-hxrust (24 units, 16,000 lines of Rust), warm request after a comment edit of the main
+    module, CPU seconds after Haxe's startup: about 11.4 without reuse and 6.2 with it. The first
+    measurement showed reuse slower than no reuse: the plan spent 3.6 s answering `crate-visible-field`,
+    because `classFieldByKey` fetched a class's whole member lists (`statics.get()`, `fields.get()`, which
+    the macro interpreter copies on every call) for each question. `classMembersByHaxeName` keeps them per
+    class for the compilation; the plan now takes 0.05 s. With `-D reflaxe_rust_phase_times=<file>` the
+    phase report goes to a file (a server request does not show the server's stderr) and lists the plan's
+    time per question kind. What remains is mostly the start-up analyses (representation analysis about
+    2.5 s, value-struct inference 0.8 s, crate-visible keys 0.4 s), which step 9 targets, and the main
+    class, which is always lowered.
   - Tests: `incremental-explain` runs every step twice, with the check and with reuse; in reuse mode the
     server's whole tree (read log included) must equal a cold compile after every step, with 3 to 25
     units reused per step. `compile-server-rebuild` adds five reuse requests on a metal-profile program whose

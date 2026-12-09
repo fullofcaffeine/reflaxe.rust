@@ -2812,21 +2812,40 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function classFieldByKey(key:String, separator:String):Null<{cls:ClassType, field:ClassField}> {
 		var split = key.lastIndexOf(separator);
-		var cls = split < 0 ? null : classByKey(key.substr(0, split));
+		var classKeyText = split < 0 ? null : key.substr(0, split);
+		var cls = classKeyText == null ? null : classByKey(classKeyText);
 		if (cls == null)
 			return null;
-		var name = key.substr(split + separator.length);
+		var field = classMembersByHaxeName(classKeyText, cls).get(key.substr(split + separator.length));
+		return field == null ? null : {cls: cls, field: field};
+	}
+
+	/** `classMembersByHaxeName` results by class key, built once per compilation. **/
+	var membersByClassKey:Map<String, Map<String, ClassField>> = [];
+
+	/**
+		The members `classFieldByKey` can find in `cls`, by Haxe name: its statics, then instance members up
+		the superclass chain, the first one found winning. Each `statics.get()` and `fields.get()` copies
+		every member of the class into the macro interpreter, so asking for one member at a time cost about
+		8 ms per question on a large program (the incremental plan asks hundreds).
+	**/
+	function classMembersByHaxeName(key:String, cls:ClassType):Map<String, ClassField> {
+		var members = membersByClassKey.get(key);
+		if (members != null)
+			return members;
+		members = [];
 		for (field in cls.statics.get())
-			if (field.getHaxeName() == name)
-				return {cls: cls, field: field};
+			if (!members.exists(field.getHaxeName()))
+				members.set(field.getHaxeName(), field);
 		var current = cls;
 		while (current != null) {
 			for (field in current.fields.get())
-				if (field.getHaxeName() == name)
-					return {cls: cls, field: field};
+				if (!members.exists(field.getHaxeName()))
+					members.set(field.getHaxeName(), field);
 			current = current.superClass == null ? null : current.superClass.t.get();
 		}
-		return null;
+		membersByClassKey.set(key, members);
+		return members;
 	}
 
 	static function valueStructRuleId(rule:RustStructInferenceRule):String {
@@ -2960,6 +2979,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		savedOwnedLocalArrays = [];
 		representationDigests = null;
 		classesByKey = null;
+		membersByClassKey = [];
 		currentOwnedArrayLocals = null;
 		currentTextAccumulators = null;
 		currentSavedCrossingReplay = null;
@@ -10228,7 +10248,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function rustGenericParamsForClassTraitMethod(traitOwner:ClassType, field:ClassField, argTypes:Array<Type>, ret:Type,
 			body:Null<TypedExpr>):RustGenericParameters {
 		var contracts:Array<RustGenericParameters> = [rustGenericParamsForFieldSignature(field, argTypes, ret, body)];
-		var overriders = overriderGenericContracts(traitOwner, field.getHaxeName(), argTypes.length);
+		var overriders = overriderGenericContractsDetached(traitOwner, field.getHaxeName(), argTypes.length);
 		if (FactReadLog.enabled)
 			FactReadLog.record(OverriderBounds, classKey(traitOwner) + "." + field.getHaxeName() + "/" + argTypes.length,
 				overriderBoundsAnswer(overriders));
@@ -10307,6 +10327,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					candidateSignature.ret, unwrapFieldFunctionBody(candidateExpr)));
 			}
 		}
+		return contracts;
+	}
+
+	/**
+		`overriderGenericContracts` for lowering, detached from the unit being lowered (Fable review of
+		incremental step 10a-4).
+
+		Why / What / How
+		- The contracts come from scanning other classes' override bodies. The conversions in that scan ask
+		  whole-program questions and can raise warnings, which belong to the overriding class: its own
+		  lowering meets them again. Recorded in the asking unit, they made a reused unit keep the reads
+		  and warnings of an override body that has since changed, while its `overrider-bounds` answer
+		  stayed the same; a replayed warning could point at code that no longer exists.
+		- So the read log is paused (cache frames opened inside still collect their reads) and warnings are
+		  quiet for the scan. The asking unit records only the `overrider-bounds` answer, which the
+		  incremental plan asks again by key.
+	**/
+	function overriderGenericContractsDetached(traitOwner:ClassType, methodName:String, argumentCount:Int):Array<RustGenericParameters> {
+		var quietBefore = EffectLedger.warningsQuiet;
+		FactReadLog.pause();
+		EffectLedger.warningsQuiet = true;
+		var contracts = try overriderGenericContracts(traitOwner, methodName, argumentCount) catch (error:haxe.Exception) {
+			EffectLedger.warningsQuiet = quietBefore;
+			FactReadLog.resume();
+			throw error;
+		}
+		EffectLedger.warningsQuiet = quietBefore;
+		FactReadLog.resume();
 		return contracts;
 	}
 

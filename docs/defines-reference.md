@@ -19,6 +19,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     typing, Reflaxe's preparation, representation analysis, compiling each class and enum, the end
     checks, and writing output. Use it to find where compile time goes; it does not change output.
     Through a compile server, the first row also includes the CPU time of the server's earlier requests.
+    A compile-server request does not show the server's stderr, so `-D reflaxe_rust_phase_times=<file>`
+    writes the table to that file instead, replacing it.
 - `reflaxe_rust_facts_log`
   - Write `facts_read_log.txt` in the generated crate root. For each lowered class and enum it lists the
     questions about the rest of the program that its Rust depended on, with the answers (for example
