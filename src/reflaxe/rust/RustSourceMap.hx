@@ -396,6 +396,12 @@ private typedef RustSourceMapEncodeState = {
 **/
 private typedef RustSourceMapJsonValue = Dynamic;
 
+/** A generated file's exact bytes and their digest, remembered from one `encode` call. **/
+private typedef RememberedDigest = {
+	final bytes:Bytes;
+	final hash:String;
+}
+
 /** Precomputed newline offsets keep mapping resolution O(log lines) instead of rescanning files. */
 private class RustSourceByteIndex {
 	public final bytes:Bytes;
@@ -461,6 +467,33 @@ class RustSourceMap {
 	static final OUTPUT_CHUNK_SEPARATOR_BYTE_LENGTH:Int = Bytes.ofString(OUTPUT_CHUNK_SEPARATOR).length;
 
 	/**
+		How many generated-file digests `encode` has computed in this request; `RustSourceMapContract` reads
+		it. Like every static with an initializer, it starts again at 0 on each compile-server request.
+	**/
+	static var digestsComputed:Int = 0;
+
+	/**
+		Each generated file's bytes and digest from the previous `encode` call, by file name.
+
+		Why
+		- The digest is SHA-256 in interpreted Haxe, about a third of the output phase on a large
+		  program (haxe_rust-8xlv). A rebuild in a compile server usually changes few generated files.
+
+		What / How
+		- `encode` reuses a remembered digest only when the file's new bytes equal the remembered bytes
+		  exactly (`Bytes.compare` is native), so the digest is the same by construction.
+		- Each call replaces the map with its own files, so nothing older than the previous call is
+		  reused and a removed file is forgotten. A cold compile has nothing to reuse.
+		- A compile server runs every static initializer again at the start of each request, except for
+		  fields marked `@:persistent` (Haxe 4.3 `evalPrototype.ml`). The map holds only file names,
+		  bytes, and digests, so keeping it across requests holds no typed program data.
+		- Haxe still empties it when it re-types this module, and when a request changes the macro
+		  context (another project, class path, or define set). So the saving appears only across
+		  consecutive requests for the same configuration; any other request starts with an empty map.
+	**/
+	@:persistent static var previousDigests:Map<String, RememberedDigest> = [];
+
+	/**
 		Builds canonical source-map JSON from exact printer chunks.
 
 		Why / What / How
@@ -469,6 +502,7 @@ class RustSourceMap {
 		- Same-file aggregation stores chunks with a running byte length, shifts each mapping once, and
 		  joins text once so large generated modules do not repeatedly copy or re-encode every prefix.
 		- Hashes the same UTF-8 byte buffers used for offsets and appends one newline to the JSON artifact.
+		  A file whose bytes equal the previous call's reuses that call's digest (`previousDigests`).
 	**/
 	public static function encode(printedFiles:Array<RustPrintedSourceFile>, sourceRoot:String):String {
 		if (printedFiles == null)
@@ -508,6 +542,7 @@ class RustSourceMap {
 		var names = [for (name in byFile.keys()) name];
 		names.sort(compareStrings);
 		var typedFiles:Array<RustSourceMapFile> = [];
+		var digests:Map<String, RememberedDigest> = [];
 		for (name in names) {
 			var aggregated = byFile.get(name);
 			if (aggregated == null)
@@ -519,11 +554,19 @@ class RustSourceMap {
 			var mappings = [for (mapping in aggregated.mappings) resolveMapping(mapping, generatedIndex, state)];
 			mappings.sort(compareMappings);
 			mappings = deduplicateMappings(mappings);
-			var contentHash = RustContentDigest.sha256Hex(codeBytes);
+			var remembered = previousDigests.get(name);
+			var contentHash = if (remembered != null && remembered.bytes.compare(codeBytes) == 0) {
+				remembered.hash;
+			} else {
+				digestsComputed++;
+				RustContentDigest.sha256Hex(codeBytes);
+			}
+			digests.set(name, {bytes: codeBytes, hash: contentHash});
 			var typedFile = new RustSourceMapFile(name, codeBytes.length, generatedIndex.lineCount, contentHash, mappings);
 			typedFiles.push(typedFile);
 		}
 		new RustSourceMapDocument(SCHEMA_VERSION, GENERATOR, typedFiles);
+		previousDigests = digests;
 		// This artifact can contain thousands of fine-grained entries even for a small crate. Keep the
 		// machine contract compact; callers can pretty-print it for inspection without changing meaning.
 		return writeDocument(typedFiles);
