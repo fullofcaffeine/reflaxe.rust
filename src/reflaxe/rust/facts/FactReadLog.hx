@@ -97,6 +97,12 @@ class FactReadLog {
 		paused = false;
 	}
 
+	/** A copy of one unit's entries (`query<TAB>key` to answer, output file included), for `UnitCache`. **/
+	public static function unitReadsCopy(unit:String):Map<String, String> {
+		var entries = unitEntries.get(unit);
+		return entries == null ? [] : entries.copy();
+	}
+
 	/** Every recorded read except output files, as sorted `{unit, query, key, answer}` rows. **/
 	public static function reads():Array<{unit:String, query:FactQuery, key:String, answer:String}> {
 		var rows = [];

@@ -445,6 +445,12 @@ class RustSavedCrossingTracker {
 		The key under which one successful `consume` is recorded (effect `crossing-use`): the replay emission
 		id, empty for an ordinary use, then NUL, then the saved action key. Emission ids contain no NUL.
 	**/
+	/** Whether a recorded use key (`useKey`) names a saved action of this compilation. **/
+	public function knowsUse(useKey:String):Bool {
+		var split = useKey.indexOf("\u0000");
+		return split >= 0 && savedByKey.exists(useKey.substr(split + 1));
+	}
+
 	public static function useKey(crossing:RustSavedRepresentationCrossing, ?replay:RustSavedCrossingReplayContext):String
 		return (replay == null ? "" : replay.emissionId) + "\u0000" + crossing.key;
 

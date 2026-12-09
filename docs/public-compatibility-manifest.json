@@ -10810,6 +10810,17 @@
           ]
         },
         {
+          "id": "function:knowsUse",
+          "kind": "function",
+          "name": "knowsUse",
+          "signature": "public function knowsUse (useKey : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:useKey",
           "kind": "function",
           "name": "useKey",
@@ -25264,10 +25275,13 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
-        "reflaxe.rust.facts.EffectLedger.EffectKind"
+        "reflaxe.rust.facts.EffectLedger.EffectKind",
+        "reflaxe.rust.facts.EffectLedger.UnitEffects"
       ],
       "transitiveTypeReferences": [
-        "reflaxe.rust.facts.EffectLedger.EffectKind"
+        "reflaxe.rust.facts.EffectLedger.EffectKind",
+        "reflaxe.rust.facts.EffectLedger.UnitEffects",
+        "reflaxe.rust.facts.EffectLedger.UnitWarning"
       ],
       "operations": [
         {
@@ -25448,6 +25462,32 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:unitHas",
+          "kind": "function",
+          "name": "unitHas",
+          "signature": "public static function unitHas (unit : String, kind : EffectKind) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
+          "id": "function:unitEffectsCopy",
+          "kind": "function",
+          "name": "unitEffectsCopy",
+          "signature": "public static function unitEffectsCopy (unit : String) : UnitEffects",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.UnitEffects"
+          ]
         }
       ]
     },
@@ -25981,6 +26021,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:unitReadsCopy",
+          "kind": "function",
+          "name": "unitReadsCopy",
+          "signature": "public static function unitReadsCopy (unit : String) : Map < String, String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:reads",
           "kind": "function",
           "name": "reads",
@@ -26215,6 +26266,201 @@
           "kind": "function",
           "name": "dump",
           "signature": "public static function dump () : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.incremental.UnitCache",
+      "source": "src/reflaxe/rust/incremental/UnitCache.hx",
+      "kind": "class",
+      "signature": "class UnitCache",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.facts.FactQuery"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.facts.FactQuery"
+      ],
+      "operations": [
+        {
+          "id": "field:enabled",
+          "kind": "field",
+          "name": "enabled",
+          "signature": "public static var enabled (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:checking",
+          "kind": "field",
+          "name": "checking",
+          "signature": "public static var checking (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:logging",
+          "kind": "field",
+          "name": "logging",
+          "signature": "public static var logging (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:install",
+          "kind": "function",
+          "name": "install",
+          "signature": "public static function install () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:markTyped",
+          "kind": "function",
+          "name": "markTyped",
+          "signature": "public static function markTyped (meta : haxe.macro.Type.MetaAccess) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:plan",
+          "kind": "function",
+          "name": "plan",
+          "signature": "public static function plan (answer : (FactQuery, String) -> Null < String >, knowsCrossingUse : String -> Bool, knowsOwnedArray : String -> Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.FactQuery"
+          ]
+        },
+        {
+          "id": "function:notePrinted",
+          "kind": "function",
+          "name": "notePrinted",
+          "signature": "public static function notePrinted (unit : String, file : String, text : String, type : BaseType, shared : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:commit",
+          "kind": "function",
+          "name": "commit",
+          "signature": "public static function commit () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:dump",
+          "kind": "function",
+          "name": "dump",
+          "signature": "public static function dump () : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.incremental.UnitCache.CachedUnit",
+      "source": "src/reflaxe/rust/incremental/UnitCache.hx",
+      "kind": "typedef",
+      "signature": "typedef CachedUnit =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.facts.EffectLedger.UnitEffects"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.facts.EffectLedger.UnitEffects",
+        "reflaxe.rust.facts.EffectLedger.UnitWarning"
+      ],
+      "operations": [
+        {
+          "id": "field:outputFile",
+          "kind": "field",
+          "name": "outputFile",
+          "signature": "var outputFile : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:text",
+          "kind": "field",
+          "name": "text",
+          "signature": "var text : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:effects",
+          "kind": "field",
+          "name": "effects",
+          "signature": "var effects : UnitEffects",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.UnitEffects"
+          ]
+        },
+        {
+          "id": "field:reads",
+          "kind": "field",
+          "name": "reads",
+          "signature": "var reads : Map < String, String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:token",
+          "kind": "field",
+          "name": "token",
+          "signature": "var token : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -45195,6 +45441,33 @@
       "name": "reflaxe_rust_facts_answer_mutate",
       "contract": "build-internal",
       "valueGrammar": "one read-log question name (test only)",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_incremental_check",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_incremental_check_tamper",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag (test only)",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_incremental_log",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag",
       "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"

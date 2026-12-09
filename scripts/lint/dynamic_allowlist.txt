@@ -44,7 +44,7 @@ src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:352
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:359
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:422
 src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:429
-src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:752
+src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx:758
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:135
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:368
 src/reflaxe/rust/analyze/RepresentationDecisionAnalyzer.hx:636
@@ -72,7 +72,7 @@ src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:203
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:275
 src/reflaxe/rust/CompilerBootstrap.hx:63
-src/reflaxe/rust/CompilerInit.hx:57
+src/reflaxe/rust/CompilerInit.hx:58
 # The macro-host filesystem API can throw legacy untyped payloads; this boundary converts every failure to Null<String> immediately.
 src/reflaxe/rust/macros/RustTestRootDiscovery.hx:422
 std/rust/_std/haxe/BoundaryTypes.hx:27

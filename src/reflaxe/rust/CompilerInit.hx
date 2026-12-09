@@ -36,6 +36,7 @@ class CompilerInit {
 		if (compilerRegistered)
 			return;
 		compilerRegistered = true;
+		reflaxe.rust.incremental.UnitCache.install();
 		reflaxe.rust.facts.RetypedLog.install();
 
 		// Ensure Reflaxe hooks are initialized (vendored under vendor/reflaxe).

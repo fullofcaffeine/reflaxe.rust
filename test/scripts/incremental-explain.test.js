@@ -22,7 +22,20 @@
 // - Each unit must write its own file, and on the first request every lowered unit must be in the
 //   re-typed list (a cold compile types everything; types the hook cannot see are `not tracked`).
 // - After each step the server's output must also equal a cold compile of the same sources, apart from
-//   the re-typed list.
+//   the re-typed list and the incremental log.
+// - The server requests also run with `-D reflaxe_rust_incremental_check` (step 10a-3): the server keeps
+//   each unit's output (`UnitCache`), decides before lowering which entries still hold, and compares each
+//   one that held with what it generated again; a difference stops the request. `incremental_log.txt`
+//   must show every unit except the main class as `reusable` after a request without edits, no changed
+//   file's unit as `reusable`, only re-typed units as `re-typed`, and every unit a step names as not
+//   re-typed as `reusable` when its file did not change.
+// - After the steps: a request that fails with a type error, then the file's previous text again (the
+//   unit must not be reusable, because Haxe typed it again); a display request between two builds (the
+//   cache must survive it); a new define set (nothing reusable); `-D reflaxe_rust_incremental_check_tamper`,
+//   which changes one cached entry, so the check must stop the request and the next request must find the
+//   cache empty; and the first define set again, where the second request must reuse units again. In its
+//   own define set, an initialization macro types `Early` before the build hook exists, so `Early` has no
+//   typing mark and must stay `not tracked`, also after an edit.
 //
 // What it does not cover:
 // - Added and removed files. Incremental generation takes the list of units from Haxe in each request, so
@@ -43,6 +56,8 @@ const fixture = path.join(root, "test", "contract", "incremental_explain");
 const compileTimeoutMs = 300_000;
 const factsLog = "facts_read_log.txt";
 const retypedLog = "retyped_log.txt";
+const incrementalLog = "incremental_log.txt";
+const generatedList = "_GeneratedFiles.json";
 const crateRoot = "src/main.rs";
 
 // Files that change without an explanation today, by step. Each entry is a known gap; fixing one makes this
@@ -164,6 +179,25 @@ const steps = [
     mustChange: ["src/incr/point.rs", "src/incr/holder.rs"],
     notRetyped: ["class:incr.Point", "class:incr.Holder"],
   },
+  {
+    // The new class's unit key is the old one's (`class:.Renamed`), but Haxe typed a different class.
+    name: "replace a class by one that takes its path with @:native",
+    edit: (src) => {
+      fs.rmSync(path.join(src, "Renamed.hx"));
+      write(src, "incr/other/Replacement.hx", "package incr.other;\n\n@:native(\"Renamed\")\nclass Replacement {\n\tpublic function new() {}\n\n"
+        + "\tpublic function value():Int {\n\t\treturn 2;\n\t}\n}\n");
+      replaceIn(src, "incr/Main.hx", "trace(new Renamed().value());", "trace(new incr.other.Replacement().value());");
+    },
+    mustChange: ["src/renamed.rs"],
+  },
+  {
+    name: "add the replaced class back with another body",
+    edit: (src) => {
+      write(src, "Renamed.hx", "class Renamed {\n\tpublic function new() {}\n\n\tpublic function value():Int {\n\t\treturn 3;\n\t}\n}\n");
+      replaceIn(src, "incr/Main.hx", "trace(new incr.other.Replacement().value());", "trace(new Renamed().value());");
+    },
+    mustChange: ["src/renamed.rs"],
+  },
 ];
 
 let editClock = Math.floor(Date.now() / 1000);
@@ -228,12 +262,24 @@ function outputTree(dir) {
   return files;
 }
 
-function compile(label, src, output, connect) {
+/**
+ * Compiles the copy and returns the output tree. Server requests also run the incremental check.
+ * `options.extra` adds arguments, `options.beforeLib` adds them first, ahead of `-lib reflaxe.rust` (where
+ * an initialization macro runs before the compiler's own); with `options.fails` the compile must fail and its
+ * messages are returned.
+ */
+function compile(label, src, output, connect, options = {}) {
   fs.rmSync(output, { recursive: true, force: true });
-  const args = [...connect, "-cp", src, "-lib", "reflaxe.rust", "-main", "incr.Main", "-D", "rust_no_build",
+  const args = [...connect, ...(options.beforeLib || []), "-cp", src, "-lib", "reflaxe.rust", "-main", "incr.Main", "-D", "rust_no_build",
     "-D", "rust_nested_modules", "-D", `rust_output=${output}`, "-D", "reflaxe_rust_facts_log", "-D", "reflaxe_rust_retyped_log"];
+  if (connect.length > 0) args.push("-D", "reflaxe_rust_incremental_check", "-D", "reflaxe_rust_incremental_log");
+  args.push(...(options.extra || []));
   const result = spawnSync(haxe, args, { cwd: root, encoding: "utf8", timeout: compileTimeoutMs });
   assert.ifError(result.error);
+  if (options.fails) {
+    assert.notEqual(result.status, 0, `${label} should fail`);
+    return `${result.stdout}${result.stderr}`;
+  }
   assert.equal(result.status, 0, `${label} failed:\n${result.stdout}${result.stderr}`);
   return outputTree(output);
 }
@@ -317,7 +363,54 @@ function unexplained(before, after) {
 function withoutRetypedLog(tree) {
   const copy = { ...tree };
   delete copy[retypedLog];
+  delete copy[incrementalLog];
+  // Only the server requests write the incremental log, so drop it from the list of generated files too.
+  const listed = JSON.parse(copy[generatedList]);
+  listed.filesGenerated = listed.filesGenerated.filter((file) => file !== incrementalLog);
+  copy[generatedList] = JSON.stringify(listed);
   return copy;
+}
+
+/** `incremental_log.txt` as unit -> verdict. */
+function incrementalVerdicts(tree) {
+  assert.ok(tree[incrementalLog] !== undefined, `${incrementalLog} must be written`);
+  return new Map(tree[incrementalLog].split("\n").filter((line) => line.length > 0).map((line) => {
+    const tab = line.indexOf("\t");
+    return [line.slice(0, tab), line.slice(tab + 1)];
+  }));
+}
+
+function assertNoneReusable(tree, label) {
+  const reusable = [...incrementalVerdicts(tree)].filter(([, verdict]) => verdict === "reusable").map(([unit]) => unit);
+  assert.deepEqual(reusable, [], `${label}: no cached entry may be reusable`);
+}
+
+/** Verdicts that mean the unit can never be cached. */
+const neverCached = new Set(["main", "shared file", "not tracked"]);
+
+function assertAllReusable(tree, label) {
+  for (const [unit, verdict] of incrementalVerdicts(tree)) {
+    if (!neverCached.has(verdict)) assert.equal(verdict, "reusable", `${label}: ${unit}'s entry must hold`);
+  }
+}
+
+function checkVerdicts(label, before, after, changed, retyped, notRetyped = []) {
+  const verdicts = incrementalVerdicts(after);
+  const fileUnit = readLog(after).fileUnit;
+  for (const file of changed) {
+    const unit = fileUnit.get(file);
+    assert.notEqual(verdicts.get(unit), "reusable", `${label}: ${file} changed, so ${unit}'s cached entry must not be reusable`);
+  }
+  for (const [unit, verdict] of verdicts) {
+    if (verdict === "re-typed") assert.ok(retyped.has(unit), `${label}: ${unit} is logged as re-typed but Haxe did not type it again`);
+  }
+  const changedUnits = new Set(changed.map((file) => fileUnit.get(file)));
+  for (const unit of notRetyped) {
+    if (!changedUnits.has(unit)) assert.equal(verdicts.get(unit), "reusable", `${label}: ${unit} was not typed again and its file did not change`);
+  }
+  const reusable = [...verdicts.values()].filter((verdict) => verdict === "reusable").length;
+  assert.ok(reusable > 0, `${label}: no unit was reusable, so the incremental check compared nothing`);
+  return reusable;
 }
 
 async function main() {
@@ -345,9 +438,12 @@ async function main() {
     for (const unit of ["class:incr.Gen_Int", "class:haxe.Exception"]) {
       assert.ok(firstListed.has(unit) && !typedUnits(previous).has(unit), `${unit} is invisible to the build hook and must be listed as not tracked`);
     }
+    assert.deepEqual([...incrementalVerdicts(previous).values()].filter((verdict) => verdict !== "no entry" && !neverCached.has(verdict)), [],
+      "on the first request no unit has a cached entry");
     const repeat = compile("repeated request without edits", src, warmOut, connect);
     assert.deepEqual([...typedUnits(repeat)], [], "a request without edits types nothing again");
     assert.deepEqual(unexplained(previous, repeat).changed, [], "a request without edits changes no file");
+    assertAllReusable(repeat, "after a request without edits");
     previous = repeat;
 
     const report = [];
@@ -365,12 +461,68 @@ async function main() {
         + "unit was not typed again and its read log shows no changed answer, so incremental generation would keep stale "
         + "Rust for them. Record the whole-program question their Rust depends on (FactReadLog), or, for a known gap, "
         + `list them in knownUnexplained. Re-typed: ${[...retypedUnits(current)].join(", ")}`);
+      const reusable = checkVerdicts(step.name, previous, current, changed, retyped, step.notRetyped);
       const cold = compile(`${step.name} (cold)`, src, path.join(scratch, "cold"), []);
       assert.deepEqual(withoutRetypedLog(current), withoutRetypedLog(cold), `${step.name}: the server must write what a cold compile writes`);
-      report.push(`${step.name}: ${changed.length} changed`);
+      report.push(`${step.name}: ${changed.length} changed, ${reusable} reusable`);
       previous = current;
     }
-    console.log(`[incremental-explain] OK (${steps.length} edits; ${report.join("; ")})`);
+
+    // Rule 1: the failed request types Util and so removes its entry. With its previous text back, Haxe
+    // may or may not type Util again, but its entry is gone either way, so it must be lowered again.
+    const utilFile = path.join(src, "incr/Util.hx");
+    const utilText = fs.readFileSync(utilFile, "utf8");
+    replaceIn(src, "incr/Util.hx", "var pair:Pair = {a: 1, b: 2};", "var pair:Pair = {a: 1, b: 2};\n\t\tvar broken:Int = \"text\";");
+    const typeError = compile("a type error", src, warmOut, connect, { fails: true });
+    assert.match(typeError, /String should be Int/, `the type error must be reported:\n${typeError}`);
+    fs.writeFileSync(utilFile, utilText);
+    const restored = compile("the previous text after a failed request", src, warmOut, connect);
+    assert.notEqual(incrementalVerdicts(restored).get("class:incr.Util"), "reusable",
+      "Haxe typed Util again in the failed request, so its entry must not be reusable");
+    const restoredReusable = checkVerdicts("the previous text after a failed request", previous, restored, [], retypedUnits(restored));
+    assert.deepEqual(withoutRetypedLog(restored), withoutRetypedLog(compile("the previous text (cold)", src, path.join(scratch, "cold"), [])),
+      "after a failed request, the server must write what a cold compile writes");
+    report.push(`failed request, then the previous text: ${restoredReusable} reusable`);
+
+    // An editor's display request types files but writes nothing; the next build must still reuse.
+    compile("the build before a display request", src, warmOut, connect);
+    const display = spawnSync(haxe, ["--connect", String(port), "-cp", src, "-lib", "reflaxe.rust", "-main", "incr.Main", "-D", "rust_no_build",
+      "-D", "rust_nested_modules", "-D", `rust_output=${warmOut}`, "-D", "reflaxe_rust_facts_log", "-D", "reflaxe_rust_retyped_log",
+      "-D", "reflaxe_rust_incremental_check", "-D", "reflaxe_rust_incremental_log", "--display", `${path.join(src, "incr/Main.hx")}@0@diagnostics`],
+      { cwd: root, encoding: "utf8", timeout: compileTimeoutMs });
+    assert.ifError(display.error);
+    assert.equal(display.status, 0, `the display request failed:\n${display.stdout}${display.stderr}`);
+    assertAllReusable(compile("the build after a display request", src, warmOut, connect), "after a display request");
+
+    // An initialization macro ahead of `-lib reflaxe.rust` types `Early` before the build hook exists, so
+    // `Early` never carries a typing mark: it must stay `not tracked` on a repeated request and after an
+    // edit. It runs under its own define set, with the macro from that set's first request: the compiler's
+    // initialization macro adds a define, so Haxe refuses to mix an early-typed module with a copy it
+    // cached in a request without the macro.
+    const early = { beforeLib: ["--macro", "EarlyTyper.run()"], extra: ["-D", "incr_early_typing"] };
+    const earlyVerdict = (label) => incrementalVerdicts(compile(label, src, warmOut, connect, early)).get("class:incr.Early");
+    assert.equal(earlyVerdict("an initialization macro that types Early"), "not tracked", "a class typed before the build hook has no typing mark");
+    assert.equal(earlyVerdict("the same request again"), "not tracked", "a class typed before the build hook gets no entry");
+    replaceIn(src, "incr/Early.hx", "return 1;", "return 2;");
+    assert.equal(earlyVerdict("edit Early, which the initialization macro types"), "not tracked",
+      "a class typed before the build hook exists has no typing mark, so the cache must not keep it");
+
+    // A new define set makes Haxe start a new macro context, which empties the cache. With the same set on
+    // the next request, the tamper define changes the first reusable entry; the check must stop that
+    // request and empty the cache.
+    const tamper = ["-D", "reflaxe_rust_incremental_check_tamper"];
+    assertNoneReusable(compile("a new define set", src, warmOut, connect, { extra: tamper }), "a new define set");
+    const tampered = compile("a changed cache entry", src, warmOut, connect, { extra: tamper, fails: true });
+    assert.match(tampered, /incremental check: the cached entry of `[^`]+` differs from what this request generated/,
+      `the check must name the changed entry:\n${tampered}`);
+    assertNoneReusable(compile("the request after a failed check", src, warmOut, connect, { extra: tamper }), "after a failed check");
+
+    // Back to the first define set: Haxe still has its typed classes, and the cache refills on the first
+    // request, so the second one reuses again (haxe_rust-cddt.15).
+    assertNoneReusable(compile("the first define set again", src, warmOut, connect), "the first define set again");
+    assertAllReusable(compile("the first define set, second request", src, warmOut, connect), "the first define set, second request");
+
+    console.log(`[incremental-explain] OK (${steps.length} edits; ${report.join("; ")}; a changed entry stops the request)`);
   } finally {
     server.kill("SIGTERM");
     fs.rmSync(scratch, { recursive: true, force: true });

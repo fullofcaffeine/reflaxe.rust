@@ -1,6 +1,7 @@
 package reflaxe.rust;
 
 #if (macro || reflaxe_runtime)
+import reflaxe.rust.incremental.UnitCache;
 import haxe.macro.Context;
 import reflaxe.output.DataAndFileInfo;
 import reflaxe.output.OutputPath;
@@ -83,6 +84,7 @@ class RustOutputIterator {
 		var file = generatedFile(astData);
 		var printed = RustASTPrinter.printFileWithSourceMap(transformed, file);
 		recordSourceMap(file, printed);
+		UnitCache.notePrinted(unitKind + ":" + unitKey, file, printed.code, astData.baseType, chunkTotals.get(file) > 1);
 		EffectLedger.endUnit();
 		FactReadLog.endUnit();
 		if (index == maxIndex) {

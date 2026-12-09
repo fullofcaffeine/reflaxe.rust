@@ -31,6 +31,8 @@ class Main {
 		trace(problem.details());
 		var matcher:Matcher = new StrictMatcher();
 		trace(matcher.same(1, 1));
+		trace(new Renamed().value());
+		trace(Early.value());
 		try {
 			throw new haxe.Exception("stop");
 		} catch (e:haxe.Exception) {
