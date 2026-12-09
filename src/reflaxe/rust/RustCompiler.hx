@@ -2463,8 +2463,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (Context.defined("rust_no_inferred_value_structs"))
 			return;
 		var dynamicFieldValues = dynamicFieldTableValueClasses();
+		// A String is cheap to copy only as shared text (`HxString`); a Rust `String` copy allocates.
 		installValueStructInference(RustStructValidator.infer(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition,
-			classType -> isMainClass(classType) || !hasSourceFile(classType.pos) || dynamicFieldValues.exists(classKey(classType))));
+			classType -> isMainClass(classType) || !hasSourceFile(classType.pos) || dynamicFieldValues.exists(classKey(classType)),
+			useNullableStringRepresentation()));
 	}
 
 	/** Makes `result` the inference answer that `RustStructPolicy` gives for the rest of the compilation. **/

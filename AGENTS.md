@@ -621,12 +621,12 @@ A change that makes compilation or generated programs slower needs a measured re
     `compileCloneStructBorrow` and field reads through `compileCloneStructFieldRead` (a field of a place
     is cloned, a field of a temporary moves out). A lowering path written for String fields of `HxRef`
     classes (`&recv.borrow().field`, as in `format!` arguments) must check for a struct owner first.
-    String limit: a class with a field that holds a String (directly, through an enum abstract over
-    String, or in an enum payload) stays shared (`RustStructValidator.holdsString`), because `HxString`
-    is `Option<String>` and every clone allocates; measured 2-3x slower than the shared class for
-    shared-array reads and reused values (`docs/value-structs.md`). The lowering for String fields stays
-    in place, so lifting the limit (once String clones are cheap) touches only `holdsString`. Explicit
-    `@:rustStruct` keeps the Copy-only field rule.
+    Strings: in portable a struct may hold `String` and `Null<String>` fields (directly, through an enum
+    abstract over String, or in an enum payload), because `HxString` is shared immutable text and a copy
+    is a reference-count increment (haxe_rust-j7q4). Where Strings are Rust `String`s (metal, or
+    portable with `-D rust_string_non_nullable`) such a class stays shared (`holdsString`, gated on
+    `cheapStringCopies`): each copy allocates, and the struct measured up to 2x slower when elements are
+    iterated or a local is reused, until metal reuse sites borrow (haxe_rust-rs4h). Explicit `@:rustStruct` keeps the Copy-only field rule.
 - For field assignment on `HxRef` (`obj.field = rhs`), evaluate `rhs` first, then take `borrow_mut()` (otherwise `RefCell` will panic at runtime when `rhs` reads other fields).
 - Borrowed `this` gotcha (haxe_rust-epo4): an instance method or super thunk lowers `this` to its
   borrowed `self_: &HxRefCell<T>` argument. It emits `let __hx_this = self_.self_ref()` only when
