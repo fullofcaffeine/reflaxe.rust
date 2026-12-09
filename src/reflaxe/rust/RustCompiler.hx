@@ -158,6 +158,7 @@ import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublicationFailu
 import reflaxe.rust.facts.FactQuery;
 import reflaxe.rust.facts.FactReadLog;
 import reflaxe.rust.facts.RetypedLog;
+import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.facts.ProgramModules;
 import reflaxe.rust.lower.StringLowering;
 
@@ -311,7 +312,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return position.fileName;
 	}
 
-	var didEmitMain:Bool = false;
 	var crateName:String = "hx_app";
 	var mainBaseType:Null<BaseType> = null;
 	var mainClassKey:Null<String> = null;
@@ -454,8 +454,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var rustTestSpecs:Array<RustTestSpec> = [];
 	// All typed module usage feeds runtime planning and facade consumption. User-only usage feeds
 	// portable native-boundary reports so framework std internals do not look like app imports.
-	var usedModulePaths:Map<String, Bool> = [];
-	var userUsedModulePaths:Map<String, Bool> = [];
 	// Haxe's after-typing callback is the last stable owner of complete ClassField bodies. Keep the
 	// module references until `onCompileStart` can filter them with initialized source roots.
 	var typedModuleSnapshotByIdentity:Map<String, ModuleType> = [];
@@ -494,9 +492,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var savedValueStructs:Map<String, RustSavedValueStruct> = [];
 
 	/** Inferred value structs that lowering emitted, by class key (reported, and checked against the saved set). **/
-	var emittedValueStructs:Map<String, Bool> = [];
 
-	var usedOwnedLocalArrays:Map<String, Bool> = [];
 
 	/** Owned local arrays declared in the function being lowered, by local id. **/
 	var currentOwnedArrayLocals:Null<Map<Int, RustSavedOwnedLocalArray>> = null;
@@ -504,15 +500,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** Text accumulators (haxe_rust-ynlj) of the blocks being lowered, by local id; `null` when there are none. **/
 	var currentTextAccumulators:Null<Map<Int, ActiveTextAccumulator>> = null;
 	var currentSavedCrossingReplay:Null<RustSavedCrossingReplayContext> = null;
-	var generatedDynamicCrossingFacts:Array<String> = [];
 	var typedNoHxrtOperations:Array<RuntimeRequirementEntry> = [];
 	// Non-value no-hxrt checks (throw, reflection, and platform operations) also require complete
 	// method bodies. Cache their early result so later enforcement never depends on lowering order.
 	var typedNoHxrtEligibility:Null<NoHxrtEligibilityResult> = null;
 	var currentCompilationContext:Null<CompilationContext> = null;
 	// Optimizer metrics recorded during lowering before `CompilationContext` exists.
-	var pendingOptimizerAppliedById:Map<String, Int> = [];
-	var pendingOptimizerSkippedById:Map<String, Int> = [];
 	var metalIslandSnapshot:MetalIslandSnapshot = {modules: [], declarations: []};
 	var physicalVarFieldCache:Map<String, Bool> = [];
 	var cachedReflectionRegistryPlan:Null<ReflectionRegistryPlanData> = null;
@@ -1229,7 +1222,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (currentCompilationContext != null) {
 			currentCompilationContext.recordOptimizerApplied(metricId, count);
 		} else {
-			pendingOptimizerAppliedById.set(metricId, (pendingOptimizerAppliedById.exists(metricId) ? pendingOptimizerAppliedById.get(metricId) : 0) + count);
+			EffectLedger.add(OptimizerApplied, metricId, count);
 		}
 	}
 
@@ -1253,7 +1246,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (currentCompilationContext != null) {
 			currentCompilationContext.recordOptimizerSkipped(reasonId, count);
 		} else {
-			pendingOptimizerSkippedById.set(reasonId, (pendingOptimizerSkippedById.exists(reasonId) ? pendingOptimizerSkippedById.get(reasonId) : 0) + count);
+			EffectLedger.add(OptimizerSkipped, reasonId, count);
 		}
 	}
 
@@ -1451,7 +1444,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** The one direct `hxrt::dynamic::from` construction; only the labeled helpers above call it. **/
 	function compilerGeneratedDynamicBox(fact:String, value:RustExpr):RustExpr {
-		generatedDynamicCrossingFacts.push(fact);
+		EffectLedger.add(GeneratedCrossing, fact);
 		return ECall(rustRelativeExpr(["hxrt", "dynamic", "from"]), [value]);
 	}
 
@@ -1485,6 +1478,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		RepresentationTypeAnalyzer.resetCaches();
 		RepresentationDecisionAnalyzer.resetCaches();
 		FactReadLog.reset(Context.defined("reflaxe_rust_facts_log"), Context.defined("reflaxe_rust_facts_no_memo"));
+		EffectLedger.reset(Context.defined("reflaxe_rust_effect_ledger_log"), Context.definedValue("reflaxe_rust_effect_ledger_forget"));
 		// Clear explicitly instead of relying on each server request re-running static initializers; the
 		// after-typing capture below must not see the previous request's struct sets.
 		RustStructPolicy.clearInferred();
@@ -1526,9 +1520,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var selection = selectHxrtFeatureSelection(modulePaths);
 		var context = new CompilationContext(buildContext, modulePaths, selection.features, selection.manualFeatures, selection.useDefaultFeatures,
 			selection.disableInference, selection.reasons);
-		for (metricId => count in pendingOptimizerAppliedById)
+		for (metricId => count in EffectLedger.total(OptimizerApplied))
 			context.recordOptimizerApplied(metricId, count);
-		for (reasonId => count in pendingOptimizerSkippedById)
+		for (reasonId => count in EffectLedger.total(OptimizerSkipped))
 			context.recordOptimizerSkipped(reasonId, count);
 		return context;
 	}
@@ -1545,22 +1539,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return metalIslandSnapshot != null && metalIslandSnapshot.modules != null && metalIslandSnapshot.modules.length > 0;
 	}
 
+	/** The module paths every lowered declaration so far uses, sorted (the `used-module` effects). **/
 	function snapshotUsedModulePaths():Array<String> {
-		var out = [for (path in usedModulePaths.keys()) path];
-		out.sort((a, b) -> compareStrings(a, b));
-		return out;
+		return EffectLedger.sortedKeys(UsedModule);
 	}
 
+	/** The module paths used by declarations whose source is application code, sorted. **/
 	function snapshotUserUsedModulePaths():Array<String> {
-		var out = [for (path in userUsedModulePaths.keys()) path];
-		out.sort((a, b) -> compareStrings(a, b));
-		return out;
+		return EffectLedger.sortedKeys(AppUsedModule);
 	}
 
+	/** Records the module paths the current declaration's typed code uses as effects of its unit. **/
 	function collectTypeUsageFromCurrentModule(?sourceFile:String):Void {
-		TypeUsageAnalyzer.collectInto(getTypeUsage(), usedModulePaths);
-		if (sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile))
-			TypeUsageAnalyzer.collectInto(getTypeUsage(), userUsedModulePaths);
+		var paths:Map<String, Bool> = [];
+		TypeUsageAnalyzer.collectInto(getTypeUsage(), paths);
+		var application = sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile);
+		for (path in paths.keys()) {
+			EffectLedger.add(UsedModule, path);
+			if (application)
+				EffectLedger.add(AppUsedModule, path);
+		}
 	}
 
 	function selectHxrtFeatureSelection(modulePaths:Array<String>):HxrtFeatureSelection {
@@ -1806,7 +1804,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Returns platform dependency paths present in the complete after-typing snapshot.
 
 		Why / What / How
-		- Per-class lowering populates `usedModulePaths` incrementally, but no-hxrt enforcement can run on
+		- Per-class lowering records used module paths incrementally (`EffectLedger`), but no-hxrt enforcement can run on
 		  the first class before a later `DateTools`, async, or concurrent dependency is visited.
 		- Haxe's after-typing batch already contains the complete typed dependency graph. Record both the
 		  declaring module and full declared type path only when the authoritative runtime policy classifies
@@ -2265,7 +2263,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var decision = RepresentationTypeAnalyzer.tryDecideExprCrossing(subjectId, valueExpr, specializedExpected, origin,
 			useNullableStringRepresentation(), classHasSubclasses);
 		if (decision != null)
-			generatedDynamicCrossingFacts.push(origin.sourceFile + ":" + origin.startByte + "-" + origin.endByte + "|" + subjectId);
+			EffectLedger.add(GeneratedCrossing, origin.sourceFile + ":" + origin.startByte + "-" + origin.endByte + "|" + subjectId);
 		return decision;
 	}
 
@@ -2339,7 +2337,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (origin == null)
 			return false;
 		var subjectId = origin.modulePath + ":generated-open-generic-boundary:" + parameterName + "->Dynamic"; // dynamic-usage-guard: allow stable report identifier names the Dynamic boundary
-		generatedDynamicCrossingFacts.push(origin.sourceFile + ":" + origin.startByte + "-" + origin.endByte + "|" + subjectId);
+		EffectLedger.add(GeneratedCrossing, origin.sourceFile + ":" + origin.startByte + "-" + origin.endByte + "|" + subjectId);
 		return true;
 	}
 
@@ -2555,7 +2553,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		for (classType in valueStructInference.accepted) {
 			var key = RustStructPolicy.classKey(classType);
 			lines.push("accepted|" + classType.pack.concat([classType.name]).join(".") + "|" + where(classType, classType.pos) + "|emitted="
-				+ emittedValueStructs.exists(key));
+				+ EffectLedger.has(ValueStruct, key));
 		}
 		for (rejection in valueStructInference.rejected) {
 			var classType = rejection.classType;
@@ -2580,6 +2578,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function emitFactsReadLog():Void {
 		if (FactReadLog.enabled)
 			setExtraFile(OutputPath.fromStr("facts_read_log.txt"), FactReadLog.dump());
+		// `-D reflaxe_rust_effect_ledger_log`: what each unit left for end-of-compile output (`EffectLedger`).
+		if (EffectLedger.logging)
+			setExtraFile(OutputPath.fromStr("effect_ledger.txt"), EffectLedger.dump());
 		// `-D reflaxe_rust_retyped_log`: the classes and enums Haxe typed in this request (`RetypedLog`).
 		if (RetypedLog.enabled)
 			setExtraFile(OutputPath.fromStr("retyped_log.txt"), RetypedLog.dump());
@@ -2695,7 +2696,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		RustStructPolicy.clearInferred();
 		valueStructInference = {accepted: [], rejected: [], rejectLate: null};
 		savedValueStructs = [];
-		emittedValueStructs = [];
 		frameworkStdDir = null;
 		frameworkClassPathDir = null;
 		upstreamStdDirs = [];
@@ -2711,24 +2711,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		rustTestSpecs = [];
 		plannedUserClasses = [];
 		plannedUserEnums = [];
-		usedModulePaths = [];
-		userUsedModulePaths = [];
 		typedRepresentationDecisions = [];
 		typedRepresentationCrossings = [];
 		typedRepresentationCoverage = [];
 		savedCrossingTracker = RustSavedCrossingTracker.empty();
 		savedOwnedLocalArrays = [];
-		usedOwnedLocalArrays = [];
 		currentOwnedArrayLocals = null;
 		currentTextAccumulators = null;
 		currentSavedCrossingReplay = null;
 		currentFunctionLiteralExpectedType = null;
-		generatedDynamicCrossingFacts = [];
 		typedNoHxrtOperations = [];
 		typedNoHxrtEligibility = null;
 		currentCompilationContext = null;
-		pendingOptimizerAppliedById = [];
-		pendingOptimizerSkippedById = [];
 		metalIslandSnapshot = {modules: [], declarations: []};
 
 		// Profile selection and define validation are centralized to keep all feature gates consistent.
@@ -2850,7 +2844,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedRepresentationCoverage = representationSnapshot.coverage();
 		savedCrossingTracker = RustSavedCrossingTracker.of(typedRepresentationCrossings);
 		savedOwnedLocalArrays = [for (owned in representationSnapshot.ownedLocalArrays()) owned.key => owned];
-		usedOwnedLocalArrays = [];
 		savedValueStructs = [for (saved in representationSnapshot.valueStructs()) saved.classKey => saved];
 		if (noHxrtEnabled()) {
 			typedNoHxrtEligibility = NoHxrtEligibilityAnalyzer.analyzeCaptured(completeUserModules, completeTypedModulePaths,
@@ -3087,7 +3080,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		enforceProfileContracts();
 		enforceSendSyncContracts();
 
-		if (!didEmitMain) {
+		if (!didEmitMain()) {
 			// No main class emitted; don't generate Cargo.toml.
 			return;
 		}
@@ -3214,7 +3207,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// An owned local array the analysis saved but lowering never declared means the lowered body
 		// differs from the analyzed one; its uses could then be lowered with the wrong storage.
 		for (key => owned in savedOwnedLocalArrays) {
-			if (usedOwnedLocalArrays.exists(key))
+			if (EffectLedger.has(OwnedArray, key))
 				continue;
 			var pos = RustSourcePosition.haxePosition(owned.origin.sourceFile, owned.origin.startByte, owned.origin.endByte);
 			Context.error('Internal Rust representation error: saved owned local array `${owned.localName}` was never declared during lowering',
@@ -3253,10 +3246,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				+ "|replayed=" + savedCrossingTracker.replayCountFor(crossing) + "|replay-family=" + replayFamily + "|action=" + crossing.ordinal + "|"
 				+ crossing.decision.subjectId);
 		}
-		var generated = generatedDynamicCrossingFacts.copy();
-		generated.sort(compareStrings);
-		for (fact in generated)
-			lines.push("generated|" + fact);
+		// Each generated fact once per occurrence, as the audit listed them before they moved to the ledger.
+		var generatedFacts = EffectLedger.total(GeneratedCrossing);
+		for (fact in EffectLedger.sortedKeys(GeneratedCrossing))
+			for (_ in 0...generatedFacts.get(fact))
+				lines.push("generated|" + fact);
 		setExtraFile(OutputPath.fromStr("representation_crossing_audit.txt"), lines.join("\n") + (lines.length == 0 ? "" : "\n"));
 	}
 
@@ -4405,11 +4399,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CompilePhaseTimes.markOnce("first class compile (onCompileStart done)");
 		var started = CompilePhaseTimes.start();
 		FactReadLog.beginUnit("class", classKey(classType));
+		EffectLedger.beginUnit("class", classKey(classType));
 		if (FactReadLog.enabled)
 			recordClassShapes(classType, []);
 		if (RetypedLog.enabled)
 			RetypedLog.noteLoweredUnit("class:" + classKey(classType));
 		var compiled = compileClassImplTimed(classType, varFields, funcFields);
+		EffectLedger.endUnit();
 		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileClassImpl", started);
 		return compiled;
@@ -4428,15 +4424,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (isMain) {
 			setOutputFileDir("src");
 			setOutputFileName("main");
-			didEmitMain = true;
+			EffectLedger.add(Main, classKey(classType));
 			mainBaseType = classType;
 			mainClassKey = classKey(classType);
 		} else {
 			setOutputFileDir(rustOutputDirForClass(classType));
 			setOutputFileName(rustModuleFileStemForClass(classType));
 		}
+		var outputFile = isMain ? "src/main.rs" : rustOutputDirForClass(classType) + "/" + rustModuleFileStemForClass(classType) + ".rs";
+		EffectLedger.set(OutputFile, "-", outputFile);
 		if (FactReadLog.enabled)
-			FactReadLog.recordOutputFile(isMain ? "src/main.rs" : rustOutputDirForClass(classType) + "/" + rustModuleFileStemForClass(classType) + ".rs");
+			FactReadLog.recordOutputFile(outputFile);
 
 		var classKeyValue = classKey(classType);
 		currentClassKey = classKeyValue;
@@ -5007,9 +5005,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	public function compileEnumImpl(enumType:EnumType, options:Array<EnumOptionData>):Null<RustFile> {
 		var started = CompilePhaseTimes.start();
 		FactReadLog.beginUnit("enum", enumKey(enumType));
+		EffectLedger.beginUnit("enum", enumKey(enumType));
 		if (RetypedLog.enabled)
 			RetypedLog.noteLoweredUnit("enum:" + enumKey(enumType));
 		var compiled = compileEnumImplTimed(enumType, options);
+		EffectLedger.endUnit();
 		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileEnumImpl", started);
 		return compiled;
@@ -5024,8 +5024,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		setOutputFileDir(rustOutputDirForEnum(enumType));
 		setOutputFileName(rustModuleFileStemForEnum(enumType));
+		var outputFile = rustOutputDirForEnum(enumType) + "/" + rustModuleFileStemForEnum(enumType) + ".rs";
+		EffectLedger.set(OutputFile, "-", outputFile);
 		if (FactReadLog.enabled)
-			FactReadLog.recordOutputFile(rustOutputDirForEnum(enumType) + "/" + rustModuleFileStemForEnum(enumType) + ".rs");
+			FactReadLog.recordOutputFile(outputFile);
 
 		var items:Array<RustItem> = [];
 		items.push(RComment(RustComment.generatedFileMarker()));
@@ -5087,15 +5089,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	override public function compileTypedefImpl(typedefType:DefType):Null<RustFile> {
+		EffectLedger.beginUnit("typedef", typedefType.pack.join(".") + "." + typedefType.name);
 		collectTypeUsageFromCurrentModule(sourceFileForPosition(typedefType.pos));
 		enforceNoHxrtEligibility();
+		EffectLedger.endUnit();
 		return null;
 	}
 
 	override public function compileAbstractImpl(abstractType:AbstractType):Null<RustFile> {
+		EffectLedger.beginUnit("abstract", abstractType.pack.join(".") + "." + abstractType.name);
 		collectTypeUsageFromCurrentModule(sourceFileForPosition(abstractType.pos));
 		enforceNoHxrtEligibility();
+		EffectLedger.endUnit();
 		return null;
+	}
+
+	/** Whether the main class was emitted in this compilation (the `main` effect). **/
+	inline function didEmitMain():Bool {
+		return EffectLedger.sortedKeys(Main).length > 0;
 	}
 
 	public function compileExpressionImpl(expr:TypedExpr, topLevel:Bool):Null<RustExpr> {
@@ -7937,7 +7948,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		enforceMetalIslandContracts();
 		CompilePhaseTimes.report("metal analyses done");
 
-		if (!didEmitMain)
+		if (!didEmitMain())
 			return;
 		if (output == null || output.outputDir == null)
 			return;
@@ -8589,7 +8600,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				+ "` is lowered as an inferred value struct without a saved representation decision; please report this", classType.pos);
 			#end
 		}
-		emittedValueStructs.set(key, true);
+		EffectLedger.add(ValueStruct, key);
 	}
 
 	/**
@@ -12855,7 +12866,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var saved = savedOwnedLocalArrays.get(key);
 						if (saved != null) {
 							owned.set(v.id, saved);
-							usedOwnedLocalArrays.set(key, true);
+							EffectLedger.add(OwnedArray, key);
 						}
 					}
 				case _:

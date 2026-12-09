@@ -1,0 +1,195 @@
+package reflaxe.rust.facts;
+
+#if (macro || reflaxe_runtime)
+import haxe.macro.Context;
+
+/**
+	The kinds of effect a lowered unit leaves for the end of the compilation.
+
+	Counts are summed over units; values hold one string per unit and key.
+**/
+enum abstract EffectKind(String) to String {
+	/** Count. Key: a module path the unit's typed code uses (drives hxrt features and the runtime plan). **/
+	var UsedModule = "used-module";
+
+	/** Count. Key: a module path used by a unit whose source file is application source. **/
+	var AppUsedModule = "app-used-module";
+
+	/** Count. Key: a saved owned local array (`RustSavedOwnedLocalArray.key`) the unit lowered as owned. **/
+	var OwnedArray = "owned-array";
+
+	/** Count. Key: `RustStructPolicy.classKey` of an inferred value struct the unit emitted (no leading dot for root classes). **/
+	var ValueStruct = "value-struct";
+
+	/** Count. Key: a compiler-generated Dynamic crossing fact (the audit lists each occurrence). **/
+	var GeneratedCrossing = "generated-crossing";
+
+	/** Count. Key: an optimizer metric id recorded while lowering. **/
+	var OptimizerApplied = "optimizer-applied";
+
+	/** Count. Key: an optimizer skip reason id recorded while lowering. **/
+	var OptimizerSkipped = "optimizer-skipped";
+
+	/** Count. Key: the main class's key as in its unit name (`.Main` for a root class), recorded by the unit that emitted it. **/
+	var Main = "main";
+
+	/** Value. Key: `-`. Value: the generated file the unit writes, for example `src/a/b.rs`. **/
+	var OutputFile = "output-file";
+}
+
+/** The effects one unit recorded: counts and values by kind, then key. Plain data only (step 10 keeps it). **/
+typedef UnitEffects = {
+	var counts:Map<String, Map<String, Int>>;
+	var values:Map<String, Map<String, String>>;
+}
+
+/**
+	What each lowered unit contributes to end-of-compile output (incremental generation step 8d).
+
+	Why
+	- Step 10 will reuse a class's saved Rust when Haxe did not type it again and its read log
+	  (`FactReadLog`) still holds. Lowering a class also leaves effects that later output reads: the module
+	  paths it uses (hxrt features and the runtime plan), optimizer counters, owned arrays, emitted value
+	  structs, generated Dynamic crossing facts, the main class. A reused class must supply those without
+	  being lowered again, so they must be kept per unit.
+	- This ledger holds them per unit, and end-of-compile output reads the merged totals. Nothing is reused
+	  yet; the generated output is unchanged.
+
+	What
+	- `beginUnit`/`endUnit` bracket one lowered declaration, with the unit keys `FactReadLog` uses
+	  (`class:pack.Name`, `enum:pack.Name`), plus `typedef:` and `abstract:` units for those hooks.
+	- `add` counts an effect for the current unit and updates the per-kind total in the same call, so the
+	  total is a sum and cannot depend on the order units were lowered in. `set` stores one value.
+	- `total`, `sortedKeys` and `has` read the merged view. `dump()` lists every unit's effects, sorted.
+	- An effect recorded outside any unit is an internal compiler error, in every build: a reused unit
+	  could not supply it, so it would silently go missing under step 10.
+	- `-D reflaxe_rust_effect_ledger_log` writes `effect_ledger.txt` (see `RustCompiler`).
+	- `-D reflaxe_rust_effect_ledger_forget=<kind>` (test only) drops every effect of one kind, so a test can
+	  show that each kind reaches output.
+
+	How
+	- Static, like `FactReadLog`: some writers have no compiler instance. `reset` runs at the start of every
+	  compilation, which also keeps compile-server requests apart. Units hold only strings and numbers, so
+	  step 10 can keep them in `@:persistent` storage.
+**/
+class EffectLedger {
+	static var units:Map<String, UnitEffects> = [];
+	static var totals:Map<String, Map<String, Int>> = [];
+	static var currentUnit:Null<String> = null;
+	static var forgotten:Null<String> = null;
+
+	/** Whether `-D reflaxe_rust_effect_ledger_log` is on, so the compiler writes `effect_ledger.txt`. **/
+	public static var logging(default, null):Bool = false;
+
+	static final knownKinds:Array<String> = [
+		UsedModule, AppUsedModule, OwnedArray, ValueStruct, GeneratedCrossing, OptimizerApplied, OptimizerSkipped, Main, OutputFile
+	];
+
+	/** Starts an empty ledger for this compilation. **/
+	public static function reset(log:Bool, forgetKind:Null<String>):Void {
+		if (forgetKind != null && knownKinds.indexOf(forgetKind) < 0)
+			Context.error("-D reflaxe_rust_effect_ledger_forget=" + forgetKind + " names no effect kind; known kinds: " + knownKinds.join(", "),
+				Context.currentPos());
+		units = [];
+		totals = [];
+		currentUnit = null;
+		logging = log;
+		forgotten = forgetKind;
+	}
+
+	/** Starts (or reopens) the unit `kind:key`, for example `beginUnit("class", "pack.Name")`. **/
+	public static function beginUnit(kind:String, key:String):Void {
+		if (currentUnit != null)
+			Context.error('internal compiler error: effect ledger unit `$kind:$key` starts while `$currentUnit` is open', Context.currentPos());
+		currentUnit = kind + ":" + key;
+	}
+
+	public static function endUnit():Void {
+		currentUnit = null;
+	}
+
+	/** Adds `count` to effect `kind`/`key` of the current unit and to the total. **/
+	public static function add(kind:EffectKind, key:String, count:Int = 1):Void {
+		if (count <= 0 || forgotten == (kind : String))
+			return;
+		var unit = unitEntry(kind, key);
+		var byKey = unit.counts.get(kind);
+		if (byKey == null) {
+			byKey = [];
+			unit.counts.set(kind, byKey);
+		}
+		byKey.set(key, (byKey.exists(key) ? byKey.get(key) : 0) + count);
+		var total = totals.get(kind);
+		if (total == null) {
+			total = [];
+			totals.set(kind, total);
+		}
+		total.set(key, (total.exists(key) ? total.get(key) : 0) + count);
+	}
+
+	/** Stores `value` for effect `kind`/`key` of the current unit. **/
+	public static function set(kind:EffectKind, key:String, value:String):Void {
+		if (forgotten == (kind : String))
+			return;
+		var unit = unitEntry(kind, key);
+		var byKey = unit.values.get(kind);
+		if (byKey == null) {
+			byKey = [];
+			unit.values.set(kind, byKey);
+		}
+		byKey.set(key, value);
+	}
+
+	/** The summed counts of `kind` over all units, by key. Read only. **/
+	public static function total(kind:EffectKind):Map<String, Int> {
+		var byKey = totals.get(kind);
+		return byKey == null ? [] : byKey;
+	}
+
+	/** The keys of `kind` recorded by any unit, sorted. **/
+	public static function sortedKeys(kind:EffectKind):Array<String> {
+		var keys = [for (key in total(kind).keys()) key];
+		keys.sort(compareStrings);
+		return keys;
+	}
+
+	public static function has(kind:EffectKind, key:String):Bool {
+		var byKey = totals.get(kind);
+		return byKey != null && byKey.exists(key);
+	}
+
+	/** Every unit's effects as sorted `unit<TAB>kind<TAB>key<TAB>count-or-value` lines. **/
+	public static function dump():String {
+		var lines:Array<String> = [];
+		for (unit => entry in units) {
+			for (kind => byKey in entry.counts)
+				for (key => count in byKey)
+					lines.push(unit + "\t" + kind + "\t" + key + "\t" + count);
+			for (kind => byKey in entry.values)
+				for (key => value in byKey)
+					lines.push(unit + "\t" + kind + "\t" + key + "\t" + value);
+		}
+		lines.sort(compareStrings);
+		return lines.length == 0 ? "" : lines.join("\n") + "\n";
+	}
+
+	static function unitEntry(kind:EffectKind, key:String):UnitEffects {
+		var unit = currentUnit;
+		if (unit == null) {
+			Context.error("internal compiler error: effect `" + (kind : String) + "` for `" + key + "` recorded outside any unit; please report this",
+				Context.currentPos());
+			return {counts: [], values: []};
+		}
+		var entry = units.get(unit);
+		if (entry == null) {
+			entry = {counts: [], values: []};
+			units.set(unit, entry);
+		}
+		return entry;
+	}
+
+	static function compareStrings(a:String, b:String):Int {
+		return a < b ? -1 : (a > b ? 1 : 0);
+	}
+}
+#end

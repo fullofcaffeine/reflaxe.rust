@@ -27,6 +27,11 @@
 // wrapped answers the same way in both builds; only the order comparison above (for caches filled
 // during lowering) and review can find it.
 //
+// All three compiles also write `effect_ledger.txt` (`-D reflaxe_rust_effect_ledger_log`): what each class
+// left for end-of-compile output (used module paths, owned arrays, optimizer counters and so on;
+// `EffectLedger`). It must be identical in all three too. When it is not, an effect is credited to
+// whichever class computed a shared value first, and a reused class would not supply it.
+//
 // Before compiling, the test checks that no source file except `ProgramModules` calls
 // `Context.getAllModuleTypes()`, so the reversal reaches every scan.
 //
@@ -48,6 +53,7 @@ const haxe = path.join(root, "node_modules", ".bin", process.platform === "win32
 const compileTimeoutMs = 300_000;
 const reverseNotice = /^reflaxe_rust_reverse_module_order: lowering (\d+) module types in reverse order$/m;
 const factsLog = "facts_read_log.txt";
+const ledgerLog = "effect_ledger.txt";
 const moduleListProvider = path.join("src", "reflaxe", "rust", "facts", "ProgramModules.hx");
 
 const fixtures = [
@@ -125,36 +131,42 @@ function main() {
     for (const [fixture, hxml] of fixtures) {
       const label = `${fixture}/${hxml}`;
       const caseDir = path.join(scratch, label.replace(/[\/.]/g, "_"));
-      const normal = compile(fixture, hxml, path.join(caseDir, "normal"), ["reflaxe_rust_facts_log"]);
+      const normal = compile(fixture, hxml, path.join(caseDir, "normal"), ["reflaxe_rust_facts_log", "reflaxe_rust_effect_ledger_log"]);
       assert.doesNotMatch(normal.stderr, reverseNotice, `${label}: the default order must not report a reversal`);
-      const reversed = compile(fixture, hxml, path.join(caseDir, "reversed"), ["reflaxe_rust_reverse_module_order", "reflaxe_rust_facts_log"]);
+      const reversed = compile(fixture, hxml, path.join(caseDir, "reversed"), ["reflaxe_rust_reverse_module_order", "reflaxe_rust_facts_log", "reflaxe_rust_effect_ledger_log"]);
       const notice = reverseNotice.exec(reversed.stderr);
       assert.ok(notice, `${label}: the reversed compile must report the reversal on stderr; got:\n${reversed.stderr}`);
       assert.ok(Number(notice[1]) > 1, `${label}: the reversal must cover more than one module type`);
 
-      const recomputed = compile(fixture, hxml, path.join(caseDir, "recomputed"), ["reflaxe_rust_facts_no_memo", "reflaxe_rust_facts_log"]);
+      const recomputed = compile(fixture, hxml, path.join(caseDir, "recomputed"), ["reflaxe_rust_facts_no_memo", "reflaxe_rust_facts_log", "reflaxe_rust_effect_ledger_log"]);
 
       const normalFiles = Object.keys(normal.tree).sort();
       assert.deepEqual(Object.keys(reversed.tree).sort(), normalFiles, `${label}: both orders must write the same files`);
       assert.ok(normalFiles.includes(factsLog), `${label}: -D reflaxe_rust_facts_log must write ${factsLog}`);
+      assert.ok(normalFiles.includes(ledgerLog), `${label}: -D reflaxe_rust_effect_ledger_log must write ${ledgerLog}`);
       for (const file of normalFiles) {
-        if (file === factsLog) continue;
+        if (file === factsLog || file === ledgerLog) continue;
         assert.ok(reversed.tree[file] === normal.tree[file], `${label}: ${file} differs when modules are lowered in reverse order`);
       }
       assert.ok(reversed.tree[factsLog] === normal.tree[factsLog], `${label}: ${factsLog} differs between orders, so some `
         + "class's log misses a whole-program question it depends on, usually because a shared cache answered it for "
         + "an earlier class. Save the reads with the cached value and replay them on a hit (FactReadLog.openFrame).");
+      assert.ok(reversed.tree[ledgerLog] === normal.tree[ledgerLog], `${label}: ${ledgerLog} differs between orders, so an `
+        + "effect is credited to whichever class happened to compute it first, usually through a shared cache. Record it "
+        + "for every unit that uses the cached value (EffectLedger.add on the hit path too).");
       assert.deepEqual(Object.keys(recomputed.tree).sort(), normalFiles, `${label}: -D reflaxe_rust_facts_no_memo must write the same files`);
       for (const file of normalFiles) {
-        if (file === factsLog) continue;
+        if (file === factsLog || file === ledgerLog) continue;
         assert.ok(recomputed.tree[file] === normal.tree[file], `${label}: ${file} differs when framed caches recompute every value`);
       }
       assert.ok(recomputed.tree[factsLog] === normal.tree[factsLog], `${label}: ${factsLog} differs when framed caches recompute `
         + "every value (-D reflaxe_rust_facts_no_memo), so a cache hit does not replay a read its value depends on. Wrap "
         + "the computation in FactReadLog.openFrame/closeFrame and route the hit through FactReadLog.useSaved.");
+      assert.ok(recomputed.tree[ledgerLog] === normal.tree[ledgerLog], `${label}: ${ledgerLog} differs when framed caches `
+        + "recompute every value, so a cache hit skips an effect its value would record. Record it on the hit path too.");
       fs.rmSync(caseDir, { recursive: true, force: true });
     }
-    console.log(`[module-order-independence] OK (${fixtures.length} compilations, both orders and with caches recomputing, identical Rust and read logs)`);
+    console.log(`[module-order-independence] OK (${fixtures.length} compilations, both orders and with caches recomputing, identical Rust, read logs and effect ledgers)`);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }

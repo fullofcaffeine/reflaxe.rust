@@ -15,7 +15,18 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 8b | Done (haxe_rust-cddt.5): memo frames for the shared caches, `stored-field` question, `-D reflaxe_rust_facts_no_memo` check |
 | 8c | Done (haxe_rust-cddt.7): `-D reflaxe_rust_retyped_log` (`RetypedLog`), `output-file` rows, `test/scripts/incremental-explain.test.js` |
 | 8b+ | Part 1 done (haxe_rust-cddt.6): `shape`, `struct-kind`, `catch-subtypes`; the test's known gaps are empty, but the reads listed below are not logged yet |
-| 8d-10b | Planned, see section 6 |
+| 8d-1 | Done (haxe_rust-cddt.9): `reflaxe.rust.facts.EffectLedger` keeps the count effects of lowering per unit (used module paths, owned arrays, value structs, generated Dynamic crossing facts, lowering's optimizer counters, the main class, the output file); end-of-compile output reads the merged ledger. `-D reflaxe_rust_effect_ledger_log`, `test/scripts/effect-ledger.test.js`, and the order test compares ledgers |
+| 8d-2 to 10b | Planned, see section 6. Not in the ledger yet: consumed Dynamic crossings, print-time counters and the source map, warnings |
+
+Found while reviewing 8d-1, for step 10:
+
+- `enforceNoHxrtEligibility` reads `snapshotUsedModulePaths()` from inside every unit, so it sees the
+  totals of the units lowered so far. Step 10 must add the effects of reused units before it lowers the
+  first unit, or `rust_no_hxrt` diagnostics will depend on which units were reused.
+- Typedef and abstract units have ledger rows (`used-module`) but no `FactReadLog` or `RetypedLog` unit.
+  Step 10 must always run those hooks, or save and check them like classes.
+- Optimizer counters recorded after the compilation context exists (print-time passes) go to the
+  context, not the ledger. That is 8d-2's scope.
 
 What 8c added:
 
@@ -245,14 +256,14 @@ so the reversal define covers them (Beads note (a)).
 
 | Effect | Written at | Consumed at |
 |---|---|---|
-| Used module paths (drives hxrt features, Cargo `hxrt` dependency line, `hxrt_plan.*`) | `collectTypeUsageFromCurrentModule` RC:1549, called first thing in RC:4331, 4925, 4994, 5000; input is Reflaxe's per-module `typeUsage` built in `BaseCompiler.setupModule` `vendor/reflaxe/src/reflaxe/BaseCompiler.hx:647` | `createCompilationContext` RC:1510 -> `selectHxrtFeatureSelection` RC:1555; `renderHxrtDependencyLine` RC:1570 in `onCompileEnd` RC:3087; `emitHxrtPlanReports` RC:3687 |
+| Used module paths (drives hxrt features, Cargo `hxrt` dependency line, `hxrt_plan.*`) | ledger `used-module`/`app-used-module` (8d-1), recorded by `collectTypeUsageFromCurrentModule`, called first thing in RC:4331, 4925, 4994, 5000; input is Reflaxe's per-module `typeUsage` built in `BaseCompiler.setupModule` `vendor/reflaxe/src/reflaxe/BaseCompiler.hx:647` | `createCompilationContext` RC:1510 -> `selectHxrtFeatureSelection` RC:1555; `renderHxrtDependencyLine` RC:1570 in `onCompileEnd` RC:3087; `emitHxrtPlanReports` RC:3687 |
 | Consumed Dynamic crossings (counts per saved action, replay counts) | `RustSavedCrossingTracker.consume` (state: `nextByBaseKey`, `consumedByKey`, `replayUsesByKey`, `primaryReplayEmission`) | `validateRepresentationCrossingConsumption` RC:3130, `emitRepresentationCrossingAudit` RC:3162 |
-| Used owned local arrays | `usedOwnedLocalArrays` RC:12699 | RC:3134-3135 |
-| Emitted value structs | `emittedValueStructs` RC:8433 | `emitValueStructInferenceReport` RC:2529 |
-| Compiler-generated Dynamic crossing facts | `generatedDynamicCrossingFacts` RC:1446, 2255, 2329 | audit RC:3174 |
-| Optimizer counters from lowering | `pendingOptimizer*ById` RC:1224 | RC:1518 -> `optimizer_plan.*` RC:3879 |
+| Used owned local arrays | ledger `owned-array` (8d-1; was `usedOwnedLocalArrays`) | `validateRepresentationCrossingConsumption` |
+| Emitted value structs | ledger `value-struct` (8d-1; was `emittedValueStructs`) | `emitValueStructInferenceReport` |
+| Compiler-generated Dynamic crossing facts | ledger `generated-crossing` (8d-1; was `generatedDynamicCrossingFacts`) | `emitRepresentationCrossingAudit` |
+| Optimizer counters from lowering | ledger `optimizer-applied`/`optimizer-skipped` (8d-1; was `pendingOptimizer*ById`) | `createCompilationContext` -> `optimizer_plan.*` |
 | Optimizer counters and raw-fallback counts from print-time passes | `CompilationContext.recordOptimizerApplied/Skipped/recordMetalRawExpr` (`CompilationContext.hx:97, 199, 217`) | `emitMetalFallbackSummary` RC:3192, `analyzeMetalViability` RC:3232, reports |
-| Main markers | `didEmitMain`, `mainBaseType`, `mainClassKey` RC:4343-4345 | `onCompileEnd` RC:3008, `onOutputComplete` RC:7787 |
+| Main markers | ledger `main` (8d-1; was `didEmitMain`), `mainBaseType`, `mainClassKey` in `compileClassImplTimed` | `onCompileEnd`, `onOutputComplete` |
 | Crate scaffolding uses | `currentCrateScaffoldingUses` RC:635 | main only, RC:4900 |
 | Output file placement | `setOutputFileDir/Name` RC:4341-4348, 4928-4929 | Reflaxe `OutputManager` |
 | The Rust AST itself | `compiler.classes/enums/...` (Reflaxe `GenericCompiler.compileClass` `vendor/reflaxe/src/reflaxe/GenericCompiler.hx:75`) | `RustOutputIterator.next` `RustOutputIterator.hx:35-58`: transform, print, record source-map chunk |

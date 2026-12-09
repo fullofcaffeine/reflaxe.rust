@@ -24992,6 +24992,293 @@
       ]
     },
     {
+      "name": "reflaxe.rust.facts.EffectLedger",
+      "source": "src/reflaxe/rust/facts/EffectLedger.hx",
+      "kind": "class",
+      "signature": "class EffectLedger",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.facts.EffectLedger.EffectKind"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.facts.EffectLedger.EffectKind"
+      ],
+      "operations": [
+        {
+          "id": "field:logging",
+          "kind": "field",
+          "name": "logging",
+          "signature": "public static var logging (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:reset",
+          "kind": "function",
+          "name": "reset",
+          "signature": "public static function reset (log : Bool, forgetKind : Null < String >) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:beginUnit",
+          "kind": "function",
+          "name": "beginUnit",
+          "signature": "public static function beginUnit (kind : String, key : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:endUnit",
+          "kind": "function",
+          "name": "endUnit",
+          "signature": "public static function endUnit () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:add",
+          "kind": "function",
+          "name": "add",
+          "signature": "public static function add (kind : EffectKind, key : String, count : Int = 1) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
+          "id": "function:set",
+          "kind": "function",
+          "name": "set",
+          "signature": "public static function set (kind : EffectKind, key : String, value : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
+          "id": "function:total",
+          "kind": "function",
+          "name": "total",
+          "signature": "public static function total (kind : EffectKind) : Map < String, Int >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
+          "id": "function:sortedKeys",
+          "kind": "function",
+          "name": "sortedKeys",
+          "signature": "public static function sortedKeys (kind : EffectKind) : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
+          "id": "function:has",
+          "kind": "function",
+          "name": "has",
+          "signature": "public static function has (kind : EffectKind, key : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
+          "id": "function:dump",
+          "kind": "function",
+          "name": "dump",
+          "signature": "public static function dump () : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.facts.EffectLedger.EffectKind",
+      "source": "src/reflaxe/rust/facts/EffectLedger.hx",
+      "kind": "enum-abstract",
+      "signature": "enum abstract EffectKind (String) to String",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-value:UsedModule",
+          "kind": "enum-value",
+          "name": "UsedModule",
+          "signature": "var UsedModule = \"used-module\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:AppUsedModule",
+          "kind": "enum-value",
+          "name": "AppUsedModule",
+          "signature": "var AppUsedModule = \"app-used-module\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:OwnedArray",
+          "kind": "enum-value",
+          "name": "OwnedArray",
+          "signature": "var OwnedArray = \"owned-array\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:ValueStruct",
+          "kind": "enum-value",
+          "name": "ValueStruct",
+          "signature": "var ValueStruct = \"value-struct\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:GeneratedCrossing",
+          "kind": "enum-value",
+          "name": "GeneratedCrossing",
+          "signature": "var GeneratedCrossing = \"generated-crossing\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:OptimizerApplied",
+          "kind": "enum-value",
+          "name": "OptimizerApplied",
+          "signature": "var OptimizerApplied = \"optimizer-applied\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:OptimizerSkipped",
+          "kind": "enum-value",
+          "name": "OptimizerSkipped",
+          "signature": "var OptimizerSkipped = \"optimizer-skipped\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Main",
+          "kind": "enum-value",
+          "name": "Main",
+          "signature": "var Main = \"main\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:OutputFile",
+          "kind": "enum-value",
+          "name": "OutputFile",
+          "signature": "var OutputFile = \"output-file\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.facts.EffectLedger.UnitEffects",
+      "source": "src/reflaxe/rust/facts/EffectLedger.hx",
+      "kind": "typedef",
+      "signature": "typedef UnitEffects =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:counts",
+          "kind": "field",
+          "name": "counts",
+          "signature": "var counts : Map < String, Map < String, Int >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:values",
+          "kind": "field",
+          "name": "values",
+          "signature": "var values : Map < String, Map < String, String >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.facts.FactQuery",
       "source": "src/reflaxe/rust/facts/FactQuery.hx",
       "kind": "enum-abstract",
@@ -44211,6 +44498,24 @@
       "name": "reflaxe_rust_facts_no_memo",
       "contract": "build-internal",
       "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_effect_ledger_log",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_effect_ledger_forget",
+      "contract": "build-internal",
+      "valueGrammar": "one effect kind name (test only)",
       "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"
