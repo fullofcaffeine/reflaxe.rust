@@ -136,8 +136,9 @@ A class is inferred when all of these hold:
 - Its fields follow the [rules](#rules) above, with more field types: only `final` fields of type `Int`,
   `Float`, `Bool`, an enum abstract over one of those, a plain enum (see
   [below](#structs-with-enum-fields)), or another value struct, each assigned once by a straight-line
-  constructor that does not read `this`. A field that holds a `String` keeps the class shared (see
-  below). Computed `(get, never)` properties are allowed.
+  constructor that does not read `this`. In portable, `String`, `Null<String>`, and an enum abstract
+  over `String` are allowed too; in metal (or with `-D rust_string_non_nullable`) a field that holds a
+  `String` keeps the class shared (see below). Computed `(get, never)` properties are allowed.
 - No class of the program extends it, it extends no class, and it implements no interface. It has no
   type parameters, no dynamic or async methods, and none of `@:keep`, `@:expose`, `@:rtti`, `@:native`,
   `@:coreApi`, `@:generic`, or any `@:rust...` metadata.
@@ -229,27 +230,25 @@ How it differs from a `Copy` struct:
 - Every rule of the use table still applies, so a class that is compared, set to `null`, stored as
   Dynamic, reflected, or written past the end of an array stays a shared class.
 
-**A class that holds a String stays a shared class**: a `String` field, an enum abstract over `String`,
-or an enum with a `String` in a constructor argument (the report says `holds a String`). Strings would be
-safe (immutable, compared by value), but a portable `String` is `hxrt::string::HxString`, an
-`Option<String>`, and a metal `String` is `String`: each clone allocates and copies. A struct is cloned
-wherever the program reads a value again, and a read from a shared array clones the whole element. A
-DTO with an `Int`, two `String` fields, and an enum abstract over `String` (200,000 values, 10 rounds,
-release build, best of 5 runs) measured against the same class kept shared:
+**Strings.** In portable, a struct may hold `String` and `Null<String>` fields, an enum abstract over
+`String`, or an enum with a `String` in a constructor argument. A portable `String` is
+`hxrt::string::HxString`, shared immutable text, so copying one is a reference-count increment. A DTO
+with an `Int`, two `String` fields, and an enum abstract over `String` (200,000 values, 10 rounds,
+release build, fewest retired instructions of 3 runs, each including the same setup) measured against
+the same class kept shared:
 
-| Use | Clone struct | Shared class |
-| --- | --- | --- |
-| Create values and store them in an array | 540 ms | 602 ms |
-| Build a local array that stays a `Vec`, read fields by index | 356 ms | 426 ms |
-| Iterate a shared array and pass each element to a function | 614 ms | 184 ms |
-| Read fields of shared-array elements by index | 464 ms | 142 ms |
-| Build new values from old ones | 532 ms | 407 ms |
-| Pass a local that is used again | 341 ms | 186 ms |
+| Use | Portable struct | Portable shared class | Metal struct | Metal shared class |
+| --- | --- | --- | --- | --- |
+| Create values and store them in an array | 2,183M | 3,007M | 2,498M | 3,312M |
+| Iterate a shared array and pass each element to a function | 1,639M | 1,815M | 7,304M | 3,549M |
+| Read fields of shared-array elements by index | 582M | 813M | 1,204M | 1,430M |
+| Build new values from old ones | 1,202M | 1,511M | 1,270M | 1,751M |
+| Pass a local that is used again | 1,577M | 1,879M | 5,285M | 3,636M |
 
-The limit can go once a String clone is cheap (for example a shared `Arc<str>` representation) and a
-shared array can lend an element without cloning it. The compiler already lowers String fields of an
-accepted struct (borrowed in string concatenation, cloned where stored), so lifting the limit is a change
-to `RustStructValidator.holdsString` only.
+In metal a `String` is a Rust `String`, so each copy allocates, and the struct loses where elements are
+copied out of an array or a local is passed again. A class that holds a String therefore stays shared in
+metal, and in portable code built with `-D rust_string_non_nullable` (the report says `holds a String`) until metal passes such values by reference instead of
+copying them (`haxe_rust-rs4h`).
 
 A record with an `Int`, an enum abstract over `Int`, and a plain enum with `Int` payloads (same program
 and measurement) is faster as a Clone struct in every use: create and store 48 ms vs 134 ms, local `Vec`

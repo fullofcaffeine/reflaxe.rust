@@ -189,8 +189,8 @@ private class RustStructInferenceRun {
 	- Inference (haxe_rust-bvhj): `infer` applies the same rules to ordinary immutable classes that
 	  did not opt in. A violation there is not an error; it keeps the class an ordinary shared class.
 	  Inferred classes may also hold enum abstracts and value enums (haxe_rust-weqr,
-	  `isInferredCloneFieldType`); such a class lowers to a `Clone` struct instead of a `Copy` one. A class
-	  that holds a String stays shared (`holdsString`): String clones allocate.
+	  `isInferredCloneFieldType`); such a class lowers to a `Clone` struct instead of a `Copy` one. In
+	  metal a class that holds a String stays shared (`holdsString`): a metal String copy allocates.
 
 	How
 	- `validate` checks declarations, then every signature, then every body, and returns the first
@@ -238,9 +238,17 @@ class RustStructValidator {
 	/** The body of the member function being checked, for rules that need the whole function. **/
 	var currentFunctionBody:Null<TypedExpr> = null;
 
-	function new(metal:Bool, reportAt:Position->Bool) {
+	/**
+		Whether a String copy is a reference-count increment: Strings are shared text (`HxString`, the
+		portable default), not a Rust `String` (metal, or `-D rust_string_non_nullable`). Only then may an
+		inferred struct hold Strings.
+	**/
+	final cheapStringCopies:Bool;
+
+	function new(metal:Bool, reportAt:Position->Bool, cheapStringCopies:Bool = false) {
 		this.metal = metal;
 		this.reportAt = reportAt;
+		this.cheapStringCopies = cheapStringCopies;
 	}
 
 	public static function validate(moduleTypes:Array<ModuleType>, metal:Bool, reportAt:Position->Bool):RustStructValidation {
@@ -333,7 +341,8 @@ class RustStructValidator {
 		- `rejectLate` on the result rejects classes that representation analysis later finds crossing
 		  Dynamic (a use these rules missed) without walking the program again.
 	**/
-	public static function infer(moduleTypes:Array<ModuleType>, metal:Bool, reportAt:Position->Bool, isExcluded:ClassType->Bool):RustStructInference {
+	public static function infer(moduleTypes:Array<ModuleType>, metal:Bool, reportAt:Position->Bool, isExcluded:ClassType->Bool,
+			cheapStringCopies:Bool):RustStructInference {
 		var classes:Array<ClassType> = [];
 		var enums:Array<EnumType> = [];
 		var abstracts:Array<AbstractType> = [];
@@ -354,7 +363,7 @@ class RustStructValidator {
 				case TTypeDecl(_):
 			}
 		}
-		var validator = new RustStructValidator(metal, reportAt);
+		var validator = new RustStructValidator(metal, reportAt, cheapStringCopies);
 		var run = new RustStructInferenceRun();
 		validator.inference = run;
 
@@ -462,7 +471,7 @@ class RustStructValidator {
 				case _:
 					return false;
 			}
-			if (isNullWrapped(field.type))
+			if (isNullWrapped(field.type) && !isNullableString(field.type))
 				return false;
 			switch (TypeTools.follow(field.type)) {
 				case TAbstract(abstractRef, []):
@@ -486,11 +495,25 @@ class RustStructValidator {
 		(haxe_rust-weqr): a String, an enum abstract over Int, Float, Bool, or String, or a value enum. These
 		are immutable values without identity, like the scalars, and Rust can clone them, so a struct that
 		holds one is a `Clone` struct (`RustStructPolicy.isCloneStruct`). Explicit `@:rustStruct` classes
-		keep the `Copy`-only field rule. A class with such a field is a candidate, so the report can say why it
-		stays shared: `checkCandidateDeclaration` rejects every field that `holdsString`.
+		keep the `Copy`-only field rule. A class with such a field is a candidate, so in metal the report can
+		say why it stays shared: `checkCandidateDeclaration` rejects every field that `holdsString`.
 	**/
 	static function isInferredCloneFieldType(type:Type):Bool {
-		return isValuePayloadType(type, []);
+		return isNullableString(type) || isValuePayloadType(type, []);
+	}
+
+	/**
+		Whether `type` is `Null<String>`. With shared String text (`HxString`) a String is already nullable,
+		so `Null<String>` has the same representation and is as much a value as `String`. With Rust `String`s
+		every String-holding class is rejected anyway (`holdsString`).
+	**/
+	static function isNullableString(type:Type):Bool {
+		if (!isNullWrapped(type))
+			return false;
+		return switch (TypeTools.follow(type)) {
+			case TInst(classRef, []): isStringClass(classRef.get());
+			case _: false;
+		};
 	}
 
 	/**
@@ -603,11 +626,14 @@ class RustStructValidator {
 							return reject(InferenceMetadata, '`@${entry.name}` on method `${field.name}` of `$name`', entry.pos);
 				case FVar(_, _):
 			}
-		for (field in storedFields(classType))
-			if (holdsString(field.type, []))
-				return reject(InferenceFieldType,
-					'field `${field.name}` of `$name` holds a String: a String clone allocates (`HxString` is `Option<String>`), so a struct copy would cost more than sharing one object',
-					field.pos);
+		// Shared String text (`HxString`, the portable default) copies with a reference-count increment. A
+		// Rust `String` (metal, or `-D rust_string_non_nullable`) allocates on each copy (haxe_rust-rs4h).
+		if (!cheapStringCopies)
+			for (field in storedFields(classType))
+				if (holdsString(field.type, []))
+					return reject(InferenceFieldType,
+						'field `${field.name}` of `$name` holds a String: Strings here are Rust `String`s, and each copy allocates, so a struct copy would cost more than sharing one object',
+						field.pos);
 		var shapeError = constructorShapeError(classType, classType.constructor.get());
 		if (shapeError != null)
 			return reject(InferenceShape, shapeError.message, shapeError.pos);
@@ -618,12 +644,12 @@ class RustStructValidator {
 		String in some constructor argument (directly or through another enum).
 
 		Why / What / How
-		- Haxe Strings would be safe in a struct (immutable, compared by value), but a portable String is
-		  `hxrt::string::HxString` (`Option<String>`) and a metal String is `String`: each clone allocates and
-		  copies. A struct is cloned wherever Haxe reads a value again, and every read from a shared array clones
-		  the whole element, so a struct with String fields measured 2-3x slower than the shared class in those
-		  uses (haxe_rust-weqr, `docs/value-structs.md`). Inference therefore keeps such classes shared, with
-		  this reason in the report, until String clones are cheap.
+		- Haxe Strings are safe in a struct (immutable, compared by value). A portable String is
+		  `hxrt::string::HxString`, shared immutable text, so a copy is a reference-count increment and
+		  portable structs may hold Strings (haxe_rust-j7q4). A metal String is a Rust `String`: each copy
+		  allocates, and the struct measured up to 2x slower than the shared class when its elements are
+		  iterated or a local is reused (`docs/value-structs.md`). Metal inference keeps such classes shared,
+		  with this reason in the report, until metal reuse sites borrow instead of cloning (haxe_rust-rs4h).
 		- Nested classes need no case here: a class that holds a String is rejected, and the field fixed point
 		  then rejects every class that holds it.
 	**/
@@ -2183,10 +2209,10 @@ class RustStructValidator {
 		struct; inference also allows `isInferredCloneFieldType`).
 	**/
 	function structFieldTypeError(type:Type, visiting:Map<String, Bool>):Null<String> {
-		if (isNullWrapped(type))
-			return 'cannot be nullable: a struct value has no null value';
 		if (inference != null && isInferredCloneFieldType(type))
 			return null;
+		if (isNullWrapped(type))
+			return 'cannot be nullable: a struct value has no null value';
 		switch (TypeTools.follow(type)) {
 			case TAbstract(abstractRef, []):
 				var abstractType = abstractRef.get();
