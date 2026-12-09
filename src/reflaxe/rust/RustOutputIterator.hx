@@ -1,14 +1,19 @@
 package reflaxe.rust;
 
 #if (macro || reflaxe_runtime)
+import haxe.macro.Context;
 import reflaxe.output.DataAndFileInfo;
 import reflaxe.output.OutputPath;
 import reflaxe.output.StringOrBytes;
 import reflaxe.rust.RustSourceMap;
+import reflaxe.rust.RustSourceMap.RustPrintedSourceFile;
+import reflaxe.rust.RustSourceMap.RustSourceMapEncoding;
 import reflaxe.rust.ast.RustAST;
 import reflaxe.rust.ast.RustAST.RustFile;
 import reflaxe.rust.ast.RustASTTransformer;
 import reflaxe.rust.ast.RustASTPrinter;
+import reflaxe.rust.facts.EffectLedger;
+import reflaxe.rust.facts.FactReadLog;
 
 using reflaxe.helpers.BaseTypeHelper;
 
@@ -19,12 +24,30 @@ class RustOutputIterator {
 	var index:Int;
 	var maxIndex:Int;
 
+	/** The source-map encoding of this compilation; each file is encoded when its last chunk is printed. **/
+	final sourceMap:RustSourceMapEncoding;
+
+	/** How many printed chunks each generated file has in all (usually one). **/
+	final chunkTotals:Map<String, Int> = [];
+
+	/** The chunks printed so far of each generated file that is not encoded yet. **/
+	final pendingChunks:Map<String, Array<RustPrintedSourceFile>> = [];
+
 	public function new(compiler:RustCompiler) {
 		this.compiler = compiler;
 		this.context = compiler.createCompilationContext();
 		this.compiler.currentCompilationContext = this.context;
 		this.index = 0;
 		this.maxIndex = compiler.classes.length + compiler.enums.length + compiler.typedefs.length + compiler.abstracts.length;
+		this.sourceMap = RustSourceMap.beginEncoding(Sys.getCwd());
+		for (collection in [compiler.classes, compiler.enums, compiler.typedefs, compiler.abstracts])
+			for (astData in collection) {
+				var file = generatedFile(astData);
+				chunkTotals.set(file, (chunkTotals.exists(file) ? chunkTotals.get(file) : 0) + 1);
+			}
+		// With no file to print, `next` never reaches its last-file branch; the logs still describe the units.
+		if (maxIndex == 0)
+			compiler.emitFactsReadLog();
 	}
 
 	public function hasNext():Bool {
@@ -32,6 +55,7 @@ class RustOutputIterator {
 	}
 
 	public function next():DataAndFileInfo<StringOrBytes> {
+		var unitKind = index < compiler.classes.length ? "class" : (index < compiler.classes.length + compiler.enums.length ? "enum" : null);
 		var astData:DataAndFileInfo<RustFile> = if (index < compiler.classes.length) {
 			compiler.classes[index];
 		} else if (index < compiler.classes.length + compiler.enums.length) {
@@ -44,16 +68,51 @@ class RustOutputIterator {
 			];
 		}
 		index++;
+		// Transforming and printing belong to the unit that lowered this file: the passes' counters are its
+		// effects, and the metal-island question is one of its reads (step 8d-2). Only classes and enums
+		// return files; the typedef and abstract hooks return none.
+		if (unitKind == null || astData.baseType == null)
+			Context.error("internal compiler error: generated Rust file `" + moduleLabel(astData) + "` has no class or enum unit",
+				Context.currentPos());
+		var unitKey = RustCompiler.declarationKey(astData.baseType);
+		FactReadLog.beginUnit(unitKind, unitKey);
+		EffectLedger.beginUnit(unitKind, unitKey);
 		context.setCurrentModule(moduleLabel(astData), modulePos(astData));
 
 		var transformed = RustASTTransformer.transform(astData.data, context);
-		var printed = RustASTPrinter.printFileWithSourceMap(transformed, generatedFile(astData));
-		context.recordSourceMapFile(printed);
+		var file = generatedFile(astData);
+		var printed = RustASTPrinter.printFileWithSourceMap(transformed, file);
+		recordSourceMap(file, printed);
+		EffectLedger.endUnit();
+		FactReadLog.endUnit();
 		if (index == maxIndex) {
 			compiler.setExtraFile(OutputPath.fromStr("rust-source-map.json"),
-				RustSourceMap.encode(context.sourceMapFileSnapshot(), Sys.getCwd()));
+				RustSourceMap.joinFiles(sourceMap, EffectLedger.valuesOf(SourceMap)));
+			// The logs are complete only now, after the print-time passes.
+			compiler.emitFactsReadLog();
 		}
 		return astData.withOutput(StringOrBytes.fromString(printed.code));
+	}
+
+	/**
+		Encodes `file`'s source-map entry once its last chunk is printed, and records the entry and the file's
+		length and digest as effects of the current unit (`source-map`, `printed`). A reused unit can then
+		supply its entry without printing. A file several units print (two declarations in one Rust module)
+		is recorded by the unit that printed its last chunk.
+	**/
+	function recordSourceMap(file:String, printed:RustPrintedSourceFile):Void {
+		var chunks = pendingChunks.get(file);
+		if (chunks == null) {
+			chunks = [];
+			pendingChunks.set(file, chunks);
+		}
+		chunks.push(printed);
+		if (chunks.length < chunkTotals.get(file))
+			return;
+		pendingChunks.remove(file);
+		var encoded = RustSourceMap.encodeFile(sourceMap, chunks);
+		EffectLedger.set(SourceMap, file, encoded.json);
+		EffectLedger.set(Printed, file, encoded.byteLength + ":" + encoded.contentHash);
 	}
 
 	/**

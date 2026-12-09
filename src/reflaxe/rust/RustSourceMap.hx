@@ -386,6 +386,35 @@ private typedef RustSourceMapEncodeState = {
 	var sourceSpans:Map<String, RustHaxeSourceSpan>;
 }
 
+/** One generated file's part of `rust-source-map.json` (`RustSourceMap.encodeFile`). **/
+typedef RustEncodedSourceMapFile = {
+	final generatedFile:String;
+
+	/** The file's JSON object, exactly as it appears in the document. **/
+	final json:String;
+
+	final byteLength:Int;
+	final contentHash:String;
+}
+
+/**
+	One compilation's source-map encoding in progress (`RustSourceMap.beginEncoding`).
+
+	Why / What / How
+	- Holds the source-resolution caches shared by the files of one compilation and the digests computed
+	  so far. Caches only: every file's JSON is the same whichever files were encoded before it.
+	- Opaque outside `RustSourceMap`.
+**/
+@:allow(reflaxe.rust.RustSourceMap)
+class RustSourceMapEncoding {
+	final state:RustSourceMapEncodeState;
+	final digests:Map<String, RememberedDigest> = [];
+
+	private function new(state:RustSourceMapEncodeState) {
+		this.state = state;
+	}
+}
+
 /**
 	The single unavoidable untyped value at the JSON parser boundary.
 
@@ -503,77 +532,136 @@ class RustSourceMap {
 		  joins text once so large generated modules do not repeatedly copy or re-encode every prefix.
 		- Hashes the same UTF-8 byte buffers used for offsets and appends one newline to the JSON artifact.
 		  A file whose bytes equal the previous call's reuses that call's digest (`previousDigests`).
+		- The same as `beginEncoding`, `encodeFile` for each generated file in name order, and `joinFiles`.
 	**/
 	public static function encode(printedFiles:Array<RustPrintedSourceFile>, sourceRoot:String):String {
 		if (printedFiles == null)
 			throw "Printed Rust source files cannot be null";
+		var encoding = beginEncoding(sourceRoot);
+		var byFile:Map<String, Array<RustPrintedSourceFile>> = [];
+		for (printed in printedFiles) {
+			if (printed == null)
+				throw "Printed Rust source file cannot be null";
+			var chunks = byFile.get(printed.generatedFile);
+			if (chunks == null) {
+				chunks = [];
+				byFile.set(printed.generatedFile, chunks);
+			}
+			chunks.push(printed);
+		}
+		var names = [for (name in byFile.keys()) name];
+		names.sort(compareStrings);
+		var jsonByFile:Map<String, String> = [];
+		for (name in names)
+			jsonByFile.set(name, encodeFile(encoding, byFile.get(name)).json);
+		return joinFiles(encoding, jsonByFile);
+	}
+
+	/**
+		Starts encoding one compilation's source map a file at a time (incremental generation step 8d-2).
+
+		Why / What / How
+		- The output phase encodes each generated file as soon as its last chunk is printed, and keeps the
+		  file's JSON as an effect of the unit that printed it (`EffectLedger`). A unit reused in a later
+		  compile-server request can then supply its file's JSON without printing again.
+		- The returned value holds only caches (resolved source paths, source byte indexes) and the digests
+		  computed so far; `joinFiles` hands those to the next request (`previousDigests`).
+	**/
+	public static function beginEncoding(sourceRoot:String):RustSourceMapEncoding {
 		var root = canonicalPath(sourceRoot);
 		if (!Path.isAbsolute(root))
 			throw "Rust source-map root must be absolute";
-		var state:RustSourceMapEncodeState = {
+		return new RustSourceMapEncoding({
 			sourceRoot: root,
 			resolvedSources: [],
 			indexedSources: [],
 			sourceSpans: []
-		};
-
-		var byFile:Map<String, AggregatedPrintedFile> = [];
-		for (printed in printedFiles) {
-			if (printed == null)
-				throw "Printed Rust source file cannot be null";
-			var existing = byFile.get(printed.generatedFile);
-			if (existing == null) {
-				var mappings = [for (mapping in printed) mapping];
-				byFile.set(printed.generatedFile, {
-					generatedFile: printed.generatedFile,
-					chunks: [printed.code],
-					byteLength: printed.byteLength,
-					mappings: mappings
-				});
-			} else {
-				var byteDelta = existing.byteLength + OUTPUT_CHUNK_SEPARATOR_BYTE_LENGTH;
-				existing.chunks.push(printed.code);
-				existing.byteLength = byteDelta + printed.byteLength;
-				for (mapping in printed)
-					existing.mappings.push(mapping.shifted(byteDelta));
-			}
-		}
-
-		var names = [for (name in byFile.keys()) name];
-		names.sort(compareStrings);
-		var typedFiles:Array<RustSourceMapFile> = [];
-		var digests:Map<String, RememberedDigest> = [];
-		for (name in names) {
-			var aggregated = byFile.get(name);
-			if (aggregated == null)
-				continue;
-			var codeBytes = Bytes.ofString(aggregated.chunks.join(OUTPUT_CHUNK_SEPARATOR));
-			if (codeBytes.length != aggregated.byteLength)
-				throw "Aggregated Rust source byte length drifted from its running length";
-			var generatedIndex = new RustSourceByteIndex(codeBytes);
-			var mappings = [for (mapping in aggregated.mappings) resolveMapping(mapping, generatedIndex, state)];
-			mappings.sort(compareMappings);
-			mappings = deduplicateMappings(mappings);
-			var remembered = previousDigests.get(name);
-			var contentHash = if (remembered != null && remembered.bytes.compare(codeBytes) == 0) {
-				remembered.hash;
-			} else {
-				digestsComputed++;
-				RustContentDigest.sha256Hex(codeBytes);
-			}
-			digests.set(name, {bytes: codeBytes, hash: contentHash});
-			var typedFile = new RustSourceMapFile(name, codeBytes.length, generatedIndex.lineCount, contentHash, mappings);
-			typedFiles.push(typedFile);
-		}
-		new RustSourceMapDocument(SCHEMA_VERSION, GENERATOR, typedFiles);
-		previousDigests = digests;
-		// This artifact can contain thousands of fine-grained entries even for a small crate. Keep the
-		// machine contract compact; callers can pretty-print it for inspection without changing meaning.
-		return writeDocument(typedFiles);
+		});
 	}
 
 	/**
-		Writes the source-map document as compact JSON.
+		Encodes one generated file from its printer chunks, in output order: the file's JSON object exactly
+		as `joinFiles` places it in the document, plus its byte length and content hash.
+	**/
+	public static function encodeFile(encoding:RustSourceMapEncoding, chunks:Array<RustPrintedSourceFile>):RustEncodedSourceMapFile {
+		if (encoding == null || chunks == null || chunks.length == 0)
+			throw "A Rust source-map file needs an encoding and at least one printed chunk";
+		var name = chunks[0].generatedFile;
+		var aggregated:Null<AggregatedPrintedFile> = null;
+		for (printed in chunks) {
+			if (printed == null)
+				throw "Printed Rust source file cannot be null";
+			if (printed.generatedFile != name)
+				throw 'Printed Rust chunks of one source-map file must share its name: `$name` and `${printed.generatedFile}`';
+			if (aggregated == null) {
+				aggregated = {
+					generatedFile: name,
+					chunks: [printed.code],
+					byteLength: printed.byteLength,
+					mappings: [for (mapping in printed) mapping]
+				};
+			} else {
+				var byteDelta = aggregated.byteLength + OUTPUT_CHUNK_SEPARATOR_BYTE_LENGTH;
+				aggregated.chunks.push(printed.code);
+				aggregated.byteLength = byteDelta + printed.byteLength;
+				for (mapping in printed)
+					aggregated.mappings.push(mapping.shifted(byteDelta));
+			}
+		}
+		var codeBytes = Bytes.ofString(aggregated.chunks.join(OUTPUT_CHUNK_SEPARATOR));
+		if (codeBytes.length != aggregated.byteLength)
+			throw "Aggregated Rust source byte length drifted from its running length";
+		var generatedIndex = new RustSourceByteIndex(codeBytes);
+		var mappings = [for (mapping in aggregated.mappings) resolveMapping(mapping, generatedIndex, encoding.state)];
+		mappings.sort(compareMappings);
+		mappings = deduplicateMappings(mappings);
+		var remembered = previousDigests.get(name);
+		var contentHash = if (remembered != null && remembered.bytes.compare(codeBytes) == 0) {
+			remembered.hash;
+		} else {
+			digestsComputed++;
+			RustContentDigest.sha256Hex(codeBytes);
+		}
+		encoding.digests.set(name, {bytes: codeBytes, hash: contentHash});
+		var out = new StringBuf();
+		writeFile(out, new RustSourceMapFile(name, codeBytes.length, generatedIndex.lineCount, contentHash, mappings));
+		return {
+			generatedFile: name,
+			json: out.toString(),
+			byteLength: codeBytes.length,
+			contentHash: contentHash
+		};
+	}
+
+	/**
+		Writes the `rust-source-map.json` document from each generated file's JSON (`encodeFile`), keyed by
+		file name and placed in name order, and remembers this encoding's digests for the next request.
+	**/
+	public static function joinFiles(encoding:RustSourceMapEncoding, jsonByFile:Map<String, String>):String {
+		if (encoding == null || jsonByFile == null)
+			throw "Joining a Rust source map needs its encoding and file JSON";
+		var names = [for (name in jsonByFile.keys()) name];
+		names.sort(compareStrings);
+		previousDigests = encoding.digests;
+		// This artifact can contain thousands of fine-grained entries even for a small crate. Keep the
+		// machine contract compact; callers can pretty-print it for inspection without changing meaning.
+		var out = new StringBuf();
+		out.add('{"schemaVersion":');
+		out.add(SCHEMA_VERSION);
+		out.add(',"files":[');
+		for (index in 0...names.length) {
+			if (index > 0)
+				out.add(",");
+			out.add(jsonByFile.get(names[index]));
+		}
+		out.add('],"generator":');
+		writeString(out, GENERATOR);
+		out.add("}\n");
+		return out.toString();
+	}
+
+	/**
+		Writes one file of the source-map document as compact JSON; `joinFiles` writes the document around it.
 
 		Why / What / How
 		- A large program's map has tens of thousands of entries, and `Json.stringify` walks each object
@@ -584,22 +672,6 @@ class RustSourceMap {
 		  (`"`, `\\`, and the `\n`, `\r`, `\t`, `\b`, `\f` controls; other characters unchanged).
 		  `decode` reads keys by name, so the order is not part of the contract.
 	**/
-	static function writeDocument(files:Array<RustSourceMapFile>):String {
-		var out = new StringBuf();
-		out.add('{"schemaVersion":');
-		out.add(SCHEMA_VERSION);
-		out.add(',"files":[');
-		for (index in 0...files.length) {
-			if (index > 0)
-				out.add(",");
-			writeFile(out, files[index]);
-		}
-		out.add('],"generator":');
-		writeString(out, GENERATOR);
-		out.add("}\n");
-		return out.toString();
-	}
-
 	static function writeFile(out:StringBuf, file:RustSourceMapFile):Void {
 		out.add('{"lineCount":');
 		out.add(file.lineCount);

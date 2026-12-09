@@ -26,6 +26,7 @@ import reflaxe.rust.ast.RustAST.RustRawCode;
 import reflaxe.rust.ast.RustASTPrinter;
 import reflaxe.rust.ast.RustASTTransformer;
 import reflaxe.rust.compiler.RustBuildContext;
+import reflaxe.rust.facts.EffectLedger;
 
 /**
 	Executable contract for deterministic Rust-to-Haxe source mappings.
@@ -103,6 +104,9 @@ class RustSourceMapContract {
 	static function context(noHxrt:Bool = false):CompilationContext {
 		var build = new RustBuildContext("rust_source_map_contract", noHxrt ? RustProfile.Metal : RustProfile.Portable, false, false, false, false,
 			false, noHxrt, []);
+		// The passes record optimizer counters as effects of the unit being printed; give them one.
+		EffectLedger.reset(false, null);
+		EffectLedger.beginUnit("contract", "RustSourceMapContract");
 		var result = new CompilationContext(build, [], [], [], false, false, []);
 		result.setCurrentModule("RustSourceMapContract", sourcePosition("SOURCE_MAP_ITEM_ORIGIN"));
 		return result;
@@ -179,6 +183,15 @@ class RustSourceMapContract {
 		runs it in two requests to one compile server: the second must reuse the first's digest, which
 		only works because `RustSourceMap.previousDigests` is `@:persistent` (haxe_rust-8xlv).
 	**/
+	/**
+		Prints, once this request has written its output, how many generated-file digests it computed. The
+		compile-server test uses it on real requests: a repeated request must reuse every digest.
+	**/
+	public static function printDigestsComputedAfterGenerate():Void {
+		var before = RustSourceMap.digestsComputed;
+		haxe.macro.Context.onAfterGenerate(() -> Sys.println("digests-computed=" + (RustSourceMap.digestsComputed - before)));
+	}
+
 	public static function printDigestsComputedForFixedFile():Void {
 		var before = RustSourceMap.digestsComputed;
 		RustSourceMap.encode([RustPrintedSourceFile.of("src/server_reuse.rs", "fn server_reuse() {}\n", [])], Sys.getCwd());

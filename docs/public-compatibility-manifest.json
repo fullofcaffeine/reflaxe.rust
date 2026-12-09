@@ -10512,6 +10512,178 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally",
+      "source": "src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx",
+      "kind": "class",
+      "signature": "@:allow (reflaxe.rust.analyze.RustSavedCrossingTracker) class RustSavedCrossingTally",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustMutationFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullEncoding",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustOwnershipPolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationReason",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRequiredBound",
+        "reflaxe.rust.analyze.RepresentationPlan.RustReusePolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
+        "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
+        "reflaxe.rust.analyze.TypedExprReplayFamily"
+      ],
+      "operations": [
+        {
+          "id": "field:unknownUses",
+          "kind": "field",
+          "name": "unknownUses",
+          "signature": "public final unknownUses : Array < String > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:consumedCount",
+          "kind": "function",
+          "name": "consumedCount",
+          "signature": "public function consumedCount (crossing : RustSavedRepresentationCrossing) : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+          ]
+        },
+        {
+          "id": "function:replayedCount",
+          "kind": "function",
+          "name": "replayedCount",
+          "signature": "public function replayedCount (crossing : RustSavedRepresentationCrossing) : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTallyDifference",
+      "source": "src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx",
+      "kind": "typedef",
+      "signature": "typedef RustSavedCrossingTallyDifference =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustMutationFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullEncoding",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustOwnershipPolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationReason",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRequiredBound",
+        "reflaxe.rust.analyze.RepresentationPlan.RustReusePolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
+        "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
+        "reflaxe.rust.analyze.TypedExprReplayFamily"
+      ],
+      "operations": [
+        {
+          "id": "field:crossing",
+          "kind": "field",
+          "name": "crossing",
+          "signature": "var crossing : RustSavedRepresentationCrossing",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+          ]
+        },
+        {
+          "id": "field:liveConsumed",
+          "kind": "field",
+          "name": "liveConsumed",
+          "signature": "var liveConsumed : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:liveReplayed",
+          "kind": "field",
+          "name": "liveReplayed",
+          "signature": "var liveReplayed : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:tallyConsumed",
+          "kind": "field",
+          "name": "tallyConsumed",
+          "signature": "var tallyConsumed : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:tallyReplayed",
+          "kind": "field",
+          "name": "tallyReplayed",
+          "signature": "var tallyReplayed : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTracker",
       "source": "src/reflaxe/rust/analyze/RepresentationAnalysisSnapshot.hx",
       "kind": "class",
@@ -10524,6 +10696,8 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingCountProblem",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingReplayContext",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTallyDifference",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin"
       ],
@@ -10533,6 +10707,8 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingCountProblem",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingReplayContext",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTallyDifference",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
         "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
@@ -10632,6 +10808,72 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingCountProblem"
           ]
+        },
+        {
+          "id": "function:useKey",
+          "kind": "function",
+          "name": "useKey",
+          "signature": "public static function useKey (crossing : RustSavedRepresentationCrossing, ?replay : RustSavedCrossingReplayContext) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingReplayContext",
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+          ]
+        },
+        {
+          "id": "function:tally",
+          "kind": "function",
+          "name": "tally",
+          "signature": "public function tally (uses : Map < String, Int >) : RustSavedCrossingTally",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally"
+          ]
+        },
+        {
+          "id": "function:tallyProblems",
+          "kind": "function",
+          "name": "tallyProblems",
+          "signature": "public function tallyProblems (tally : RustSavedCrossingTally) : Array < RustSavedCrossingCountProblem >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingCountProblem",
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally"
+          ]
+        },
+        {
+          "id": "function:tallyDifferences",
+          "kind": "function",
+          "name": "tallyDifferences",
+          "signature": "public function tallyDifferences (tally : RustSavedCrossingTally) : Array < RustSavedCrossingTallyDifference >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTally",
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTallyDifference"
+          ]
+        },
+        {
+          "id": "function:crossUnitUses",
+          "kind": "function",
+          "name": "crossUnitUses",
+          "signature": "public function crossUnitUses (usesByUnit : Map < String, Map < String, Int >>) : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -23089,17 +23331,12 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilityBlocker",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilitySnapshot",
         "reflaxe.rust.analyze.ProfileContractAnalyzer.ProfileContractDiagnostics",
-        "reflaxe.rust.ast.RustAST.RustGeneratedOriginReason",
-        "reflaxe.rust.ast.RustAST.RustOrigin",
         "reflaxe.rust.compiler.RustBuildContext"
       ],
       "operations": [
@@ -23642,7 +23879,6 @@
       ],
       "directTypeReferences": [
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilitySnapshot",
         "reflaxe.rust.analyze.ProfileContractAnalyzer.ProfileContractDiagnostics",
@@ -23650,17 +23886,12 @@
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilityBlocker",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilitySnapshot",
         "reflaxe.rust.analyze.ProfileContractAnalyzer.ProfileContractDiagnostics",
-        "reflaxe.rust.ast.RustAST.RustGeneratedOriginReason",
-        "reflaxe.rust.ast.RustAST.RustOrigin",
         "reflaxe.rust.compiler.RustBuildContext"
       ],
       "operations": [
@@ -23820,7 +24051,7 @@
           "id": "function:metalRawExprTotalCount",
           "kind": "function",
           "name": "metalRawExprTotalCount",
-          "signature": "public inline function metalRawExprTotalCount () : Int",
+          "signature": "public function metalRawExprTotalCount () : Int",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -23831,7 +24062,7 @@
           "id": "function:metalRawExprModuleCount",
           "kind": "function",
           "name": "metalRawExprModuleCount",
-          "signature": "public inline function metalRawExprModuleCount () : Int",
+          "signature": "public function metalRawExprModuleCount () : Int",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -23988,32 +24219,6 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
-        },
-        {
-          "id": "function:recordSourceMapFile",
-          "kind": "function",
-          "name": "recordSourceMapFile",
-          "signature": "public function recordSourceMapFile (file : RustPrintedSourceFile) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "reflaxe.rust.RustSourceMap.RustPrintedSourceFile"
-          ]
-        },
-        {
-          "id": "function:sourceMapFileSnapshot",
-          "kind": "function",
-          "name": "sourceMapFileSnapshot",
-          "signature": "public function sourceMapFileSnapshot () : Array < RustPrintedSourceFile >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "reflaxe.rust.RustSourceMap.RustPrintedSourceFile"
-          ]
         }
       ]
     },
@@ -24242,7 +24447,7 @@
           "id": "function:isMetalIslandModule",
           "kind": "function",
           "name": "isMetalIslandModule",
-          "signature": "public inline function isMetalIslandModule (moduleLabel : String) : Bool",
+          "signature": "public function isMetalIslandModule (moduleLabel : String) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25078,6 +25283,28 @@
           ]
         },
         {
+          "id": "function:warning",
+          "kind": "function",
+          "name": "warning",
+          "signature": "public static function warning (message : String, pos : haxe.macro.Expr.Position, ?once : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:positionKey",
+          "kind": "function",
+          "name": "positionKey",
+          "signature": "public static function positionKey (pos : haxe.macro.Expr.Position) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:total",
           "kind": "function",
           "name": "total",
@@ -25108,6 +25335,32 @@
           "kind": "function",
           "name": "has",
           "signature": "public static function has (kind : EffectKind, key : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
+          "id": "function:countsByUnit",
+          "kind": "function",
+          "name": "countsByUnit",
+          "signature": "public static function countsByUnit (kind : EffectKind) : Map < String, Map < String, Int >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.EffectKind"
+          ]
+        },
+        {
+          "id": "function:valuesOf",
+          "kind": "function",
+          "name": "valuesOf",
+          "signature": "public static function valuesOf (kind : EffectKind) : Map < String, String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25197,6 +25450,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:CrossingUse",
+          "kind": "enum-value",
+          "name": "CrossingUse",
+          "signature": "var CrossingUse = \"crossing-use\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:OptimizerApplied",
           "kind": "enum-value",
           "name": "OptimizerApplied",
@@ -25212,6 +25476,17 @@
           "kind": "enum-value",
           "name": "OptimizerSkipped",
           "signature": "var OptimizerSkipped = \"optimizer-skipped\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:RawExpr",
+          "kind": "enum-value",
+          "name": "RawExpr",
+          "signature": "var RawExpr = \"raw-expr\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25239,6 +25514,39 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "enum-value:Printed",
+          "kind": "enum-value",
+          "name": "Printed",
+          "signature": "var Printed = \"printed\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:SourceMap",
+          "kind": "enum-value",
+          "name": "SourceMap",
+          "signature": "var SourceMap = \"source-map\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Warning",
+          "kind": "enum-value",
+          "name": "Warning",
+          "signature": "var Warning = \"warning\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -25251,8 +25559,12 @@
       "evidenceIds": [
         "test:public-compatibility"
       ],
-      "directTypeReferences": [],
-      "transitiveTypeReferences": [],
+      "directTypeReferences": [
+        "reflaxe.rust.facts.EffectLedger.UnitWarning"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.facts.EffectLedger.UnitWarning"
+      ],
       "operations": [
         {
           "id": "field:counts",
@@ -25270,6 +25582,88 @@
           "kind": "field",
           "name": "values",
           "signature": "var values : Map < String, Map < String, String >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:warnings",
+          "kind": "field",
+          "name": "warnings",
+          "signature": "var warnings : Array < UnitWarning >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.EffectLedger.UnitWarning"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.facts.EffectLedger.UnitWarning",
+      "source": "src/reflaxe/rust/facts/EffectLedger.hx",
+      "kind": "typedef",
+      "signature": "typedef UnitWarning =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:message",
+          "kind": "field",
+          "name": "message",
+          "signature": "var message : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:file",
+          "kind": "field",
+          "name": "file",
+          "signature": "var file : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:min",
+          "kind": "field",
+          "name": "min",
+          "signature": "var min : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:max",
+          "kind": "field",
+          "name": "max",
+          "signature": "var max : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:once",
+          "kind": "field",
+          "name": "once",
+          "signature": "var once : Null < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25390,6 +25784,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:MetalIsland",
+          "kind": "enum-value",
+          "name": "MetalIsland",
+          "signature": "var MetalIsland = \"metal-island\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:OutputFile",
           "kind": "enum-value",
           "name": "OutputFile",
@@ -25434,6 +25839,17 @@
           "kind": "function",
           "name": "reset",
           "signature": "public static function reset (enable : Bool, recompute : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:noteEffect",
+          "kind": "function",
+          "name": "noteEffect",
+          "signature": "public static inline function noteEffect () : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26453,9 +26869,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -26580,9 +26993,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -26707,9 +27117,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -26834,9 +27241,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -26961,9 +27365,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27088,9 +27489,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27214,9 +27612,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27317,9 +27712,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27584,9 +27976,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -27755,9 +28144,6 @@
       "transitiveTypeReferences": [
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -28577,9 +28963,6 @@
         "reflaxe.rust.CompilationContext",
         "reflaxe.rust.RustCompiler",
         "reflaxe.rust.RustProfile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
-        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
-        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalIssueClassSummary",
         "reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalModuleViability",
@@ -28731,18 +29114,22 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapping",
         "reflaxe.rust.RustSourceMap.RustcGeneratedSpan"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
         "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
         "reflaxe.rust.RustSourceMap.RustMappedOrigin",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
         "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.RustSourceMap.RustSourceMapping",
@@ -28784,6 +29171,47 @@
           ],
           "typeReferences": [
             "reflaxe.rust.RustSourceMap.RustPrintedSourceFile"
+          ]
+        },
+        {
+          "id": "function:beginEncoding",
+          "kind": "function",
+          "name": "beginEncoding",
+          "signature": "public static function beginEncoding (sourceRoot : String) : RustSourceMapEncoding",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.RustSourceMap.RustSourceMapEncoding"
+          ]
+        },
+        {
+          "id": "function:encodeFile",
+          "kind": "function",
+          "name": "encodeFile",
+          "signature": "public static function encodeFile (encoding : RustSourceMapEncoding, chunks : Array < RustPrintedSourceFile >) : RustEncodedSourceMapFile",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
+            "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
+            "reflaxe.rust.RustSourceMap.RustSourceMapEncoding"
+          ]
+        },
+        {
+          "id": "function:joinFiles",
+          "kind": "function",
+          "name": "joinFiles",
+          "signature": "public static function joinFiles (encoding : RustSourceMapEncoding, jsonByFile : Map < String, String >) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.RustSourceMap.RustSourceMapEncoding"
           ]
         },
         {
@@ -28877,6 +29305,64 @@
           "kind": "function",
           "name": "at",
           "signature": "public static function at (generatedFile : String, startByte : Int, endByte : Int) : RustcGeneratedSpan",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
+      "source": "src/reflaxe/rust/RustSourceMap.hx",
+      "kind": "typedef",
+      "signature": "typedef RustEncodedSourceMapFile =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:generatedFile",
+          "kind": "field",
+          "name": "generatedFile",
+          "signature": "final generatedFile : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:json",
+          "kind": "field",
+          "name": "json",
+          "signature": "final json : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:byteLength",
+          "kind": "field",
+          "name": "byteLength",
+          "signature": "final byteLength : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:contentHash",
+          "kind": "field",
+          "name": "contentHash",
+          "signature": "final contentHash : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -29348,11 +29834,13 @@
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.RustSourceMap",
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
         "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
         "reflaxe.rust.RustSourceMap.RustMappedOrigin",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.RustSourceMap.RustSourceMapping",
@@ -29423,6 +29911,36 @@
       ]
     },
     {
+      "name": "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
+      "source": "src/reflaxe/rust/RustSourceMap.hx",
+      "kind": "class",
+      "signature": "@:allow (reflaxe.rust.RustSourceMap) class RustSourceMapEncoding",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.RustSourceMap"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.RustSourceMap",
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
+        "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
+        "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
+        "reflaxe.rust.RustSourceMap.RustMappedOrigin",
+        "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
+        "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
+        "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapFile",
+        "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
+        "reflaxe.rust.RustSourceMap.RustSourceMapping",
+        "reflaxe.rust.RustSourceMap.RustcGeneratedSpan",
+        "reflaxe.rust.ast.RustAST.RustGeneratedOriginReason",
+        "reflaxe.rust.ast.RustAST.RustOrigin"
+      ],
+      "operations": []
+    },
+    {
       "name": "reflaxe.rust.RustSourceMap.RustSourceMapFile",
       "source": "src/reflaxe/rust/RustSourceMap.hx",
       "kind": "class",
@@ -29437,12 +29955,14 @@
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.RustSourceMap",
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
         "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
         "reflaxe.rust.RustSourceMap.RustMappedOrigin",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
         "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.RustSourceMap.RustSourceMapping",
         "reflaxe.rust.RustSourceMap.RustcGeneratedSpan",
@@ -29597,12 +30117,14 @@
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.RustSourceMap",
+        "reflaxe.rust.RustSourceMap.RustEncodedSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustGeneratedSourceSpan",
         "reflaxe.rust.RustSourceMap.RustHaxeSourceSpan",
         "reflaxe.rust.RustSourceMap.RustMappedOrigin",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceFile",
         "reflaxe.rust.RustSourceMap.RustPrintedSourceMapping",
         "reflaxe.rust.RustSourceMap.RustSourceMapDocument",
+        "reflaxe.rust.RustSourceMap.RustSourceMapEncoding",
         "reflaxe.rust.RustSourceMap.RustSourceMapFile",
         "reflaxe.rust.RustSourceMap.RustSourceMapNodeKind",
         "reflaxe.rust.RustSourceMap.RustcGeneratedSpan",

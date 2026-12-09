@@ -36,10 +36,11 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     not a stable schema; it adds a build hook to every type, so do not use it for real builds.
 - `reflaxe_rust_effect_ledger_log`
   - Write `effect_ledger.txt` in the generated crate root. For each lowered class, enum, typedef and
-    abstract it lists what its lowering left for the end of the compilation: the module paths it uses,
-    optimizer counters, owned local arrays, emitted value structs, compiler-generated Dynamic boxes,
-    the main class and the file it writes. Those are kept per unit so incremental generation can reuse
-    a unit without lowering it (`docs/incremental-generation.md`, step 8d). It does not change the
+    abstract it lists what its lowering and printing left for the end of the compilation: the module
+    paths it uses, optimizer counters, raw-expression counts, owned local arrays, emitted value structs,
+    compiler-generated Dynamic boxes, uses of saved Dynamic crossing actions, the main class, the file
+    it writes, that file's length, SHA-256 and source-map entry (shown as its size and an MD5
+    prefix), and the warnings the unit raised. Those are kept per unit so incremental generation can reuse a unit without lowering it (`docs/incremental-generation.md`, step 8d). It does not change the
     generated Rust.
     `npm run test:effect-ledger` checks it. One sorted `unit<TAB>kind<TAB>key<TAB>count-or-value` line
     per entry; a review aid, not a stable schema.

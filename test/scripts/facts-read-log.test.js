@@ -15,7 +15,8 @@
 //    removes uses from `Main` (and, for `facts_no_access`, `Other`; for `facts_no_store`, `Filler`)
 //    only. For every other class whose Rust changes, its log entries must change too: that is the
 //    signal incremental generation needs to rebuild a class Haxe did not re-type. Together the variants
-//    change the answer of each of the six questions, and the fixture has an enum unit.
+//    change the answer of each of the six questions, and the fixture has an enum unit. The print-time
+//    `metal-island` question is pinned here as `0`; `effect-ledger.test.js` checks its `1`.
 //    Only the rows that carry each scenario are pinned, so adding or removing an incidental question
 //    on some lowering path does not break this test.
 
@@ -62,6 +63,8 @@ const fullRows = [
   "enum:factslog.Color\tchild-modules\tfactslog::color\tmixer",
   "class:factslog.Gauge\tstored-field\tfactslog.Gauge::level\t1",
   "class:factslog.Gauge\tclass-has-subclass\tfactslog.Gauge\t1",
+  // Asked while the unit's Rust is printed (the output iterator opens the unit again).
+  "class:factslog.Base\tmetal-island\tfactslog.Base\t0",
 ];
 
 const variants = [

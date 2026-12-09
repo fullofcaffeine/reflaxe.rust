@@ -409,7 +409,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// Generated framework crossings need a conservative reusable-handle clone only when the
 	// emitted expression can run again in a loop condition/body.
 	var currentRuntimeLoopDepth:Int = 0;
-	var warnedUnresolvedMonomorphPos:Map<String, Bool> = [];
 	// Rust identifier to use for Haxe `this` (`TThis`) in the current function body.
 	// - constructors: `"self_"` (a local `HxRef<T>`)
 	// - instance methods/super thunks that use `this` as a value: `"__hx_this"` (materialized from
@@ -1213,17 +1212,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Appends counters under the `loop_optimizations.applied.*` metric namespace.
 
 		How
-		- Uses `CompilationContext.recordOptimizerApplied(...)` when context is available.
+		- Records an `optimizer-applied` effect of the unit being lowered (`EffectLedger`).
 	**/
 	inline function recordLoopOptimizationApplied(metricSuffix:String, count:Int = 1):Void {
 		if (metricSuffix == null || metricSuffix.length == 0 || count <= 0)
 			return;
-		var metricId = "loop_optimizations.applied." + metricSuffix;
-		if (currentCompilationContext != null) {
-			currentCompilationContext.recordOptimizerApplied(metricId, count);
-		} else {
-			EffectLedger.add(OptimizerApplied, metricId, count);
-		}
+		EffectLedger.add(OptimizerApplied, "loop_optimizations.applied." + metricSuffix, count);
 	}
 
 	/**
@@ -1237,17 +1231,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Appends counters under the `loop_optimizations.skipped.*` reason namespace.
 
 		How
-		- Uses `CompilationContext.recordOptimizerSkipped(...)` when context is available.
+		- Records an `optimizer-skipped` effect of the unit being lowered (`EffectLedger`).
 	**/
 	inline function recordLoopOptimizationSkipped(reasonSuffix:String, count:Int = 1):Void {
 		if (reasonSuffix == null || reasonSuffix.length == 0 || count <= 0)
 			return;
-		var reasonId = "loop_optimizations.skipped." + reasonSuffix;
-		if (currentCompilationContext != null) {
-			currentCompilationContext.recordOptimizerSkipped(reasonId, count);
-		} else {
-			EffectLedger.add(OptimizerSkipped, reasonId, count);
-		}
+		EffectLedger.add(OptimizerSkipped, "loop_optimizations.skipped." + reasonSuffix, count);
 	}
 
 	inline function refCellBasePath():String {
@@ -1518,13 +1507,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			metalIslandSnapshot.modules);
 		var modulePaths = snapshotUsedModulePaths();
 		var selection = selectHxrtFeatureSelection(modulePaths);
-		var context = new CompilationContext(buildContext, modulePaths, selection.features, selection.manualFeatures, selection.useDefaultFeatures,
+		return new CompilationContext(buildContext, modulePaths, selection.features, selection.manualFeatures, selection.useDefaultFeatures,
 			selection.disableInference, selection.reasons);
-		for (metricId => count in EffectLedger.total(OptimizerApplied))
-			context.recordOptimizerApplied(metricId, count);
-		for (reasonId => count in EffectLedger.total(OptimizerSkipped))
-			context.recordOptimizerSkipped(reasonId, count);
-		return context;
 	}
 
 	inline function metalContractHardError():Bool {
@@ -1601,7 +1585,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var modulePosIndex = profileContractModulePosIndex();
 		#if eval
 		for (warning in diagnostics.warnings)
-			Context.warning(warning, profileContractDiagnosticPos(warning, modulePosIndex));
+			Context.warning(warning, profileContractDiagnosticPos(warning, modulePosIndex)); // effect-ledger: request-level
 		if (diagnostics.errors.length > 0) {
 			var first = diagnostics.errors[0];
 			var remaining = diagnostics.errors.slice(1);
@@ -2182,7 +2166,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return null;
 		var typeCheck = RepresentationTypeAnalyzer.tryDynamicCrossingTypeCheck(valueExpr.t, expected, useNullableStringRepresentation(),
 			classHasSubclasses);
-		return typeCheck == null ? null : savedCrossingTracker.consume(origin, typeCheck, currentSavedCrossingReplay);
+		if (typeCheck == null)
+			return null;
+		var crossing = savedCrossingTracker.consume(origin, typeCheck, currentSavedCrossingReplay);
+		if (crossing != null)
+			EffectLedger.add(CrossingUse, RustSavedCrossingTracker.useKey(crossing, currentSavedCrossingReplay));
+		return crossing;
 	}
 
 	/**
@@ -2410,7 +2399,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var diagnostics = SendSyncAnalyzer.analyze(ProgramModules.all(), strict);
 		#if eval
 		for (warning in diagnostics.warnings)
-			RustDiagnostic.warning(RustDiagnosticId.SendSyncWarning, "Rust concurrency contract: " + warning.message, warning.pos);
+			RustDiagnostic.warning(RustDiagnosticId.SendSyncWarning, "Rust concurrency contract: " + warning.message, warning.pos); // effect-ledger: request-level
 		for (error in diagnostics.errors)
 			RustDiagnostic.error(RustDiagnosticId.SendSyncError, "Rust concurrency contract violation: " + error.message, error.pos);
 		#end
@@ -2574,6 +2563,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  still valid.
 		- One sorted `unit<TAB>query<TAB>key<TAB>answer` line per entry; keys are class keys and Rust module
 		  paths, never machine paths. It is a review aid, not a stable schema.
+		- Also writes the effect ledger and retyped logs when their defines are set. `RustOutputIterator`
+		  calls it after the last file is printed, so reads and effects of the print-time passes are in.
 	**/
 	function emitFactsReadLog():Void {
 		if (FactReadLog.enabled)
@@ -2707,7 +2698,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		representationDecisionByTypeKey = [];
 		toRustTypeUncacheableCount = 0;
 		frameworkStdSourceFiles = [];
-		warnedUnresolvedMonomorphPos = [];
 		rustTestSpecs = [];
 		plannedUserClasses = [];
 		plannedUserEnums = [];
@@ -2737,7 +2727,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		#if eval
 		if (Context.defined("rust_debug_string_types")) {
-			Context.warning("rust_debug_string_types active", Context.currentPos());
+			Context.warning("rust_debug_string_types active", Context.currentPos()); // effect-ledger: request-level
 		}
 		#end
 
@@ -3076,7 +3066,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			validateRepresentationCrossingConsumption();
 		emitRepresentationCrossingAudit();
 		emitValueStructInferenceReport();
-		emitFactsReadLog();
 		enforceProfileContracts();
 		enforceSendSyncContracts();
 
@@ -3201,7 +3190,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		setExtraFile(OutputPath.fromStr("Cargo.toml"), cargo);
 	}
 
-	/** Ensures every saved user-authored Dynamic action was consumed exactly once by lowering. */
+	/**
+		Ensures every saved user-authored Dynamic action was consumed exactly once by lowering.
+
+		The counts come from the units' recorded uses (`crossing-use`), so a reused unit's uses still count.
+		Until incremental generation reuses units, they are also compared with the live counters, and uses
+		that would make one unit's lowering depend on another's stop the build; both are internal errors.
+	**/
 	function validateRepresentationCrossingConsumption():Void {
 		#if eval
 		// An owned local array the analysis saved but lowering never declared means the lowered body
@@ -3213,7 +3208,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			Context.error('Internal Rust representation error: saved owned local array `${owned.localName}` was never declared during lowering',
 				pos == null ? Context.currentPos() : pos);
 		}
-		for (problem in savedCrossingTracker.countProblems()) {
+		var tally = savedCrossingTracker.tally(EffectLedger.total(CrossingUse));
+		for (use in tally.unknownUses)
+			Context.error("internal compiler error: a recorded Dynamic crossing use names no saved action: `" + use + "`; please report this", // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
+				Context.currentPos());
+		for (problem in savedCrossingTracker.tallyProblems(tally)) {
 			var crossing = problem.crossing;
 			var pos = RustSourcePosition.haxePosition(crossing.origin.sourceFile, crossing.origin.startByte, crossing.origin.endByte);
 			if (pos == null)
@@ -3222,6 +3221,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			Context.error('Internal Rust representation error: saved Dynamic crossing action ${crossing.ordinal} ' // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
 				+ '(${crossing.materialization}, ${crossing.decision.subjectId}) $state during lowering', pos);
 		}
+		for (difference in savedCrossingTracker.tallyDifferences(tally)) {
+			var crossing = difference.crossing;
+			var pos = RustSourcePosition.haxePosition(crossing.origin.sourceFile, crossing.origin.startByte, crossing.origin.endByte);
+			Context.error('internal compiler error: the recorded uses of saved Dynamic crossing action ${crossing.ordinal} ' // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
+				+ '(${crossing.decision.subjectId}) count ${difference.tallyConsumed} consumed and ${difference.tallyReplayed} replayed, '
+				+ 'but lowering counted ${difference.liveConsumed} and ${difference.liveReplayed}; please report this',
+				pos == null ? Context.currentPos() : pos);
+		}
+		for (problem in savedCrossingTracker.crossUnitUses(EffectLedger.countsByUnit(CrossingUse)))
+			Context.error("internal compiler error: " + problem + "; one unit's lowering would depend on another's. Please report this",
+				Context.currentPos());
 		#end
 	}
 
@@ -3238,12 +3248,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!Context.defined("rust_representation_crossing_audit"))
 			return;
 		var lines:Array<String> = [];
+		var tally = savedCrossingTracker.tally(EffectLedger.total(CrossingUse));
 		for (crossing in typedRepresentationCrossings) {
 			var replayFamily = crossing.replayFamily == null ? "none" : crossing.replayFamily.id;
 			lines.push("user|" + crossing.origin.sourceFile + ":" + crossing.origin.startByte + "-" + crossing.origin.endByte + "|"
 				+ "boundary=" + crossing.boundaryOrigin.sourceFile + ":" + crossing.boundaryOrigin.startByte + "-" + crossing.boundaryOrigin.endByte + "|"
-				+ crossing.materialization + "|reuse=" + crossing.decision.reuse.id() + "|consumed=" + savedCrossingTracker.countFor(crossing)
-				+ "|replayed=" + savedCrossingTracker.replayCountFor(crossing) + "|replay-family=" + replayFamily + "|action=" + crossing.ordinal + "|"
+				+ crossing.materialization + "|reuse=" + crossing.decision.reuse.id() + "|consumed=" + tally.consumedCount(crossing)
+				+ "|replayed=" + tally.replayedCount(crossing) + "|replay-family=" + replayFamily + "|action=" + crossing.ordinal + "|"
 				+ crossing.decision.subjectId);
 		}
 		// Each generated fact once per occurrence, as the audit listed them before they moved to the ledger.
@@ -3281,7 +3292,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var top = ctx.topMetalRawExprModules(5);
 		var topSummary = top.map(entry -> entry.module + ":" + entry.count).join(", ");
 		#if eval
-		Context.warning("Metal fallback active: generated output contains "
+		Context.warning("Metal fallback active: generated output contains " // effect-ledger: request-level
 			+ total
 			+ " raw Rust expression node(s) (`ERaw`) across "
 			+ moduleCount
@@ -3335,7 +3346,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			globalBlockers = "<none>";
 
 		#if eval
-		Context.warning("Metal viability: overall score " + snapshot.overallScore + "/100, modules=" + snapshot.moduleCount + ", ready="
+		Context.warning("Metal viability: overall score " + snapshot.overallScore + "/100, modules=" + snapshot.moduleCount + ", ready=" // effect-ledger: request-level
 			+ snapshot.moduleReadyCount + ", blockers=" + snapshot.blockerCount + ". Top modules: " + topModules + ". Global blockers: " + globalBlockers + ".",
 			Context.currentPos());
 		#end
@@ -5790,7 +5801,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function classKey(classType:ClassType):String {
-		return classType.pack.join(".") + "." + classType.name;
+		return declarationKey(classType);
+	}
+
+	/**
+		`pack.Name` of a class or enum: the key of its unit (`class:` or `enum:` + this) in the read log and
+		the effect ledger. The output iterator derives a file's unit from its declaration with it.
+	**/
+	static function declarationKey(base:BaseType):String {
+		return base.pack.join(".") + "." + base.name;
 	}
 
 	/**
@@ -7968,7 +7987,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var code = Sys.command("cargo", ["fmt", "--manifest-path", manifest]);
 			if (code != 0) {
 				#if eval
-				Context.warning("`cargo fmt` failed (exit " + code + ") for output: " + manifest, Context.currentPos());
+				Context.warning("`cargo fmt` failed (exit " + code + ") for output: " + manifest, Context.currentPos()); // effect-ledger: request-level
 				#end
 			}
 		}
@@ -8064,7 +8083,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				FileSystem.deleteDirectory(path);
 		} catch (error:haxe.Exception) {
 			#if eval
-			Context.warning("Could not remove empty compiler-owned support directory `" + displayPath + "`.", Context.currentPos());
+			Context.warning("Could not remove empty compiler-owned support directory `" + displayPath + "`.", Context.currentPos()); // effect-ledger: request-level
 			#end
 		}
 	}
@@ -10719,7 +10738,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									&& rustTypesEqual(rustTy, RString)) {
 									var vt = TypeTools.toString(v.t);
 									var it = init != null ? TypeTools.toString(init.t) : "<none>";
-									Context.warning("rust_debug_string_types nullable-init TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
+									EffectLedger.warning("rust_debug_string_types nullable-init TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
 								}
 								#end
 								function countDirectAssignsTo(target:TVar, expr:TypedExpr):Int {
@@ -10814,7 +10833,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									&& rustTypesEqual(rustTy, RString)) {
 									var vt = TypeTools.toString(v.t);
 									var it = init != null ? TypeTools.toString(init.t) : "<none>";
-									Context.warning("rust_debug_string_types move-opt TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
+									EffectLedger.warning("rust_debug_string_types move-opt TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
 								}
 								#end
 								var initExpr = wrapBorrowIfNeeded(compileExpr(init), rustTy, init);
@@ -11466,7 +11485,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						&& rustTypesEqual(rustTy, RString)) {
 						var vt = TypeTools.toString(v.t);
 						var it = init != null ? TypeTools.toString(init.t) : "<none>";
-						Context.warning("rust_debug_string_types TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
+						EffectLedger.warning("rust_debug_string_types TVar `" + name + "`: v.t=" + vt + ", init.t=" + it, e.pos);
 					}
 					#end
 					var initExpr = init != null ? compileExprWithExpectedFunction(init, v.t) : null;
@@ -17386,7 +17405,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function enumKey(en:EnumType):String {
-		return en.pack.join(".") + "." + en.name;
+		return declarationKey(en);
 	}
 
 	function isBuiltinEnum(en:EnumType):Bool {
@@ -22888,6 +22907,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (classTraitMethodSlots.exists(key) && FactReadLog.useSaved("class-trait-method-slot", key))
 			return classTraitMethodSlots.get(key);
 		var frame = FactReadLog.openFrame();
+		var warningsBefore = toRustTypeUncacheableCount;
 		var own = ownClassTraitMethodField(cls, name, arity);
 		var parent = classTraitParent(cls);
 		var slot:Null<ClassTraitMethodSlot> = null;
@@ -22914,8 +22934,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				slot = rustTypesEqual(ownReturn, inheritedReturn) ? inherited : {owner: cls, field: own, name: classTraitCovariantMethodName(cls, own)};
 			}
 		}
-		FactReadLog.closeFrame(frame, "class-trait-method-slot", key, true);
-		classTraitMethodSlots.set(key, slot);
+		// A slot whose return types raised a position-dependent warning is not kept, as in `toRustType`: every
+		// unit that asks must meet (and record) the warning, or the record would depend on lowering order.
+		var keep = toRustTypeUncacheableCount == warningsBefore;
+		FactReadLog.closeFrame(frame, "class-trait-method-slot", key, keep);
+		if (keep)
+			classTraitMethodSlots.set(key, slot);
 		return slot;
 	}
 
@@ -26018,11 +26042,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					#end
 					#if eval
-					var key = Std.string(pos);
-					if (shouldWarnUnresolvedMonomorph(pos) && !warnedUnresolvedMonomorphPos.exists(key)) {
-						warnedUnresolvedMonomorphPos.set(key, true);
+					if (shouldWarnUnresolvedMonomorph(pos)) {
+						// Every unit that meets the position records the warning; Haxe shows it once per compilation.
 						toRustTypeUncacheableCount++;
-						Context.warning("Rust backend: unresolved monomorph, lowering to runtime dynamic carrier.", pos);
+						EffectLedger.warning("Rust backend: unresolved monomorph, lowering to runtime dynamic carrier.", pos,
+							"unresolved-monomorph@" + EffectLedger.positionKey(pos));
 					}
 					#end
 					return rustDynamicType();
@@ -26134,7 +26158,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								pos);
 						}
 						if (shouldWarnUnmappedCoreType(pos)) {
-							Context.warning('Rust backend: unmapped @:coreType abstract `' + key + '`, lowering to runtime dynamic carrier for now.', pos);
+							// Once per position, like the monomorph warning: every unit that meets it records it.
+							EffectLedger.warning('Rust backend: unmapped @:coreType abstract `' + key + '`, lowering to runtime dynamic carrier for now.', pos,
+								"unmapped-coretype@" + EffectLedger.positionKey(pos));
 						}
 						#end
 					return rustDynamicType();

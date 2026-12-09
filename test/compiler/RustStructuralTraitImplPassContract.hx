@@ -28,6 +28,7 @@ import reflaxe.rust.ast.RustAST.RustWherePredicate;
 import reflaxe.rust.ast.RustASTPrinter;
 import reflaxe.rust.ast.RustASTTransformer;
 import reflaxe.rust.compiler.RustBuildContext;
+import reflaxe.rust.facts.EffectLedger;
 
 /**
 	Production-pass contract for structural trait and impl bodies.
@@ -70,6 +71,9 @@ class RustStructuralTraitImplPassContract {
 	static function context(noHxrt:Bool):CompilationContext {
 		var profile = noHxrt ? RustProfile.Metal : RustProfile.Portable;
 		var build = new RustBuildContext("structural_trait_impl_pass_contract", profile, false, false, false, false, false, noHxrt, []);
+		// The passes record optimizer counters as effects of the unit being printed; give them one.
+		EffectLedger.reset(false, null);
+		EffectLedger.beginUnit("contract", "RustStructuralTraitImplPassContract");
 		var result = new CompilationContext(build, [], [], [], false, false, []);
 		result.setCurrentModule("structural_trait_impl_pass_contract", Context.currentPos());
 		return result;

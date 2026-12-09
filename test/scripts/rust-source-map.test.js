@@ -336,7 +336,7 @@ function main() {
   assert.match(sourceMapSource, /chunks:Array<String>/,
     'same-file source-map aggregation must retain chunks and join them once')
   assert.match(sourceMapSource,
-    /var byteDelta = existing\.byteLength \+ OUTPUT_CHUNK_SEPARATOR_BYTE_LENGTH/,
+    /var byteDelta = \w+\.byteLength \+ OUTPUT_CHUNK_SEPARATOR_BYTE_LENGTH/,
     'same-file source-map aggregation must shift from its running UTF-8 byte length')
   assert.strictEqual(occurrenceCount(sourceMapSource, 'aggregated.chunks.join('), 1,
     'same-file source-map aggregation must join the accumulated chunks exactly once')

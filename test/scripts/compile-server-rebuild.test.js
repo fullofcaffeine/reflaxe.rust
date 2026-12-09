@@ -106,6 +106,25 @@ async function main() {
     assert.deepEqual(compile("cold compile after the edit", source, path.join(scratch, "cold-2"), []), edited,
       "after an edit, a server request must write what a cold compile writes");
 
+    // The source map's digest cache through real compiles: the output iterator encodes each file on its
+    // own (step 8d-2). After an edit only changed files are hashed, and a repeated request hashes none.
+    // This runs before the probe below, whose different class path makes the server share macro state
+    // in a way that hides the counter from this hook.
+    const realDigests = (label) => {
+      const result = spawnSync(haxe, [...connect, "-cp", source, "-cp", "test/compiler", "-lib", "reflaxe.rust", "-D", "rust_no_build",
+        "-D", `rust_output=${output}`, "-main", "Main", "--macro", "RustSourceMapContract.printDigestsComputedAfterGenerate()"],
+        { cwd: root, encoding: "utf8", timeout: compileTimeoutMs });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, `${label} failed:\n${result.stdout}${result.stderr}`);
+      const match = /digests-computed=(\d+)/.exec(result.stdout);
+      assert.ok(match, `${label} must print the digest count; got:\n${result.stdout}`);
+      return { count: Number(match[1]), stdout: result.stdout };
+    };
+    fs.writeFileSync(mainFile, 'class Main {\n\tstatic function main() {\n\t\ttrace("digests");\n\t}\n}\n');
+    const afterEdit = realDigests("real digest request after an edit");
+    assert.ok(afterEdit.count >= 1, `a request after an edit must hash the changed file; got:\n${afterEdit.stdout}`);
+    const repeated = realDigests("repeated real digest request");
+    assert.equal(repeated.count, 0, `a repeated real request must reuse every generated file's digest (haxe_rust-8xlv); got:\n${repeated.stdout}`);
     // Haxe runs every macro static initializer again on each server request unless the field is
     // `@:persistent`. The source map's digest cache must survive, or each request hashes every file again.
     const digestProbe = (label) => {
@@ -119,6 +138,7 @@ async function main() {
     assert.equal(digestProbe("first digest probe"), "digests-computed=1", "the first request must hash the new file");
     assert.equal(digestProbe("second digest probe"), "digests-computed=0",
       "a later request must reuse the digest of a generated file whose bytes did not change (haxe_rust-8xlv)");
+
     console.log("[compile-server-rebuild] OK");
   } finally {
     server.kill("SIGTERM");
