@@ -24,11 +24,14 @@ enum abstract EffectKind(String) to String {
 	/** Count. Key: a compiler-generated Dynamic crossing fact (the audit lists each occurrence). **/
 	var GeneratedCrossing = "generated-crossing";
 
-	/** Count. Key: an optimizer metric id recorded while lowering. **/
+	/** Count. Key: an optimizer metric id, recorded while lowering or by a print-time pass. **/
 	var OptimizerApplied = "optimizer-applied";
 
-	/** Count. Key: an optimizer skip reason id recorded while lowering. **/
+	/** Count. Key: an optimizer skip reason id, recorded while lowering or by a print-time pass. **/
 	var OptimizerSkipped = "optimizer-skipped";
+
+	/** Count. Key: a Haxe module label whose metal-checked Rust kept raw expressions (`ERaw`); count: how many. **/
+	var RawExpr = "raw-expr";
 
 	/** Count. Key: the main class's key as in its unit name (`.Main` for a root class), recorded by the unit that emitted it. **/
 	var Main = "main";
@@ -50,14 +53,16 @@ typedef UnitEffects = {
 	- Step 10 will reuse a class's saved Rust when Haxe did not type it again and its read log
 	  (`FactReadLog`) still holds. Lowering a class also leaves effects that later output reads: the module
 	  paths it uses (hxrt features and the runtime plan), optimizer counters, owned arrays, emitted value
-	  structs, generated Dynamic crossing facts, the main class. A reused class must supply those without
-	  being lowered again, so they must be kept per unit.
+	  structs, generated Dynamic crossing facts, the main class. Printing its Rust adds the print-time
+	  passes' optimizer counters and raw-expression counts. A reused class must supply those without
+	  being lowered or printed again, so they must be kept per unit.
 	- This ledger holds them per unit, and end-of-compile output reads the merged totals. Nothing is reused
 	  yet; the generated output is unchanged.
 
 	What
 	- `beginUnit`/`endUnit` bracket one lowered declaration, with the unit keys `FactReadLog` uses
-	  (`class:pack.Name`, `enum:pack.Name`), plus `typedef:` and `abstract:` units for those hooks.
+	  (`class:pack.Name`, `enum:pack.Name`), plus `typedef:` and `abstract:` units for those hooks. The
+	  output iterator opens the unit again while it transforms and prints that unit's Rust.
 	- `add` counts an effect for the current unit and updates the per-kind total in the same call, so the
 	  total is a sum and cannot depend on the order units were lowered in. `set` stores one value.
 	- `total`, `sortedKeys` and `has` read the merged view. `dump()` lists every unit's effects, sorted.
@@ -82,7 +87,7 @@ class EffectLedger {
 	public static var logging(default, null):Bool = false;
 
 	static final knownKinds:Array<String> = [
-		UsedModule, AppUsedModule, OwnedArray, ValueStruct, GeneratedCrossing, OptimizerApplied, OptimizerSkipped, Main, OutputFile
+		UsedModule, AppUsedModule, OwnedArray, ValueStruct, GeneratedCrossing, OptimizerApplied, OptimizerSkipped, RawExpr, Main, OutputFile
 	];
 
 	/** Starts an empty ledger for this compilation. **/

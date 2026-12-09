@@ -16,7 +16,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 8c | Done (haxe_rust-cddt.7): `-D reflaxe_rust_retyped_log` (`RetypedLog`), `output-file` rows, `test/scripts/incremental-explain.test.js` |
 | 8b+ | Part 1 done (haxe_rust-cddt.6): `shape`, `struct-kind`, `catch-subtypes`; the test's known gaps are empty, but the reads listed below are not logged yet |
 | 8d-1 | Done (haxe_rust-cddt.9): `reflaxe.rust.facts.EffectLedger` keeps the count effects of lowering per unit (used module paths, owned arrays, value structs, generated Dynamic crossing facts, lowering's optimizer counters, the main class, the output file); end-of-compile output reads the merged ledger. `-D reflaxe_rust_effect_ledger_log`, `test/scripts/effect-ledger.test.js`, and the order test compares ledgers |
-| 8d-2 to 10b | Planned, see section 6. Not in the ledger yet: consumed Dynamic crossings, print-time counters and the source map, warnings |
+| 8d-2a | Done (haxe_rust-cddt.10, part 1): `RustOutputIterator` opens the unit that lowered each file while it transforms and prints it. The print-time passes' optimizer counters and raw-expression counts are ledger effects (`CompilationContext` keeps no counters), the `metal-island` question is logged, and the logs are written after the last file |
+| 8d-2b to 10b | Planned, see section 6. Not in the ledger yet: the source map (8d-2b), consumed Dynamic crossings and warnings (8d-3) |
 
 Found while reviewing 8d-1, for step 10:
 
@@ -25,8 +26,8 @@ Found while reviewing 8d-1, for step 10:
   first unit, or `rust_no_hxrt` diagnostics will depend on which units were reused.
 - Typedef and abstract units have ledger rows (`used-module`) but no `FactReadLog` or `RetypedLog` unit.
   Step 10 must always run those hooks, or save and check them like classes.
-- Optimizer counters recorded after the compilation context exists (print-time passes) go to the
-  context, not the ledger. That is 8d-2's scope.
+- The output iterator derives a file's unit from its declaration (`RustCompiler.declarationKey`), so a
+  reused unit's saved file must still arrive with its `baseType`.
 
 What 8c added:
 
@@ -127,8 +128,7 @@ What 8b added, and where it differs from section 2.4:
   entry computed again after the reset saves fresh reads. A stale answer replayed from a surviving entry
   would trip the changed-answer check. All of these are per compilation (`RustCompiler` fields, or
   cleared by `FactReadLog.reset`).
-- Not done yet, kept for a follow-up: overrider bounds, the metal island read at print time, saved
-  Dynamic crossings, owned-array decisions, "program has structs", the main class, and member-list reads
+- Not done yet, kept for a follow-up: overrider bounds, saved Dynamic crossings, owned-array decisions, "program has structs", the main class, and member-list reads
   of classes outside the unit's ancestry that do not go through member naming (a struct's `toString`
   lookup, structural conformance through `findInstanceMethodInChain`, `haxe.Exception` statics for
   `caught`, field lookups on a receiver's class). Most of these fail the build or are covered by

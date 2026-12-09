@@ -68,6 +68,13 @@ enum abstract FactQuery(String) to String {
 	var Shape = "shape";
 
 	/**
+		Key: a Haxe module label (`pack.Module`). Answer: `1` when the module is a metal island, so the
+		print-time metal checks apply to it, else `0`. Asked while the unit's Rust is printed, in the portable
+		profile only. Another module's metadata can make a module an island.
+	**/
+	var MetalIsland = "metal-island";
+
+	/**
 		Not a question: the generated file the unit writes (key `-`, answer the path relative to the crate
 		root, for example `src/pack/name.rs`). Tools use it to map a changed file back to its unit.
 	**/

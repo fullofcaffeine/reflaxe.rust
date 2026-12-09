@@ -26,6 +26,7 @@ import reflaxe.rust.ast.RustAST.RustRawCode;
 import reflaxe.rust.ast.RustASTPrinter;
 import reflaxe.rust.ast.RustASTTransformer;
 import reflaxe.rust.compiler.RustBuildContext;
+import reflaxe.rust.facts.EffectLedger;
 
 /**
 	Executable contract for deterministic Rust-to-Haxe source mappings.
@@ -103,6 +104,9 @@ class RustSourceMapContract {
 	static function context(noHxrt:Bool = false):CompilationContext {
 		var build = new RustBuildContext("rust_source_map_contract", noHxrt ? RustProfile.Metal : RustProfile.Portable, false, false, false, false,
 			false, noHxrt, []);
+		// The passes record optimizer counters as effects of the unit being printed; give them one.
+		EffectLedger.reset(false, null);
+		EffectLedger.beginUnit("contract", "RustSourceMapContract");
 		var result = new CompilationContext(build, [], [], [], false, false, []);
 		result.setCurrentModule("RustSourceMapContract", sourcePosition("SOURCE_MAP_ITEM_ORIGIN"));
 		return result;

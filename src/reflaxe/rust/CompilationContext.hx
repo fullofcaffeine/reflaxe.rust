@@ -4,6 +4,7 @@ import reflaxe.rust.analyze.MetalViabilityAnalyzer.MetalViabilitySnapshot;
 import reflaxe.rust.analyze.ProfileContractAnalyzer.ProfileContractDiagnostics;
 import reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason;
 import reflaxe.rust.compiler.RustBuildContext;
+import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.RustSourceMap.RustPrintedSourceFile;
 import haxe.macro.Expr.Position;
 
@@ -40,13 +41,8 @@ class CompilationContext {
 	public var executedPasses:Array<String>;
 	public var currentModuleLabel:Null<String>;
 
-	// Metal fallback diagnostics (aggregated across transformed modules).
-	var metalRawExprByModule:Map<String, Int>;
-	var metalRawExprTotal:Int;
 	var metalViabilitySnapshot:Null<MetalViabilitySnapshot>;
 	var profileContractDiagnostics:Null<ProfileContractDiagnostics>;
-	var optimizerAppliedById:Map<String, Int>;
-	var optimizerSkippedById:Map<String, Int>;
 	var modulePosByLabel:Map<String, Position>;
 	var sourceMapFiles:Array<RustPrintedSourceFile>;
 
@@ -64,12 +60,8 @@ class CompilationContext {
 		this.hxrtFeatureReasons = hxrtFeatureReasons;
 		this.executedPasses = [];
 		this.currentModuleLabel = null;
-		this.metalRawExprByModule = [];
-		this.metalRawExprTotal = 0;
 		this.metalViabilitySnapshot = null;
 		this.profileContractDiagnostics = null;
-		this.optimizerAppliedById = [];
-		this.optimizerSkippedById = [];
 		this.modulePosByLabel = [];
 		this.sourceMapFiles = [];
 	}
@@ -93,26 +85,27 @@ class CompilationContext {
 		How
 		- Passes call this once per module with the module label + local raw count.
 		- `RustCompiler` emits one end-of-compile summary warning derived from this data.
+		- The count is a `raw-expr` effect of the unit being printed (`EffectLedger`), so a unit reused
+		  without printing can supply it; the readers below read the merged ledger.
 	**/
 	public function recordMetalRawExpr(moduleLabel:String, count:Int):Void {
 		if (count <= 0)
 			return;
-		metalRawExprTotal += count;
 		var key = moduleLabel;
 		if (key == null || key.length == 0)
 			key = "<unknown>";
-		metalRawExprByModule.set(key, (metalRawExprByModule.exists(key) ? metalRawExprByModule.get(key) : 0) + count);
+		EffectLedger.add(RawExpr, key, count);
 	}
 
-	public inline function metalRawExprTotalCount():Int {
-		return metalRawExprTotal;
+	public function metalRawExprTotalCount():Int {
+		var total = 0;
+		for (count in EffectLedger.total(RawExpr))
+			total += count;
+		return total;
 	}
 
-	public inline function metalRawExprModuleCount():Int {
-		var n = 0;
-		for (_ in metalRawExprByModule.keys())
-			n++;
-		return n;
+	public function metalRawExprModuleCount():Int {
+		return EffectLedger.sortedKeys(RawExpr).length;
 	}
 
 	/**
@@ -123,11 +116,11 @@ class CompilationContext {
 		- Deterministic ordering is required for reproducible CI artifacts.
 
 		How
-		- Converts `metalRawExprByModule` to an array sorted by module label.
+		- Converts the merged `raw-expr` effects to an array sorted by module label.
 	**/
 	public function metalRawExprByModuleSnapshot():Array<{module:String, count:Int}> {
 		var out:Array<{module:String, count:Int}> = [];
-		for (module => count in metalRawExprByModule)
+		for (module => count in EffectLedger.total(RawExpr))
 			out.push({module: module, count: count});
 		out.sort((a, b) -> a.module < b.module ? -1 : (a.module > b.module ? 1 : 0));
 		return out;
@@ -135,7 +128,7 @@ class CompilationContext {
 
 	public function topMetalRawExprModules(limit:Int):Array<{module:String, count:Int}> {
 		var out:Array<{module:String, count:Int}> = [];
-		for (module => count in metalRawExprByModule)
+		for (module => count in EffectLedger.total(RawExpr))
 			out.push({module: module, count: count});
 		out.sort((a, b) -> {
 			if (a.count != b.count)
@@ -190,14 +183,15 @@ class CompilationContext {
 
 		How
 		- Passes call this for each successful optimization rewrite family.
-		- Metrics are accumulated in a map and exported through sorted snapshots.
+		- Each count is an `optimizer-applied` effect of the unit being lowered or printed
+		  (`EffectLedger`); the sorted snapshots read the merged ledger.
 	**/
 	public function recordOptimizerApplied(metricId:String, count:Int = 1):Void {
 		if (metricId == null || metricId.length == 0)
 			return;
 		if (count <= 0)
 			return;
-		optimizerAppliedById.set(metricId, (optimizerAppliedById.exists(metricId) ? optimizerAppliedById.get(metricId) : 0) + count);
+		EffectLedger.add(OptimizerApplied, metricId, count);
 	}
 
 	/**
@@ -210,6 +204,7 @@ class CompilationContext {
 
 		How
 		- Passes record a reason id whenever a candidate optimization is rejected.
+		- Each count is an `optimizer-skipped` effect of the current unit (`EffectLedger`).
 		- Snapshots are sorted by id to remain byte-stable across repeated runs.
 	**/
 	public function recordOptimizerSkipped(reasonId:String, count:Int = 1):Void {
@@ -217,15 +212,15 @@ class CompilationContext {
 			return;
 		if (count <= 0)
 			return;
-		optimizerSkippedById.set(reasonId, (optimizerSkippedById.exists(reasonId) ? optimizerSkippedById.get(reasonId) : 0) + count);
+		EffectLedger.add(OptimizerSkipped, reasonId, count);
 	}
 
 	public function optimizerAppliedSnapshot():Array<{id:String, count:Int}> {
-		return optimizerMetricSnapshot(optimizerAppliedById);
+		return optimizerMetricSnapshot(EffectLedger.total(OptimizerApplied));
 	}
 
 	public function optimizerSkippedSnapshot():Array<{id:String, count:Int}> {
-		return optimizerMetricSnapshot(optimizerSkippedById);
+		return optimizerMetricSnapshot(EffectLedger.total(OptimizerSkipped));
 	}
 
 	/**

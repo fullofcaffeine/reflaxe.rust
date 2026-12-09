@@ -23820,7 +23820,7 @@
           "id": "function:metalRawExprTotalCount",
           "kind": "function",
           "name": "metalRawExprTotalCount",
-          "signature": "public inline function metalRawExprTotalCount () : Int",
+          "signature": "public function metalRawExprTotalCount () : Int",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -23831,7 +23831,7 @@
           "id": "function:metalRawExprModuleCount",
           "kind": "function",
           "name": "metalRawExprModuleCount",
-          "signature": "public inline function metalRawExprModuleCount () : Int",
+          "signature": "public function metalRawExprModuleCount () : Int",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -24242,7 +24242,7 @@
           "id": "function:isMetalIslandModule",
           "kind": "function",
           "name": "isMetalIslandModule",
-          "signature": "public inline function isMetalIslandModule (moduleLabel : String) : Bool",
+          "signature": "public function isMetalIslandModule (moduleLabel : String) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25219,6 +25219,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:RawExpr",
+          "kind": "enum-value",
+          "name": "RawExpr",
+          "signature": "var RawExpr = \"raw-expr\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:Main",
           "kind": "enum-value",
           "name": "Main",
@@ -25383,6 +25394,17 @@
           "kind": "enum-value",
           "name": "Shape",
           "signature": "var Shape = \"shape\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:MetalIsland",
+          "kind": "enum-value",
+          "name": "MetalIsland",
+          "signature": "var MetalIsland = \"metal-island\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

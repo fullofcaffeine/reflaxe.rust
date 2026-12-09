@@ -50,7 +50,12 @@ class RustBuildContext {
 		return metalIslandModules.length > 0;
 	}
 
-	public inline function isMetalIslandModule(moduleLabel:String):Bool {
-		return moduleLabel != null && metalIslandModules.indexOf(moduleLabel) != -1;
+	public function isMetalIslandModule(moduleLabel:String):Bool {
+		var island = moduleLabel != null && metalIslandModules.indexOf(moduleLabel) != -1;
+		#if (macro || reflaxe_runtime)
+		if (reflaxe.rust.facts.FactReadLog.enabled && moduleLabel != null)
+			reflaxe.rust.facts.FactReadLog.record(reflaxe.rust.facts.FactQuery.MetalIsland, moduleLabel, island ? "1" : "0");
+		#end
+		return island;
 	}
 }

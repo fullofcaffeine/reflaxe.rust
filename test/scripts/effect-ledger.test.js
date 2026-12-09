@@ -8,9 +8,14 @@
 // the compilation reads the merged ledger and nothing else.
 //
 // 1. The ledger is passive: `test/contract/effect_ledger` is compiled with and without the define, and
-//    every generated file except the ledger must be byte-identical.
+//    every generated file except the ledger must be byte-identical. Its `compile.metal.hxml` program
+//    adds the one kind the portable program cannot leave: raw Rust expressions in metal-checked code.
+//    Its `compile.island.hxml` program has a metal island, read while each unit is printed: the read
+//    log's `metal-island` answer is `1` for both enums of the island module, one of them only because
+//    the other carries `@:rustMetal`.
 // 2. The fixture leaves every kind of effect. For each kind, the rows that carry it are pinned to the
 //    unit that produced it. Effects of application source are recorded only for application units.
+//    Effects of the print-time passes (step 8d-2) belong to the unit whose Rust was printed.
 // 3. For each kind, `-D reflaxe_rust_effect_ledger_forget=<kind>` (test only) drops its effects. The
 //    output that reads the kind must then change: a report or Cargo.toml differs, or, for owned arrays,
 //    the end-of-compile check fails. That shows the output reads the kind from the ledger. The
@@ -40,6 +45,8 @@ const pinnedRows = [
   /^class:ledger\.Main\tgenerated-crossing\tcompiler-number\|dynamic-operator-result\t2$/,
   /^class:ledger\.Main\toptimizer-applied\tloop_optimizations\.applied\.array_iter_borrowed\.desugared_for\t3$/,
   /^class:ledger\.Main\toptimizer-skipped\tloop_optimizations\.skipped\.array_iter_borrowed\.desugared_for\.alias_hazard\t1$/,
+  /^class:ledger\.Main\toptimizer-applied\tclone_elision\.applied\.last_use_match_scrutinee\t2$/,
+  /^class:ledger\.ChildB\toptimizer-skipped\tclone_elision\.skipped\.last_use_dynamic_from\.shadowed_binding\t1$/,
   /^class:ledger\.Main\tmain\tledger\.Main\t1$/,
   /^class:ledger\.Main\toutput-file\t-\tsrc\/main\.rs$/,
   /^enum:ledger\.Mode\toutput-file\t-\tsrc\/ledger\/mode\.rs$/,
@@ -60,6 +67,17 @@ const forgets = [
   { kind: "output-file", changes: null },
 ];
 
+// The metal program: its raw expression is counted by a print-time pass.
+const metalRows = [/^class:\.Main\traw-expr\tMain\t1$/];
+const metalForgets = [{ kind: "raw-expr", changes: "metal_report.json" }];
+
+// The island program's read log (`-D reflaxe_rust_facts_log`).
+const islandFactRows = [
+  "enum:.FastToken\tmetal-island\tFast\t1",
+  "enum:.FastMode\tmetal-island\tFast\t1",
+  "class:.Main\tmetal-island\tMain\t0",
+];
+
 function outputTree(dir) {
   const files = {};
   const walk = (current) => {
@@ -73,17 +91,17 @@ function outputTree(dir) {
   return files;
 }
 
-function run(output, defines) {
-  const args = ["compile.hxml", "-D", `rust_output=${output}`];
+function run(output, defines, hxml = "compile.hxml") {
+  const args = [hxml, "-D", `rust_output=${output}`];
   for (const define of defines) args.push("-D", define);
   const result = spawnSync(haxe, args, { cwd: fixture, encoding: "utf8", timeout: compileTimeoutMs });
   assert.ifError(result.error);
   return result;
 }
 
-function compile(output, defines) {
-  const result = run(output, defines);
-  assert.equal(result.status, 0, `effect_ledger (${defines.join(", ") || "no defines"}) failed:\n${result.stdout}${result.stderr}`);
+function compile(output, defines, hxml = "compile.hxml") {
+  const result = run(output, defines, hxml);
+  assert.equal(result.status, 0, `effect_ledger/${hxml} (${defines.join(", ") || "no defines"}) failed:\n${result.stdout}${result.stderr}`);
   return outputTree(output);
 }
 
@@ -128,27 +146,45 @@ function main() {
     assert.notEqual(unknown.status, 0, "an unknown forget kind must fail the compile");
     assert.match(unknown.stdout + unknown.stderr, /reflaxe_rust_effect_ledger_forget=no-such-kind names no effect kind/);
 
-    for (const { kind, changes, fails } of forgets) {
-      const output = path.join(scratch, `forget-${kind}`);
-      const defines = ["reflaxe_rust_effect_ledger_log", `reflaxe_rust_effect_ledger_forget=${kind}`];
-      if (fails) {
-        const result = run(output, defines);
-        assert.notEqual(result.status, 0, `forgetting \`${kind}\` must fail the end-of-compile check`);
-        assert.match(result.stdout + result.stderr, fails, `forgetting \`${kind}\`: unexpected failure`);
-        continue;
-      }
-      const forgotten = compile(output, defines);
-      assert.ok(!ledgerRows(forgotten).some(row => row.split("\t")[1] === kind), `forgetting \`${kind}\` must drop its rows`);
-      const changed = changedFiles(full, forgotten);
-      if (changes === null)
-        assert.deepEqual(changed, [], `\`${kind}\` has no reader yet, so forgetting it must change only the ledger`);
-      else
-        assert.ok(changed.includes(changes), `forgetting \`${kind}\` must change ${changes}, which reads it from the ledger; changed: ${changed.join(", ") || "nothing"}`);
-    }
+    checkForgets(scratch, full, forgets, "compile.hxml");
+
+    const metalPlain = compile(path.join(scratch, "metal-plain"), [], "compile.metal.hxml");
+    const metal = compile(path.join(scratch, "metal"), ["reflaxe_rust_effect_ledger_log"], "compile.metal.hxml");
+    assert.deepEqual(changedFiles(metalPlain, metal), [], "recording the ledger must not change the metal program's files");
+    const metalLedger = ledgerRows(metal);
+    for (const pattern of metalRows)
+      assert.ok(metalLedger.some(row => pattern.test(row)), `the metal program's ledger must contain a row matching ${pattern}; got:\n${metalLedger.join("\n")}`);
+    checkForgets(scratch, metal, metalForgets, "compile.metal.hxml");
+
+    const island = compile(path.join(scratch, "island"), ["reflaxe_rust_effect_ledger_log", "reflaxe_rust_facts_log"], "compile.island.hxml");
+    const islandFacts = island["facts_read_log.txt"].toString("utf8").split("\n");
+    for (const row of islandFactRows)
+      assert.ok(islandFacts.includes(row), `the island program's read log must contain \`${row}\`; got:\n${islandFacts.join("\n")}`);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
-  console.log(`[effect-ledger] OK (passive; ${pinnedRows.length} pinned rows; ${forgets.length} kinds each reach their output)`);
+  console.log(`[effect-ledger] OK (passive; ${pinnedRows.length + metalRows.length} pinned rows; ${forgets.length + metalForgets.length} kinds each reach their output)`);
+}
+
+/** Compiles once per kind with that kind forgotten and checks the output that reads it changes. */
+function checkForgets(scratch, full, list, hxml) {
+  for (const { kind, changes, fails } of list) {
+    const output = path.join(scratch, `forget-${kind}`);
+    const defines = ["reflaxe_rust_effect_ledger_log", `reflaxe_rust_effect_ledger_forget=${kind}`];
+    if (fails) {
+      const result = run(output, defines, hxml);
+      assert.notEqual(result.status, 0, `forgetting \`${kind}\` must fail the end-of-compile check`);
+      assert.match(result.stdout + result.stderr, fails, `forgetting \`${kind}\`: unexpected failure`);
+      continue;
+    }
+    const forgotten = compile(output, defines, hxml);
+    assert.ok(!ledgerRows(forgotten).some(row => row.split("\t")[1] === kind), `forgetting \`${kind}\` must drop its rows`);
+    const changed = changedFiles(full, forgotten);
+    if (changes === null)
+      assert.deepEqual(changed, [], `\`${kind}\` has no reader yet, so forgetting it must change only the ledger`);
+    else
+      assert.ok(changed.includes(changes), `forgetting \`${kind}\` must change ${changes}, which reads it from the ledger; changed: ${changed.join(", ") || "nothing"}`);
+  }
 }
 
 try {

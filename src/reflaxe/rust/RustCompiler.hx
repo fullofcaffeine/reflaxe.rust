@@ -1213,17 +1213,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Appends counters under the `loop_optimizations.applied.*` metric namespace.
 
 		How
-		- Uses `CompilationContext.recordOptimizerApplied(...)` when context is available.
+		- Records an `optimizer-applied` effect of the unit being lowered (`EffectLedger`).
 	**/
 	inline function recordLoopOptimizationApplied(metricSuffix:String, count:Int = 1):Void {
 		if (metricSuffix == null || metricSuffix.length == 0 || count <= 0)
 			return;
-		var metricId = "loop_optimizations.applied." + metricSuffix;
-		if (currentCompilationContext != null) {
-			currentCompilationContext.recordOptimizerApplied(metricId, count);
-		} else {
-			EffectLedger.add(OptimizerApplied, metricId, count);
-		}
+		EffectLedger.add(OptimizerApplied, "loop_optimizations.applied." + metricSuffix, count);
 	}
 
 	/**
@@ -1237,17 +1232,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Appends counters under the `loop_optimizations.skipped.*` reason namespace.
 
 		How
-		- Uses `CompilationContext.recordOptimizerSkipped(...)` when context is available.
+		- Records an `optimizer-skipped` effect of the unit being lowered (`EffectLedger`).
 	**/
 	inline function recordLoopOptimizationSkipped(reasonSuffix:String, count:Int = 1):Void {
 		if (reasonSuffix == null || reasonSuffix.length == 0 || count <= 0)
 			return;
-		var reasonId = "loop_optimizations.skipped." + reasonSuffix;
-		if (currentCompilationContext != null) {
-			currentCompilationContext.recordOptimizerSkipped(reasonId, count);
-		} else {
-			EffectLedger.add(OptimizerSkipped, reasonId, count);
-		}
+		EffectLedger.add(OptimizerSkipped, "loop_optimizations.skipped." + reasonSuffix, count);
 	}
 
 	inline function refCellBasePath():String {
@@ -1518,13 +1508,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			metalIslandSnapshot.modules);
 		var modulePaths = snapshotUsedModulePaths();
 		var selection = selectHxrtFeatureSelection(modulePaths);
-		var context = new CompilationContext(buildContext, modulePaths, selection.features, selection.manualFeatures, selection.useDefaultFeatures,
+		return new CompilationContext(buildContext, modulePaths, selection.features, selection.manualFeatures, selection.useDefaultFeatures,
 			selection.disableInference, selection.reasons);
-		for (metricId => count in EffectLedger.total(OptimizerApplied))
-			context.recordOptimizerApplied(metricId, count);
-		for (reasonId => count in EffectLedger.total(OptimizerSkipped))
-			context.recordOptimizerSkipped(reasonId, count);
-		return context;
 	}
 
 	inline function metalContractHardError():Bool {
@@ -2574,6 +2559,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  still valid.
 		- One sorted `unit<TAB>query<TAB>key<TAB>answer` line per entry; keys are class keys and Rust module
 		  paths, never machine paths. It is a review aid, not a stable schema.
+		- Also writes the effect ledger and retyped logs when their defines are set. `RustOutputIterator`
+		  calls it after the last file is printed, so reads and effects of the print-time passes are in.
 	**/
 	function emitFactsReadLog():Void {
 		if (FactReadLog.enabled)
@@ -3031,7 +3018,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			validateRepresentationCrossingConsumption();
 		emitRepresentationCrossingAudit();
 		emitValueStructInferenceReport();
-		emitFactsReadLog();
 		enforceProfileContracts();
 		enforceSendSyncContracts();
 
@@ -5745,7 +5731,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function classKey(classType:ClassType):String {
-		return classType.pack.join(".") + "." + classType.name;
+		return declarationKey(classType);
+	}
+
+	/**
+		`pack.Name` of a class or enum: the key of its unit (`class:` or `enum:` + this) in the read log and
+		the effect ledger. The output iterator derives a file's unit from its declaration with it.
+	**/
+	static function declarationKey(base:BaseType):String {
+		return base.pack.join(".") + "." + base.name;
 	}
 
 	/**
@@ -17341,7 +17335,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function enumKey(en:EnumType):String {
-		return en.pack.join(".") + "." + en.name;
+		return declarationKey(en);
 	}
 
 	function isBuiltinEnum(en:EnumType):Bool {
