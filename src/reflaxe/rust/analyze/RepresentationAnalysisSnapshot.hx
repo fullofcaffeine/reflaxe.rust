@@ -588,6 +588,7 @@ class RustSavedCrossingTracker {
 	  fallbacks.
 **/
 @:allow(reflaxe.rust.analyze.RepresentationDecisionAnalyzer)
+@:allow(reflaxe.rust.analyze.RepresentationUnitSummary)
 class RustRuntimeRequirementCoverage {
 	public final reasonKind:RustRuntimeRequirementKind;
 	public final modulePath:String;

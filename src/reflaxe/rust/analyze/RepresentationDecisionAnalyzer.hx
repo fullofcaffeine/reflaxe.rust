@@ -28,6 +28,7 @@ import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequiremen
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct;
+import reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats;
 
 using reflaxe.helpers.ClassFieldHelper;
 
@@ -78,24 +79,88 @@ class RepresentationDecisionAnalyzer {
 	public static function collectSnapshot(moduleTypes:Array<ModuleType>, nullableStringCompat:Bool,
 			?classHasSubclasses:ClassType->Bool, ?inferredValueStructs:Array<ClassType>,
 			?onInferredStructCrossing:(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void):RustRepresentationAnalysisSnapshot {
-		var out:Array<RustRepresentationDecision> = [];
-		var crossings:Array<RustSavedRepresentationCrossing> = [];
-		var coverage:Array<RustRuntimeRequirementCoverage> = [];
-		var seen:Map<String, Bool> = [];
+		if (moduleTypes == null)
+			return RustRepresentationAnalysisSnapshot.of([], [], []);
+		var valueStructs = savedValueStructs(inferredValueStructs);
+		var check = Context.defined("reflaxe_rust_representation_split_check");
+		var stats:RepresentationMergeStats = {units: 0, sharedDefinitions: 0, comparedCopies: 0, renumberedCrossings: 0,
+			summedArrayCounts: 0};
+		var snapshot = RepresentationUnitSummary.merge(collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses,
+			onInferredStructCrossing, true), valueStructs, check ? stats : null);
+		if (check) {
+			var reference = RepresentationUnitSummary.merge(collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses,
+				onInferredStructCrossing, false), valueStructs);
+			var expected = RepresentationUnitSummary.describeSnapshot(reference);
+			var actual = RepresentationUnitSummary.describeSnapshot(snapshot);
+			if (expected != actual)
+				throw "Representation analysis per unit differs from one shared scan (-D reflaxe_rust_representation_split_check): "
+					+ RepresentationUnitSummary.firstDifferentLine(expected, actual);
+			Sys.println("[representation-split-check] identical: " + stats.units + " units, " + stats.sharedDefinitions + " shared definitions, "
+				+ stats.comparedCopies + " copies compared, " + stats.renumberedCrossings + " crossings renumbered, " + stats.summedArrayCounts
+				+ " array counts summed");
+		}
+		return snapshot;
+	}
+
+	/**
+		The inferred value structs with their declaration sites and planner decisions (haxe_rust-bvhj).
+	**/
+	static function savedValueStructs(inferredValueStructs:Null<Array<ClassType>>):Array<RustSavedValueStruct> {
+		var saved:Array<RustSavedValueStruct> = [];
+		if (inferredValueStructs == null)
+			return saved;
+		for (classType in inferredValueStructs) {
+			var modulePath = moduleName(classType.module, classType.pack, classType.name);
+			var origin = originAt(modulePath, classType.pos);
+			if (origin == null)
+				throw "An inferred value struct needs a source origin: " + typePath(classType.pack, classType.name);
+			var classKey = RustStructPolicy.classKey(classType);
+			var kind = RustStructPolicy.isCloneStruct(classType) ? RustSourceValueKind.SourceCloneValueStruct : RustSourceValueKind.SourceValueStruct;
+			var facts = RustRepresentationFacts.of("inferred-value-struct:" + classKey, kind, RustIdentityFact.IdentityNone,
+				RustMutationFact.MutationImmutable, RustEscapeFact.EscapeMay, RustSurfaceFact.SurfacePortableHaxe, RustNullabilityFact.NonNullable,
+				RustBoundaryKind.BoundaryLocal, origin);
+			saved.push(RustSavedValueStruct.of(classKey, typePath(classType.pack, classType.name), origin, RustRepresentationPlanner.decide(facts)));
+		}
+		return saved;
+	}
+
+	/**
+		Scans every class, abstract implementation, and enum of the program (incremental generation step 9a).
+
+		Why / What / How
+		- With `splitUnits`, each unit scans into a `RepresentationUnitSummary` of its own: its decisions,
+		  crossings with action numbers counted from 0, coverage, owned-array candidates, and one summary
+		  per shared definition (default argument, constructor default, read-only static constant) it
+		  reaches. All per-scan state (seen definitions, expression-keyed maps) starts empty for each unit,
+		  so a unit's summary depends only on its own code and the answers it reads, and a later step can
+		  keep it between compile-server requests. `RepresentationUnitSummary.merge` combines them.
+		- Without `splitUnits` the whole program scans into one summary with shared state, as before step
+		  9a. That is the reference `-D reflaxe_rust_representation_split_check` compares against.
+	**/
+	static function collectUnitSummaries(moduleTypes:Array<ModuleType>, nullableStringCompat:Bool, classHasSubclasses:Null<ClassType->Bool>,
+			onInferredStructCrossing:Null<(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void>,
+			splitUnits:Bool):Array<RepresentationUnitSummary> {
+		var unitSummary = new RepresentationUnitSummary("program");
+		var summaries:Array<RepresentationUnitSummary> = splitUnits ? [] : [unitSummary];
+		// The summary findings go to: the unit's, or the shared definition being analyzed.
+		var current = unitSummary;
 		var crossingByExpression:ObjectMap<{}, RustSavedRepresentationCrossing> = new ObjectMap();
 		var seenReplayDefinitions:Map<String, Bool> = [];
 		var contextualFunctionReturnByExpression:ObjectMap<{}, Type> = new ObjectMap();
-		var seenAnchoredCrossings:Map<String, Bool> = [];
-		var nextCrossingOrdinal:Map<String, Int> = [];
-		var seenCoverage:Map<String, Bool> = [];
 		var currentReplayFamily:Null<TypedExprReplayFamily> = null;
-		// Owned local arrays (haxe_rust-wmo1): every array declaration's key counts, so a key shared by two
-		// declarations (inlined code) makes all of them ineligible; a comprehension group shares one fate.
-		var arrayDeclarationKeyCounts:Map<String, Int> = [];
-		var ownedLocalArrayCandidates:Array<{key:String, origin:RustDecisionOrigin, name:String, mutated:Bool, movedOut:Bool, group:String}> = [];
 		var ownedArrayBodiesCollected:Map<String, Bool> = [];
-		if (moduleTypes == null)
-			return RustRepresentationAnalysisSnapshot.of(out, crossings, coverage);
+
+		function beginUnit(key:String):Void {
+			if (!splitUnits)
+				return;
+			unitSummary = new RepresentationUnitSummary(key);
+			current = unitSummary;
+			summaries.push(unitSummary);
+			crossingByExpression = new ObjectMap();
+			seenReplayDefinitions = [];
+			contextualFunctionReturnByExpression = new ObjectMap();
+			ownedArrayBodiesCollected = [];
+		}
 
 
 		function replayFamilyId(family:Null<TypedExprReplayFamily>):String {
@@ -112,36 +177,11 @@ class RepresentationDecisionAnalyzer {
 		}
 
 		function addCoverage(value:RustRuntimeRequirementCoverage):Void {
-			var key = value.canonicalKey();
-			if (seenCoverage.exists(key))
-				return;
-			seenCoverage.set(key, true);
-			coverage.push(value);
+			current.addCoverage(value);
 		}
 
 		function addDecision(decision:Null<RustRepresentationDecision>):Void {
-			if (decision == null)
-				return;
-			var key = decision.canonicalKey();
-			if (seen.exists(key))
-				return;
-			seen.set(key, true);
-			out.push(decision);
-			for (reason in decision.runtimeRequirements()) {
-				switch (reason) {
-					case RustRuntimeRequirementKind.RuntimeDynamic:
-						addCoverage(RustRuntimeRequirementCoverage.family(reason, "hxrt.dynamic"));
-						if (decision.sourceKind == RustSourceValueKind.SourceDynamic)
-							addCoverage(RustRuntimeRequirementCoverage.exact(reason, "Dynamic"));
-					case RustRuntimeRequirementKind.RuntimeAnonymousObject:
-						addCoverage(RustRuntimeRequirementCoverage.family(reason, "hxrt.anon"));
-					case RustRuntimeRequirementKind.RuntimeHaxeArraySemantics:
-						addCoverage(RustRuntimeRequirementCoverage.family(reason, "hxrt.array"));
-					case RustRuntimeRequirementKind.RuntimeHaxeStringSemantics:
-						addCoverage(RustRuntimeRequirementCoverage.family(reason, "hxrt.string"));
-					case _:
-				}
-			}
+			current.addDecision(decision);
 		}
 
 		// Mutating `@:rustStruct` method calls on an element change an owned array (haxe_rust-pfb4).
@@ -156,7 +196,7 @@ class RepresentationDecisionAnalyzer {
 				if (origin == null)
 					continue;
 				var key = RustSavedOwnedLocalArray.keyFor(origin, declaration.local.name);
-				arrayDeclarationKeyCounts.set(key, (arrayDeclarationKeyCounts.exists(key) ? arrayDeclarationKeyCounts.get(key) : 0) + 1);
+				current.countArrayDeclaration(key);
 				keyById.set(declaration.local.id, key);
 				originById.set(declaration.local.id, origin);
 			}
@@ -167,7 +207,7 @@ class RepresentationDecisionAnalyzer {
 				// A comprehension temporary is grouped under the local it moves into.
 				var groupId = result.movedInto.exists(id) ? result.movedInto.get(id) : id;
 				var group = keyById.exists(groupId) ? keyById.get(groupId) : keyById.get(id);
-				ownedLocalArrayCandidates.push({
+				current.ownedArrayCandidates.push({
 					key: keyById.get(id),
 					origin: originById.get(id),
 					name: declaration.local.name,
@@ -176,25 +216,6 @@ class RepresentationDecisionAnalyzer {
 					group: group
 				});
 			}
-		}
-
-		function savedOwnedLocalArrays():Array<RustSavedOwnedLocalArray> {
-			var excludedGroups:Map<String, Bool> = [];
-			for (candidate in ownedLocalArrayCandidates)
-				if (arrayDeclarationKeyCounts.get(candidate.key) != 1)
-					excludedGroups.set(candidate.group, true);
-			var saved:Array<RustSavedOwnedLocalArray> = [];
-			for (candidate in ownedLocalArrayCandidates) {
-				if (excludedGroups.exists(candidate.group))
-					continue;
-				var facts = RustRepresentationFacts.of("owned-local-array:" + candidate.key, RustSourceValueKind.SourceArray,
-					RustIdentityFact.IdentityNone, RustMutationFact.MutationOwned, RustEscapeFact.EscapeLocal, RustSurfaceFact.SurfacePortableHaxe,
-					RustNullabilityFact.NonNullable, RustBoundaryKind.BoundaryLocal, candidate.origin);
-				var decision = RustRepresentationPlanner.decide(facts);
-				addDecision(decision);
-				saved.push(RustSavedOwnedLocalArray.of(candidate.origin, candidate.name, decision, candidate.mutated, candidate.movedOut));
-			}
-			return saved;
 		}
 
 		function addType(modulePath:String, label:String, type:Type, pos:haxe.macro.Expr.Position):Void {
@@ -369,13 +390,9 @@ class RepresentationDecisionAnalyzer {
 					continue;
 				}
 				var baseKey = RustSavedRepresentationCrossing.baseKeyFor(siteOrigin, typeCheck);
-				var ordinal = nextCrossingOrdinal.get(baseKey);
-				if (ordinal == null)
-					ordinal = 0;
-				var saved = RustSavedRepresentationCrossing.of(siteOrigin, decision, typeCheck, ordinal, origin, currentReplayFamily);
-				nextCrossingOrdinal.set(baseKey, ordinal + 1);
+				var saved = RustSavedRepresentationCrossing.of(siteOrigin, decision, typeCheck, current.takeOrdinal(baseKey), origin, currentReplayFamily);
 				crossingByExpression.set(site, saved);
-				crossings.push(saved);
+				current.crossings.push(saved);
 				addedAction = true;
 			}
 			if (addedAction) {
@@ -406,16 +423,26 @@ class RepresentationDecisionAnalyzer {
 			  declaration expression once after its first real use is found.
 			- Later emitted uses reuse that saved action through the compiler's explicit replay context.
 		**/
-		function beginReplayedDefinition(modulePath:String, family:TypedExprReplayFamily, expression:TypedExpr):Bool {
+		function scanReplayedDefinition(modulePath:String, family:TypedExprReplayFamily, expression:TypedExpr, build:() -> Void):Void {
 			var origin = originAt(modulePath, expression.pos);
 			if (origin == null)
-				return false;
+				return;
 			var key = family.id + "\u0000" + origin.modulePath + "\u0000" + origin.sourceFile + "\u0000" + origin.startByte + "\u0000"
 				+ origin.endByte;
 			if (seenReplayDefinitions.exists(key))
-				return false;
+				return;
 			seenReplayDefinitions.set(key, true);
-			return true;
+			if (!splitUnits) {
+				withReplayFamily(family, build);
+				return;
+			}
+			// Per unit, the definition's findings are a summary of their own, so the merge can take them
+			// once whichever unit reaches the definition first.
+			var outer = current;
+			current = new RepresentationUnitSummary(key);
+			unitSummary.definitions.push(current);
+			withReplayFamily(family, build);
+			current = outer;
 		}
 
 		/**
@@ -444,15 +471,12 @@ class RepresentationDecisionAnalyzer {
 			if (decision == null || typeCheck == null)
 				return;
 			var dedupeKey = label + "\u0000" + RustSavedRepresentationCrossing.baseKeyFor(origin, typeCheck);
-			if (seenAnchoredCrossings.exists(dedupeKey))
+			if (current.seenAnchoredCrossings.exists(dedupeKey))
 				return;
 			var baseKey = RustSavedRepresentationCrossing.baseKeyFor(origin, typeCheck);
-			var ordinal = nextCrossingOrdinal.get(baseKey);
-			if (ordinal == null)
-				ordinal = 0;
-			crossings.push(RustSavedRepresentationCrossing.of(origin, decision, typeCheck, ordinal, origin, currentReplayFamily));
-			nextCrossingOrdinal.set(baseKey, ordinal + 1);
-			seenAnchoredCrossings.set(dedupeKey, true);
+			current.crossings.push(RustSavedRepresentationCrossing.of(origin, decision, typeCheck, current.takeOrdinal(baseKey), origin,
+				currentReplayFamily));
+			current.seenAnchoredCrossings.set(dedupeKey, true);
 			addDecision(decision);
 			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));
 		}
@@ -692,12 +716,10 @@ class RepresentationDecisionAnalyzer {
 								declaredCallField, index);
 							var definitionModulePath = moduleName(defaultOwner.module, defaultOwner.pack, defaultOwner.name);
 							var label = superConstructorOwner != null ? "constructor-default-" : "function-default-";
-							if (beginReplayedDefinition(definitionModulePath, family, defaultExpression)) {
-								withReplayFamily(family, () -> {
-									addCrossing(definitionModulePath, label + index + "-boundary", defaultExpression, defaultType);
-									scanExpr(definitionModulePath, defaultExpression, false);
-								});
-							}
+							scanReplayedDefinition(definitionModulePath, family, defaultExpression, () -> {
+								addCrossing(definitionModulePath, label + index + "-boundary", defaultExpression, defaultType);
+								scanExpr(definitionModulePath, defaultExpression, false);
+							});
 						}
 						for (index in 0...arguments.length) {
 							var argument = arguments[index];
@@ -787,13 +809,11 @@ class RepresentationDecisionAnalyzer {
 								return;
 							var family = TypedExprReplayFamily.constructorDefault(constructedClass, index);
 							var definitionModulePath = moduleName(constructedClass.module, constructedClass.pack, constructedClass.name);
-							if (beginReplayedDefinition(definitionModulePath, family, defaultExpression)) {
-								withReplayFamily(family, () -> {
-									addCrossing(definitionModulePath, "constructor-default-" + index + "-boundary", defaultExpression,
-										expectedArguments[index]);
-									scanExpr(definitionModulePath, defaultExpression, false);
-								});
-							}
+							scanReplayedDefinition(definitionModulePath, family, defaultExpression, () -> {
+								addCrossing(definitionModulePath, "constructor-default-" + index + "-boundary", defaultExpression,
+									expectedArguments[index]);
+								scanExpr(definitionModulePath, defaultExpression, false);
+							});
 						}
 						for (index in 0...arguments.length) {
 							var argument = arguments[index];
@@ -825,12 +845,10 @@ class RepresentationDecisionAnalyzer {
 						if (owner != null && field != null && inlineInitializer != null) {
 							var family = TypedExprReplayFamily.staticReadOnly(owner, field);
 							var definitionModulePath = moduleName(owner.module, owner.pack, owner.name);
-							if (beginReplayedDefinition(definitionModulePath, family, inlineInitializer)) {
-								withReplayFamily(family, () -> {
-									addCrossing(definitionModulePath, "static-readonly-boundary", inlineInitializer, field.type);
-									scanExpr(definitionModulePath, inlineInitializer, false);
-								});
-							}
+							scanReplayedDefinition(definitionModulePath, family, inlineInitializer, () -> {
+								addCrossing(definitionModulePath, "static-readonly-boundary", inlineInitializer, field.type);
+								scanExpr(definitionModulePath, inlineInitializer, false);
+							});
 						}
 					case TArray(array, index)
 						if (RepresentationTypeAnalyzer.classify(array.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic):
@@ -1029,6 +1047,7 @@ class RepresentationDecisionAnalyzer {
 				case TClassDecl(classRef):
 					var classType = classRef.get();
 					if (classType != null && firstScan(classType)) {
+						beginUnit("class:" + classType.module + "|" + typePath(classType.pack, classType.name));
 						var modulePath = moduleName(classType.module, classType.pack, classType.name);
 						scanFields(modulePath, classType, TypedClassExecutableFields.collect(classType), classType.statics.get());
 					}
@@ -1037,6 +1056,7 @@ class RepresentationDecisionAnalyzer {
 					if (abstractType != null && abstractType.impl != null) {
 						var implementation = abstractType.impl.get();
 						if (implementation != null && firstScan(implementation)) {
+							beginUnit("class:" + implementation.module + "|" + typePath(implementation.pack, implementation.name));
 							var modulePath = moduleName(abstractType.module, abstractType.pack, abstractType.name);
 							scanFields(modulePath, implementation, TypedClassExecutableFields.collect(implementation), implementation.statics.get());
 						}
@@ -1044,6 +1064,7 @@ class RepresentationDecisionAnalyzer {
 				case TEnumDecl(enumRef):
 					var enumType = enumRef.get();
 					if (enumType != null) {
+						beginUnit("enum:" + enumType.module + "|" + typePath(enumType.pack, enumType.name));
 						var modulePath = moduleName(enumType.module, enumType.pack, enumType.name);
 						var constructorNames = [for (name in enumType.constructs.keys()) name];
 						constructorNames.sort(compareStrings);
@@ -1063,24 +1084,7 @@ class RepresentationDecisionAnalyzer {
 			}
 		}
 
-		var savedValueStructs:Array<RustSavedValueStruct> = [];
-		if (inferredValueStructs != null)
-			for (classType in inferredValueStructs) {
-				var modulePath = moduleName(classType.module, classType.pack, classType.name);
-				var origin = originAt(modulePath, classType.pos);
-				if (origin == null)
-					throw "An inferred value struct needs a source origin: " + typePath(classType.pack, classType.name);
-				var classKey = RustStructPolicy.classKey(classType);
-				var kind = RustStructPolicy.isCloneStruct(classType) ? RustSourceValueKind.SourceCloneValueStruct : RustSourceValueKind.SourceValueStruct;
-				var facts = RustRepresentationFacts.of("inferred-value-struct:" + classKey, kind,
-					RustIdentityFact.IdentityNone, RustMutationFact.MutationImmutable, RustEscapeFact.EscapeMay, RustSurfaceFact.SurfacePortableHaxe,
-					RustNullabilityFact.NonNullable, RustBoundaryKind.BoundaryLocal, origin);
-				var decision = RustRepresentationPlanner.decide(facts);
-				addDecision(decision);
-				savedValueStructs.push(RustSavedValueStruct.of(classKey, typePath(classType.pack, classType.name), origin, decision));
-			}
-		out.sort((left, right) -> compareStrings(left.canonicalKey(), right.canonicalKey()));
-		return RustRepresentationAnalysisSnapshot.of(out, crossings, coverage, savedOwnedLocalArrays(), savedValueStructs);
+		return summaries;
 	}
 
 	static function callableOwnerPath(callTarget:TypedExpr):String {
