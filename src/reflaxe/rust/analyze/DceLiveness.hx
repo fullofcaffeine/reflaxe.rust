@@ -21,6 +21,8 @@ using reflaxe.helpers.ModuleTypeHelper;
 	What
 	- `keptModuleTypes` is Haxe's exact result: `Context.getAllModuleTypes()` after elimination no longer
 	  lists removed declarations. Emitted files and crate-root `mod` items both follow it.
+	- `keptInCompileOrder` is the list Reflaxe lowers: the kept module types in Reflaxe's order, or reversed
+	  under the test-only `-D reflaxe_rust_reverse_module_order`.
 	- `isLiveOwner` decides whether an owner's Rust helper files and Cargo dependencies are needed. Extern
 	  classes stay listed whether or not they are used, so it uses Haxe's own marks instead: an owner is live
 	  if elimination does not apply to it, if Haxe marked it `:used`, or if its source carried `@:keep`.
@@ -53,6 +55,24 @@ class DceLiveness {
 		for (moduleType in Context.getAllModuleTypes())
 			kept.set(moduleType.getUniqueId(), true);
 		return kept;
+	}
+
+	/**
+		The module types Haxe kept, in the order Reflaxe should lower them.
+
+		Keeps the order of `moduleTypes` unless `-D reflaxe_rust_reverse_module_order` is set. That test-only
+		define reverses the list and says so on stderr, so `test/scripts/module-order-independence.test.js`
+		can check that the generated Rust does not depend on the order classes are lowered in. Incremental
+		generation under the compile server relies on that: it will lower only re-typed modules.
+	**/
+	public static function keptInCompileOrder(moduleTypes:Array<ModuleType>):Array<ModuleType> {
+		var kept = keptModuleTypes();
+		var ordered = moduleTypes.filter(moduleType -> kept.exists(moduleType.getUniqueId()));
+		if (Context.defined("reflaxe_rust_reverse_module_order")) {
+			ordered.reverse();
+			Sys.stderr().writeString('reflaxe_rust_reverse_module_order: lowering ${ordered.length} module types in reverse order\n');
+		}
+		return ordered;
 	}
 
 	/** Returns whether `owner`'s Rust helper files and Cargo dependencies belong in the generated crate. **/
