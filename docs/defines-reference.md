@@ -56,6 +56,24 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     `docs/incremental-generation.md`, memo frames) compute every value again instead of answering from
     the cache. The output must not change, and with `reflaxe_rust_facts_log` the log must not either;
     `test/scripts/module-order-independence.test.js` checks both. Slower; never use it for real builds.
+- `reflaxe_rust_incremental_check`
+  - Through a compile server (`haxe --wait`), keep each class's and enum's generated Rust between requests
+    and check it: before lowering, the compiler decides which saved units still hold (Haxe did not type
+    them again, every whole-program answer they read is the same, and the Dynamic crossings and owned
+    arrays they use still exist); after writing the output, it compares each of those with what it
+    generated again and stops with an internal compiler error on a difference. Nothing is reused yet, so
+    the output is always freshly generated; this is step 10a-3 of `docs/incremental-generation.md`. It
+    records every unit's reads, so requests are slower. A request without this define, a different define
+    set, different arguments or class paths, or an edit to the compiler's own source empties the saved
+    units.
+- `reflaxe_rust_incremental_check_tamper`
+  - Test-only. With `reflaxe_rust_incremental_check`, change the saved text of the first unit that still
+    holds, so a test can show that the check stops the request.
+- `reflaxe_rust_incremental_log`
+  - With `reflaxe_rust_incremental_check`, write `incremental_log.txt` in the generated crate root: one
+    sorted `unit<TAB>verdict` line per generated class and enum. The verdict is `reusable`, `re-typed`,
+    `no entry`, `main`, `shared file`, `not tracked`, or the read or crossing that no longer holds. A
+    review aid, not a stable schema.
 - `reflaxe_rust_reverse_module_order`
   - Test-only. Reverse Haxe's module list in the order classes and enums are lowered in and in every
     scan of `Context.getAllModuleTypes()`, and print one line saying so to stderr. The output

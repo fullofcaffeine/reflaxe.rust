@@ -300,6 +300,24 @@ class EffectLedger {
 		return lines.length == 0 ? "" : lines.join("\n") + "\n";
 	}
 
+	/** Whether `unit` recorded any effect of `kind`. **/
+	public static function unitHas(unit:String, kind:EffectKind):Bool {
+		var entry = units.get(unit);
+		return entry != null && entry.counts.exists(kind);
+	}
+
+	/** A copy of one unit's effects (empty when it recorded none), for `UnitCache`. **/
+	public static function unitEffectsCopy(unit:String):UnitEffects {
+		var entry = units.get(unit);
+		if (entry == null)
+			return {counts: [], values: [], warnings: []};
+		return {
+			counts: [for (kind => byKey in entry.counts) kind => byKey.copy()],
+			values: [for (kind => byKey in entry.values) kind => byKey.copy()],
+			warnings: [for (warning in entry.warnings) Reflect.copy(warning)]
+		};
+	}
+
 	static function unitEntry(kind:EffectKind, key:String):UnitEffects {
 		var unit = currentUnit;
 		if (unit == null) {

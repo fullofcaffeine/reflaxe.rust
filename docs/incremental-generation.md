@@ -22,6 +22,7 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 8d-3b | Done (haxe_rust-cddt.11, part 2): a unit's own warnings (unresolved monomorph, unmapped `@:coreType`, `rust_debug_string_types`, `rust_debug_metal_raw`) go through `EffectLedger.warning`, which shows them as before and records them in the unit with Haxe's exact position. Both fallback warnings are `once` per position (`file:min-max`): shown for the first unit that meets it, recorded by every unit that meets it (the `@:coreType` one used to repeat at every conversion). A class-trait method slot whose computation warned is no longer cached, so each asking unit meets the warning. The other warning sites are whole-compilation checks, marked `// effect-ledger: request-level`; a source check in `effect-ledger.test.js` keeps new sites honest. Under `-D reflaxe_rust_facts_log`, a cache frame that saw an effect and is kept stops the build (`FactReadLog.noteEffect`); the order test found none, and the Fable review found the method-slot case above. Warnings raised outside any unit are not kept (that code runs every request); the dump lists them under `request`. Not captured: Reflaxe's own warnings in `vendor/reflaxe` (one is per field) |
 | 10a-1 | Done (haxe_rust-cddt.12): `answerFact(query, key)` answers every logged question from its key alone. Under `-D reflaxe_rust_facts_log` each recorded question is asked again at the end of the compilation, with the lowering caches emptied as in a later request, and a different answer stops the build. A key that two declarations share (an extern's `@:native` path equal to a class path) has no answer, so a unit that read it will not be reused. `FactReadLog.pause` keeps reads out of every unit while the compiler asks (changed in 10a-2: cache frames keep collecting reads). See section 4a |
 | 10a-2 | Done (haxe_rust-cddt.6): questions `overrider-bounds`, `program-has-structs`, `struct-mutating` and `representation-digest`; `shape` recorded at member-list reads outside the unit's ancestry (`facts/ClassShape`); `FactReadLog.pause` detaches the unit instead of stopping frames. See the notes above |
+| 10a-3 | Done (haxe_rust-cddt.13): `incremental/UnitCache` under `-D reflaxe_rust_incremental_check`. The compile server keeps each unit's text, effects and reads; the build hook marks each class and enum with a token unique to its typing, and an entry holds only while its type carries the entry's token; the plan at the end of `onCompileStart` checks the reads; at the end of output every entry that held is compared with the fresh unit. `-D reflaxe_rust_incremental_log` writes `incremental_log.txt`. Nothing is reused yet. See the notes above |
 | 9 to 10b | Planned, see sections 4a and 6. Section 4a recommends 10a before 9 |
 
 Found while reviewing 8d-1, for step 10:
@@ -168,6 +169,49 @@ What 8b added, and where it differs from section 2.4:
 - `FactReadLog.mute`/`unmute` leave a fail-closed check's reads out of the log (the struct type set that
   `rejectRustStructInReferenceType` builds from every class). Starting a unit or opening a cache frame
   while muted, and an `unmute` without a `mute`, stop compilation with an internal compiler error.
+- Step 10a-3 (haxe_rust-cddt.13) added the cache and its check, as section 4a.2 describes, except
+  that rules 1 and 2 (the build hook removes entries; the hook has seen the type) became one rule: the
+  type carries the entry's typing mark. Findings:
+  - Haxe's compile server restores each cached class's metadata to its state after typing at the start
+    of every request, so metadata added later does not stay (observed: a mark added when the entry was
+    stored was gone in the next request for every class, never for an enum). Metadata the build hook adds while Haxe builds the class is part of that state, so the
+    hook marks every class and enum with a token unique to the typing (`@:reflaxeRustTyping`), and an
+    entry holds only while its type carries the entry's token. That replaced two hook-based rules, which
+    a Fable review showed were unsafe:
+    - Eviction by name missed `@:native`: the hook knew a class by its declared path, the unit by its
+      `@:native` path, so a class that took over a deleted class's path reused the deleted class's Rust
+      (test step "replace a class by one that takes its path with @:native"). The retyped log now
+      records both paths.
+    - "Seen once" is not "seen on every typing": a type an initialization macro types before the hook
+      exists was typed again with no eviction. Such a type now has no mark (`not tracked`; test check
+      "edit Early, which the initialization macro types").
+    - A second Fable review could not break the marks: macro-defined types (`@:genericBuild`,
+      `Context.defineType`) are marked when built and get a new token when their module is typed again,
+      enum abstracts' implementation classes keep theirs, and a macro that removes the mark makes the
+      class `not tracked`. Not supported: Haxe's experimental `Retype` module check policy, which types
+      a module again in place and would keep the old marks.
+  - `@:persistent` values survive an edit to the compiler's own source (a probe edit kept 22 entries).
+    The build key therefore holds a fingerprint of the compiler's `.hx` files (path, size and
+    modification time, about 160 files), besides the Haxe version, the working folder, the command-line
+    arguments, the class paths and the defines. Log and check switches and an editor's `--display`
+    position are left out, so a display request between two builds keeps the cache.
+  - A different define set makes Haxe start a new macro context, so the cache is empty. Haxe keeps each
+    define set's typed classes with their marks, so after switching back the first request stores
+    entries again and the second reuses them (haxe_rust-cddt.15, found with the hook-based rules, where
+    every unit stayed `not tracked` until the server restarted).
+  - The plan asks every saved read through `answerFact` before any unit lowers. Every answer is ready
+    then: the snapshots `answerFact` reads (representation crossings, owned arrays, the metal-island
+    modules, the inferred structs, the class index) are built in `onCompileStart`, and nothing writes
+    them during lowering (also checked by the review). Answers computed by the plan fill the lowering
+    caches with their reads, as lowering itself would. No cache keeps a value whose computation recorded
+    an effect (closing such a frame is an internal compiler error), so a warning the plan silences is
+    raised again by lowering.
+  - A check difference also empties the cache, so the next request starts clean.
+  - Rule 5 (one unit per file) is decided again in every request, from that request's files. Files are
+    one per class, so only a path collision shares one. Step 10a-4 must still decide it before reusing,
+    because a reused unit is not lowered.
+  - With the check on, all 18 edit steps of `incremental-explain` pass, and in each step every unit the
+    step names as not typed again is reusable when its file did not change.
 
 The rest of this document was written by reading `main` at `5de534ae`; `file:line` anchors refer to
 that commit and will drift. `RC` means `src/reflaxe/rust/RustCompiler.hx`. Points that could not be

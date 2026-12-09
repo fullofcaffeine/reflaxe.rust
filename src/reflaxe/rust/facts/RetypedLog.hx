@@ -48,26 +48,49 @@ class RetypedLog {
 		enabled = Context.defined("reflaxe_rust_retyped_log");
 		retyped = [];
 		notTracked = [];
-		if (enabled)
+		// The incremental cache (`UnitCache`) marks every class and enum this hook builds.
+		if (enabled || reflaxe.rust.incremental.UnitCache.enabled)
 			Compiler.addGlobalMetadata("", "@:build(reflaxe.rust.facts.RetypedLog.onTyped())", true, true, false);
 	}
 
-	/** The global build hook: notes the type being built and changes nothing. **/
+	/**
+		The global build hook: notes the type being built. It changes nothing else, except that under the
+		incremental cache it marks the type with this typing's token (`UnitCache.markTyped`).
+	**/
 	public static function onTyped():Null<Array<Field>> {
-		var unit = switch (Context.getLocalType()) {
+		var units = switch (Context.getLocalType()) {
 			case TInst(ref, _):
 				var cls = ref.get();
-				"class:" + cls.pack.join(".") + "." + cls.name;
+				reflaxe.rust.incremental.UnitCache.markTyped(cls.meta);
+				unitKeys("class", cls.pack, cls.name, cls.meta);
 			case TEnum(ref, _):
 				var en = ref.get();
-				"enum:" + en.pack.join(".") + "." + en.name;
-			case _: null;
+				reflaxe.rust.incremental.UnitCache.markTyped(en.meta);
+				unitKeys("enum", en.pack, en.name, en.meta);
+			case _: [];
 		}
-		if (unit != null) {
+		for (unit in units) {
 			retyped.set(unit, true);
 			seenByHook.set(unit, true);
 		}
 		return null;
+	}
+
+	/**
+		The declared key, and the key under `@:native` when the type has one: Haxe applies `@:native` after
+		typing, and the compiler names the unit by the path it ends up with (`RustCompiler.declarationKey`).
+	**/
+	static function unitKeys(kind:String, pack:Array<String>, name:String, meta:haxe.macro.Type.MetaAccess):Array<String> {
+		var keys = [kind + ":" + pack.join(".") + "." + name];
+		for (entry in meta.extract(":native"))
+			if (entry.params != null && entry.params.length > 0)
+				switch entry.params[0].expr {
+					case EConst(CString(path, _)):
+						var dot = path.lastIndexOf(".");
+						keys.push(kind + ":" + (dot < 0 ? "." + path : path));
+					default:
+				}
+		return keys;
 	}
 
 	/** Called for every lowered class and enum; lists the ones the hook has never seen. **/

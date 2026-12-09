@@ -158,6 +158,7 @@ import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublicationFailu
 import reflaxe.rust.facts.FactQuery;
 import reflaxe.rust.facts.FactReadLog;
 import reflaxe.rust.facts.ClassShape;
+import reflaxe.rust.incremental.UnitCache;
 import reflaxe.rust.facts.RetypedLog;
 import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.facts.ProgramModules;
@@ -1478,7 +1479,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		DceLiveness.reset();
 		RepresentationTypeAnalyzer.resetCaches();
 		RepresentationDecisionAnalyzer.resetCaches();
-		FactReadLog.reset(Context.defined("reflaxe_rust_facts_log"), Context.defined("reflaxe_rust_facts_no_memo"));
+		// The incremental cache saves each unit's reads, so they are recorded whenever it is on.
+		FactReadLog.reset(Context.defined("reflaxe_rust_facts_log") || UnitCache.enabled, Context.defined("reflaxe_rust_facts_no_memo"));
 		EffectLedger.reset(Context.defined("reflaxe_rust_effect_ledger_log"), Context.definedValue("reflaxe_rust_effect_ledger_forget"));
 		// Clear explicitly instead of relying on each server request re-running static initializers; the
 		// after-typing capture below must not see the previous request's struct sets.
@@ -2584,10 +2586,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  calls it after the last file is printed, so reads and effects of the print-time passes are in.
 	**/
 	function emitFactsReadLog():Void {
-		if (FactReadLog.enabled) {
+		if (FactReadLog.enabled && Context.defined("reflaxe_rust_facts_log")) {
 			checkFactAnswers();
 			setExtraFile(OutputPath.fromStr("facts_read_log.txt"), FactReadLog.dump());
 		}
+		// `-D reflaxe_rust_incremental_log`: which units' cached entries held in this request (`UnitCache`).
+		if (UnitCache.logging)
+			setExtraFile(OutputPath.fromStr("incremental_log.txt"), UnitCache.dump());
 		// `-D reflaxe_rust_effect_ledger_log`: what each unit left for end-of-compile output (`EffectLedger`).
 		if (EffectLedger.logging)
 			setExtraFile(OutputPath.fromStr("effect_ledger.txt"), EffectLedger.dump());
@@ -3082,6 +3087,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Collect Haxe-authored Rust test wrappers (`@:rustTest`) once per compile.
 		collectRustTests();
 		CompilePhaseTimes.mark("  onCompileStart: rust tests");
+		// Every whole-program answer is ready now; decide which cached units still hold (step 10a).
+		UnitCache.plan(answerFact, use -> savedCrossingTracker.knowsUse(use), array -> savedOwnedLocalArrays.exists(array));
+		CompilePhaseTimes.mark("  onCompileStart: incremental plan");
 
 	}
 
@@ -8167,6 +8175,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	override public function onOutputComplete() {
 		CompilePhaseTimes.mark("onOutputComplete begin (files written)");
+		// Every unit was generated without an error, so its entry can be kept (step 10a).
+		UnitCache.commit();
 		// Release this compilation's typed bodies now; otherwise these statics hold them until the next request.
 		TypedFieldBodies.reset();
 		DeclarationPaths.reset();
