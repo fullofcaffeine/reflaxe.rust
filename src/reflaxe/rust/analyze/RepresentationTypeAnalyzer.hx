@@ -22,6 +22,7 @@ import reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization;
+import reflaxe.rust.facts.FactReadLog;
 
 private enum RustBorrowTypeMatch {
 	BorrowMatchRef(valueType:Type);
@@ -945,9 +946,11 @@ class RepresentationTypeAnalyzer {
 		if (key == null)
 			return sourceKindUncached(type, nullableStringCompat, classHasSubclasses, new RustTypeTraversalState());
 		var cached = declarationKinds.get(key);
-		if (cached != null)
+		if (cached != null && FactReadLog.useSaved("declaration-kind", key))
 			return cached == NO_KIND ? null : cast cached;
+		var frame = FactReadLog.openFrame();
 		var kind = sourceKindUncached(type, nullableStringCompat, classHasSubclasses, new RustTypeTraversalState());
+		FactReadLog.closeFrame(frame, "declaration-kind", key, true);
 		declarationKinds.set(key, kind == null ? NO_KIND : (kind : String));
 		return kind;
 	}

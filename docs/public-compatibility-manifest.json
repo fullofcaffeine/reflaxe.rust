@@ -25057,6 +25057,17 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "enum-value:StoredField",
+          "kind": "enum-value",
+          "name": "StoredField",
+          "signature": "var StoredField = \"stored-field\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -25091,7 +25102,7 @@
           "id": "function:reset",
           "kind": "function",
           "name": "reset",
-          "signature": "public static function reset (enable : Bool) : Void",
+          "signature": "public static function reset (enable : Bool, recompute : Bool) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -25132,6 +25143,39 @@
           "typeReferences": [
             "reflaxe.rust.facts.FactQuery"
           ]
+        },
+        {
+          "id": "function:openFrame",
+          "kind": "function",
+          "name": "openFrame",
+          "signature": "public static inline function openFrame () : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:closeFrame",
+          "kind": "function",
+          "name": "closeFrame",
+          "signature": "public static inline function closeFrame (token : Int, cache : String, key : String, keep : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:useSaved",
+          "kind": "function",
+          "name": "useSaved",
+          "signature": "public static inline function useSaved (cache : String, key : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         },
         {
           "id": "function:dump",
@@ -43999,6 +44043,15 @@
     },
     {
       "name": "reflaxe_rust_facts_log",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_facts_no_memo",
       "contract": "build-internal",
       "valueGrammar": "presence flag",
       "default": "disabled",
