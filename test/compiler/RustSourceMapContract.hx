@@ -46,6 +46,7 @@ import reflaxe.rust.compiler.RustBuildContext;
 	- Source sentinels in this file provide distinct, real Haxe byte ranges.
 	- The Node harness runs this macro twice and also compiles a real Haxe fixture end to end.
 **/
+@:access(reflaxe.rust.RustSourceMap)
 class RustSourceMapContract {
 	// SOURCE_MAP_ITEM_ORIGIN
 	// SOURCE_MAP_STATEMENT_ORIGIN
@@ -144,8 +145,49 @@ class RustSourceMapContract {
 			"content digest differs from SHA-256 for multi-byte UTF-8 text");
 	}
 
+	/**
+		A generated file's digest is reused from the previous `encode` while its bytes are unchanged
+		(haxe_rust-8xlv). In a compile server that saves hashing the files a rebuild did not change.
+		Reuse is per file name and only from the call just before, so a changed or renamed file is
+		always hashed again.
+	**/
+	static function checkDigestReuse():Void {
+		function digestOf(name:String, code:String):String {
+			var encoded = RustSourceMap.encode([RustPrintedSourceFile.of(name, code, [])], Sys.getCwd());
+			return RustSourceMap.decode(encoded).fileAt(0).contentHash;
+		}
+		function sha256(code:String):String {
+			return haxe.crypto.Sha256.make(haxe.io.Bytes.ofString(code)).toHex();
+		}
+		var first = "fn first() {}\n";
+		var second = "fn other() {}\n";
+		var computed = RustSourceMap.digestsComputed;
+		expect(digestOf("src/reuse.rs", first) == sha256(first), "a new file's digest differs from SHA-256");
+		expect(RustSourceMap.digestsComputed == computed + 1, "a new file's digest was not computed");
+		expect(digestOf("src/reuse.rs", first) == sha256(first), "an unchanged file's reused digest differs from SHA-256");
+		expect(RustSourceMap.digestsComputed == computed + 1, "an unchanged file's digest was computed again");
+		expect(digestOf("src/reuse.rs", second) == sha256(second), "a changed file kept its old digest");
+		expect(RustSourceMap.digestsComputed == computed + 2, "a changed file's digest was not computed");
+		expect(digestOf("src/renamed.rs", second) == sha256(second), "a renamed file's digest differs from SHA-256");
+		expect(RustSourceMap.digestsComputed == computed + 3, "a renamed file reused another file's digest");
+		expect(digestOf("src/reuse.rs", second) == sha256(second), "a returning file's digest differs from SHA-256");
+		expect(RustSourceMap.digestsComputed == computed + 4, "a file reused a digest from before the previous call");
+	}
+
+	/**
+		Prints how many digests one `encode` of a fixed file computed. `compile-server-rebuild.test.js`
+		runs it in two requests to one compile server: the second must reuse the first's digest, which
+		only works because `RustSourceMap.previousDigests` is `@:persistent` (haxe_rust-8xlv).
+	**/
+	public static function printDigestsComputedForFixedFile():Void {
+		var before = RustSourceMap.digestsComputed;
+		RustSourceMap.encode([RustPrintedSourceFile.of("src/server_reuse.rs", "fn server_reuse() {}\n", [])], Sys.getCwd());
+		Sys.println("digests-computed=" + (RustSourceMap.digestsComputed - before));
+	}
+
 	public static function run():Void {
 		checkContentDigest();
+		checkDigestReuse();
 		var itemPos = sourcePosition("SOURCE_MAP_ITEM_ORIGIN");
 		var statementPos = sourcePosition("SOURCE_MAP_STATEMENT_ORIGIN");
 		var expressionPos = sourcePosition("SOURCE_MAP_EXPRESSION_ORIGIN");

@@ -212,8 +212,8 @@ class RepresentationDecisionAnalyzer {
 					return;
 				var definition:Null<String> = switch (current) {
 					case TType(typeRef, _):
-						var typedefType = typeRef.get();
-						typedefType == null ? null : "typedef:" + typedefType.module + ":" + typedefType.pack.join(".") + ":" + typedefType.name;
+						var typedefName = reflaxe.rust.DeclarationPaths.ofTypedef(typeRef);
+						typedefName == null ? null : "typedef:" + typedefName.module + ":" + typedefName.packPath + ":" + typedefName.name;
 					case TAnonymous(_): "anonymous:" + traversalIdentity(current);
 					case TLazy(_): "lazy:" + traversalIdentity(current);
 					case _: null;
@@ -983,7 +983,7 @@ class RepresentationDecisionAnalyzer {
 					case _:
 						addType(modulePath, "field-" + field.name, field.type, field.pos);
 				}
-				var expression = field.expr();
+				var expression = reflaxe.rust.TypedFieldBodies.read(owner, field);
 				if (expression != null) {
 					var inlineStatic = staticFieldKeys.exists(fieldKey(field)) && TypedExprEmissionPolicy.staticReadOnlyConstantExpr(field) != null;
 					if (!inlineStatic) {
@@ -1012,11 +1012,23 @@ class RepresentationDecisionAnalyzer {
 			}
 		}
 
+		// An abstract's implementation class is a module type of its own and is also reached through the
+		// abstract. Scanning it twice saved each Dynamic crossing in its methods twice, and lowering
+		// consumes only one (haxe_rust-8r8a review). Each class is scanned once, at its first visit.
+		var scannedClasses:Map<String, Bool> = [];
+		function firstScan(classType:ClassType):Bool {
+			var key = classType.module + "|" + classType.pack.join(".") + "." + classType.name;
+			if (scannedClasses.exists(key))
+				return false;
+			scannedClasses.set(key, true);
+			return true;
+		}
+
 		for (moduleType in moduleTypes) {
 			switch (moduleType) {
 				case TClassDecl(classRef):
 					var classType = classRef.get();
-					if (classType != null) {
+					if (classType != null && firstScan(classType)) {
 						var modulePath = moduleName(classType.module, classType.pack, classType.name);
 						scanFields(modulePath, classType, TypedClassExecutableFields.collect(classType), classType.statics.get());
 					}
@@ -1024,7 +1036,7 @@ class RepresentationDecisionAnalyzer {
 					var abstractType = abstractRef.get();
 					if (abstractType != null && abstractType.impl != null) {
 						var implementation = abstractType.impl.get();
-						if (implementation != null) {
+						if (implementation != null && firstScan(implementation)) {
 							var modulePath = moduleName(abstractType.module, abstractType.pack, abstractType.name);
 							scanFields(modulePath, implementation, TypedClassExecutableFields.collect(implementation), implementation.statics.get());
 						}
