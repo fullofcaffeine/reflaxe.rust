@@ -129,13 +129,10 @@ fn main() {
             hxrt::dynamic::from(__hx_box_string)
         }
     });
-    let contact: crate::HxRef<crate::contact::Contact> =
+    let contact: crate::contact::Contact =
         crate::contact::Contact::new(hxrt::string::HxString::from("Ada"));
     crate::sys::Sys::println({
-        let __hx_box_string = {
-            let __b = contact.borrow();
-            __b.name.clone()
-        };
+        let __hx_box_string = contact.name.clone();
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {

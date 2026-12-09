@@ -97,6 +97,7 @@
     "stdlib:audit:candidates": "node scripts/ci/audit-upstream-stdlib-candidates.js --write",
     "test:package-smoke": "bash scripts/ci/package-smoke.sh",
     "test:vendor-reflaxe-provenance": "node test/scripts/vendor-reflaxe-provenance.test.js && node scripts/ci/vendor-reflaxe-provenance.js && node scripts/release/generate-license-artifacts.js --check",
+    "test:type-usage-tracker": "node test/scripts/type-usage-tracker.test.js",
     "docs:license-artifacts": "node scripts/release/generate-license-artifacts.js",
     "test:template-smoke": "bash scripts/ci/template-smoke.sh",
     "test:codex-hxrust": "node test/scripts/codex-hxrust-selection.test.js && bash scripts/ci/check-codex-hxrust-smoke.sh",
