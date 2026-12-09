@@ -14456,6 +14456,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:answer",
+          "kind": "function",
+          "name": "answer",
+          "signature": "public static function answer (methods : Map < String, Bool >) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:mutatingMethods",
           "kind": "function",
           "name": "mutatingMethods",
@@ -25208,6 +25219,42 @@
       ]
     },
     {
+      "name": "reflaxe.rust.facts.ClassShape",
+      "source": "src/reflaxe/rust/facts/ClassShape.hx",
+      "kind": "class",
+      "signature": "class ClassShape",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:digest",
+          "kind": "function",
+          "name": "digest",
+          "signature": "public static function digest (classType : ClassType) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:record",
+          "kind": "function",
+          "name": "record",
+          "signature": "public static inline function record (classType : ClassType) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.facts.EffectLedger",
       "source": "src/reflaxe/rust/facts/EffectLedger.hx",
       "kind": "class",
@@ -25223,6 +25270,17 @@
         "reflaxe.rust.facts.EffectLedger.EffectKind"
       ],
       "operations": [
+        {
+          "id": "field:warningsQuiet",
+          "kind": "field",
+          "name": "warningsQuiet",
+          "signature": "public static var warningsQuiet : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
         {
           "id": "field:logging",
           "kind": "field",
@@ -25799,6 +25857,50 @@
           "kind": "enum-value",
           "name": "MetalIsland",
           "signature": "var MetalIsland = \"metal-island\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:OverriderBounds",
+          "kind": "enum-value",
+          "name": "OverriderBounds",
+          "signature": "var OverriderBounds = \"overrider-bounds\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:ProgramHasStructs",
+          "kind": "enum-value",
+          "name": "ProgramHasStructs",
+          "signature": "var ProgramHasStructs = \"program-has-structs\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:StructMutating",
+          "kind": "enum-value",
+          "name": "StructMutating",
+          "signature": "var StructMutating = \"struct-mutating\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:RepresentationDigest",
+          "kind": "enum-value",
+          "name": "RepresentationDigest",
+          "signature": "var RepresentationDigest = \"representation-digest\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

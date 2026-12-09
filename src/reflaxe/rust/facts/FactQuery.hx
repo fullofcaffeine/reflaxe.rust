@@ -58,8 +58,9 @@ enum abstract FactQuery(String) to String {
 	var CatchSubtypes = "catch-subtypes";
 
 	/**
-		Key: a class key: the unit's class, each class whose member Rust names the unit resolves, and their
-		superclasses and implemented interfaces. Answer: the counts and a digest of the member names the
+		Key: a class key: the unit's class, each class whose member Rust names the unit resolves or whose
+		member list it reads (a constant `Reflect.hasField`/`setField`, a `toString` lookup, the
+		`#[derive(Debug)]` check of a field's class), and their superclasses and implemented interfaces. Answer: the counts and a digest of the member names the
 		class still has after dead-code elimination. Removing the last use of a framework std method removes
 		the field from a class Haxe does not type again, so its Rust changes without a re-type, and so can
 		the Rust of subclasses (they repeat inherited methods) and of callers (member names are made unique
@@ -73,6 +74,37 @@ enum abstract FactQuery(String) to String {
 		profile only. Another module's metadata can make a module an island.
 	**/
 	var MetalIsland = "metal-island";
+
+	/**
+		Key: `pack.Name.method/arity`, a class that owns a generated trait method. Answer: the generic
+		parameters of each overriding method in an emitted subclass, printed and joined by `;`. The trait's
+		Rust merges their bounds, so editing or adding an override elsewhere changes it. Interface traits
+		take no method generics, so interfaces never ask it.
+	**/
+	var OverriderBounds = "overrider-bounds";
+
+	/**
+		Key: `*`. Answer: `1` when the program has a `@:rustStruct` or an inferred value struct, else `0`.
+		Lowering rewrites struct field holders in every block only then.
+	**/
+	var ProgramHasStructs = "program-has-structs";
+
+	/**
+		Key: a `@:rustStruct` class, `pack.Name`. Answer: its instance methods that change the receiver,
+		sorted and joined by `,`. A caller's Rust depends on it (`&mut self`, a mutable place), and it can
+		change when a nested field's class becomes an inferred value struct because of a use elsewhere.
+	**/
+	var StructMutating = "struct-mutating";
+
+	/**
+		Key: a Haxe module path (`pack.Module`). Answer: a digest of the saved Dynamic crossings and owned
+		local arrays whose source is in that module, or `0` when there are none. Asked when lowering looks
+		up one, found or not, for the module of the looked-up position and of the saved action. The
+		analysis that saves them runs over the whole program before lowering. No edit is known that changes
+		them without re-typing the module or changing another logged answer; the question guards a changed
+		choice, a miss that becomes a hit, and future analysis inputs.
+	**/
+	var RepresentationDigest = "representation-digest";
 
 	/**
 		Not a question: the generated file the unit writes (key `-`, answer the path relative to the crate

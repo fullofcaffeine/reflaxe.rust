@@ -732,6 +732,8 @@ class RepresentationTypeAnalyzer {
 			case _:
 				return null;
 		}
+		// Whether a `toString` is still there depends on dead-code elimination, which uses elsewhere decide.
+		reflaxe.rust.facts.ClassShape.record(classType);
 		function declaredToString(owner:ClassType):Null<ClassField> {
 			for (field in owner.fields.get())
 				if (isFormattingToString(field))

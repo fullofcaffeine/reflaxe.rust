@@ -17,12 +17,16 @@
 //    signal incremental generation needs to rebuild a class Haxe did not re-type. Together the variants
 //    change the answer of each of the six questions, and the fixture has an enum unit. The print-time
 //    `metal-island` question is pinned here as `0`; `effect-ledger.test.js` checks its `1`.
+//    `test/contract/facts_dce` gets the same check under `-dce full`: removing another module's only use
+//    of a member changes a constant `Reflect.hasField` and a `#[derive(Debug)]` elsewhere, which only the
+//    owner's `shape` explains.
 //    Only the rows that carry each scenario are pinned, so adding or removing an incidental question
 //    on some lowering path does not break this test.
 // 4. Every logged compile re-asks each recorded read by its key at the end (`answerFact`, step 10a) and
 //    fails on a different answer. With `-D reflaxe_rust_facts_answer_mutate=<question>` (test only)
-//    that check must fail for each of the ten questions, compiled with a program that records it (the
-//    fixture, a variant, or `incremental_explain` for `catch-subtypes`).
+//    that check must fail for each of the fourteen questions, compiled with a program that records it
+//    (the fixture, a variant, `incremental_explain` for `catch-subtypes`, or the metal
+//    `rust_struct_mutable` snapshot for `struct-mutating`).
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -33,11 +37,13 @@ const { spawnSync } = require("node:child_process");
 const root = path.resolve(__dirname, "../..");
 const haxe = path.join(root, "node_modules", ".bin", process.platform === "win32" ? "haxe.cmd" : "haxe");
 const fixtureRoot = path.join(root, "test", "contract", "facts_read_log");
+const dceRoot = path.join(root, "test", "contract", "facts_dce");
 const compileTimeoutMs = 300_000;
 const factsLog = "facts_read_log.txt";
 // Every question `FactReadLog` records (`FactQuery`), except the recorded `output-file`.
 const allQuestions = ["any-dynamic-field-name", "catch-subtypes", "child-modules", "class-has-subclass", "crate-visible-field",
-  "dynamic-field-name", "metal-island", "shape", "stored-field", "struct-kind"];
+  "dynamic-field-name", "metal-island", "overrider-bounds", "program-has-structs", "representation-digest", "shape",
+  "stored-field", "struct-kind", "struct-mutating"];
 
 const expectedContractRows = [
   "class:pack.A\tclass-has-subclass\tpack.Base\t1",
@@ -59,8 +65,9 @@ const expectedContractRows = [
   "--",
   "disabled entries: 0, uses saved value: true",
   "--",
+  "class:pause.Later\tshape\tpause.Cached\t1",
   "class:pause.Unit\tshape\tpause.Shown\t1",
-  "reads: class:pause.Unit pause.Shown",
+  "reads: class:pause.Later pause.Cached, class:pause.Unit pause.Shown",
 ];
 
 // Rows each variant's log must contain (other rows may come and go).
@@ -75,6 +82,22 @@ const fullRows = [
   "class:factslog.Gauge\tclass-has-subclass\tfactslog.Gauge\t1",
   // Asked while the unit's Rust is printed (the output iterator opens the unit again).
   "class:factslog.Base\tmetal-island\tfactslog.Base\t0",
+];
+
+// `test/contract/facts_dce` (`-dce full`): `Other` holds the only use of a member another class reads.
+const dceVariants = [
+  {
+    define: "facts_dce_no_extra",
+    edited: ["src/factsdce/other.rs"],
+    mustChange: ["src/factsdce/asker.rs"],
+    rows: [],
+  },
+  {
+    define: "facts_dce_no_callback",
+    edited: ["src/factsdce/other.rs"],
+    mustChange: ["src/factsdce/holder.rs", "src/factsdce/inner.rs"],
+    rows: [],
+  },
 ];
 
 const variants = [
@@ -155,8 +178,9 @@ function checkRecorderContract() {
     ["facts_contract_muted_unit", "internal compiler error: whole-program read log is muted when unit `class:pack.Muted` starts", /muted unit not reported/],
     ["facts_contract_muted_frame", "internal compiler error: whole-program read log opened a cache frame while muted", /muted frame not reported/],
     ["facts_contract_unmute_underflow", "internal compiler error: whole-program read log `unmute` without a matching `mute`", /unmute underflow not reported/],
-    ["facts_contract_paused_frame", "internal compiler error: whole-program read log opened a cache frame while paused", /paused frame not reported/],
+    ["facts_contract_paused_unit", "internal compiler error: whole-program read log is paused when unit `class:pack.Paused` starts", /paused unit not reported/],
     ["facts_contract_paused_twice", "internal compiler error: whole-program read log paused twice", /paused twice not reported/],
+    ["facts_contract_paused_in_frame", "internal compiler error: whole-program read log paused with 1 cache frame(s) open", /paused in frame not reported/],
   ];
   for (const [define, message, notReported] of frameErrors) {
     const failed = runContract(["-D", define]);
@@ -203,11 +227,12 @@ function assertPassive(label, plain, logged) {
   }
 }
 
-/** The log lines of the fixture's own units, grouped by unit. */
-function fixtureUnits(tree) {
+/** The log lines of the fixture's own units (package `pack`), grouped by unit. */
+function fixtureUnits(tree, pack = "factslog") {
   const units = new Map();
+  const unitLine = new RegExp(`^((?:class|enum):${pack}\\.[^\\t]+)\\t`);
   for (const line of tree[factsLog].toString("utf8").split("\n")) {
-    const match = /^((?:class|enum):factslog\.[^\t]+)\t/.exec(line);
+    const match = unitLine.exec(line);
     if (!match) continue;
     if (!units.has(match[1])) units.set(match[1], []);
     units.get(match[1]).push(line);
@@ -227,20 +252,19 @@ function assertRows(label, units, rows) {
   for (const row of rows) assert.ok(all.has(row), `${label}: the read log must contain ${JSON.stringify(row)}`);
 }
 
-function checkFixture(scratch) {
-  const plain = compile(fixtureRoot, "compile.hxml", path.join(scratch, "plain"), []);
-  const full = compile(fixtureRoot, "compile.hxml", path.join(scratch, "full"), ["reflaxe_rust_facts_log"]);
-  assertPassive("facts_read_log", plain, full);
-  const fullUnits = fixtureUnits(full);
-  assertRows("full fixture", fullUnits, fullRows);
+/**
+  Compiles each variant of the fixture at `root` (package `pack`) and checks it against the full build:
+  every class whose Rust changed without being edited must show a changed read log.
+*/
+function checkVariants(root, pack, scratch, full, list) {
+  const fullUnits = fixtureUnits(full, pack);
   const fileUnits = new Map([...fullUnits.keys()].map(unit => [unitFile(unit), unit]));
-
-  for (const variant of variants) {
-    const tree = compile(fixtureRoot, "compile.hxml", path.join(scratch, variant.define), ["reflaxe_rust_facts_log", variant.define]);
-    const units = fixtureUnits(tree);
+  for (const variant of list) {
+    const tree = compile(root, "compile.hxml", path.join(scratch, variant.define), ["reflaxe_rust_facts_log", variant.define]);
+    const units = fixtureUnits(tree, pack);
     assertRows(variant.define, units, variant.rows);
     const changed = Object.keys(full).filter(file =>
-      file.startsWith("src/factslog/") && tree[file] !== undefined && !tree[file].equals(full[file]));
+      file.startsWith(`src/${pack}/`) && tree[file] !== undefined && !tree[file].equals(full[file]));
     for (const file of variant.mustChange) {
       assert.ok(changed.includes(file), `${variant.define}: ${file} should change, or the scenario no longer tests anything`);
     }
@@ -252,19 +276,39 @@ function checkFixture(scratch) {
         `${variant.define}: ${file} changed although its class was not edited, so ${unit}'s read log must show a changed answer`);
     }
   }
+}
+
+function checkFixture(scratch) {
+  const plain = compile(fixtureRoot, "compile.hxml", path.join(scratch, "plain"), []);
+  const full = compile(fixtureRoot, "compile.hxml", path.join(scratch, "full"), ["reflaxe_rust_facts_log"]);
+  assertPassive("facts_read_log", plain, full);
+  const fullUnits = fixtureUnits(full);
+  assertRows("full fixture", fullUnits, fullRows);
+  checkVariants(fixtureRoot, "factslog", scratch, full, variants);
+
+  // With `-dce full`, another module decides which members survive; the classes that read those member
+  // lists (a constant `Reflect.hasField`, the `#[derive(Debug)]` check) must log the owner's `shape`.
+  const dceFull = compile(dceRoot, "compile.hxml", path.join(scratch, "dce-full"), ["reflaxe_rust_facts_log"]);
+  checkVariants(dceRoot, "factsdce", scratch, dceFull, dceVariants);
 
   // Each question must be compared by the end-of-compile check. The sources below record them all: the
-  // full fixture, its variants, and `incremental_explain` (whose typed catch records `catch-subtypes`).
+  // full fixture, its variants, `incremental_explain` (whose typed catch records `catch-subtypes`) and
+  // the metal `rust_struct_mutable` snapshot (`struct-mutating`).
   const explainArgs = ["-cp", path.join(root, "test", "contract", "incremental_explain"), "-lib", "reflaxe.rust", "-main", "incr.Main"];
-  const runSource = (args, output, defines) => spawnSync(haxe, [...args, "-D", "rust_no_build", "-D", `rust_output=${path.join(scratch, output)}`,
-    ...defines.flatMap(define => ["-D", define])], { cwd: args[0] === "compile.hxml" ? fixtureRoot : root, encoding: "utf8", timeout: compileTimeoutMs });
-  const explain = runSource(explainArgs, "explain", ["reflaxe_rust_facts_log"]);
-  assert.ifError(explain.error);
-  assert.equal(explain.status, 0, `incremental_explain with the read log failed:\n${explain.stdout}${explain.stderr}`);
+  const structRoot = path.join(root, "test", "snapshot", "rust_struct_mutable");
+  const runSource = (args, output, defines, cwd = args[0] === "compile.hxml" ? fixtureRoot : root) => spawnSync(haxe,
+    [...args, "-D", "rust_no_build", "-D", `rust_output=${path.join(scratch, output)}`, ...defines.flatMap(define => ["-D", define])],
+    { cwd, encoding: "utf8", timeout: compileTimeoutMs });
+  for (const [args, output, cwd] of [[explainArgs, "explain", undefined], [["compile.metal.hxml"], "struct", structRoot]]) {
+    const result = runSource(args, output, ["reflaxe_rust_facts_log"], cwd);
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, `${output} with the read log failed:\n${result.stdout}${result.stderr}`);
+  }
   const sources = [
     { args: ["compile.hxml"], output: "full", defines: [] },
     ...variants.map(variant => ({ args: ["compile.hxml"], output: variant.define, defines: [variant.define] })),
     { args: explainArgs, output: "explain", defines: [] },
+    { args: ["compile.metal.hxml"], output: "struct", defines: [], cwd: structRoot },
   ];
   const questionsOf = (source) => new Set(fs.readFileSync(path.join(scratch, source.output, factsLog), "utf8").split("\n")
     .filter(line => line).map(line => line.split("\t")[1]));
@@ -274,7 +318,7 @@ function checkFixture(scratch) {
   for (const question of allQuestions) {
     const source = sources.find(candidate => questionsOf(candidate).has(question));
     const defines = ["reflaxe_rust_facts_log", `reflaxe_rust_facts_answer_mutate=${question}`, ...source.defines];
-    const result = runSource(source.args, `mutate-${question}`, defines);
+    const result = runSource(source.args, `mutate-${question}`, defines, source.cwd);
     assert.ifError(result.error);
     assert.notEqual(result.status, 0, `mutating \`${question}\` answers must fail the end-of-compile check`);
     assert.match(result.stdout + result.stderr, new RegExp(`whole-program question \`${question}\` for \`[^\`]*\` was answered \`[^\`]*\` in [^ ]+ but \`[^\`]*~\` by its key`),

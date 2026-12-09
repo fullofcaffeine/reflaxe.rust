@@ -40,7 +40,18 @@ class RustStructMutation {
 	public function isMutating(classType:Null<ClassType>, name:String):Bool {
 		if (classType == null || !RustStructPolicy.isRustStruct(classType))
 			return false;
-		return mutatingMethods(classType).exists(name);
+		var methods = mutatingMethods(classType);
+		// The read log's class key (`RustCompiler.declarationKey`).
+		if (reflaxe.rust.facts.FactReadLog.enabled)
+			reflaxe.rust.facts.FactReadLog.record(StructMutating, classType.pack.join(".") + "." + classType.name, answer(methods));
+		return methods.exists(name);
+	}
+
+	/** The `struct-mutating` answer: the mutating method names, sorted and joined by `,`. **/
+	public static function answer(methods:Map<String, Bool>):String {
+		var names = [for (name in methods.keys()) name];
+		names.sort(Reflect.compare);
+		return names.join(",");
 	}
 
 	/** The names of the mutating instance methods of `@:rustStruct` class `classType`. **/
@@ -52,6 +63,9 @@ class RustStructMutation {
 		if (computing.exists(key))
 			return [];
 		computing.set(key, true);
+		// The set is cached for the compilation and logged whole as `struct-mutating` by `isMutating`, so
+		// the reads made while computing it (the struct kinds of nested field classes) are not logged.
+		reflaxe.rust.facts.FactReadLog.mute();
 		var methods:Map<String, TypedExpr> = [];
 		for (field in classType.fields.get()) {
 			if (!field.kind.match(FMethod(_)))
@@ -82,6 +96,7 @@ class RustStructMutation {
 					}
 			}
 		}
+		reflaxe.rust.facts.FactReadLog.unmute();
 		computing.remove(key);
 		mutatingByClass.set(key, mutating);
 		return mutating;

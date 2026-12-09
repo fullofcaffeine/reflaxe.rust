@@ -117,6 +117,13 @@ class EffectLedger {
 	static var shownOnce:Map<String, Bool> = [];
 	static var requestWarnings:Array<UnitWarning> = [];
 
+	/**
+		True while the compiler asks read-log questions again at the end of a compilation
+		(`RustCompiler.checkFactAnswers`). A warning raised then repeats one lowering already showed, so it
+		is neither shown nor recorded; caches still learn that an effect happened.
+	**/
+	public static var warningsQuiet:Bool = false;
+
 	/** Whether `-D reflaxe_rust_effect_ledger_log` is on, so the compiler writes `effect_ledger.txt`. **/
 	public static var logging(default, null):Bool = false;
 
@@ -127,6 +134,7 @@ class EffectLedger {
 
 	/** Starts an empty ledger for this compilation. **/
 	public static function reset(log:Bool, forgetKind:Null<String>):Void {
+		warningsQuiet = false;
 		if (forgetKind != null && knownKinds.indexOf(forgetKind) < 0)
 			Context.error("-D reflaxe_rust_effect_ledger_forget=" + forgetKind + " names no effect kind; known kinds: " + knownKinds.join(", "),
 				Context.currentPos());
@@ -197,6 +205,8 @@ class EffectLedger {
 	**/
 	public static function warning(message:String, pos:haxe.macro.Expr.Position, ?once:String):Void {
 		FactReadLog.noteEffect();
+		if (warningsQuiet)
+			return;
 		var recorded:Null<Array<UnitWarning>> = if (forgotten == (Warning : String)) null else if (currentUnit != null)
 			unitEntry(Warning, message).warnings else if (logging) requestWarnings else null;
 		if (recorded != null && (once == null || !Lambda.exists(recorded, earlier -> earlier.once == once))) {

@@ -24,9 +24,10 @@ import reflaxe.rust.facts.FactReadLog;
 	  (`-D facts_contract_open_frame`), a frame closed twice (`-D facts_contract_stale_frame`), a unit
 	  that starts while muted (`-D facts_contract_muted_unit`), a frame opened while muted
 	  (`-D facts_contract_muted_frame`), an `unmute` without a `mute` (`-D facts_contract_unmute_underflow`),
-	  a frame opened while paused (`-D facts_contract_paused_frame`) and `pause` twice
-	  (`-D facts_contract_paused_twice`).
-	- `pause`/`resume` drop reads in between, and `reads()` lists the recorded rows.
+	  a unit that starts while paused (`-D facts_contract_paused_unit`), `pause` with a cache frame
+	  open (`-D facts_contract_paused_in_frame`) and `pause` twice (`-D facts_contract_paused_twice`).
+	- `pause`/`resume` keep reads out of the unit in between, a value cached while paused replays its
+	  reads on a later hit, and `reads()` lists the recorded rows.
 
 	How
 	- Runs as an initialization macro; `test/scripts/facts-read-log.test.js` compares its output.
@@ -111,13 +112,20 @@ class FactReadLogContract {
 		Sys.println("disabled entries: " + FactReadLog.dump().length + ", uses saved value: " + FactReadLog.useSaved("test-cache", "outer"));
 		Sys.println("--");
 
-		// `pause` drops reads until `resume`; the self-check re-asks questions this way.
+		// `pause` keeps reads out of the unit until `resume`; the self-check re-asks questions this way. A
+		// value cached while paused still saves its reads, and a later hit replays them into its unit.
 		FactReadLog.reset(true, false);
 		FactReadLog.beginUnit("class", "pause.Unit");
 		FactReadLog.pause();
 		FactReadLog.record(Shape, "pause.Hidden", "1");
+		var pausedFrame = FactReadLog.openFrame();
+		FactReadLog.record(Shape, "pause.Cached", "1");
+		FactReadLog.closeFrame(pausedFrame, "test-cache", "paused", true);
 		FactReadLog.resume();
 		FactReadLog.record(Shape, "pause.Shown", "1");
+		FactReadLog.endUnit();
+		FactReadLog.beginUnit("class", "pause.Later");
+		FactReadLog.useSaved("test-cache", "paused");
 		FactReadLog.endUnit();
 		Sys.print(FactReadLog.dump());
 		Sys.println("reads: " + [for (row in FactReadLog.reads()) row.unit + " " + row.key].join(", "));
@@ -157,11 +165,17 @@ class FactReadLogContract {
 			FactReadLog.openFrame();
 			Sys.println("muted frame not reported");
 		}
-		if (haxe.macro.Context.defined("facts_contract_paused_frame")) {
+		if (haxe.macro.Context.defined("facts_contract_paused_unit")) {
 			FactReadLog.reset(true, false);
 			FactReadLog.pause();
+			FactReadLog.beginUnit("class", "pack.Paused");
+			Sys.println("paused unit not reported");
+		}
+		if (haxe.macro.Context.defined("facts_contract_paused_in_frame")) {
+			FactReadLog.reset(true, false);
 			FactReadLog.openFrame();
-			Sys.println("paused frame not reported");
+			FactReadLog.pause();
+			Sys.println("paused in frame not reported");
 		}
 		if (haxe.macro.Context.defined("facts_contract_paused_twice")) {
 			FactReadLog.reset(true, false);

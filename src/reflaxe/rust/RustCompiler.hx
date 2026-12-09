@@ -157,6 +157,7 @@ import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication;
 import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublicationFailure;
 import reflaxe.rust.facts.FactQuery;
 import reflaxe.rust.facts.FactReadLog;
+import reflaxe.rust.facts.ClassShape;
 import reflaxe.rust.facts.RetypedLog;
 import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.facts.ProgramModules;
@@ -877,8 +878,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return rustCrateType(["HxRef"], [inner]);
 	}
 
-	/** Set by the struct validator; reference-shape checks cost nothing for programs without structs. **/
+	/**
+		Set by the struct validator; reference-shape checks cost nothing for programs without structs.
+		Checks that can only stop the build read it directly; a choice that changes output reads it
+		through `programHasStructsForOutput`, which logs it.
+	**/
 	var programHasRustStructs = false;
+
+	/** `programHasRustStructs` for a lowering choice that changes output; logged as `program-has-structs`. **/
+	function programHasStructsForOutput():Bool {
+		if (FactReadLog.enabled)
+			FactReadLog.record(ProgramHasStructs, "*", programHasRustStructs ? "1" : "0");
+		return programHasRustStructs;
+	}
 
 	/** Printed crate paths of every `@:rustStruct` class (`crate::vec2::Vec2`), built on first use per compile. **/
 	var rustStructTypeKeys:Null<Map<String, Bool>> = null;
@@ -2168,9 +2180,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			classHasSubclasses);
 		if (typeCheck == null)
 			return null;
+		recordRepresentationDigest(origin.modulePath);
 		var crossing = savedCrossingTracker.consume(origin, typeCheck, currentSavedCrossingReplay);
-		if (crossing != null)
+		if (crossing != null) {
+			// The analysis names the enclosing module, which a macro-made position can differ from.
+			if (crossing.origin.modulePath != origin.modulePath)
+				recordRepresentationDigest(crossing.origin.modulePath);
 			EffectLedger.add(CrossingUse, RustSavedCrossingTracker.useKey(crossing, currentSavedCrossingReplay));
+		}
 		return crossing;
 	}
 
@@ -2592,6 +2609,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (mutate != null && !Lambda.exists(rows, row -> (row.query : String) == mutate))
 			Context.error("-D reflaxe_rust_facts_answer_mutate=" + mutate + " names no question this compilation recorded", Context.currentPos());
 		FactReadLog.pause();
+		EffectLedger.warningsQuiet = true;
 		// Step 10 asks in a later request, before any unit is lowered. Empty the caches lowering filled, so
 		// these answers are computed as they would be then (the other questions read no lowering cache).
 		physicalVarFieldCache = [];
@@ -2613,12 +2631,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (mutate == (row.query : String))
 				answer = answer + "~";
 			if (answer != row.answer) {
+				EffectLedger.warningsQuiet = false;
 				FactReadLog.resume();
 				Context.error("internal compiler error: whole-program question `" + (row.query : String) + "` for `" + row.key + "` was answered `"
 					+ row.answer + "` in " + row.unit + " but `" + answer + "` by its key; please report this", Context.currentPos());
 				return;
 			}
 		}
+		EffectLedger.warningsQuiet = false;
 		FactReadLog.resume();
 	}
 
@@ -2650,14 +2670,86 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				expected == null ? null : [for (cls in emittedCatchSubtypeCandidates(expected)) classKey(cls)].join(",");
 			case Shape:
 				var cls = classByKey(key);
-				cls == null ? null : classShapeDigest(cls);
+				cls == null ? null : ClassShape.digest(cls);
 			case StructKind:
 				RustStructPolicy.structKindAnswer(key);
 			case MetalIsland:
 				metalIslandSnapshot.modules.indexOf(key) != -1 ? "1" : "0";
+			case OverriderBounds:
+				var arity = key.lastIndexOf("/");
+				var method = arity < 0 ? -1 : key.lastIndexOf(".", arity);
+				var owner = method < 0 ? null : classByKey(key.substr(0, method));
+				owner == null ? null : overriderBoundsAnswer(overriderGenericContracts(owner, key.substring(method + 1, arity),
+					Std.parseInt(key.substr(arity + 1))));
+			case ProgramHasStructs:
+				programHasRustStructs ? "1" : "0";
+			case RepresentationDigest:
+				representationDigestAnswer(key);
+			case StructMutating:
+				// A new instance computes the set without the cache lowering filled.
+				var structClass = classByKey(key);
+				structClass == null ? null : RustStructMutation.answer(new RustStructMutation().mutatingMethods(structClass));
 			case _:
 				null;
 		}
+	}
+
+	/** `representation-digest` answers by Haxe module path, built once per compilation from the saved analysis. **/
+	var representationDigests:Null<Map<String, String>> = null;
+
+	inline function recordRepresentationDigest(modulePath:String):Void {
+		if (FactReadLog.enabled)
+			FactReadLog.record(RepresentationDigest, modulePath, representationDigestAnswer(modulePath));
+	}
+
+	/**
+		The `representation-digest` answer for one Haxe module: the count and a short MD5 digest of its saved
+		Dynamic crossings and owned local arrays (`RepresentationAnalysisSnapshot`), each written as its key
+		and what was decided (`decisionChoices`), sorted; `0` when the module saved none. Plain decisions are
+		left out: only request-level reports and the no-hxrt check read them.
+	**/
+	function representationDigestAnswer(modulePath:String):String {
+		if (representationDigests == null) {
+			var lines:Map<String, Array<String>> = [];
+			function add(origin:Null<RustDecisionOrigin>, line:String):Void {
+				if (origin == null)
+					return;
+				if (!lines.exists(origin.modulePath))
+					lines.set(origin.modulePath, []);
+				lines.get(origin.modulePath).push(line);
+			}
+			// The crossing key already holds the span and the type check; the array key holds the span.
+			for (crossing in typedRepresentationCrossings)
+				add(crossing.origin, "crossing\t" + crossing.key + "\t" + decisionChoices(crossing.decision) + "\t"
+					+ (crossing.replayFamily == null ? "" : crossing.replayFamily.id));
+			for (owned in savedOwnedLocalArrays)
+				add(owned.origin, "array\t" + owned.key + "\t" + decisionChoices(owned.decision) + "\t" + owned.mutated + "\t" + owned.movedOut);
+			representationDigests = [];
+			for (module => list in lines) {
+				list.sort(compareStrings);
+				representationDigests.set(module, list.length + " " + haxe.crypto.Md5.encode(list.join("\n")).substr(0, 12));
+			}
+		}
+		var digest = representationDigests.get(modulePath);
+		return digest == null ? "0" : digest;
+	}
+
+	/**
+		Every choice one decision made, as the digest writes it. Not `canonicalKey()`, which names the
+		decision without its choices, and whose subject id can hold a Haxe variable id that differs
+		between a warm server and a cold compile.
+	**/
+	static function decisionChoices(decision:RustRepresentationDecision):String {
+		return [
+			(decision.boundary : String),
+			(decision.sourceKind : String),
+			(decision.representation : String),
+			(decision.nullEncoding : String),
+			(decision.ownership : String),
+			(decision.reuse : String),
+			(decision.reason : String),
+			decision.noHxrtEligible ? "no-hxrt" : "hxrt"
+		].join("|");
 	}
 
 	/** Every class declaration of the program by `classKey`, built once per compilation for `answerFact`. **/
@@ -2850,6 +2942,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedRepresentationCoverage = [];
 		savedCrossingTracker = RustSavedCrossingTracker.empty();
 		savedOwnedLocalArrays = [];
+		representationDigests = null;
+		classesByKey = null;
 		currentOwnedArrayLocals = null;
 		currentTextAccumulators = null;
 		currentSavedCrossingReplay = null;
@@ -4556,7 +4650,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		FactReadLog.beginUnit("class", classKey(classType));
 		EffectLedger.beginUnit("class", classKey(classType));
 		if (FactReadLog.enabled)
-			recordClassShapes(classType, []);
+			ClassShape.record(classType);
 		if (RetypedLog.enabled)
 			RetypedLog.noteLoweredUnit("class:" + classKey(classType));
 		var compiled = compileClassImplTimed(classType, varFields, funcFields);
@@ -5957,43 +6051,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Records `shape` for `classType`, its superclasses and every interface any of them implements.
-		A subclass's Rust repeats inherited methods and implements its interfaces' traits, so dead-code
-		elimination in an ancestor changes the subclass's file without typing the subclass again.
-	**/
-	function recordClassShapes(classType:ClassType, seen:Map<String, Bool>):Void {
-		var key = classKey(classType);
-		if (seen.exists(key))
-			return;
-		seen.set(key, true);
-		FactReadLog.record(Shape, key, classShapeDigest(classType));
-		if (classType.superClass != null)
-			recordClassShapes(classType.superClass.t.get(), seen);
-		for (implemented in classType.interfaces)
-			recordClassShapes(implemented.t.get(), seen);
-	}
-
-	/**
-		The `shape` answer of a class's read log: the member names it still has in this compilation.
-
-		Why / What / How
-		- Dead-code elimination removes fields from framework std classes (marked `@:dce`) and, with
-		  `-dce full`, from user classes, when no code uses them any more. The class is not typed again,
-		  but its Rust loses the field (risk R2 in docs/incremental-generation.md).
-		- Lists instance fields, static fields and whether a constructor exists, sorted, and returns the
-		  counts plus a short MD5 digest of that list, so a log line stays short for large classes.
-	**/
-	static function classShapeDigest(classType:ClassType):String {
-		var instance = [for (field in classType.fields.get()) field.name];
-		var statics = [for (field in classType.statics.get()) field.name];
-		instance.sort(Reflect.compare);
-		statics.sort(Reflect.compare);
-		var listed = instance.join(",") + "|" + statics.join(",") + "|" + (classType.constructor != null ? "new" : "");
-		return instance.length + "+" + statics.length + (classType.constructor != null ? "+new " : " ")
-			+ haxe.crypto.Md5.encode(listed).substr(0, 12);
-	}
-
-	/**
 		Resolves an ancestor's type parameters in the concrete type context of a descendant.
 
 		Why
@@ -6372,7 +6429,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// member can rename another. Every unit that resolves a member name of this class depends on its
 		// shape (and its ancestors'), so record it here, where the frame replays it on every cache hit.
 		if (FactReadLog.enabled)
-			recordClassShapes(classType, []);
+			ClassShape.record(classType);
 
 		var fieldUsed:Map<String, Bool> = [];
 		var methodUsed:Map<String, Bool> = [];
@@ -9982,37 +10039,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function rustGenericParamsForClassTraitMethod(traitOwner:ClassType, field:ClassField, argTypes:Array<Type>, ret:Type,
 			body:Null<TypedExpr>):RustGenericParameters {
 		var contracts:Array<RustGenericParameters> = [rustGenericParamsForFieldSignature(field, argTypes, ret, body)];
-		var methodName = field.getHaxeName();
-		var argumentCount = argTypes.length;
-
-		for (candidateClass in getEmittedClassesForTypeIdRegistry()) {
-			if (classKey(candidateClass) == classKey(traitOwner) || resolvedAncestorTypeArgs(candidateClass, traitOwner) == null)
-				continue;
-			for (candidateField in candidateClass.fields.get()) {
-				if (candidateField.getHaxeName() != methodName)
-					continue;
-				switch (candidateField.kind) {
-					case FMethod(_):
-					case _:
-						continue;
-				}
-				var candidateSignature = switch (followType(candidateField.type)) {
-					case TFun(candidateArgs, candidateRet) if (candidateArgs.length == argumentCount):
-						{args: candidateArgs, ret: candidateRet};
-					case _:
-						null;
-				};
-				if (candidateSignature == null)
-					continue;
-				var candidateExpr = candidateField.expr();
-				if (candidateExpr == null)
-					continue;
-				contracts.push(rustGenericParamsForFieldSignature(candidateField, [for (arg in candidateSignature.args) arg.t],
-					candidateSignature.ret, unwrapFieldFunctionBody(candidateExpr)));
-			}
-		}
+		var overriders = overriderGenericContracts(traitOwner, field.getHaxeName(), argTypes.length);
+		if (FactReadLog.enabled)
+			FactReadLog.record(OverriderBounds, classKey(traitOwner) + "." + field.getHaxeName() + "/" + argTypes.length,
+				overriderBoundsAnswer(overriders));
+		for (contract in overriders)
+			contracts.push(contract);
 
 		var base = contracts[0];
+
 		var merged:Array<RustGenericParameter> = [];
 		var baseTypeIndex = 0;
 		for (baseParameter in base) {
@@ -10048,6 +10083,47 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 		return RustGenericParameters.of(merged);
+	}
+
+	/**
+		The generic contracts of every direct override of `methodName` (with `argumentCount` arguments) in
+		an emitted subclass or implementer of `traitOwner`, in class-key order. Shared by trait lowering
+		and the `overrider-bounds` answer (`answerFact`), so both see the same overrides.
+	**/
+	function overriderGenericContracts(traitOwner:ClassType, methodName:String, argumentCount:Int):Array<RustGenericParameters> {
+		var contracts:Array<RustGenericParameters> = [];
+		for (candidateClass in getEmittedClassesForTypeIdRegistry()) {
+			if (classKey(candidateClass) == classKey(traitOwner) || resolvedAncestorTypeArgs(candidateClass, traitOwner) == null)
+				continue;
+			for (candidateField in candidateClass.fields.get()) {
+				if (candidateField.getHaxeName() != methodName)
+					continue;
+				switch (candidateField.kind) {
+					case FMethod(_):
+					case _:
+						continue;
+				}
+				var candidateSignature = switch (followType(candidateField.type)) {
+					case TFun(candidateArgs, candidateRet) if (candidateArgs.length == argumentCount):
+						{args: candidateArgs, ret: candidateRet};
+					case _:
+						null;
+				};
+				if (candidateSignature == null)
+					continue;
+				var candidateExpr = candidateField.expr();
+				if (candidateExpr == null)
+					continue;
+				contracts.push(rustGenericParamsForFieldSignature(candidateField, [for (arg in candidateSignature.args) arg.t],
+					candidateSignature.ret, unwrapFieldFunctionBody(candidateExpr)));
+			}
+		}
+		return contracts;
+	}
+
+	/** The `overrider-bounds` answer: each override's printed generic parameters, joined by `;`. **/
+	static function overriderBoundsAnswer(contracts:Array<RustGenericParameters>):String {
+		return [for (contract in contracts) reflaxe.rust.ast.RustASTPrinter.printGenericParameters(contract)].join(";");
 	}
 
 	/**
@@ -10816,7 +10892,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var tail:Null<RustExpr> = null;
 		// Haxe's `@:rustStruct` field holders (`var fh = p.pos; fh.x += v;`) become the update they stand for,
 		// so it changes the real value instead of a copy (haxe_rust-pfb4).
-		if (programHasRustStructs)
+		if (programHasStructsForOutput())
 			exprs = RustStructMutation.withoutFieldHolders(exprs);
 		// Locals declared here that build text in a Rust `String` (haxe_rust-ynlj).
 		var accumulators:Null<Array<ActiveTextAccumulator>> = null;
@@ -12603,7 +12679,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return;
 					}
 
-				case TBlock(statements) if (programHasRustStructs):
+				case TBlock(statements) if (programHasStructsForOutput()):
 					{
 						for (statement in RustStructMutation.withoutFieldHolders(statements))
 							scan(statement, loopDepth);
@@ -13032,9 +13108,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TVar(v, _) if (v != null && LocalArrayOwnershipAnalyzer.isPlainArrayType(v.t)):
 					var origin = representationOriginAt(e.pos);
 					if (origin != null) {
+						recordRepresentationDigest(origin.modulePath);
 						var key = RustSavedOwnedLocalArray.keyFor(origin, v.name);
 						var saved = savedOwnedLocalArrays.get(key);
 						if (saved != null) {
+							if (saved.origin.modulePath != origin.modulePath)
+								recordRepresentationDigest(saved.origin.modulePath);
 							owned.set(v.id, saved);
 							EffectLedger.add(OwnedArray, key);
 						}
@@ -19074,6 +19153,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									case TInst(cls2Ref, _): {
 											var owner = cls2Ref.get();
 											if (owner != null) {
+												ClassShape.record(owner);
 												var cf:Null<ClassField> = null;
 												for (f in owner.fields.get()) {
 													if (f.name == fieldName || f.getHaxeName() == fieldName) {
@@ -19193,6 +19273,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									case TInst(cls2Ref, _): {
 											var owner = cls2Ref.get();
 											if (owner != null) {
+												ClassShape.record(owner);
 												var cf:Null<ClassField> = null;
 												for (f in owner.fields.get()) {
 													if (f.name == fieldName || f.getHaxeName() == fieldName) {
@@ -19292,6 +19373,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									case TInst(cls2Ref, _): {
 											var owner = cls2Ref.get();
 											if (owner != null) {
+												// The answer is the class's member list, which dead-code elimination can change.
+												ClassShape.record(owner);
 												for (f in owner.fields.get()) {
 													if (f.name == fieldName || f.getHaxeName() == fieldName) {
 														return ELitBool(true);
@@ -22308,6 +22391,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (activeInstance != null)
 			return activeInstance == instanceKey;
 		activeDefinitions.set(definitionKey, instanceKey);
+		// A field's class can lose a field to dead-code elimination elsewhere, which changes the derive.
+		ClassShape.record(classType);
 
 		var eligible = true;
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
