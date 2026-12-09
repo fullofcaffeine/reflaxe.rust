@@ -105,6 +105,20 @@ async function main() {
     assert.match(edited["src/main.rs"], /\bmod haxe_ds_string_map;/, "the crate root must declare the module the edit started using");
     assert.deepEqual(compile("cold compile after the edit", source, path.join(scratch, "cold-2"), []), edited,
       "after an edit, a server request must write what a cold compile writes");
+
+    // Haxe runs every macro static initializer again on each server request unless the field is
+    // `@:persistent`. The source map's digest cache must survive, or each request hashes every file again.
+    const digestProbe = (label) => {
+      const result = spawnSync(haxe, [...connect, "-cp", "src", "-cp", "test/compiler",
+        "--macro", "RustSourceMapContract.printDigestsComputedForFixedFile()", "--no-output"],
+        { cwd: root, encoding: "utf8", timeout: compileTimeoutMs });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, `${label} failed:\n${result.stdout}${result.stderr}`);
+      return result.stdout.trim();
+    };
+    assert.equal(digestProbe("first digest probe"), "digests-computed=1", "the first request must hash the new file");
+    assert.equal(digestProbe("second digest probe"), "digests-computed=0",
+      "a later request must reuse the digest of a generated file whose bytes did not change (haxe_rust-8xlv)");
     console.log("[compile-server-rebuild] OK");
   } finally {
     server.kill("SIGTERM");
