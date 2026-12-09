@@ -1,0 +1,10 @@
+-cp .
+-lib reflaxe.rust
+-main ledger.Main
+-D rust_no_build
+-D rust_nested_modules
+-D rust_contract_report
+-D rust_runtime_plan_report
+-D rust_optimizer_plan_report
+-D rust_representation_crossing_audit
+-D rust_value_struct_inference_report
