@@ -13,8 +13,40 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 7 | Done: `-D reflaxe_rust_reverse_module_order`, `test/scripts/module-order-independence.test.js` |
 | 8a | Done (haxe_rust-cddt.4): `reflaxe.rust.facts.FactReadLog`, `FactQuery`, `ProgramModules`, `-D reflaxe_rust_facts_log`, `test/scripts/facts-read-log.test.js` |
 | 8b | Done (haxe_rust-cddt.5): memo frames for the shared caches, `stored-field` question, `-D reflaxe_rust_facts_no_memo` check |
-| 8b+ | Next: the remaining questions listed below |
-| 8c-10b | Planned, see section 6 |
+| 8c | Done (haxe_rust-cddt.7): `-D reflaxe_rust_retyped_log` (`RetypedLog`), `output-file` rows, `test/scripts/incremental-explain.test.js` |
+| 8b+ | Next (haxe_rust-cddt.6): the remaining questions listed below, starting with the `shape` entry (R2) |
+| 8d-10b | Planned, see section 6 |
+
+What 8c added:
+
+- `RetypedLog` adds a global `@:build` hook under `-D reflaxe_rust_retyped_log` and writes
+  `retyped_log.txt`: the classes and enums Haxe typed in this request. Each unit's read log also names
+  its output file (`output-file`, not a question and not part of the changed-answer check).
+- The hook cannot see two kinds of type: `@:generic` instances (built without build macros) and types
+  Haxe loads before the initialization macro (`haxe.Exception` and other std types). `RetypedLog` keeps a
+  `@:persistent` set of every type the hook has seen in the server's lifetime and lists any lowered unit
+  outside it as `not tracked`, so step 10 must lower those again on every request.
+- `incremental-explain.test.js` copies `test/contract/incremental_explain`, compiles it through a
+  compile server the test owns, and applies 13 edits. After each, every changed file under `src/`
+  (except the crate root) must belong to a unit that is re-typed or not tracked, or one of the unit's
+  previous answers must be different now. A row that only appears does not count: step 10's check asks
+  the old questions again, and none of them changed. The server's output must equal a cold compile, each
+  unit must write its own file, and on the first request every lowered unit must be listed. Most steps
+  pin units Haxe must not type again, so a hook that reported everything could not explain everything.
+- Explained: a body edit, a new subclass in another module and its removal, a private-field read from
+  another module, a field read through a `Dynamic`, a new class in a nested package, a typedef edit (its
+  users are typed again, R4), an enum edit, an abstract method edit (its `_Impl_` class is typed again)
+  and a `@:generic` class edit (the instance is not tracked).
+- Not explained yet, listed in the test's `knownUnexplained` (haxe_rust-cddt.6):
+  - R2: removing the last call to `StringMap.exists` changes `src/haxe/ds/string_map.rs`; `StringMap`
+    is not typed again and its log does not change. The `shape` entry will explain it.
+  - `struct-kind`: storing a `Point` in a `Dynamic` stops inferring it as a value struct, which changes
+    `point.rs` and `holder.rs`. Neither is typed again; `Point`'s log gains rows but no old answer changes.
+  - Catch subtypes: a second subclass of `Fault` changes `catcher.rs` (`catch (f:Fault)`) without changing
+    `class-has-subclass`.
+- Also found: a file with no unit (`src/string_map_storage_nullable.rs`, written at the end of
+  generation) needs an owner in the effect ledger (8d), and two classes whose Rust module names collide
+  (`Box` and `Box_` both write `box_.rs`) produce one file with two structs (haxe_rust-cu2r).
 
 Where 8a differs from section 2:
 

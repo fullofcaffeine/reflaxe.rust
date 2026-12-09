@@ -82,6 +82,24 @@ class FactReadLog {
 		currentUnit = null;
 	}
 
+	/**
+		Notes the file the current unit writes, as an `output-file` entry. It is not a whole-program
+		question, so the changed-answer check does not apply.
+	**/
+	public static inline function recordOutputFile(path:String):Void {
+		if (enabled && currentUnit != null)
+			entriesOf(currentUnit).set((FactQuery.OutputFile : String) + "\t-", path);
+	}
+
+	static function entriesOf(unit:String):Map<String, String> {
+		var entries = unitEntries.get(unit);
+		if (entries == null) {
+			entries = [];
+			unitEntries.set(unit, entries);
+		}
+		return entries;
+	}
+
 	/** Records the answer lowering acted on. Call it after any index or cache lookup. **/
 	public static inline function record(query:FactQuery, key:String, answer:String):Void {
 		if (enabled)
@@ -159,12 +177,7 @@ class FactReadLog {
 				+ "` was answered `" + earlier + "` and later `" + answer + "` (in " + currentUnit
 				+ ") during one compilation; please report this", Context.currentPos());
 		}
-		var entries = unitEntries.get(currentUnit);
-		if (entries == null) {
-			entries = [];
-			unitEntries.set(currentUnit, entries);
-		}
-		entries.set(question, answer);
+		entriesOf(currentUnit).set(question, answer);
 	}
 
 	/** Every recorded entry, one sorted `unit<TAB>query<TAB>key<TAB>answer` line each. **/

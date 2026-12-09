@@ -25,6 +25,15 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     whether another module subclasses it). Use it to see why a file changed after an edit elsewhere.
     It does not change the generated Rust; `npm run test:facts-read-log` checks that. One sorted
     `unit<TAB>question<TAB>key<TAB>answer` line per entry; a review aid, not a stable schema.
+- `reflaxe_rust_retyped_log`
+  - Write `retyped_log.txt` in the generated crate root: one line per class or enum that Haxe typed in
+    this compilation (`class:pack.Name`, `enum:pack.Name`). A compile server request lists the edited
+    modules and the modules that depend on them. Lowered types the build hook cannot see (`@:generic`
+    instances, std types loaded before the initialization macro) are listed on every request, marked
+    `not tracked`. With
+    `reflaxe_rust_facts_log`, each unit's read log also names the file it writes (`output-file`), so a
+    changed file can be traced to its unit. `npm run test:incremental-explain` uses both. A review aid,
+    not a stable schema; it adds a build hook to every type, so do not use it for real builds.
 - `reflaxe_rust_facts_no_memo`
   - Test-only. The compiler's shared caches that save whole-program reads with their values (see
     `docs/incremental-generation.md`, memo frames) compute every value again instead of answering from

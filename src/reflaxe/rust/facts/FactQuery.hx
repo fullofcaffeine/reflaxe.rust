@@ -42,4 +42,10 @@ enum abstract FactQuery(String) to String {
 		subclass anywhere in the program touching the stored value, else `0`.
 	**/
 	var StoredField = "stored-field";
+
+	/**
+		Not a question: the generated file the unit writes (key `-`, answer the path relative to the crate
+		root, for example `src/pack/name.rs`). Tools use it to map a changed file back to its unit.
+	**/
+	var OutputFile = "output-file";
 }

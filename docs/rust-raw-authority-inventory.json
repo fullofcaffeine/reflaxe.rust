@@ -55,14 +55,6 @@
   "callSites": [
     {
       "path": "src/reflaxe/rust/RustCompiler.hx",
-      "line": 13623,
-      "enclosingFunction": "compileExpr",
-      "factory": "targetCodeInjectionAt",
-      "authorityId": "source-owned",
-      "reasonId": "target-code-injection"
-    },
-    {
-      "path": "src/reflaxe/rust/RustCompiler.hx",
       "line": 13635,
       "enclosingFunction": "compileExpr",
       "factory": "targetCodeInjectionAt",
@@ -71,7 +63,15 @@
     },
     {
       "path": "src/reflaxe/rust/RustCompiler.hx",
-      "line": 21870,
+      "line": 13647,
+      "enclosingFunction": "compileExpr",
+      "factory": "targetCodeInjectionAt",
+      "authorityId": "source-owned",
+      "reasonId": "target-code-injection"
+    },
+    {
+      "path": "src/reflaxe/rust/RustCompiler.hx",
+      "line": 21882,
       "enclosingFunction": "addSpec",
       "factory": "traitImplementationAt",
       "authorityId": "metadata-owned",

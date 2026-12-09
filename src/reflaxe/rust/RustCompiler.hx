@@ -157,6 +157,7 @@ import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublication;
 import reflaxe.rust.emit.SupportCrateProjectEmitter.SupportCratePublicationFailure;
 import reflaxe.rust.facts.FactQuery;
 import reflaxe.rust.facts.FactReadLog;
+import reflaxe.rust.facts.RetypedLog;
 import reflaxe.rust.facts.ProgramModules;
 import reflaxe.rust.lower.StringLowering;
 
@@ -2573,6 +2574,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function emitFactsReadLog():Void {
 		if (FactReadLog.enabled)
 			setExtraFile(OutputPath.fromStr("facts_read_log.txt"), FactReadLog.dump());
+		// `-D reflaxe_rust_retyped_log`: the classes and enums Haxe typed in this request (`RetypedLog`).
+		if (RetypedLog.enabled)
+			setExtraFile(OutputPath.fromStr("retyped_log.txt"), RetypedLog.dump());
 	}
 
 	static function valueStructRuleId(rule:RustStructInferenceRule):String {
@@ -4350,6 +4354,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CompilePhaseTimes.markOnce("first class compile (onCompileStart done)");
 		var started = CompilePhaseTimes.start();
 		FactReadLog.beginUnit("class", classKey(classType));
+		if (RetypedLog.enabled)
+			RetypedLog.noteLoweredUnit("class:" + classKey(classType));
 		var compiled = compileClassImplTimed(classType, varFields, funcFields);
 		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileClassImpl", started);
@@ -4376,6 +4382,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			setOutputFileDir(rustOutputDirForClass(classType));
 			setOutputFileName(rustModuleFileStemForClass(classType));
 		}
+		if (FactReadLog.enabled)
+			FactReadLog.recordOutputFile(isMain ? "src/main.rs" : rustOutputDirForClass(classType) + "/" + rustModuleFileStemForClass(classType) + ".rs");
 
 		var classKeyValue = classKey(classType);
 		currentClassKey = classKeyValue;
@@ -4946,6 +4954,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	public function compileEnumImpl(enumType:EnumType, options:Array<EnumOptionData>):Null<RustFile> {
 		var started = CompilePhaseTimes.start();
 		FactReadLog.beginUnit("enum", enumKey(enumType));
+		if (RetypedLog.enabled)
+			RetypedLog.noteLoweredUnit("enum:" + enumKey(enumType));
 		var compiled = compileEnumImplTimed(enumType, options);
 		FactReadLog.endUnit();
 		CompilePhaseTimes.add("compileEnumImpl", started);
@@ -4961,6 +4971,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		setOutputFileDir(rustOutputDirForEnum(enumType));
 		setOutputFileName(rustModuleFileStemForEnum(enumType));
+		if (FactReadLog.enabled)
+			FactReadLog.recordOutputFile(rustOutputDirForEnum(enumType) + "/" + rustModuleFileStemForEnum(enumType) + ".rs");
 
 		var items:Array<RustItem> = [];
 		items.push(RComment(RustComment.generatedFileMarker()));
