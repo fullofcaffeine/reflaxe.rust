@@ -29,6 +29,8 @@ class Main {
 		trace(NamesUser.use(names));
 		var problem = new Problem("odd");
 		trace(problem.details());
+		var matcher:Matcher = new StrictMatcher();
+		trace(matcher.same(1, 1));
 		try {
 			throw new haxe.Exception("stop");
 		} catch (e:haxe.Exception) {

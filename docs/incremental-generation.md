@@ -20,7 +20,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 8d-2b | Done (haxe_rust-cddt.10, part 2): `RustSourceMap.beginEncoding/encodeFile/joinFiles`. The output iterator encodes each file when its last chunk is printed and records the file's source-map JSON (`source-map`) and its length and SHA-256 (`printed`) on the unit; `rust-source-map.json` is joined from the ledger. A file several units print is recorded by the last of them, so such units cannot be reused |
 | 8d-3a | Done (haxe_rust-cddt.11, part 1): crossing uses in the ledger (`crossing-use`); `RustSavedCrossingTracker.tally` recomputes the counts from them: an ordinary use is consumed; an action of a repeated definition is consumed once if any emission used it, and its other uses are replays. That needs no "primary" emission and equals the first-come counters whenever the first emission used the action. Every build compares the tally with the live counters and checks that no ordinary base key and no replay emission is used by two units; each failure is an internal compiler error. The fixtures and the order test found no uneven family and no shared cursor (R7) |
 | 8d-3b | Done (haxe_rust-cddt.11, part 2): a unit's own warnings (unresolved monomorph, unmapped `@:coreType`, `rust_debug_string_types`, `rust_debug_metal_raw`) go through `EffectLedger.warning`, which shows them as before and records them in the unit with Haxe's exact position. Both fallback warnings are `once` per position (`file:min-max`): shown for the first unit that meets it, recorded by every unit that meets it (the `@:coreType` one used to repeat at every conversion). A class-trait method slot whose computation warned is no longer cached, so each asking unit meets the warning. The other warning sites are whole-compilation checks, marked `// effect-ledger: request-level`; a source check in `effect-ledger.test.js` keeps new sites honest. Under `-D reflaxe_rust_facts_log`, a cache frame that saw an effect and is kept stops the build (`FactReadLog.noteEffect`); the order test found none, and the Fable review found the method-slot case above. Warnings raised outside any unit are not kept (that code runs every request); the dump lists them under `request`. Not captured: Reflaxe's own warnings in `vendor/reflaxe` (one is per field) |
-| 10a-1 | Done (haxe_rust-cddt.12): `answerFact(query, key)` answers every logged question from its key alone. Under `-D reflaxe_rust_facts_log` each recorded question is asked again at the end of the compilation, with the lowering caches emptied as in a later request, and a different answer stops the build. A key that two declarations share (an extern's `@:native` path equal to a class path) has no answer, so a unit that read it will not be reused. `FactReadLog.pause` stops recording and forbids cache frames. See section 4a |
+| 10a-1 | Done (haxe_rust-cddt.12): `answerFact(query, key)` answers every logged question from its key alone. Under `-D reflaxe_rust_facts_log` each recorded question is asked again at the end of the compilation, with the lowering caches emptied as in a later request, and a different answer stops the build. A key that two declarations share (an extern's `@:native` path equal to a class path) has no answer, so a unit that read it will not be reused. `FactReadLog.pause` keeps reads out of every unit while the compiler asks (changed in 10a-2: cache frames keep collecting reads). See section 4a |
+| 10a-2 | Done (haxe_rust-cddt.6): questions `overrider-bounds`, `program-has-structs`, `struct-mutating` and `representation-digest`; `shape` recorded at member-list reads outside the unit's ancestry (`facts/ClassShape`); `FactReadLog.pause` detaches the unit instead of stopping frames. See the notes above |
 | 9 to 10b | Planned, see sections 4a and 6. Section 4a recommends 10a before 9 |
 
 Found while reviewing 8d-1, for step 10:
@@ -135,15 +136,26 @@ What 8b added, and where it differs from section 2.4:
   entry computed again after the reset saves fresh reads. A stale answer replayed from a surviving entry
   would trip the changed-answer check. All of these are per compilation (`RustCompiler` fields, or
   cleared by `FactReadLog.reset`).
-- Not done yet, kept for a follow-up: overrider bounds, saved Dynamic crossings, owned-array decisions, "program has structs", the main class, and member-list reads
-  of classes outside the unit's ancestry that do not go through member naming (a struct's `toString`
-  lookup, structural conformance through `findInstanceMethodInChain`, `haxe.Exception` statics for
-  `caught`, field lookups on a receiver's class). Most of these fail the build or are covered by
-  re-typing when the member disappears, but none is proven safe. The per-class cache in
-  `RustStructMutation.mutatingMethods` saves no reads either; it is probably harmless because
-  `isMutating` logs the outer class on every call. (`struct-kind`, `catch-subtypes` and `shape` were
-  added in 8b+ part 1.) Step 10 must not reuse a class's text until each of these is logged or shown not
-  to affect it.
+- Step 10a-2 (haxe_rust-cddt.6) added `overrider-bounds`, `program-has-structs`, `struct-mutating` and
+  `representation-digest`, and records `shape` where lowering reads the member list of a class outside
+  the unit's ancestry and dead-code elimination can change it: a constant `Reflect.field`/`hasField`/
+  `setField`, the `toString` lookup of string conversion, and the `#[derive(Debug)]` check of a field's
+  class. `overrider-bounds`, `hasField` and the derive check each have a test edit that only they
+  explain. For `program-has-structs`, `struct-mutating` and `representation-digest` no such edit is
+  known: the flag only enables rewrites that `struct-kind` already explains, a struct's mutating set
+  comes from its own module and nested explicit structs (re-typed transitively), and every input of a
+  saved action is re-typed or asked again by lowering. They stay as safety nets, and the facts test
+  shows each is compared. A Fable sweep of every member-list read sorted the rest:
+  - Reads of a class the unit's typed code references are covered by re-typing. Haxe's server re-types
+    a module when any module it depends on changes, transitively (an edit to a method body two calls
+    away re-typed every class on the chain). Only dead-code elimination escapes that, hence `shape`.
+  - Reverse and whole-program scans are covered by `crate-visible-field`, `dynamic-field-name`,
+    `stored-field` and `overrider-bounds`. Reads before units start feed diagnostics, struct-kind or
+    metal-island, or the main unit.
+  - The main unit embeds whole-program lists (the reflection and subtype registries, the test module)
+    with no question, so it is always lowered (step 10a rule 3).
+  - The main class is fixed by `-main`, which is part of the cache's build key, so it needs no question.
+  - Saved Dynamic crossings and owned-array decisions are covered by `representation-digest`.
 - `shape` is recorded for the class, its superclasses and every interface they implement, at the start
   of the class's unit and inside the `rust-names` frame, so every unit that resolves a member's Rust name
   logs the owner's shape too.
@@ -207,7 +219,7 @@ subclass). So the list itself never needs to appear in a non-main read log.
 | Fact | Main access points | Log cost |
 |---|---|---|
 | `classHasSubclasses(C)` | index built lazily in `ensureSubclassIndex` RC:22112, query RC:22130; 17 direct call sites plus `isPolymorphicClassType` RC:22071 (41 callers), `classTraitParent` RC:22617, `classNeedsHxObjectImpl` RC:22205, and passed as an oracle into `RepresentationTypeAnalyzer` (RC:2145, 2173, 2253, 2488) | cheap at the query; **hard** overall because it is consumed inside `toRustType`'s cache (`rustTypeByCacheKey` RC:25581), `representationDecisionByTypeKey` RC:2152, `classTraitMethodSlots` RC:343/22709, and the static `RepresentationTypeAnalyzer.declarationKinds`/`decisionsByInput` (`analyze/RepresentationTypeAnalyzer.hx:905-911`) |
-| Generic bounds contributed by overriding methods in subclasses and implementers | `rustGenericParamsForClassTraitMethod` RC:9642 scans `getEmittedClassesForTypeIdRegistry()` RC:9648 | digest: `overrider-bounds(owner.method/arity) -> printed merged bounds` |
+| Generic bounds contributed by overriding methods in subclasses and implementers | `rustGenericParamsForClassTraitMethod` RC:9642 scans `getEmittedClassesForTypeIdRegistry()` RC:9648 | `overrider-bounds(owner.method/arity) -> each override's printed generic parameters` (done in 10a-2) |
 | Concrete subtypes for typed `catch` | `emittedCatchSubtypeCandidates` RC:14722 | digest: `catch-subtypes(classKey) -> sorted class keys` |
 | Does any subclass (or main) touch a stored field | `varFieldHasPhysicalStorage` RC:7939, subclass scan RC:8024-8030, memo `physicalVarFieldCache` RC:513 | cheap: `stored-field(classKey::field) -> 0/1`; the memo is keyed by exactly this, so tap at the memo |
 | Class trait method slot | `classTraitMethodSlot` RC:22707; walks **up** the chain, so it is a forward read, but each step asks `classHasSubclasses(parent)` through `classTraitParent` | covered by logging `classHasSubclasses`; no separate entry needed if memo frames are in place |

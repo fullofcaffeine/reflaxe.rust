@@ -50,7 +50,7 @@ class FactReadLog {
 	static var recomputeAll:Bool = false;
 	static var muted:Int = 0;
 	static var paused:Bool = false;
-	static var enabledBeforePause:Bool = false;
+	static var unitBeforePause:Null<String> = null;
 
 	/** How many of the innermost-last open frames saw an effect (`noteEffect`); frames below this index did. **/
 	static var framesWithEffect:Int = 0;
@@ -70,26 +70,30 @@ class FactReadLog {
 		muted = 0;
 		framesWithEffect = 0;
 		paused = false;
-		enabledBeforePause = false;
+		unitBeforePause = null;
 	}
 
 	/**
-		Stops recording and frame tracking until `resume`, so the compiler can ask questions again (the
-		end-of-compile self-check, and step 10 before it reuses a unit) without adding reads. As under
-		`mute`, a cache must not open a frame while paused: its value would be saved without the reads
-		that made it, and a later hit would replay nothing. Does not nest.
+		Detaches the current unit until `resume`, so the compiler can ask questions again (the
+		end-of-compile self-check, and step 10 before it reuses a unit) without adding reads to any unit.
+		Cache frames still collect reads, so a value a cache stores meanwhile saves the reads that made it
+		and replays them on a later hit. A unit must not start while paused. Does not nest.
 	**/
 	public static function pause():Void {
 		if (paused)
 			Context.error("internal compiler error: whole-program read log paused twice", Context.currentPos());
+		// Paused inside a cache computation, the questions asked next would be saved with that value.
+		if (frames.length > 0)
+			Context.error('internal compiler error: whole-program read log paused with ${frames.length} cache frame(s) open',
+				Context.currentPos());
 		paused = true;
-		enabledBeforePause = enabled;
-		enabled = false;
+		unitBeforePause = currentUnit;
+		currentUnit = null;
 	}
 
 	public static function resume():Void {
-		enabled = enabledBeforePause;
-		enabledBeforePause = false;
+		currentUnit = unitBeforePause;
+		unitBeforePause = null;
 		paused = false;
 	}
 
@@ -161,6 +165,8 @@ class FactReadLog {
 				Context.currentPos());
 		if (muted > 0)
 			Context.error('internal compiler error: whole-program read log is muted when unit `$unit` starts', Context.currentPos());
+		if (paused)
+			Context.error('internal compiler error: whole-program read log is paused when unit `$unit` starts', Context.currentPos());
 		currentUnit = unit;
 	}
 
@@ -197,12 +203,7 @@ class FactReadLog {
 		`closeFrame`; `-1` when recording is off.
 	**/
 	public static inline function openFrame():Int {
-		return enabled ? openFrameEnabled() : (paused ? openFramePaused() : -1);
-	}
-
-	static function openFramePaused():Int {
-		Context.error("internal compiler error: whole-program read log opened a cache frame while paused", Context.currentPos());
-		return -1;
+		return enabled ? openFrameEnabled() : -1;
 	}
 
 	/**

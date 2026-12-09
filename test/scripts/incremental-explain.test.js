@@ -151,6 +151,13 @@ const steps = [
     notRetyped: ["class:incr.Catcher", "class:incr.Fault"],
   },
   {
+    name: "compare in an override of a generic method",
+    edit: (src) => replaceIn(src, "incr/StrictMatcher.hx", "override public function same<U>(first:U, second:U):Bool {\n\t\treturn true;",
+      "override public function same<U>(first:U, second:U):Bool {\n\t\treturn first == second;"),
+    mustChange: ["src/incr/matcher.rs"],
+    notRetyped: ["class:incr.Matcher"],
+  },
+  {
     name: "store a value struct in a Dynamic",
     edit: (src) => replaceIn(src, "incr/Main.hx", "trace(Holder.sum(new Point(1, 2)));",
       "trace(Holder.sum(new Point(1, 2)));\n\t\tvar loosePoint:Dynamic = new Point(3, 4);\n\t\ttrace(loosePoint != null);"),

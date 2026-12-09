@@ -65,7 +65,7 @@ src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:343
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:348
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:352
 src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:354
-src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:997
+src/reflaxe/rust/analyze/RepresentationTypeAnalyzer.hx:999
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:118
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:149
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153
