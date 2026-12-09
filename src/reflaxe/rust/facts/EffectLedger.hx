@@ -76,6 +76,8 @@ typedef UnitWarning = {
 	var max:Int;
 	/** Non-null: Haxe shows the warning only for the first unit in a compilation that meets this key. **/
 	var once:Null<String>;
+	/** True when the output iterator raised it while printing the unit, false while lowering. **/
+	var printed:Bool;
 }
 
 /**
@@ -113,6 +115,8 @@ class EffectLedger {
 	static var units:Map<String, UnitEffects> = [];
 	static var totals:Map<String, Map<String, Int>> = [];
 	static var currentUnit:Null<String> = null;
+	/** Whether the open unit was opened by the output iterator (`beginUnit(..., true)`). **/
+	static var printing = false;
 	static var forgotten:Null<String> = null;
 	static var shownOnce:Map<String, Bool> = [];
 	static var requestWarnings:Array<UnitWarning> = [];
@@ -147,15 +151,20 @@ class EffectLedger {
 		requestWarnings = [];
 	}
 
-	/** Starts (or reopens) the unit `kind:key`, for example `beginUnit("class", "pack.Name")`. **/
-	public static function beginUnit(kind:String, key:String):Void {
+	/**
+		Starts (or reopens) the unit `kind:key`, for example `beginUnit("class", "pack.Name")`. The output
+		iterator passes `printing`, so warnings record whether printing or lowering raised them.
+	**/
+	public static function beginUnit(kind:String, key:String, printing = false):Void {
 		if (currentUnit != null)
 			Context.error('internal compiler error: effect ledger unit `$kind:$key` starts while `$currentUnit` is open', Context.currentPos());
 		currentUnit = kind + ":" + key;
+		EffectLedger.printing = printing;
 	}
 
 	public static function endUnit():Void {
 		currentUnit = null;
+		printing = false;
 	}
 
 	/** Adds `count` to effect `kind`/`key` of the current unit and to the total. **/
@@ -211,7 +220,7 @@ class EffectLedger {
 			unitEntry(Warning, message).warnings else if (logging) requestWarnings else null;
 		if (recorded != null && (once == null || !Lambda.exists(recorded, earlier -> earlier.once == once))) {
 			var info = Context.getPosInfos(pos);
-			recorded.push({message: message, file: info.file, min: info.min, max: info.max, once: once});
+			recorded.push({message: message, file: info.file, min: info.min, max: info.max, once: once, printed: printing});
 		}
 		if (once != null) {
 			if (shownOnce.exists(once))
@@ -298,6 +307,32 @@ class EffectLedger {
 			lines.push(warningLine("request", warning));
 		lines.sort(compareStrings);
 		return lines.length == 0 ? "" : lines.join("\n") + "\n";
+	}
+
+	/**
+		Records a reused unit's saved effects in the current unit (`UnitCache`), as its lowering and printing
+		would have. `RustCompiler` calls it at the unit's turn to lower (`printed` false): every count and
+		value goes in through `add` and `set`, so the totals include them, and the warnings lowering raised
+		are raised again through `warning`, so each is shown (or not, for a `once` key already shown) in the
+		same order as when the unit lowers. The output iterator calls it at the unit's turn to print
+		(`printed` true) for the warnings printing raised.
+
+		Print-time counts and values go in early, at the turn to lower. Only end-of-compile output reads
+		their totals (the metal reports, the optimizer plan, the source map after the last file), so the
+		early entry changes nothing.
+	**/
+	public static function adopt(effects:UnitEffects, printed:Bool):Void {
+		if (!printed) {
+			for (kind => byKey in effects.counts)
+				for (key => count in byKey)
+					add(cast kind, key, count);
+			for (kind => byKey in effects.values)
+				for (key => value in byKey)
+					set(cast kind, key, value);
+		}
+		for (saved in effects.warnings)
+			if (saved.printed == printed)
+				warning(saved.message, Context.makePosition({file: saved.file, min: saved.min, max: saved.max}), saved.once);
 	}
 
 	/** Whether `unit` recorded any effect of `kind`. **/

@@ -38,15 +38,18 @@ typedef CachedUnit = {
 	Why
 	- Incremental generation step 10a (docs/incremental-generation.md, section 4a): the compile server
 	  keeps each class's generated Rust, so a later request can reuse it instead of lowering and printing
-	  the class again. This part (10a-3) keeps and checks the entries; nothing is reused yet.
+	  the class again. Step 10a-3 keeps and checks the entries; step 10a-4 reuses them.
 
 	What
 	- `-D reflaxe_rust_incremental_check` keeps an entry for every class and enum unit that may be cached,
 	  decides at the end of `onCompileStart` which entries still hold (`plan`), and at the end of output
 	  compares every entry that held with what this request generated again (`commit`). A difference is an
 	  internal compiler error naming the unit and the first differing row, and it empties the cache; the
-	  request's own output is always the fresh one. Step 10a-4 adds `-D reflaxe_rust_incremental`, which
-	  keeps the same entries and reuses the ones that hold.
+	  request's own output is always the fresh one.
+	- `-D reflaxe_rust_incremental` keeps the same entries and reuses each one that holds: the unit is not
+	  lowered or printed; its saved effects and reads are installed when its turn comes in the compile
+	  order (`RustCompiler.compileClassImpl`), its saved warnings are raised again, and the output
+	  iterator writes its saved text. With both defines, the check wins and nothing is reused.
 	- `-D reflaxe_rust_incremental_check_tamper` (test only) changes the text of the first entry that holds,
 	  so a test can show that the comparison stops the request.
 	- `-D reflaxe_rust_incremental_log` writes `incremental_log.txt`: each generated unit and whether its
@@ -84,8 +87,11 @@ typedef CachedUnit = {
 	  the second can reuse them.
 **/
 class UnitCache {
-	/** Whether entries are kept (`-D reflaxe_rust_incremental_check`; step 10a-4 adds `-D reflaxe_rust_incremental`). **/
+	/** Whether entries are kept (`-D reflaxe_rust_incremental` or `-D reflaxe_rust_incremental_check`). **/
 	public static var enabled(default, null):Bool = false;
+
+	/** `-D reflaxe_rust_incremental` without the check: entries that hold are reused. **/
+	public static var reusing(default, null):Bool = false;
 
 	/** `-D reflaxe_rust_incremental_check`: compare every entry that held with this request's output. **/
 	public static var checking(default, null):Bool = false;
@@ -113,6 +119,15 @@ class UnitCache {
 	/** The final verdict of every printed unit, decided once per request (`verdicts`). **/
 	static var decided:Null<Map<String, String>> = null;
 
+	/** Output files that more than one class or enum of this request would print into (rule 5). **/
+	static var sharedFiles:Map<String, Bool> = [];
+
+	/** Units reused in this request. **/
+	static var reused:Map<String, Bool> = [];
+
+	/** Whether any unit was reused in this request. **/
+	public static var reusedAny(default, null):Bool = false;
+
 	/** Switches that change only logs or checks, never the generated Rust. **/
 	static final ignoredDefines:Array<String> = [
 		"reflaxe_rust_incremental_check", "reflaxe_rust_incremental_check_tamper", "reflaxe_rust_incremental_log", "reflaxe_rust_facts_log",
@@ -122,11 +137,15 @@ class UnitCache {
 	/** Runs in the initialization macro of every request, before typing. **/
 	public static function install():Void {
 		checking = Context.defined("reflaxe_rust_incremental_check");
-		enabled = checking;
+		reusing = !checking && Context.defined("reflaxe_rust_incremental");
+		enabled = checking || reusing;
 		logging = enabled && Context.defined("reflaxe_rust_incremental_log");
 		planned = [];
 		printed = [];
 		decided = null;
+		sharedFiles = [];
+		reused = [];
+		reusedAny = false;
 		request = Std.string(Sys.time()) + "-" + Std.random(0x3fffffff);
 		typings = 0;
 		if (!enabled) {
@@ -155,12 +174,20 @@ class UnitCache {
 
 	/**
 		End of `onCompileStart`, before any unit is lowered: decides from their reads which entries still
-		hold (rules 3 and 4; `verdicts` adds the others). `answer` is `RustCompiler.answerFact`; the other
-		two tell whether a saved crossing use or owned array exists in this request.
+		hold (rules 3 and 4; `verdicts` and `reusable` add the others). `answer` is `RustCompiler.answerFact`;
+		the next two tell whether a saved crossing use or owned array exists in this request. `plannedFiles`
+		lists the file of every class and enum this request may print, one entry per declaration.
 	**/
-	public static function plan(answer:(FactQuery, String) -> Null<String>, knowsCrossingUse:String->Bool, knowsOwnedArray:String->Bool):Void {
+	public static function plan(answer:(FactQuery, String) -> Null<String>, knowsCrossingUse:String->Bool, knowsOwnedArray:String->Bool,
+			plannedFiles:Array<String>):Void {
 		if (!enabled || !entries.keys().hasNext())
 			return;
+		var seen:Map<String, Bool> = [];
+		for (file in plannedFiles) {
+			if (seen.exists(file))
+				sharedFiles.set(file, true);
+			seen.set(file, true);
+		}
 		FactReadLog.pause();
 		EffectLedger.warningsQuiet = true;
 		var units = [for (unit in entries.keys()) unit];
@@ -180,7 +207,9 @@ class UnitCache {
 			var query:FactQuery = cast question.substr(0, tab);
 			if (query == OutputFile)
 				continue;
+			var started = reflaxe.rust.CompilePhaseTimes.start();
 			var now = answer(query, question.substr(tab + 1));
+			reflaxe.rust.CompilePhaseTimes.add("incremental plan: " + query, started);
 			var saved = entry.reads.get(question);
 			if (now == null)
 				return "read has no answer: " + readable(question);
@@ -201,6 +230,30 @@ class UnitCache {
 	}
 
 	/**
+		Called before a class or enum is lowered: its entry when the unit can be reused in this request, else
+		null. Reuse needs every rule: the plan found the reads unchanged, the type carries the entry's typing
+		mark, it is not the main class, and no other declaration of this request maps to its file.
+	**/
+	public static function reusable(unit:String, type:BaseType, isMain:Bool):Null<CachedUnit> {
+		if (!reusing || isMain)
+			return null;
+		var entry = entries.get(unit);
+		if (entry == null || planned.get(unit) != "reusable" || sharedFiles.exists(entry.outputFile))
+			return null;
+		var token = markOf(type);
+		if (token == null || token != entry.token)
+			return null;
+		reused.set(unit, true);
+		reusedAny = true;
+		return entry;
+	}
+
+	/** The entry of a unit reused in this request, or null. **/
+	public static function reusedEntry(unit:String):Null<CachedUnit> {
+		return reused.exists(unit) ? entries.get(unit) : null;
+	}
+
+	/**
 		Called by the output iterator for each printed unit. `type` is the typed class or enum; `shared` is
 		true when other units print into `file` too.
 	**/
@@ -210,8 +263,8 @@ class UnitCache {
 	}
 
 	/**
-		The verdict of every unit printed in this request: `reusable`, `shared file`, `main`, `not tracked`,
-		`no entry`, `re-typed`, or the plan's reason. Decided once, against the entries as they were before
+		The verdict of every unit printed in this request: `reused`, `reusable`, `shared file`, `main`,
+		`not tracked`, `no entry`, `re-typed`, or the plan's reason. Decided once, against the entries as they were before
 		`commit` replaced them; the log is written before `commit`.
 	**/
 	static function verdicts():Map<String, String> {
@@ -219,6 +272,10 @@ class UnitCache {
 			return decided;
 		var result:Map<String, String> = [];
 		for (unit => info in printed) {
+			if (reused.exists(unit)) {
+				result.set(unit, "reused");
+				continue;
+			}
 			var entry = entries.get(unit);
 			var token = markOf(info.type);
 			result.set(unit, if (info.shared) "shared file" else if (EffectLedger.unitHas(unit, Main)) "main" else if (token == null) "not tracked" else
@@ -245,6 +302,11 @@ class UnitCache {
 			var verdict = verdictByUnit.get(unit);
 			if (verdict == "shared file" || verdict == "main" || verdict == "not tracked")
 				continue;
+			if (verdict == "reused") {
+				// Nothing about it changed, so its entry stays as it was.
+				kept.set(unit, entries.get(unit));
+				continue;
+			}
 			var info = printed.get(unit);
 			var fresh:CachedUnit = {
 				outputFile: info.file,
@@ -308,8 +370,8 @@ class UnitCache {
 				effectLines.push("value\t" + kind + "\t" + key + "\t" + value);
 		lines = lines.concat(sortedLines(effectLines));
 		for (warning in entry.effects.warnings)
-			lines.push("warning\t" + warning.message + "\t" + warning.file + ":" + warning.min + "-" + warning.max + "\t"
-				+ (warning.once == null ? "" : warning.once));
+			lines.push("warning\t" + (warning.printed ? "print" : "lower") + "\t" + warning.message + "\t" + warning.file + ":" + warning.min + "-"
+				+ warning.max + "\t" + (warning.once == null ? "" : warning.once));
 		return lines;
 	}
 

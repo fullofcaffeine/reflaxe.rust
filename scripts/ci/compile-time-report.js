@@ -14,8 +14,10 @@
  * report: it has no thresholds until a reviewed baseline exists.
  *
  * Both edits are best cases: the Haxe edit appends a comment to the main module, and the Cargo edit appends
- * a comment to the generated main.rs. Through the compile server, every request still generates Rust for the
- * whole program (`-D reflaxe.disallow_build_cache_check`); the server saves only Haxe's parsing and typing.
+ * a comment to the generated main.rs. Through the compile server without other defines, every request still
+ * generates Rust for the whole program (`-D reflaxe.disallow_build_cache_check`); the server saves only
+ * Haxe's parsing and typing. A second server column adds `-D reflaxe_rust_incremental`
+ * (docs/incremental-generation.md step 10a-4): units that did not change are not lowered again.
  *
  * How: every phase runs in a private temporary copy so edits never touch the repository. Haxe runs from the
  * copy's root, like a real project. The copy gets this checkout's lix scope so
@@ -175,6 +177,47 @@ function stopServer(server) {
   });
 }
 
+/** Starts a compile server, then times `samples` requests, each after a comment edit of the main module. */
+async function warmSamples(target, scratch, project, mainFile, haxeArgs, samples, label) {
+  const port = await freePort();
+  // The lix `haxe` shim serves `--wait <port>` itself and does not accept a `host:port` form.
+  const serverLog = fs.openSync(path.join(scratch, `${target.name}-${label}-server.log`), "w");
+  const server = spawn(haxe, ["--wait", String(port)], { cwd: project, stdio: ["ignore", serverLog, serverLog] });
+  let serverError = null;
+  server.on("error", (error) => {
+    serverError = error;
+  });
+  activeServer = server;
+  const warm = [];
+  try {
+    const connect = ["--connect", String(port)];
+    // `haxe --connect ... -version` is answered by the client alone, so wait for the server's own
+    // socket to accept a connection before the first compile.
+    await waitForPort(port);
+    if (serverError) throw serverError;
+    const phase = (step, action) => {
+      try {
+        return action();
+      } catch (error) {
+        throw new Error(`${target.name} (${label}): ${step}: ${error.message}`);
+      }
+    };
+    // The first request types everything (and, with reuse, saves every unit); the second warms the server
+    // further, so both columns start from the same state.
+    phase("first compile through the server", () => run(haxe, [...connect, ...haxeArgs], { cwd: project }));
+    phase("second compile through the server", () => run(haxe, [...connect, ...haxeArgs], { cwd: project }));
+    for (let i = 0; i < samples; i += 1) {
+      fs.appendFileSync(mainFile, `\n// compile-time report ${label} edit ${i}\n`);
+      warm.push(phase(`server compile after edit ${i}`, () => run(haxe, [...connect, ...haxeArgs], { cwd: project })));
+    }
+  } finally {
+    await stopServer(server);
+    activeServer = null;
+    fs.closeSync(serverLog);
+  }
+  return warm;
+}
+
 async function measureTarget(target, scratch) {
   const samples = samplesOverride ?? target.samples ?? 5;
   const project = path.join(scratch, target.name);
@@ -200,39 +243,8 @@ async function measureTarget(target, scratch) {
   }
   const generatedRustLines = rustLines(path.join(output, "src"));
 
-  const port = await freePort();
-  // The lix `haxe` shim serves `--wait <port>` itself and does not accept a `host:port` form.
-  const serverLog = fs.openSync(path.join(scratch, `${target.name}-server.log`), "w");
-  const server = spawn(haxe, ["--wait", String(port)], { cwd: project, stdio: ["ignore", serverLog, serverLog] });
-  let serverError = null;
-  server.on("error", (error) => {
-    serverError = error;
-  });
-  activeServer = server;
-  const warm = [];
-  try {
-    const connect = ["--connect", String(port)];
-    // `haxe --connect ... -version` is answered by the client alone, so wait for the server's own
-    // socket to accept a connection before the first compile.
-    await waitForPort(port);
-    if (serverError) throw serverError;
-    const phase = (label, action) => {
-      try {
-        return action();
-      } catch (error) {
-        throw new Error(`${target.name}: ${label}: ${error.message}`);
-      }
-    };
-    phase("first compile through the server", () => run(haxe, [...connect, ...haxeArgs], { cwd: project }));
-    for (let i = 0; i < samples; i += 1) {
-      fs.appendFileSync(mainFile, `\n// compile-time report edit ${i}\n`);
-      warm.push(phase(`server compile after edit ${i}`, () => run(haxe, [...connect, ...haxeArgs], { cwd: project })));
-    }
-  } finally {
-    await stopServer(server);
-    activeServer = null;
-    fs.closeSync(serverLog);
-  }
+  const warm = await warmSamples(target, scratch, project, mainFile, haxeArgs, samples, "plain");
+  const warmIncremental = await warmSamples(target, scratch, project, mainFile, [...haxeArgs, "-D", "reflaxe_rust_incremental"], samples, "incremental");
 
   const cargoCold = [];
   const cargoIncremental = [];
@@ -253,6 +265,7 @@ async function measureTarget(target, scratch) {
     generatedRustLines,
     haxeColdGeneration: stats(cold),
     haxeWarmServerAfterEdit: stats(warm),
+    haxeWarmIncrementalAfterEdit: stats(warmIncremental),
     cargoColdDebugBuild: stats(cargoCold),
     cargoIncrementalDebugBuildAfterEdit: stats(cargoIncremental),
   };
@@ -262,6 +275,7 @@ function markdown(report) {
   const rows = report.results.map((r) => {
     const cell = (s) => `${s.medianMs.toFixed(0)} ms ± ${s.madMs.toFixed(0)}`;
     return `| ${r.target} | ${r.samples} | ${r.generatedRustLines} | ${cell(r.haxeColdGeneration)} | ${cell(r.haxeWarmServerAfterEdit)} | `
+      + `${cell(r.haxeWarmIncrementalAfterEdit)} | `
       + `${cell(r.cargoColdDebugBuild)} | ${cell(r.cargoIncrementalDebugBuildAfterEdit)} |`;
   });
   return [
@@ -270,8 +284,8 @@ function markdown(report) {
     `Generated ${report.generatedAt} on ${report.host}. Median ± median absolute deviation; `
       + `${report.cargoSamples} Cargo samples. Report only: no thresholds. Haxe timings include the lix \`haxe\` shim's startup.`,
     "",
-    "| Target | Haxe samples | Generated Rust lines | Haxe cold generation | Haxe warm server after a comment edit | Cargo cold debug build | Cargo incremental after a comment edit |",
-    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| Target | Haxe samples | Generated Rust lines | Haxe cold generation | Haxe warm server after a comment edit | Same with incremental reuse | Cargo cold debug build | Cargo incremental after a comment edit |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",
     ...report.skipped.map((s) => `Skipped ${s.target}: ${s.reason}`),

@@ -19,6 +19,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     typing, Reflaxe's preparation, representation analysis, compiling each class and enum, the end
     checks, and writing output. Use it to find where compile time goes; it does not change output.
     Through a compile server, the first row also includes the CPU time of the server's earlier requests.
+    A compile-server request does not show the server's stderr, so `-D reflaxe_rust_phase_times=<file>`
+    writes the table to that file instead, replacing it.
 - `reflaxe_rust_facts_log`
   - Write `facts_read_log.txt` in the generated crate root. For each lowered class and enum it lists the
     questions about the rest of the program that its Rust depended on, with the answers (for example
@@ -56,13 +58,24 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     `docs/incremental-generation.md`, memo frames) compute every value again instead of answering from
     the cache. The output must not change, and with `reflaxe_rust_facts_log` the log must not either;
     `test/scripts/module-order-independence.test.js` checks both. Slower; never use it for real builds.
+- `reflaxe_rust_incremental`
+  - Through a compile server (`haxe --wait`), reuse the generated Rust of every class and enum that did not
+    change: Haxe did not type it again, every whole-program answer its lowering read is the same, and the
+    Dynamic crossings and owned arrays it uses still exist. A reused unit is neither lowered nor printed;
+    its saved file, effects, reads and warnings are used, so the output and every message equal a cold
+    compile's. The main class is always lowered. This is step 10a-4 of `docs/incremental-generation.md`
+    and is opt-in while it is new; `reflaxe_rust_incremental_check` runs the same checks without reusing.
+    It records every lowered unit's reads, which costs some time. A different define set, different
+    arguments or class paths, or an edit to the compiler's own source empties the saved units. Haxe's
+    experimental `Retype` module check policy is not supported.
 - `reflaxe_rust_incremental_check`
   - Through a compile server (`haxe --wait`), keep each class's and enum's generated Rust between requests
     and check it: before lowering, the compiler decides which saved units still hold (Haxe did not type
     them again, every whole-program answer they read is the same, and the Dynamic crossings and owned
     arrays they use still exist); after writing the output, it compares each of those with what it
-    generated again and stops with an internal compiler error on a difference. Nothing is reused yet, so
-    the output is always freshly generated; this is step 10a-3 of `docs/incremental-generation.md`. It
+    generated again and stops with an internal compiler error on a difference. Nothing is reused, so the
+    output is always freshly generated; this is step 10a-3 of `docs/incremental-generation.md`, and it
+    wins over `reflaxe_rust_incremental` when both are given. It
     records every unit's reads, so requests are slower. A request without this define, a different define
     set, different arguments or class paths, or an edit to the compiler's own source empties the saved
     units.
@@ -70,8 +83,9 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   - Test-only. With `reflaxe_rust_incremental_check`, change the saved text of the first unit that still
     holds, so a test can show that the check stops the request.
 - `reflaxe_rust_incremental_log`
-  - With `reflaxe_rust_incremental_check`, write `incremental_log.txt` in the generated crate root: one
-    sorted `unit<TAB>verdict` line per generated class and enum. The verdict is `reusable`, `re-typed`,
+  - With `reflaxe_rust_incremental` or `reflaxe_rust_incremental_check`, write `incremental_log.txt` in the
+    generated crate root: one sorted `unit<TAB>verdict` line per generated class and enum. The verdict is
+    `reused`, `reusable` (under the check), `re-typed`,
     `no entry`, `main`, `shared file`, `not tracked`, or the read or crossing that no longer holds. A
     review aid, not a stable schema.
 - `reflaxe_rust_reverse_module_order`

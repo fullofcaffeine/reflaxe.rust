@@ -17,11 +17,15 @@ import haxe.macro.Context;
 	- `start()` and `add(label, started)` accumulate the time of a repeated step, such as compiling each
 	  class, under one label.
 	- `report()` prints one table to stderr: each mark with the time since the previous mark, then the
-	  accumulated steps, largest first.
+	  accumulated steps, largest first. With a value, `-D reflaxe_rust_phase_times=<file>` writes the
+	  table to that file instead (replacing it), because a compile-server request does not show the
+	  server's stderr.
 
 	How
 	- `Sys.cpuTime()` in Haxe's eval interpreter is the compiler process's CPU time, so the first mark
-	  also covers Haxe's startup and parsing, and the gap to the typing mark covers Haxe's typing.
+	  also covers Haxe's startup and parsing, and the gap to the typing mark covers Haxe's typing. On a
+	  compile server the process is the server, so the first row also counts every earlier request; the
+	  rows after it are this request's.
 	- State is reset at the start of every compilation, which also keeps compile-server requests apart.
 	- When the define is absent, every call is one Bool check and nothing is recorded.
 **/
@@ -87,7 +91,11 @@ class CompilePhaseTimes {
 			lines.push("  accumulated steps:");
 		for (key in labels)
 			lines.push('  ${format(totals.get(key))}  ${key} (${counts.get(key)} calls)');
-		Sys.stderr().writeString(lines.join("\n") + "\n");
+		var file = Context.definedValue("reflaxe_rust_phase_times");
+		if (file == null || file == "" || file == "1")
+			Sys.stderr().writeString(lines.join("\n") + "\n");
+		else
+			sys.io.File.saveContent(file, lines.join("\n") + "\n");
 		enabled = false;
 	}
 

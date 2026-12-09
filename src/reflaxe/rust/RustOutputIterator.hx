@@ -76,24 +76,38 @@ class RustOutputIterator {
 			Context.error("internal compiler error: generated Rust file `" + moduleLabel(astData) + "` has no class or enum unit",
 				Context.currentPos());
 		var unitKey = RustCompiler.declarationKey(astData.baseType);
-		FactReadLog.beginUnit(unitKind, unitKey);
-		EffectLedger.beginUnit(unitKind, unitKey);
-		context.setCurrentModule(moduleLabel(astData), modulePos(astData));
-
-		var transformed = RustASTTransformer.transform(astData.data, context);
 		var file = generatedFile(astData);
-		var printed = RustASTPrinter.printFileWithSourceMap(transformed, file);
-		recordSourceMap(file, printed);
-		UnitCache.notePrinted(unitKind + ":" + unitKey, file, printed.code, astData.baseType, chunkTotals.get(file) > 1);
-		EffectLedger.endUnit();
-		FactReadLog.endUnit();
+		// A reused unit's print-time effects and reads were installed with the rest of its entry
+		// (`RustCompiler.reuseUnit`), so its saved text is written as it is, and only the warnings its
+		// printing raised are raised again here, in print order.
+		var reused = UnitCache.reusedEntry(unitKind + ":" + unitKey);
+		var code:Null<String> = null;
+		// The first printed unit of a Haxe module registers the position module-level diagnostics use,
+		// whether or not it is reused.
+		context.setCurrentModule(moduleLabel(astData), modulePos(astData));
+		if (reused != null) {
+			code = reused.text;
+			EffectLedger.beginUnit(unitKind, unitKey, true);
+			EffectLedger.adopt(reused.effects, true);
+			EffectLedger.endUnit();
+		} else {
+			FactReadLog.beginUnit(unitKind, unitKey);
+			EffectLedger.beginUnit(unitKind, unitKey, true);
+			var transformed = RustASTTransformer.transform(astData.data, context);
+			var printed = RustASTPrinter.printFileWithSourceMap(transformed, file);
+			recordSourceMap(file, printed);
+			code = printed.code;
+			EffectLedger.endUnit();
+			FactReadLog.endUnit();
+		}
+		UnitCache.notePrinted(unitKind + ":" + unitKey, file, code, astData.baseType, chunkTotals.get(file) > 1);
 		if (index == maxIndex) {
 			compiler.setExtraFile(OutputPath.fromStr("rust-source-map.json"),
 				RustSourceMap.joinFiles(sourceMap, EffectLedger.valuesOf(SourceMap)));
 			// The logs are complete only now, after the print-time passes.
 			compiler.emitFactsReadLog();
 		}
-		return astData.withOutput(StringOrBytes.fromString(printed.code));
+		return astData.withOutput(StringOrBytes.fromString(code));
 	}
 
 	/**

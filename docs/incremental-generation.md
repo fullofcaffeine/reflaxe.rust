@@ -23,6 +23,7 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 10a-1 | Done (haxe_rust-cddt.12): `answerFact(query, key)` answers every logged question from its key alone. Under `-D reflaxe_rust_facts_log` each recorded question is asked again at the end of the compilation, with the lowering caches emptied as in a later request, and a different answer stops the build. A key that two declarations share (an extern's `@:native` path equal to a class path) has no answer, so a unit that read it will not be reused. `FactReadLog.pause` keeps reads out of every unit while the compiler asks (changed in 10a-2: cache frames keep collecting reads). See section 4a |
 | 10a-2 | Done (haxe_rust-cddt.6): questions `overrider-bounds`, `program-has-structs`, `struct-mutating` and `representation-digest`; `shape` recorded at member-list reads outside the unit's ancestry (`facts/ClassShape`); `FactReadLog.pause` detaches the unit instead of stopping frames. See the notes above |
 | 10a-3 | Done (haxe_rust-cddt.13): `incremental/UnitCache` under `-D reflaxe_rust_incremental_check`. The compile server keeps each unit's text, effects and reads; the build hook marks each class and enum with a token unique to its typing, and an entry holds only while its type carries the entry's token; the plan at the end of `onCompileStart` checks the reads; at the end of output every entry that held is compared with the fresh unit. `-D reflaxe_rust_incremental_log` writes `incremental_log.txt`. Nothing is reused yet. See the notes above |
+| 10a-4 | Done (haxe_rust-cddt.14): reuse behind `-D reflaxe_rust_incremental`. A unit whose entry holds (reads unchanged, typing mark equal, not the main class, no other declaration of the request mapping to its file) is not lowered or printed: at its turn in the compile order, `RustCompiler.reuseUnit` installs its saved effects and reads and raises its saved warnings again, and the output iterator writes its saved text. See the notes above |
 | 9 to 10b | Planned, see sections 4a and 6. Section 4a recommends 10a before 9 |
 
 Found while reviewing 8d-1, for step 10:
@@ -212,6 +213,57 @@ What 8b added, and where it differs from section 2.4:
     because a reused unit is not lowered.
   - With the check on, all 18 edit steps of `incremental-explain` pass, and in each step every unit the
     step names as not typed again is reusable when its file did not change.
+- Step 10a-4 (haxe_rust-cddt.14) turned reuse on behind `-D reflaxe_rust_incremental`, following section
+  4a.2's request flow with these changes and findings:
+  - Effects are installed at the reused unit's turn in the compile order, not all before lowering starts.
+    The totals that `enforceNoHxrtEligibility` reads inside every unit then grow exactly as in a cold
+    compile, and no "planned unit never reached" check is needed. The warnings its lowering raised are
+    raised again at the same point, and the output iterator raises the ones its printing raised at the
+    unit's turn to print (`UnitWarning.printed`), so messages and `once` keys keep a cold compile's order.
+    Print-time counts and values go in at the turn to lower; only end-of-compile output reads them.
+  - The decision is made in `compileClassImpl`/`compileEnumImpl` with the live declaration: the plan's read
+    verdict, the typing mark, `isMainClass`, `shouldEmitClass`, and the shared-file rule, which counts the
+    files of every class and enum in the compile list (`plannedOutputFiles`).
+  - Reflaxe keeps the empty file the reuse path returns with the live declaration; the output iterator
+    writes the saved text. Nothing reads the lowered files except the iterator.
+  - `tallyDifferences` is skipped when a unit was reused (risk R7): the live counters miss the reused
+    units' uses, and the ledger tally, which has them, still checks every action.
+  - A reused file is not encoded again, so the source map's digest memory (`previousDigests`) forgets it;
+    when the unit is lowered again later, its digest is computed once more. Only a cost.
+  - Two emitted classes can map to one file only through a `@:native` path collision, which generates
+    invalid Rust (duplicate definitions) and, under the read log, stops with an internal error because
+    both classes share a key (haxe_rust-6fgj: report a compile error instead). The shared-file rule stays
+    as a safety net.
+  - Fable's review of the reuse commit found no wrong Rust, but three ways the claim "a warm request writes
+    and says what a cold compile writes and says" failed, all fixed here:
+    - Trait bounds that a base class takes from its overrides (`overrider-bounds`) are computed by
+      scanning the override bodies. The reads and warnings of that scan were recorded in the base class's
+      unit, so a reused base kept those of an override body that had since changed, while its answer
+      stayed the same; a replayed warning could point at code that no longer exists. The scan now runs
+      with the read log paused and warnings quiet (`overriderGenericContractsDetached`); the override's
+      own unit meets them when it lowers. Step "mention a new type in an override without changing its
+      bounds" covers it.
+    - Haxe lists cached modules in another order than freshly typed ones, so a warm request lowered and
+      printed in another order and its warnings came out in another order, with or without reuse.
+      `DceLiveness.keptInCompileOrder` now sorts by declaration, so every request uses one order.
+    - A reused unit did not register its module's position for module-level diagnostics; the output
+      iterator now registers it for every unit.
+  - Measured on codex-hxrust (24 units, 16,000 lines of Rust), warm request after a comment edit of the main
+    module, CPU seconds after Haxe's startup: about 11.4 without reuse and 6.2 with it. The first
+    measurement showed reuse slower than no reuse: the plan spent 3.6 s answering `crate-visible-field`,
+    because `classFieldByKey` fetched a class's whole member lists (`statics.get()`, `fields.get()`, which
+    the macro interpreter copies on every call) for each question. `classMembersByHaxeName` keeps them per
+    class for the compilation; the plan now takes 0.05 s. With `-D reflaxe_rust_phase_times=<file>` the
+    phase report goes to a file (a server request does not show the server's stderr) and lists the plan's
+    time per question kind. What remains is mostly the start-up analyses (representation analysis about
+    2.5 s, value-struct inference 0.8 s, crate-visible keys 0.4 s), which step 9 targets, and the main
+    class, which is always lowered.
+  - Tests: `incremental-explain` runs every step twice, with the check and with reuse; in reuse mode the
+    server's whole tree (read log included) must equal a cold compile after every step, with 3 to 25
+    units reused per step. `compile-server-rebuild` adds five reuse requests on a metal-profile program whose
+    helper class raises a print-time warning: the tree (effect ledger, read log, source map, metal
+    reports) and every compiler message must equal a cold compile's, and the reused helper shows its
+    warning again.
 
 The rest of this document was written by reading `main` at `5de534ae`; `file:line` anchors refer to
 that commit and will drift. `RC` means `src/reflaxe/rust/RustCompiler.hx`. Points that could not be
