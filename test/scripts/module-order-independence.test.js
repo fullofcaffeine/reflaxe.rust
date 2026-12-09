@@ -14,9 +14,18 @@
 // that also write the value-struct inference and facade contract reports.
 //
 // Both compiles also write `facts_read_log.txt` (`-D reflaxe_rust_facts_log`): the whole-program questions
-// each class's lowering asked. It must not depend on order either, or a class's log would miss a question
-// it depends on. Shared caches still hide some questions from the second class that asks
-// (haxe_rust-cddt.5); `knownLogOrderDifferences` lists those fixtures until that is fixed.
+// each class's lowering asked. It must not depend on order either. When it does, a shared cache answered a
+// question for whichever class computed the value first and hid it from the classes that reused it; such
+// a cache must save its reads with the value and replay them on a hit (`FactReadLog.openFrame`).
+//
+// Module order cannot reveal a cache that is filled before lowering starts (for example by the
+// representation analysis): every class then hits it in either order. So each fixture is compiled a
+// third time with `-D reflaxe_rust_facts_no_memo`, under which the framed caches never answer from a
+// stored value and every read is made again where it is needed. Its Rust and read log must equal the
+// normal build's: a missing log row means a cache hit does not replay a read its value depends on.
+// This covers only caches whose hits go through `FactReadLog.useSaved`. A shared cache that was never
+// wrapped answers the same way in both builds; only the order comparison above (for caches filled
+// during lowering) and review can find it.
 //
 // Before compiling, the test checks that no source file except `ProgramModules` calls
 // `Context.getAllModuleTypes()`, so the reversal reaches every scan.
@@ -57,13 +66,6 @@ const fixtures = [
   ["haxe_crypto_smoke", "compile.hxml"],
   ["sys_db_mysql_compile", "compile.hxml"],
 ];
-
-// Fixtures whose read log still differs between orders, with the reason. The Rust must still match. Remove
-// an entry when its logs match; the test fails if a listed log stops differing.
-const knownLogOrderDifferences = new Map([
-  ["sys_db_mysql_compile/compile.hxml",
-    "the Rust type cache answers class-has-subclass for the first class that converts a type (haxe_rust-cddt.5)"],
-]);
 
 /** Source text with comments blanked out, keeping line breaks so line numbers stay right. */
 function withoutComments(source) {
@@ -130,6 +132,8 @@ function main() {
       assert.ok(notice, `${label}: the reversed compile must report the reversal on stderr; got:\n${reversed.stderr}`);
       assert.ok(Number(notice[1]) > 1, `${label}: the reversal must cover more than one module type`);
 
+      const recomputed = compile(fixture, hxml, path.join(caseDir, "recomputed"), ["reflaxe_rust_facts_no_memo", "reflaxe_rust_facts_log"]);
+
       const normalFiles = Object.keys(normal.tree).sort();
       assert.deepEqual(Object.keys(reversed.tree).sort(), normalFiles, `${label}: both orders must write the same files`);
       assert.ok(normalFiles.includes(factsLog), `${label}: -D reflaxe_rust_facts_log must write ${factsLog}`);
@@ -137,18 +141,20 @@ function main() {
         if (file === factsLog) continue;
         assert.ok(reversed.tree[file] === normal.tree[file], `${label}: ${file} differs when modules are lowered in reverse order`);
       }
-      const logsMatch = reversed.tree[factsLog] === normal.tree[factsLog];
-      if (knownLogOrderDifferences.has(label)) {
-        assert.ok(!logsMatch, `${label}: its read logs now match in both orders; remove it from knownLogOrderDifferences`);
-      } else {
-        assert.ok(logsMatch, `${label}: ${factsLog} differs between orders, so some class's log misses a whole-program `
-          + "question it depends on, usually because a shared cache answered it for an earlier class (haxe_rust-cddt.5). "
-          + "Fix the cache, or list the fixture in knownLogOrderDifferences with the reason.");
+      assert.ok(reversed.tree[factsLog] === normal.tree[factsLog], `${label}: ${factsLog} differs between orders, so some `
+        + "class's log misses a whole-program question it depends on, usually because a shared cache answered it for "
+        + "an earlier class. Save the reads with the cached value and replay them on a hit (FactReadLog.openFrame).");
+      assert.deepEqual(Object.keys(recomputed.tree).sort(), normalFiles, `${label}: -D reflaxe_rust_facts_no_memo must write the same files`);
+      for (const file of normalFiles) {
+        if (file === factsLog) continue;
+        assert.ok(recomputed.tree[file] === normal.tree[file], `${label}: ${file} differs when framed caches recompute every value`);
       }
+      assert.ok(recomputed.tree[factsLog] === normal.tree[factsLog], `${label}: ${factsLog} differs when framed caches recompute `
+        + "every value (-D reflaxe_rust_facts_no_memo), so a cache hit does not replay a read its value depends on. Wrap "
+        + "the computation in FactReadLog.openFrame/closeFrame and route the hit through FactReadLog.useSaved.");
       fs.rmSync(caseDir, { recursive: true, force: true });
     }
-    console.log(`[module-order-independence] OK (${fixtures.length} compilations, both orders; `
-      + `${fixtures.length - knownLogOrderDifferences.size} with identical read logs)`);
+    console.log(`[module-order-independence] OK (${fixtures.length} compilations, both orders and with caches recomputing, identical Rust and read logs)`);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }

@@ -12,7 +12,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 |---|---|
 | 7 | Done: `-D reflaxe_rust_reverse_module_order`, `test/scripts/module-order-independence.test.js` |
 | 8a | Done (haxe_rust-cddt.4): `reflaxe.rust.facts.FactReadLog`, `FactQuery`, `ProgramModules`, `-D reflaxe_rust_facts_log`, `test/scripts/facts-read-log.test.js` |
-| 8b | Next (haxe_rust-cddt.5): memo frames for shared caches, remaining questions |
+| 8b | Done (haxe_rust-cddt.5): memo frames for the shared caches, `stored-field` question, `-D reflaxe_rust_facts_no_memo` check |
+| 8b+ | Next: the remaining questions listed below |
 | 8c-10b | Planned, see section 6 |
 
 Where 8a differs from section 2:
@@ -37,10 +38,52 @@ Where 8a differs from section 2:
   diagnostics.
 - Class keys print a top-level class as `.Name` (for example `.String`). That is the compiler's existing
   `classKey`; normalize it before step 10 persists keys.
-- With the log on, `module-order-independence.test.js` compares the read logs too. 13 of its 14
-  fixtures give identical logs in both orders; `sys_db_mysql_compile` does not, because the Rust
-  type cache answers `class-has-subclass` for the first class that converts a type. That is the
-  hidden-cache case of section 2.4 and step 8b's first task.
+- With the log on, `module-order-independence.test.js` compares the read logs too, and requires them
+  to be identical in both orders for all 14 fixtures. Order alone cannot reveal a cache filled before
+  lowering starts, so the test also compiles each fixture with `-D reflaxe_rust_facts_no_memo` (8b).
+
+What 8b added, and where it differs from section 2.4:
+
+- `FactReadLog.openFrame`/`closeFrame`/`replaySaved` are the memo frames. A cache shared by all
+  classes opens a frame before it computes a value and closes it on every path afterward. When the
+  cache keeps the value, the frame's reads are saved under the cache name and key; a later hit replays
+  them into the asking class. Frames nest, and they collect reads even when no unit is open, so a value
+  computed before lowering still reports its reads to each class that uses it.
+- A hit goes through `FactReadLog.useSaved(cache, key)`, which replays and returns true. Under the
+  test-only `-D reflaxe_rust_facts_no_memo` it returns false, so every framed value is computed again
+  where it is needed and every read is recorded directly.
+- Frames wrap five caches: the Rust type cache (`rust-type`, only when the result is cacheable),
+  representation decisions (`representation-decision`), trait method slots
+  (`class-trait-method-slot`), Rust names per class (`rust-names`) and declaration kinds in
+  `RepresentationTypeAnalyzer.sourceKind` (`declaration-kind`). The hidden reads were found by probing
+  call stacks under `-D eval-stack`: the first two were the ones that made logs depend on module order.
+- `varFieldHasPhysicalStorage` is recorded as its own question, `stored-field` (key
+  `pack.Name::field`), on every call, cached or not. Its answer depends on subclasses anywhere in the
+  program, so it is a whole-program question itself rather than a cache around one.
+- Checked:
+  - The order test is strict (no known differences).
+  - Each fixture's Rust and read log under `-D reflaxe_rust_facts_no_memo` must equal the normal build's.
+    This is what covers caches filled before lowering: the start-of-compile representation analysis fills
+    the declaration-kind cache, so every class hits it in either order, and removing its replay changes
+    no order comparison. It does change the recompute comparison (checked with a mutant that breaks
+    that replay). The recompute comparison only covers caches whose hits go through `useSaved`: a
+    shared cache that was never wrapped answers the same way in both builds, so a new cache filled
+    before lowering needs review, not just tests.
+  - All 184 snapshot cases give identical output in both orders.
+- Safety rules: a unit that starts while a frame is open, and a frame closed twice or out of order, stop
+  with an internal compiler error. Frames are not closed when an error escapes a computation; today
+  every such error ends the compilation, and the unit check catches a frame left open otherwise.
+- When value-struct inference rejects late uses, `RepresentationTypeAnalyzer.resetCaches()` clears the
+  analyzer caches in the middle of a compilation, but not `rustNamesByClass`, `physicalVarFieldCache` or
+  the saved reads. That is consistent: saved reads replay only while their cache entry exists, and an
+  entry computed again after the reset saves fresh reads. A stale answer replayed from a surviving entry
+  would trip the changed-answer check. All of these are per compilation (`RustCompiler` fields, or
+  cleared by `FactReadLog.reset`).
+- Not done yet, kept for a follow-up: `struct-kind` (whether a class lowers to a value struct, which
+  inference decides from uses in every module; `RustStructPolicy.isRustStruct` and `isCloneStruct`),
+  overrider bounds, catch subtypes, the metal island read at print time, saved Dynamic crossings,
+  owned-array decisions, "program has structs", the main class, and the shape digest. Step 10 must not reuse a class's text until each of these is logged or shown not to
+  affect it.
 
 The rest of this document was written by reading `main` at `5de534ae`; `file:line` anchors refer to
 that commit and will drift. `RC` means `src/reflaxe/rust/RustCompiler.hx`. Points that could not be

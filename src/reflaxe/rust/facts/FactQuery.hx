@@ -36,4 +36,10 @@ enum abstract FactQuery(String) to String {
 		relative to it, joined by `,`. Asked only with `-D rust_nested_modules`.
 	**/
 	var ChildModules = "child-modules";
+
+	/**
+		Key: `pack.Name::field`. Answer: `1` when the `var` needs its own storage, which includes a
+		subclass anywhere in the program touching the stored value, else `0`.
+	**/
+	var StoredField = "stored-field";
 }

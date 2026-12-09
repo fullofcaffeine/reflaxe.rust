@@ -5,15 +5,17 @@
 // enum the questions about the rest of the program its Rust depended on (haxe_rust-qpam step 8a).
 //
 // 1. `FactReadLogContract` checks the recorder's rules directly: one entry per unit and question,
-//    questions outside a unit dropped, nothing recorded when off, and an internal compiler error when a
-//    question gets a different answer, in another unit or the same one.
+//    questions outside a unit dropped, memo frames (reads saved with a cached value and replayed on a
+//    hit, nested and left-open frames, refused hits in recompute mode), nothing recorded when off, and
+//    an internal compiler error when a question gets a different answer, in another unit or the same
+//    one, when a unit starts inside an open frame, or when a frame is closed twice.
 // 2. Recording is passive: the fixture below and the larger `sys_db_mysql_compile` snapshot are compiled
 //    with and without the define, and every generated file except the log must be byte-identical.
 // 3. `test/contract/facts_read_log` is compiled once in full and once per variant define. Each variant
-//    removes uses from `Main` (and, for `facts_no_access`, `Other`) only. For every other class whose
-//    Rust changes, its log entries must change too: that is the signal incremental generation needs to
-//    rebuild a class Haxe did not re-type. Together the variants change the answer of each of the five
-//    questions, and the fixture has an enum unit.
+//    removes uses from `Main` (and, for `facts_no_access`, `Other`; for `facts_no_store`, `Filler`)
+//    only. For every other class whose Rust changes, its log entries must change too: that is the
+//    signal incremental generation needs to rebuild a class Haxe did not re-type. Together the variants
+//    change the answer of each of the six questions, and the fixture has an enum unit.
 //    Only the rows that carry each scenario are pinned, so adding or removing an incidental question
 //    on some lowering path does not break this test.
 
@@ -35,7 +37,16 @@ const expectedContractRows = [
   "enum:pack.E\tchild-modules\tpack::e\t",
   "enum:pack.E\tclass-has-subclass\tpack.Base\t1",
   "--",
-  "disabled entries: 0",
+  "uses saved value: true",
+  "class:memo.UsesInner\tstored-field\tmemo.Inner::x\t0",
+  "class:memo.UsesOuter\tclass-has-subclass\tmemo.Outer\t1",
+  "class:memo.UsesOuter\tdynamic-field-name\tleaked\t1",
+  "class:memo.UsesOuter\tstored-field\tmemo.Inner::x\t0",
+  "--",
+  "recompute uses saved value: false",
+  "recompute entries: 0",
+  "--",
+  "disabled entries: 0, uses saved value: true",
 ];
 
 // Rows each variant's log must contain (other rows may come and go).
@@ -46,6 +57,8 @@ const fullRows = [
   "class:factslog.Base\tdynamic-field-name\tlabel\t1",
   "class:factslog.Tree\tchild-modules\tfactslog::tree\tleaf",
   "enum:factslog.Color\tchild-modules\tfactslog::color\tmixer",
+  "class:factslog.Gauge\tstored-field\tfactslog.Gauge::level\t1",
+  "class:factslog.Gauge\tclass-has-subclass\tfactslog.Gauge\t1",
 ];
 
 const variants = [
@@ -80,6 +93,15 @@ const variants = [
       "class:factslog.Base\tdynamic-field-name\tlabel\t0",
     ],
   },
+  {
+    define: "facts_no_store",
+    edited: ["src/factslog/filler.rs"],
+    mustChange: ["src/factslog/gauge.rs"],
+    rows: [
+      "class:factslog.Gauge\tstored-field\tfactslog.Gauge::level\t0",
+      "class:factslog.Gauge\tclass-has-subclass\tfactslog.Gauge\t1",
+    ],
+  },
 ];
 
 function runContract(extraArgs) {
@@ -109,6 +131,19 @@ function checkRecorderContract() {
     assert.ok(transcript.includes("internal compiler error: whole-program question `class-has-subclass` for `pack.Base` "
       + `was answered \`1\` and later \`0\` (in ${unit})`), `${define}: missing internal error in:\n${transcript}`);
     assert.doesNotMatch(transcript, /conflict not reported/);
+  }
+
+  const frameErrors = [
+    ["facts_contract_open_frame", "internal compiler error: whole-program read log has 1 cache frame(s) open when unit `class:pack.Late` starts", /open frame not reported/],
+    ["facts_contract_stale_frame", "internal compiler error: whole-program read log closed cache frame 0, but only 0 are open", /stale frame not reported/],
+  ];
+  for (const [define, message, notReported] of frameErrors) {
+    const failed = runContract(["-D", define]);
+    assert.ifError(failed.error);
+    assert.notEqual(failed.status, 0, `${define}: a misused cache frame must stop compilation`);
+    const transcript = `${failed.stdout}${failed.stderr}`;
+    assert.ok(transcript.includes(message), `${define}: missing internal error in:\n${transcript}`);
+    assert.doesNotMatch(transcript, notReported);
   }
 }
 

@@ -25,6 +25,11 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     whether another module subclasses it). Use it to see why a file changed after an edit elsewhere.
     It does not change the generated Rust; `npm run test:facts-read-log` checks that. One sorted
     `unit<TAB>question<TAB>key<TAB>answer` line per entry; a review aid, not a stable schema.
+- `reflaxe_rust_facts_no_memo`
+  - Test-only. The compiler's shared caches that save whole-program reads with their values (see
+    `docs/incremental-generation.md`, memo frames) compute every value again instead of answering from
+    the cache. The output must not change, and with `reflaxe_rust_facts_log` the log must not either;
+    `test/scripts/module-order-independence.test.js` checks both. Slower; never use it for real builds.
 - `reflaxe_rust_reverse_module_order`
   - Test-only. Reverse Haxe's module list in the order classes and enums are lowered in and in every
     scan of `Context.getAllModuleTypes()`, and print one line saying so to stderr. The output
