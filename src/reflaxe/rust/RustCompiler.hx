@@ -5227,8 +5227,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  `Context.getAllModuleTypes()`, which no longer lists removed classes) never declared it with `mod`.
 		  With `-dce full`, or with framework std marked `@:dce`, those undeclared stubs broke the crate.
 		What
-		- Keeps exactly the module types Haxe kept (`DceLiveness.keptModuleTypes`, the post-elimination
-		  `Context.getAllModuleTypes()`), which is also the source of the crate-root `mod` items, so emitted
+		- Keeps exactly the module types Haxe kept (`DceLiveness.keptInCompileOrder` filters by the post-
+		  elimination `Context.getAllModuleTypes()`), which also gives the crate-root `mod` items, so emitted
 		  files and declarations cannot disagree. Helper files and Cargo dependencies follow
 		  `DceLiveness.isLiveOwner`.
 		- Turns off Reflaxe's partial compile-server rebuild for this request. That filter (applied right
@@ -5241,8 +5241,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		#if !reflaxe.disallow_build_cache_check
 		@:privateAccess reflaxe.ReflectCompiler.rebuiltClasses = null;
 		#end
-		var kept = DceLiveness.keptModuleTypes();
-		return moduleTypes.filter(moduleType -> kept.exists(moduleType.getUniqueId()));
+		// `keptInCompileOrder` also applies the test-only `-D reflaxe_rust_reverse_module_order`.
+		return DceLiveness.keptInCompileOrder(moduleTypes);
 	}
 
 	/** Canonical `<library>/std` directory, resolved once per compilation for `markFrameworkStdForDce`. **/
