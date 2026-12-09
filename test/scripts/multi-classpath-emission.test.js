@@ -185,6 +185,66 @@ class Main {
   }
 }
 
+// With nested modules, `Box` (a Rust keyword, escaped to `box_`) and `Box_` both lower to `src/app/box_.rs`.
+// The flat root-name check cannot see it, because their flat aliases differ (`app_box`, `app_box_`). Root-package
+// `FooBar` and `Foo_bar` both lower to `src/foo_bar.rs`; that check deduplicates root names, so it misses them too.
+function reportsNestedModulePathCollision() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-nested-module-collision-'))
+  try {
+    writeFiles(root, {
+      'app/src/app/Box.hx': 'package app;\n\nclass Box {\n\tpublic var v = 1;\n\n\tpublic function new() {}\n}\n',
+      'app/src/app/Box_.hx': 'package app;\n\nclass Box_ {\n\tpublic var w = 2;\n\n\tpublic function new() {}\n}\n',
+      'app/src/app/Main.hx': `package app;
+
+class Main {
+\tstatic function main() {
+\t\tSys.println(new Box().v + new Box_().w);
+\t}
+}
+`
+    })
+    const cwd = path.join(root, 'cwd')
+    writeRepositoryHaxeScope(cwd, {})
+    const args = [
+      '-cp', path.join(root, 'app', 'src'),
+      '-lib', 'reflaxe.rust',
+      '-D', 'rust_no_build',
+      '-main', 'app.Main'
+    ]
+    const nested = compile(cwd, [...args, '-D', 'rust_nested_modules', '-D', `rust_output=${path.join(root, 'nested')}`])
+    assert.notEqual(nested.status, 0, 'two declarations lowering to one nested Rust module must fail')
+    assert.match(output(nested), /\[HXRS-GENERATED-MODULE-PATH-CONFLICT\] class `app\.Box` and class `app\.Box_` both lower to Rust module `app::box_`/)
+    const flat = compile(cwd, [...args, '-D', `rust_output=${path.join(root, 'flat')}`])
+    assert.equal(flat.status, 0, `the flat layout gives them distinct modules: ${output(flat)}`)
+
+    writeFiles(root, {
+      'root/src/FooBar.hx': 'class FooBar {\n\tpublic var a = 3;\n\n\tpublic function new() {}\n}\n',
+      'root/src/Foo_bar.hx': 'class Foo_bar {\n\tpublic var b = 4;\n\n\tpublic function new() {}\n}\n',
+      'root/src/app/Main.hx': `package app;
+
+class Main {
+\tstatic function main() {
+\t\tSys.println(new FooBar().a + new Foo_bar().b);
+\t}
+}
+`
+    })
+    const rootPair = compile(cwd, [
+      '-cp', path.join(root, 'root', 'src'),
+      '-lib', 'reflaxe.rust',
+      '-D', 'rust_no_build',
+      '-D', 'rust_nested_modules',
+      '-D', `rust_output=${path.join(root, 'root-nested')}`,
+      '-main', 'app.Main'
+    ])
+    assert.notEqual(rootPair.status, 0, 'two root-package declarations lowering to one Rust module must fail')
+    assert.match(output(rootPair), /\[HXRS-GENERATED-MODULE-PATH-CONFLICT\] class `FooBar` and class `Foo_bar` both lower to Rust module `foo_bar` \(file `src\/foo_bar\.rs`\)/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
 emitsEveryClassPath()
 reportsModuleNameCollision()
+reportsNestedModulePathCollision()
 console.log('[multi-classpath-emission] OK')
