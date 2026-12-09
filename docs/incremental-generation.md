@@ -14,7 +14,7 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 8a | Done (haxe_rust-cddt.4): `reflaxe.rust.facts.FactReadLog`, `FactQuery`, `ProgramModules`, `-D reflaxe_rust_facts_log`, `test/scripts/facts-read-log.test.js` |
 | 8b | Done (haxe_rust-cddt.5): memo frames for the shared caches, `stored-field` question, `-D reflaxe_rust_facts_no_memo` check |
 | 8c | Done (haxe_rust-cddt.7): `-D reflaxe_rust_retyped_log` (`RetypedLog`), `output-file` rows, `test/scripts/incremental-explain.test.js` |
-| 8b+ | Next (haxe_rust-cddt.6): the remaining questions listed below, starting with the `shape` entry (R2) |
+| 8b+ | Part 1 done (haxe_rust-cddt.6): `shape`, `struct-kind`, `catch-subtypes`; the test's known gaps are empty, but the reads listed below are not logged yet |
 | 8d-10b | Planned, see section 6 |
 
 What 8c added:
@@ -37,13 +37,18 @@ What 8c added:
   another module, a field read through a `Dynamic`, a new class in a nested package, a typedef edit (its
   users are typed again, R4), an enum edit, an abstract method edit (its `_Impl_` class is typed again)
   and a `@:generic` class edit (the instance is not tracked).
-- Not explained yet, listed in the test's `knownUnexplained` (haxe_rust-cddt.6):
-  - R2: removing the last call to `StringMap.exists` changes `src/haxe/ds/string_map.rs`; `StringMap`
-    is not typed again and its log does not change. The `shape` entry will explain it.
-  - `struct-kind`: storing a `Point` in a `Dynamic` stops inferring it as a value struct, which changes
-    `point.rs` and `holder.rs`. Neither is typed again; `Point`'s log gains rows but no old answer changes.
-  - Catch subtypes: a second subclass of `Fault` changes `catcher.rs` (`catch (f:Fault)`) without changing
-    `class-has-subclass`.
+- Found unexplained by the first version of the test, and closed in 8b+ part 1 by three new questions
+  (the test's `knownUnexplained` is now empty):
+  - R2: removing the last call to `StringMap.exists` changed `src/haxe/ds/string_map.rs`, with
+    `StringMap` not typed again. `shape` (each class's kept member names, digested) now changes.
+  - Storing a `Point` in a `Dynamic` stopped inferring it as a value struct and changed `point.rs` and
+    `holder.rs`. `struct-kind` (every inferred-set lookup in `RustStructPolicy`) now changes.
+  - A second subclass of `Fault` changed `catcher.rs` (`catch (f:Fault)`) without changing
+    `class-has-subclass`. `catch-subtypes` (the concrete classes a typed catch accepts) now changes.
+  - Found while closing these: a `haxe.Exception` subclass changes when dead-code elimination removes a
+    base method, and a caller of `Names.foo_bar` changes when `Names.fooBar` is removed (both want the
+    Rust name `foo_bar`). So `shape` also covers ancestors and the owner of every resolved member name
+    (see the 8b+ notes below).
 - Also found: a file with no unit (`src/string_map_storage_nullable.rs`, written at the end of
   generation) needs an owner in the effect ledger (8d), and two classes whose Rust module names collide
   (`Box` and `Box_` both write `box_.rs`) produce one file with two structs (haxe_rust-cu2r).
@@ -111,11 +116,28 @@ What 8b added, and where it differs from section 2.4:
   entry computed again after the reset saves fresh reads. A stale answer replayed from a surviving entry
   would trip the changed-answer check. All of these are per compilation (`RustCompiler` fields, or
   cleared by `FactReadLog.reset`).
-- Not done yet, kept for a follow-up: `struct-kind` (whether a class lowers to a value struct, which
-  inference decides from uses in every module; `RustStructPolicy.isRustStruct` and `isCloneStruct`),
-  overrider bounds, catch subtypes, the metal island read at print time, saved Dynamic crossings,
-  owned-array decisions, "program has structs", the main class, and the shape digest. Step 10 must not reuse a class's text until each of these is logged or shown not to
-  affect it.
+- Not done yet, kept for a follow-up: overrider bounds, the metal island read at print time, saved
+  Dynamic crossings, owned-array decisions, "program has structs", the main class, and member-list reads
+  of classes outside the unit's ancestry that do not go through member naming (a struct's `toString`
+  lookup, structural conformance through `findInstanceMethodInChain`, `haxe.Exception` statics for
+  `caught`, field lookups on a receiver's class). Most of these fail the build or are covered by
+  re-typing when the member disappears, but none is proven safe. The per-class cache in
+  `RustStructMutation.mutatingMethods` saves no reads either; it is probably harmless because
+  `isMutating` logs the outer class on every call. (`struct-kind`, `catch-subtypes` and `shape` were
+  added in 8b+ part 1.) Step 10 must not reuse a class's text until each of these is logged or shown not
+  to affect it.
+- `shape` is recorded for the class, its superclasses and every interface they implement, at the start
+  of the class's unit and inside the `rust-names` frame, so every unit that resolves a member's Rust name
+  logs the owner's shape too.
+  - A subclass's Rust repeats inherited methods: when the last call to `details()` on a `haxe.Exception`
+    subclass goes away, the subclass's file changes although only the base class lost the method (test
+    step "remove the last use of a std base-class method"; it fails with the class's own shape only).
+  - Member Rust names are made unique over the kept members: removing `Names.fooBar` renames
+    `Names.foo_bar` in every caller (test step "remove a member whose Rust name another member shares";
+    it fails without the `rust-names` record).
+- `FactReadLog.mute`/`unmute` leave a fail-closed check's reads out of the log (the struct type set that
+  `rejectRustStructInReferenceType` builds from every class). Starting a unit or opening a cache frame
+  while muted, and an `unmute` without a `mute`, stop compilation with an internal compiler error.
 
 The rest of this document was written by reading `main` at `5de534ae`; `file:line` anchors refer to
 that commit and will drift. `RC` means `src/reflaxe/rust/RustCompiler.hx`. Points that could not be

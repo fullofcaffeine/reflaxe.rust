@@ -24,6 +24,11 @@ class Main {
 		trace(new Crash());
 		trace(new Meters(1.5).doubled());
 		trace(new Gen<Int>(4).get());
+		var names = new Names();
+		trace(names.fooBar());
+		trace(NamesUser.use(names));
+		var problem = new Problem("odd");
+		trace(problem.details());
 		try {
 			throw new haxe.Exception("stop");
 		} catch (e:haxe.Exception) {

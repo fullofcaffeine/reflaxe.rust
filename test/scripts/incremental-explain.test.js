@@ -46,20 +46,10 @@ const retypedLog = "retyped_log.txt";
 const crateRoot = "src/main.rs";
 
 // Files that change without an explanation today, by step. Each entry is a known gap; fixing one makes this
-// test fail until the entry is removed.
-// - Risk R2 in docs/incremental-generation.md: framework std classes are marked `@:dce`, so removing the last
-//   call to `exists` removes that field from `StringMap`, whose module Haxe does not type again. The planned
-//   per-unit `shape` entry (a digest of the kept fields) will explain it (haxe_rust-cddt.6).
-// - struct-kind: storing a `Point` in a `Dynamic` stops inferring it as a value struct. `Point` and `Holder`
-//   change; neither is typed again, and no old answer changes (the struct decision is not logged yet).
-// - catch subtypes: `Fault` already has the subclass `Crash`, so a second one (`Glitch`) leaves
-//   `class-has-subclass` unchanged but changes how `Catcher` matches `catch (f:Fault)`; no logged question
-//   covers the subclasses a catch must accept.
-const knownUnexplained = {
-  "remove the last use of a framework std method": ["src/haxe/ds/string_map.rs"],
-  "store a value struct in a Dynamic": ["src/incr/holder.rs", "src/incr/point.rs"],
-  "add a subclass of a caught class": ["src/incr/catcher.rs"],
-};
+// test fail until the entry is removed. Three earlier gaps are closed by read-log questions: `shape` (dead-code
+// elimination removing a framework std field, risk R2), `struct-kind` (value-struct inference changed by a use
+// elsewhere) and `catch-subtypes` (a new subclass of a class caught by type).
+const knownUnexplained = {};
 
 // Each step names files that must change (or the step tests nothing) and units that must not be typed again
 // (so their change is explained by the read log, not by re-typing; this also fails if the re-typed list ever
@@ -108,6 +98,18 @@ const steps = [
     edit: (src) => replaceIn(src, "incr/Main.hx", "\t\ttrace(counts.exists(\"a\"));\n", ""),
     mustChange: ["src/haxe/ds/string_map.rs"],
     notRetyped: ["class:haxe.ds.StringMap"],
+  },
+  {
+    name: "remove the last use of a std base-class method",
+    edit: (src) => replaceIn(src, "incr/Main.hx", "\t\ttrace(problem.details());\n", "\t\ttrace(problem.message);\n"),
+    mustChange: ["src/incr/problem.rs"],
+    notRetyped: ["class:incr.Problem"],
+  },
+  {
+    name: "remove a member whose Rust name another member shares",
+    edit: (src) => replaceIn(src, "incr/Main.hx", "\t\ttrace(names.fooBar());\n", ""),
+    mustChange: ["src/incr/names.rs", "src/incr/names_user.rs"],
+    notRetyped: ["class:incr.Names", "class:incr.NamesUser"],
   },
   {
     name: "edit a typedef",

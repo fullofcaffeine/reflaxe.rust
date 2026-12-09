@@ -46,6 +46,9 @@ const expectedContractRows = [
   "recompute uses saved value: false",
   "recompute entries: 0",
   "--",
+  "class:mute.Replays\tstruct-kind\tmute.Shown\t0",
+  "class:mute.Unit\tstruct-kind\tmute.UnitShown\t0",
+  "--",
   "disabled entries: 0, uses saved value: true",
 ];
 
@@ -136,6 +139,9 @@ function checkRecorderContract() {
   const frameErrors = [
     ["facts_contract_open_frame", "internal compiler error: whole-program read log has 1 cache frame(s) open when unit `class:pack.Late` starts", /open frame not reported/],
     ["facts_contract_stale_frame", "internal compiler error: whole-program read log closed cache frame 0, but only 0 are open", /stale frame not reported/],
+    ["facts_contract_muted_unit", "internal compiler error: whole-program read log is muted when unit `class:pack.Muted` starts", /muted unit not reported/],
+    ["facts_contract_muted_frame", "internal compiler error: whole-program read log opened a cache frame while muted", /muted frame not reported/],
+    ["facts_contract_unmute_underflow", "internal compiler error: whole-program read log `unmute` without a matching `mute`", /unmute underflow not reported/],
   ];
   for (const [define, message, notReported] of frameErrors) {
     const failed = runContract(["-D", define]);

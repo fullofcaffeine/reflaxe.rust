@@ -25070,6 +25070,39 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:StructKind",
+          "kind": "enum-value",
+          "name": "StructKind",
+          "signature": "var StructKind = \"struct-kind\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:CatchSubtypes",
+          "kind": "enum-value",
+          "name": "CatchSubtypes",
+          "signature": "var CatchSubtypes = \"catch-subtypes\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Shape",
+          "kind": "enum-value",
+          "name": "Shape",
+          "signature": "var Shape = \"shape\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:OutputFile",
           "kind": "enum-value",
           "name": "OutputFile",
@@ -25114,6 +25147,28 @@
           "kind": "function",
           "name": "reset",
           "signature": "public static function reset (enable : Bool, recompute : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:mute",
+          "kind": "function",
+          "name": "mute",
+          "signature": "public static inline function mute () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:unmute",
+          "kind": "function",
+          "name": "unmute",
+          "signature": "public static inline function unmute () : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
