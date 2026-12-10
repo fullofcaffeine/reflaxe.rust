@@ -326,31 +326,38 @@ class CloneElisionPass implements RustPass {
 
 	function elideLastUseCallArgClones(stmts:Array<RustStmt>, tail:Null<RustExpr>):Array<RustStmt> {
 		var out:Array<RustStmt> = [];
+		// The movable locals before each statement: the enclosing function's bindings, then every earlier
+		// `let` (a later one of the same name wins). The map is updated after each statement; rebuilding
+		// it for every statement made the pass quadratic in the block's length (haxe_rust-sz3l). The
+		// rewrite reads it only while it runs, and never changes `currentMovableBindings`.
+		var movableLocals = movableBindingsCopy();
 		for (index in 0...stmts.length) {
 			var stmt = stmts[index];
-			out.push(rewriteStmtCallCloneArgs(stmt, index, stmts, tail));
+			out.push(rewriteStmtCallCloneArgs(stmt, index, stmts, tail, movableLocals));
+			noteMovableLet(movableLocals, stmt);
 		}
 		return out;
 	}
 
-	function rewriteStmtCallCloneArgs(stmt:RustStmt, index:Int, stmts:Array<RustStmt>, tail:Null<RustExpr>):RustStmt {
+	function rewriteStmtCallCloneArgs(stmt:RustStmt, index:Int, stmts:Array<RustStmt>, tail:Null<RustExpr>,
+			movableLocals:Map<String, Bool>):RustStmt {
 		return switch (stmt) {
-			case SOrigin(origin, inner): SOrigin(origin, rewriteStmtCallCloneArgs(inner, index, stmts, tail));
+			case SOrigin(origin, inner): SOrigin(origin, rewriteStmtCallCloneArgs(inner, index, stmts, tail, movableLocals));
 			case RLet(name, mutable, ty, expr):
-				RLet(name, mutable, ty, expr == null ? null : rewriteCallCloneArgs(expr, index, stmts, tail));
+				RLet(name, mutable, ty, expr == null ? null : rewriteCallCloneArgs(expr, index, stmts, tail, movableLocals));
 			case RSemi(expr):
-				RSemi(rewriteCallCloneArgs(expr, index, stmts, tail));
+				RSemi(rewriteCallCloneArgs(expr, index, stmts, tail, movableLocals));
 			case RExpr(expr, needsSemicolon):
-				RExpr(rewriteCallCloneArgs(expr, index, stmts, tail), needsSemicolon);
+				RExpr(rewriteCallCloneArgs(expr, index, stmts, tail, movableLocals), needsSemicolon);
 			case RReturn(expr):
-				RReturn(expr == null ? null : rewriteCallCloneArgs(expr, index, stmts, tail));
+				RReturn(expr == null ? null : rewriteCallCloneArgs(expr, index, stmts, tail, movableLocals));
 			case RWhile(_, _) | RLoop(_) | RFor(_, _, _) | RBreak | RContinue:
 				stmt;
 		};
 	}
 
-	function rewriteCallCloneArgs(expr:RustExpr, index:Int, stmts:Array<RustStmt>, tail:Null<RustExpr>):RustExpr {
-		var movableLocals = collectMovableLocalsBeforeIndex(stmts, index);
+	function rewriteCallCloneArgs(expr:RustExpr, index:Int, stmts:Array<RustStmt>, tail:Null<RustExpr>,
+			movableLocals:Map<String, Bool>):RustExpr {
 		function localMoveSkipReason(name:String, ownerExpr:RustExpr):Null<String> {
 			if (!movableLocals.exists(name))
 				return "missing_local_binding";
@@ -380,24 +387,34 @@ class CloneElisionPass implements RustPass {
 	}
 
 	function collectMovableLocalsBeforeIndex(stmts:Array<RustStmt>, index:Int):Map<String, Bool> {
+		var out = movableBindingsCopy();
+		for (i in 0...index)
+			noteMovableLet(out, stmts[i]);
+		return out;
+	}
+
+	/** A copy of the enclosing function's movable bindings. **/
+	function movableBindingsCopy():Map<String, Bool> {
 		var out:Map<String, Bool> = [];
 		if (currentMovableBindings != null) {
 			for (name in currentMovableBindings.keys()) {
 				out.set(name, currentMovableBindings.get(name));
 			}
 		}
-		for (i in 0...index) {
-			switch (RustOriginTools.withoutStatementOrigin(stmts[i])) {
-				case RLet(name, _, ty, _):
-					if (ty == null) {
-						out.set(name, false);
-					} else {
-						out.set(name, !looksReferenceType(ty));
-					}
-				case _:
-			}
-		}
 		return out;
+	}
+
+	/** Adds the binding a `let` statement introduces: movable unless its type is unknown or a reference. **/
+	function noteMovableLet(out:Map<String, Bool>, stmt:RustStmt):Void {
+		switch (RustOriginTools.withoutStatementOrigin(stmt)) {
+			case RLet(name, _, ty, _):
+				if (ty == null) {
+					out.set(name, false);
+				} else {
+					out.set(name, !looksReferenceType(ty));
+				}
+			case _:
+		}
 	}
 
 	function looksReferenceType(ty:reflaxe.rust.ast.RustAST.RustType):Bool {
