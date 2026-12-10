@@ -25877,6 +25877,17 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:recordOwn",
+          "kind": "function",
+          "name": "recordOwn",
+          "signature": "public static inline function recordOwn (classType : ClassType) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },

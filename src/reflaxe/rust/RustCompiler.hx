@@ -2589,9 +2589,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						classFindings = saved.summary;
 						sendSyncCache.stage(unit, classType, saved.summary, saved.reads, false);
 					} else {
-						// The scan reads the class's member list after dead-code elimination.
+						// The scan reads the class's own member list after dead-code elimination.
 						if (!neverReuse)
-							ClassShape.record(classType);
+							ClassShape.recordOwn(classType);
 						classFindings = SendSyncAnalyzer.analyzeClass(classType);
 						sendSyncCache.stage(unit, classType, classFindings, FactReadLog.unitReadsCopy(unit), false);
 					}
@@ -7085,7 +7085,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						reservedMetadataCache.stage(unit, cls, true, saved.reads, false);
 					} else {
 						if (!neverReuse)
-							ClassShape.record(cls);
+							ClassShape.recordOwn(cls);
 						rejectReservedRustMeta(cls.meta);
 						for (field in cls.fields.get())
 							rejectReservedRustField(cls, field);

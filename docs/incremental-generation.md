@@ -956,7 +956,10 @@ the send-sync analysis at `onCompileEnd`; saving that analysis per class too rem
 **Defaults taken** (the draft listed them as open choices):
 - send-sync was to stay whole-program, because making it per unit means saving its request-level
   warnings. It is per class now: a class's findings depend only on its own bodies (spawn calls and the
-  types their closures capture) and its member list, and the warnings are still reported every request,
+  types their closures capture) and its own member list (`shape` of the class alone). The capture types
+  can be typedefs, abstracts or `Null<T>` declared in other modules, but reaching them through the
+  class's typed bodies makes its module depend on theirs, so an edit there changes the typing mark. The
+  warnings are still reported every request,
   at the merge, in program order and with the same removal of repeats, so a saved unit has no effect of
   its own;
 - std types without a typing mark are rescanned every request, because reusing them would need a new
