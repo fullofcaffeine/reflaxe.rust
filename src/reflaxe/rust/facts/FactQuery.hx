@@ -97,10 +97,10 @@ enum abstract FactQuery(String) to String {
 	var StructMutating = "struct-mutating";
 
 	/**
-		Key: `*`. Answer: what the value-struct body walk of every class reads besides the class itself:
-		the explicit `@:rustStruct` classes, the inference candidates, and the candidates still open when
-		the body walks start, each with `copy` or `clone` (step 9b-3). Only `structs:` units ask it; a use
-		in any module that changes the candidate set changes it.
+		Key: `*`. Answer: what the value-struct body walk of every class reads besides the class itself, as
+		counts and a digest: the explicit `@:rustStruct` classes, the inference candidates, the set the walks
+		treat as structs and the candidates still open when they start, the last two with `copy` or `clone`
+		(step 9b-3). Only `structs:` units ask it; a use in any module that changes these sets changes it.
 	**/
 	var StructInferenceInput = "struct-inference-input";
 

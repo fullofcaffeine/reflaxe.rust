@@ -490,6 +490,13 @@ class RustStructValidator {
 
 		if (run.remaining().length > 0) {
 			RustStructPolicy.setInferred(run.remaining());
+			// The walks treat this set as structs, including candidates the checks below reject (step 9b-3).
+			var installed = [
+				for (classType in run.remaining()) {
+					var key = RustStructPolicy.classKey(classType);
+					key + "=" + RustStructPolicy.structKindAnswer(key);
+				}
+			];
 			validator.clearMentionCache();
 			reflaxe.rust.CompilePhaseTimes.mark("    value-struct inference: candidates and declarations");
 			for (enumType in enums)
@@ -507,7 +514,7 @@ class RustStructValidator {
 			reflaxe.rust.CompilePhaseTimes.mark("      uses: signatures");
 			// Each class's bodies are walked on their own (step 9b), then replayed in class order. A class's
 			// saved walk stands in for it while its reads hold (step 9b-3, `bodyWalkCache`).
-			var input = inferenceInputDigest(classes, run);
+			var input = inferenceInputDigest(classes, run, installed);
 			FactReadLog.dropUnits(bodyWalkCache.name + ":");
 			RustStructPolicy.beginCandidateView(input);
 			var units = [for (classType in userClasses) validator.walkClassBodyOrReuse(classType, run, input, isKept)];
@@ -1116,8 +1123,12 @@ class RustStructValidator {
 	@:persistent static var bodyWalkCache(default, null):StartupCache<SavedRustStructBodyUnit> = StartupCaches.register(new StartupCache("structs",
 		"value-struct body walk", describeSavedBodyUnit));
 
-	/** The `struct-inference-input` answer: explicit structs, candidates, and the open candidates with their kind. **/
-	static function inferenceInputDigest(classes:Array<ClassType>, run:RustStructInferenceRun):String {
+	/**
+		The `struct-inference-input` answer: counts and a digest of the explicit structs, the candidates, the
+		set installed for the walks and the candidates still open when they start, the last two with their
+		kind. A digest keeps the read log's rows short on large programs.
+	**/
+	static function inferenceInputDigest(classes:Array<ClassType>, run:RustStructInferenceRun, installed:Array<String>):String {
 		var explicit = [for (classType in classes) if (RustStructPolicy.isExplicitRustStruct(classType)) RustStructPolicy.classKey(classType)];
 		explicit.sort(Reflect.compare);
 		var candidates = [for (classType in run.order) RustStructPolicy.classKey(classType)];
@@ -1129,7 +1140,12 @@ class RustStructValidator {
 			}
 		];
 		open.sort(Reflect.compare);
-		return "explicit " + explicit.join(",") + "; candidates " + candidates.join(",") + "; open " + open.join(",");
+		var sortedInstalled = installed.copy();
+		sortedInstalled.sort(Reflect.compare);
+		var listed = "explicit " + explicit.join(",") + "; candidates " + candidates.join(",") + "; installed " + sortedInstalled.join(",")
+			+ "; open " + open.join(",");
+		return explicit.length + "+" + candidates.length + "+" + sortedInstalled.length + "+" + open.length + " "
+			+ haxe.crypto.Md5.encode(listed).substr(0, 12);
 	}
 
 	/**

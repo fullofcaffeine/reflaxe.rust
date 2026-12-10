@@ -914,8 +914,10 @@ whole-program, as they cost little once fed.
   - `shape` of the unit's class, and at every member-list read of another class: `Reflect.field` with a
     constant name, `hasToString`, and `storedFields` of a mentioned struct (`noteMemberListRead`
     records each class once per saved walk);
-  - a new question `struct-inference-input`, key `*`: the sorted explicit keys, candidate keys and S
-    with `copy` or `clone` for each, as one line.
+  - a new question `struct-inference-input`, key `*`: counts and an MD5 digest of the sorted explicit
+    keys, candidate keys, the installed set S and the candidates still open when the walks start, the
+    last two with `copy` or `clone`. S is not the open set: the enum, library, abstract and signature
+    checks reject candidates after S is installed, and the walks still treat those as structs.
   The walks record no `struct-kind` or `struct-mutating` rows: they see S, not the final set, and the
   read log would report a changed answer. A policy flag, `candidateView`, turns those two taps off during
   the walks; lowering a class while it is on is an internal compiler error. `FactReadLog.mute` is

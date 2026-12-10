@@ -34,6 +34,7 @@ class Main {
 		trace(matcher.same(1, 1));
 		trace(new Renamed().value());
 		trace(Early.value());
+		trace(Lookup.found());
 		try {
 			throw new haxe.Exception("stop");
 		} catch (e:haxe.Exception) {

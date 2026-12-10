@@ -197,8 +197,9 @@ const steps = [
     retyped: ["enum:incr.Mode"],
   },
   {
-    // A new value-struct candidate changes the set every body walk sees, so no saved walk holds. Only
-    // `Main` changes, and its Rust is the crate root, which the step check skips.
+    // A new value-struct candidate changes the set every body walk sees, so no saved walk holds. `Lookup`
+    // already names `incr.Extent` by a constant, so its walk now rejects `Extent`: a saved walk reused here
+    // would keep `Extent` a struct, and the server's output would differ from a cold compile.
     name: "add a value-struct candidate in a new module",
     edit: (src) => {
       write(src, "incr/Extent.hx", "package incr;\n\nclass Extent {\n\tpublic final w:Int;\n\tpublic final h:Int;\n\n"
@@ -207,7 +208,7 @@ const steps = [
     },
     mustChange: [],
     retyped: ["class:incr.Main"],
-    notRetyped: ["class:incr.Coord", "class:incr.CoordUser", "class:incr.Point"],
+    notRetyped: ["class:incr.Coord", "class:incr.CoordUser", "class:incr.Point", "class:incr.Lookup"],
     structs: "read changed: struct-inference-input",
   },
   {
