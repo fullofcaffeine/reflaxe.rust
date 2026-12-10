@@ -28,16 +28,25 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     compiler raises them, before typing, to a 4M-word (32 MiB) minor heap and `space_overhead` 200,
     and never lowers a value that is already larger (for example one set with `OCAMLRUNPARAM`).
   - `-D reflaxe_rust_gc=off` leaves the collector unchanged. `-D reflaxe_rust_gc=<minor heap
-    words>,<space overhead>` sets exactly those values, for measurements. Any other value stops the
-    compile with an error.
+    words>,<space overhead>` sets exactly those values, for measurements: plain decimal numbers (not
+    `4M` as in `OCAMLRUNPARAM`), a minor heap of at most 2^28 words and a space overhead of at most
+    10000. OCaml may round the minor heap or raise it to its minimum of 2048 words; the phase-times
+    report shows the values in effect. A bare `-D reflaxe_rust_gc` means the defaults. Any other value
+    stops the compile with an error.
   - On a compile server the setting lasts for the server's life and applies to every later request,
-    including requests for other projects on the same server.
+    including requests for other projects on the same server. `off` does not restore the values an
+    earlier request set, and a default request keeps larger exact values an earlier request set, so
+    compare settings on a fresh server.
+  - OCaml 5 reserves address space (not memory) for the largest minor heap of every possible domain,
+    about 4 GiB for a 4M-word heap. Under an address-space limit (`ulimit -v`, or a container's
+    `RLIMIT_AS`) below about 5 GiB the runtime can stop with "Not enough heap memory to reserve minor
+    heaps"; use `-D reflaxe_rust_gc=off` there.
   - Measured 2026-12-10 on an Apple M2 Pro with Haxe 4.3.7, counting the server's retired
     instructions: a first compile used 5–7% fewer instructions and 9–17% less CPU time (hello 19.4 →
     18.1 billion, particles 18.4 → 17.1 billion, codex-hxrust 111.2 → 105.7 billion). A warm codex-hxrust
     request used 3.5% fewer, and 12 requests on one server 3% fewer. Peak memory moved by less than
-    100 MB either way (codex-hxrust 507 → 445 MB, particles 336 → 435 MB), and did not grow over the 12
-    requests. The output is the same.
+    100 MB either way: small programs pay up to about 100 MB (particles 336 → 435 MB), and codex-hxrust
+    went from 507 to 445 MB and did not grow over the 12 requests. The output is the same.
 - `reflaxe_rust_facts_log`
   - Write `facts_read_log.txt` in the generated crate root. For each lowered class and enum it lists the
     questions about the rest of the program that its Rust depended on, with the answers (for example

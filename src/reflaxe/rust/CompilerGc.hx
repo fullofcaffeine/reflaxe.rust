@@ -19,7 +19,8 @@ import haxe.macro.Context;
 	  `defaultSpaceOverhead`, and never lowers a value that is already larger (for example one set with
 	  `OCAMLRUNPARAM`).
 	- `-D reflaxe_rust_gc=off` leaves the collector unchanged. `-D reflaxe_rust_gc=<minor heap words>,<space
-	  overhead>` sets exactly those two values, for measurements.
+	  overhead>` sets exactly those two values, for measurements: plain decimal numbers, a minor heap of at
+	  most 2^28 words and a space overhead of at most 10000. A bare `-D reflaxe_rust_gc` means the defaults.
 	- `describe()` names the settings in effect, for the `reflaxe_rust_phase_times` report.
 
 	How
@@ -32,6 +33,11 @@ class CompilerGc {
 	public static inline final defaultMinorHeapWords = 4 * 1024 * 1024;
 	public static inline final defaultSpaceOverhead = 200;
 
+	/** Upper bounds for exact values: larger ones would overflow eval's 32-bit ints or stop major collection. **/
+	static inline final maxMinorHeapWords = 1 << 28;
+
+	static inline final maxSpaceOverhead = 10000;
+
 	public static function tune():Void {
 		#if eval
 		var setting = Context.definedValue("reflaxe_rust_gc");
@@ -42,10 +48,14 @@ class CompilerGc {
 		var spaceOverhead = defaultSpaceOverhead;
 		var exact = setting != null && setting != "" && setting != "1";
 		if (exact) {
-			var parts = setting.split(",");
-			var parsedMinor = parts.length == 2 ? Std.parseInt(StringTools.trim(parts[0])) : null;
-			var parsedOverhead = parts.length == 2 ? Std.parseInt(StringTools.trim(parts[1])) : null;
-			if (parsedMinor == null || parsedOverhead == null || parsedMinor <= 0 || parsedOverhead <= 0)
+			// Digits only: `Std.parseInt` would read `4M` (as in OCAMLRUNPARAM) as 4.
+			var parts = [for (part in setting.split(",")) StringTools.trim(part)];
+			var digits = ~/^[0-9]{1,9}$/;
+			var valid = parts.length == 2 && digits.match(parts[0]) && digits.match(parts[1]);
+			var parsedMinor = valid ? Std.parseInt(parts[0]) : null;
+			var parsedOverhead = valid ? Std.parseInt(parts[1]) : null;
+			if (parsedMinor == null || parsedOverhead == null || parsedMinor <= 0 || parsedOverhead <= 0
+				|| parsedMinor > maxMinorHeapWords || parsedOverhead > maxSpaceOverhead)
 				Context.fatalError('-D reflaxe_rust_gc expects `off` or `<minor heap words>,<space overhead>` (got `$setting`)',
 					Context.currentPos());
 			minorHeapWords = parsedMinor;

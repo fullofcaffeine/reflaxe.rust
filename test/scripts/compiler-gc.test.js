@@ -20,7 +20,9 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), "reflaxe-rust-gc-"));
 function compile(label, defines, extraEnv) {
   const report = path.join(work, `${label}-times.txt`);
   const env = { ...process.env, ...extraEnv };
+  // OCaml reads CAMLRUNPARAM when OCAMLRUNPARAM is absent.
   if (!extraEnv || !("OCAMLRUNPARAM" in extraEnv)) delete env.OCAMLRUNPARAM;
+  delete env.CAMLRUNPARAM;
   const args = [
     "-cp", path.join(root, "examples", "hello"),
     "-lib", "reflaxe.rust",
@@ -66,13 +68,18 @@ try {
   const exact = compile("exact", ["reflaxe_rust_gc=1048576,150"], { OCAMLRUNPARAM: "s=8M,o=300" });
   expectSettings("exact values", exact, { minorHeapWords: 1048576, spaceOverhead: 150 });
 
-  const invalid = compile("invalid", ["reflaxe_rust_gc=fast"], undefined);
-  assert.notEqual(invalid.status, 0, "invalid: a mistyped value must stop the compile");
-  assert.match(invalid.output, /reflaxe_rust_gc expects `off` or `<minor heap words>,<space overhead>` \(got `fast`\)/);
+  for (const value of ["fast", "4M,200", "4194304,99999999"]) {
+    const invalid = compile("invalid", [`reflaxe_rust_gc=${value}`], undefined);
+    assert.notEqual(invalid.status, 0, `invalid \`${value}\`: a mistyped or out-of-range value must stop the compile`);
+    assert.ok(
+      invalid.output.includes(`reflaxe_rust_gc expects \`off\` or \`<minor heap words>,<space overhead>\` (got \`${value}\`)`),
+      `invalid \`${value}\`: missing error\n${invalid.output}`,
+    );
+  }
 
   console.log(
     `[compiler-gc] OK (defaults raised to 4M words and 200; OCAMLRUNPARAM's larger values kept; off leaves `
-      + `${off.settings.minorHeapWords} words and ${off.settings.spaceOverhead}; exact values set; a mistyped value is rejected)`,
+      + `${off.settings.minorHeapWords} words and ${off.settings.spaceOverhead}; exact values set; mistyped and out-of-range values are rejected)`,
   );
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
