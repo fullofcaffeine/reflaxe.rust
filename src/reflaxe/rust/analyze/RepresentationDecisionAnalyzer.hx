@@ -96,7 +96,9 @@ class RepresentationDecisionAnalyzer {
 		var forced = forcedLateRejection(inferredValueStructs);
 		var summaries = collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses, onInferredStructCrossing, true, forced,
 			isKept);
+		reflaxe.rust.CompilePhaseTimes.mark("    representation analysis: units");
 		var snapshot = RepresentationUnitSummary.merge(summaries, valueStructs, check ? stats : null);
+		reflaxe.rust.CompilePhaseTimes.mark("    representation analysis: merge");
 		var withSaved = AnalysisCache.substituteHeld(summaries);
 		if (withSaved != null) {
 			var fresh = RepresentationUnitSummary.describeSnapshot(snapshot);
@@ -178,6 +180,7 @@ class RepresentationDecisionAnalyzer {
 		var unitType:Null<BaseType> = null;
 		var unitRejected = false;
 		var unitReused:Null<SavedStartupUnit<RepresentationUnitSummary>> = null;
+		var unitStarted = 0.0;
 		if (onInferredStructCrossing != null) {
 			var report = onInferredStructCrossing;
 			onInferredStructCrossing = (classes, pos) -> {
@@ -194,6 +197,7 @@ class RepresentationDecisionAnalyzer {
 			else
 				AnalysisCache.cache.stage(unitName, unitType, unitSummary, FactReadLog.unitReadsCopy(unitName), unitRejected);
 			FactReadLog.endUnit();
+			reflaxe.rust.CompilePhaseTimes.add(unitReused != null ? "representation unit (reused)" : "representation unit (scanned)", unitStarted);
 			unitName = null;
 		}
 
@@ -206,6 +210,7 @@ class RepresentationDecisionAnalyzer {
 			if (!splitUnits)
 				return true;
 			finishUnit();
+			unitStarted = reflaxe.rust.CompilePhaseTimes.start();
 			unitName = AnalysisCache.cache.unitName(key);
 			unitType = type;
 			unitRejected = false;

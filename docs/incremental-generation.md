@@ -886,8 +886,10 @@ whole-program code by one test-only define, `reflaxe_rust_startup_split_check`. 
 **Value-struct inference.** Only the body walk is split; candidate selection, the signature, library,
 enum and abstract walks and the fixed point (`rejectFieldTypeChanges`, `rejectLate`) stay
 whole-program, as they cost little once fed.
-- Split: each user class's body walk runs in a validator whose run starts as a copy of the run after
-  the signature walks, with the candidate set S installed. It journals every `reject` and
+- Split: each user class's body walk runs against a layer over the run after the signature walks, with
+  the candidate set S installed. The layer reads the run's candidates and rejections through and keeps
+  only its own, so making it copies nothing; an earlier copy of the whole run per class made the cold
+  walk cost classes x candidates (4.1 s instead of 0.5 s for 1,500 struct classes). It journals every `reject` and
   `rejectAllOpen`, its guarded indexed writes and its first shrink site. The merge replays the journals
   in today's class order, then runs `rejectShrinkableIndexedWrites` and `rejectFieldTypeChanges` live.
 - Why the replay is exact: the walk reads the run only through `isOpen`, `isCandidate` and

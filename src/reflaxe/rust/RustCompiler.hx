@@ -20,6 +20,8 @@ import sys.FileSystem;
 import sys.io.File;
 import reflaxe.GenericCompiler;
 import reflaxe.compiler.TargetCodeInjection as ReflaxeTargetCodeInjection;
+import reflaxe.compiler.TypeUsageTracker;
+import reflaxe.compiler.TypeUsageTracker.TypeUsageMap;
 import reflaxe.data.ClassFuncArg;
 import reflaxe.data.ClassFuncData;
 import reflaxe.data.ClassVarData;
@@ -1565,6 +1567,31 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** The module paths used by declarations whose source is application code, sorted. **/
 	function snapshotUserUsedModulePaths():Array<String> {
 		return EffectLedger.sortedKeys(AppUsedModule);
+	}
+
+	/** The declaration whose type usage `getTypeUsage` has not collected yet (see `setupModule`). **/
+	var typeUsagePending:Null<ModuleType> = null;
+
+	/**
+		Reflaxe calls this before each declaration. It collected the declaration's type usage here, which
+		walks the declaration's typed code; that is now done on the first `getTypeUsage` call, so a class
+		or enum that the incremental cache reuses (`UnitCache.reusable`) does not pay for it. The result
+		is the same: the walk reads only the typed declaration, which nothing changes in between.
+	**/
+	override public function setupModule(mt:Null<ModuleType>) {
+		currentModule = mt;
+		typeUsage = null;
+		typeUsagePending = mt;
+	}
+
+	override public function getTypeUsage():Null<TypeUsageMap> {
+		var pending = typeUsagePending;
+		if (pending != null) {
+			typeUsagePending = null;
+			if (options.trackUsedTypes)
+				typeUsage = TypeUsageTracker.trackTypesInModuleType(pending);
+		}
+		return typeUsage;
 	}
 
 	/** Records the module paths the current declaration's typed code uses as effects of its unit. **/
@@ -3370,8 +3397,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			validateRepresentationCrossingConsumption();
 		emitRepresentationCrossingAudit();
 		emitValueStructInferenceReport();
+		CompilePhaseTimes.mark("  onCompileEnd: crossing checks and reports");
 		enforceProfileContracts();
+		CompilePhaseTimes.mark("  onCompileEnd: profile contracts");
 		enforceSendSyncContracts();
+		CompilePhaseTimes.mark("  onCompileEnd: send-sync contracts");
 
 		if (!didEmitMain()) {
 			// No main class emitted; don't generate Cargo.toml.
@@ -3403,6 +3433,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Emit the bundled runtime crate (hxrt) alongside the generated crate unless this compile
 		// explicitly opts into the minimal no-runtime path.
 		emitRuntimeCrate();
+		CompilePhaseTimes.mark("  onCompileEnd: runtime crate");
 
 		// Allow overriding the entire Cargo.toml with `-D rust_cargo_toml=path/to/Cargo.toml`.
 		var cargoTomlPath = Context.definedValue("rust_cargo_toml");
@@ -4725,7 +4756,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var compiled = cached != null ? reuseUnit(cached) : compileClassImplTimed(classType, varFields, funcFields);
 		EffectLedger.endUnit();
 		FactReadLog.endUnit();
-		CompilePhaseTimes.add("compileClassImpl", started);
+		CompilePhaseTimes.add(cached != null ? "compileClassImpl (reused)" : "compileClassImpl", started);
 		return compiled;
 	}
 

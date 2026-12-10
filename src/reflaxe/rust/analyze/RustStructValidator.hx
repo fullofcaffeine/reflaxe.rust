@@ -121,14 +121,28 @@ private typedef RustStructBodyUnit = {
 	  in declaration order, so results do not depend on map iteration order.
 **/
 private class RustStructInferenceRun {
-	public final order:Array<ClassType> = [];
-	final candidates:Map<String, ClassType> = [];
+	/**
+		Set for one class's body walk (step 9b, `layer`): the run it reads through to. A layer shares the
+		base's candidates and keeps only its own rejections, so making one copies nothing.
+	**/
+	final base:Null<RustStructInferenceRun>;
+
+	public final order:Array<ClassType>;
+	final candidates:Map<String, ClassType>;
 	final rejections:Map<String, RustStructInferenceRejection> = [];
+
+	/** This run's own rejections, in the order they were made (a layer's do not include the base's). **/
 	public final rejectionOrder:Array<String> = [];
 
-	public function new() {}
+	public function new(?base:RustStructInferenceRun) {
+		this.base = base;
+		order = base == null ? [] : base.order;
+		candidates = base == null ? [] : base.candidates;
+	}
 
 	public function addCandidate(classType:ClassType):Void {
+		if (base != null)
+			throw "internal error: a value-struct body-walk layer cannot add candidates";
 		var key = RustStructPolicy.classKey(classType);
 		if (candidates.exists(key))
 			return;
@@ -136,10 +150,14 @@ private class RustStructInferenceRun {
 		order.push(classType);
 	}
 
+	function isRejected(key:String):Bool {
+		return rejections.exists(key) || (base != null && base.isRejected(key));
+	}
+
 	/** Whether `classType` is a candidate that no rule has rejected yet. **/
 	public function isOpen(classType:ClassType):Bool {
 		var key = RustStructPolicy.classKey(classType);
-		return candidates.exists(key) && !rejections.exists(key);
+		return candidates.exists(key) && !isRejected(key);
 	}
 
 	public function isCandidate(classType:ClassType):Bool {
@@ -148,7 +166,7 @@ private class RustStructInferenceRun {
 
 	public function reject(classType:ClassType, rule:RustStructInferenceRule, message:String, pos:Position):Void {
 		var key = RustStructPolicy.classKey(classType);
-		if (!candidates.exists(key) || rejections.exists(key))
+		if (!candidates.exists(key) || isRejected(key))
 			return;
 		rejections.set(key, {classType: classType, rule: rule, message: message, pos: pos});
 		rejectionOrder.push(key);
@@ -160,18 +178,26 @@ private class RustStructInferenceRun {
 	}
 
 	public function remaining():Array<ClassType> {
-		return [for (classType in order) if (!rejections.exists(RustStructPolicy.classKey(classType))) classType];
+		return [for (classType in order) if (!isRejected(RustStructPolicy.classKey(classType))) classType];
 	}
 
 	public function rejection(key:String):RustStructInferenceRejection {
-		return rejections.get(key);
+		var own = rejections.get(key);
+		return own != null || base == null ? own : base.rejection(key);
 	}
 
 	/**
-		A copy for one class's body walk (step 9b): it starts with this run's candidates and rejections,
-		and what the walk rejects stays in the copy.
+		A run for one class's body walk (step 9b) that reads through to this one: what the walk rejects
+		stays in the layer (`ownRejections`). This run must not change while the layer is in use.
 	**/
-	public function fork():RustStructInferenceRun {
+	public function layer():RustStructInferenceRun {
+		return new RustStructInferenceRun(this);
+	}
+
+	/** A separate run with this run's candidates and rejections (the test-only whole walk). **/
+	public function copy():RustStructInferenceRun {
+		if (base != null)
+			throw "internal error: a value-struct body-walk layer cannot be copied";
 		var copy = new RustStructInferenceRun();
 		for (classType in order)
 			copy.addCandidate(classType);
@@ -182,9 +208,9 @@ private class RustStructInferenceRun {
 		return copy;
 	}
 
-	/** The rejections made after the first `count`, in the order they were made. **/
-	public function rejectionsSince(count:Int):Array<RustStructInferenceRejection> {
-		return [for (index in count...rejectionOrder.length) rejections.get(rejectionOrder[index])];
+	/** This run's own rejections, in the order they were made. **/
+	public function ownRejections():Array<RustStructInferenceRejection> {
+		return [for (key in rejectionOrder) rejections.get(key)];
 	}
 
 	public function rejectedInDeclarationOrder():Array<RustStructInferenceRejection> {
@@ -1055,8 +1081,8 @@ class RustStructValidator {
 	// Bodies
 
 	/**
-		Walks one user class's bodies against a copy of `base` (step 9b). What the walk finds stays in
-		the returned unit until `replayBodyUnit`.
+		Walks one user class's bodies against a layer over `base` (step 9b). What the walk finds stays in
+		the returned unit until `replayBodyUnit`; `base` does not change until every unit is made.
 
 		Why the replay gives today's result: the walk reads the run only to skip classes that are no
 		longer open (`isOpen`, `remaining`, `openCandidatesIn`), and `reject` keeps a class's first
@@ -1064,11 +1090,11 @@ class RustStructValidator {
 		earlier class already rejected, which change nothing when replayed in class order.
 	**/
 	function walkClassBody(classType:ClassType, base:RustStructInferenceRun):RustStructBodyUnit {
-		var unitRun = base.fork();
+		var unitRun = base.layer();
 		startBodyWalk(unitRun);
 		checkClassBodies(classType);
 		var unit:RustStructBodyUnit = {
-			rejections: unitRun.rejectionsSince(base.rejectionOrder.length),
+			rejections: unitRun.ownRejections(),
 			guardedWrites: guardedWrites,
 			shrinkSites: [for (key in shrinkOrder) {key: key, pos: shrinkSites.get(key)}]
 		};
@@ -1110,7 +1136,7 @@ class RustStructValidator {
 
 	/** The earlier body walk on a copy of `base`, as one walk over every class, up to the shrink rule. **/
 	function walkBodiesWhole(classes:Array<ClassType>, base:RustStructInferenceRun):RustStructInferenceRun {
-		var whole = base.fork();
+		var whole = base.copy();
 		startBodyWalk(whole);
 		for (classType in classes)
 			checkClassBodies(classType);
@@ -1123,7 +1149,7 @@ class RustStructValidator {
 	static function compareSplitWalk(split:RustStructInferenceRun, whole:RustStructInferenceRun):Void {
 		function describe(run:RustStructInferenceRun, count:Int):Array<String> {
 			return [
-				for (rejection in run.rejectionsSince(0).slice(0, count)) {
+				for (rejection in run.ownRejections().slice(0, count)) {
 					var location = haxe.macro.PositionTools.toLocation(rejection.pos);
 					RustStructPolicy.classKey(rejection.classType) + " " + rejection.rule + " " + location.file + ":"
 						+ location.range.start.line + " " + rejection.message;

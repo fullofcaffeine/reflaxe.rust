@@ -22,6 +22,8 @@ import haxe.macro.Type;
 	- The key names the owner (module, name, position) and the field (name, position). A field does not
 	  know its owner, and macro-built fields can share a position.
 	- A read that throws is not kept, so each caller sees the same exception as before.
+	- `-D reflaxe_rust_phase_times` adds the decodes up as `typed body decode` (kept) and
+	  `typed body decode (not kept)`, so a report shows which share of a request goes to decoding.
 **/
 class TypedFieldBodies {
 	static var bodies:Null<Map<String, Null<TypedExpr>>> = null;
@@ -38,12 +40,17 @@ class TypedFieldBodies {
 
 	public static function read(owner:Null<ClassType>, field:ClassField):Null<TypedExpr> {
 		var cache = bodies;
-		if (cache == null || owner == null)
-			return field.expr();
+		var started = CompilePhaseTimes.start();
+		if (cache == null || owner == null) {
+			var direct = field.expr();
+			CompilePhaseTimes.add("typed body decode (not kept)", started);
+			return direct;
+		}
 		var key = bodyKey(owner, field);
 		if (cache.exists(key))
 			return cache.get(key);
 		var body = field.expr();
+		CompilePhaseTimes.add("typed body decode", started);
 		cache.set(key, body);
 		return body;
 	}
