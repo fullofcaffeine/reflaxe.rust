@@ -2275,8 +2275,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  so the file's module cannot tell them apart.
 		- A replayed definition (a method or constructor body, a default, a read-only static) names its
 		  owner's module through its family, so an inherited copy in a subclass still finds the instance's
-		  decisions. Other code of an instance (static methods, `@:generic` method specializations) uses the
-		  class being compiled.
+		  decisions. Other code of an instance, such as its own `@:generic` method specializations (which have
+		  no replay family), uses the class being compiled; an inherited copy of such a specialization in a
+		  subclass does not find its decisions yet.
 	**/
 	function representationGenericInstanceModule():Null<String> {
 		if (currentSavedCrossingReplay != null)
