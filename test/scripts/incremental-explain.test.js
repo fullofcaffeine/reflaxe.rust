@@ -141,7 +141,18 @@ const steps = [
     mustChange: ["src/incr/names.rs", "src/incr/names_user.rs"],
     notRetyped: ["class:incr.Names", "class:incr.NamesUser"],
     // Dead-code elimination removed `fooBar` from a user class that Haxe did not type again.
-    rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
+    rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
+  },
+  {
+    name: "use a member again that dead-code elimination removed",
+    edit: (src) => replaceIn(src, "incr/Main.hx", "\t\ttrace(NamesUser.use(names));\n", "\t\ttrace(names.fooBar());\n\t\ttrace(NamesUser.use(names));\n"),
+    mustChange: ["src/incr/names.rs"],
+    notRetyped: ["class:incr.Names", "class:incr.NamesUser"],
+    // The member is back without Haxe typing `Names` again: its body was not checked in the previous
+    // request, so the borrow-region result saved then must not hold.
+    rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
   },
   {
     name: "edit a typedef",
@@ -409,10 +420,18 @@ function allVerdicts(tree) {
 }
 
 const analysisPrefix = "analysis:";
+// Start-up passes whose per-unit results are saved between requests (`StartupCache`, steps 9b and 9c).
+const startupPrefixes = [analysisPrefix, "borrow:"];
+const isStartupUnit = (unit) => startupPrefixes.some((prefix) => unit.startsWith(prefix));
 
 /** The lowered units' verdicts (`UnitCache`). */
 function incrementalVerdicts(tree) {
-  return new Map([...allVerdicts(tree)].filter(([unit]) => !unit.startsWith(analysisPrefix)));
+  return new Map([...allVerdicts(tree)].filter(([unit]) => !isStartupUnit(unit)));
+}
+
+/** Every start-up pass's saved results' verdicts, analysis included. */
+function startupVerdicts(tree) {
+  return new Map([...allVerdicts(tree)].filter(([unit]) => isStartupUnit(unit)));
 }
 
 /** The saved representation analysis summaries' verdicts (`AnalysisCache`), by `analysis:<kind>:<module>|<path>`. */
@@ -420,9 +439,9 @@ function analysisVerdicts(tree) {
   return new Map([...allVerdicts(tree)].filter(([unit]) => unit.startsWith(analysisPrefix)));
 }
 
-/** `analysis:class:incr.Shape|incr.Shape` -> `class:incr.Shape`, the lowered unit of the same declaration. */
-function loweredUnitOf(analysisUnit) {
-  const rest = analysisUnit.slice(analysisPrefix.length);
+/** `analysis:class:incr.Shape|incr.Shape` (or `borrow:...`) -> `class:incr.Shape`, the lowered unit of the same declaration. */
+function loweredUnitOf(startupUnit) {
+  const rest = startupUnit.slice(startupUnit.indexOf(":") + 1);
   const kind = rest.slice(0, rest.indexOf(":"));
   const declaration = rest.slice(rest.indexOf("|") + 1);
   return `${kind}:${declaration.includes(".") ? declaration : `.${declaration}`}`;
@@ -462,23 +481,27 @@ function checkVerdicts(label, before, after, changed, retyped, notRetyped = [], 
   // Analysis summaries (step 9c): `re-typed` only when Haxe typed the declaration again, and a step's
   // `rescanned` units must not hold, for the reason given (the start of the verdict).
   const analysis = analysisVerdicts(after);
-  for (const [unit, verdict] of analysis) {
+  const startup = startupVerdicts(after);
+  for (const [unit, verdict] of startup) {
     if (verdict === "re-typed") {
       assert.ok(retyped.has(loweredUnitOf(unit)), `${label}: ${unit} is logged as re-typed but Haxe did not type ${loweredUnitOf(unit)} again`);
     }
   }
   const otherRows = (tree, unit, query) => (readLog(tree).rows.get(unit) || []).filter((line) => line.split("\t")[1] !== query);
   for (const [unit, reason, onlyQuery] of rescanned) {
-    assert.ok(analysis.has(unit), `${label}: ${unit} has no analysis verdict; units: ${[...analysis.keys()].join(", ")}`);
-    assert.ok(analysis.get(unit).startsWith(reason), `${label}: ${unit}'s analysis summary must not hold because \`${reason}...\`, `
-      + `but its verdict is \`${analysis.get(unit)}\``);
+    assert.ok(startup.has(unit), `${label}: ${unit} has no verdict; units: ${[...startup.keys()].join(", ")}`);
+    assert.ok(startup.get(unit).startsWith(reason), `${label}: ${unit}'s saved result must not hold because \`${reason}...\`, `
+      + `but its verdict is \`${startup.get(unit)}\``);
     // Without that question the summary would have been reused: the scan's other reads did not change.
     assert.deepEqual(otherRows(after, unit, onlyQuery), otherRows(before, unit, onlyQuery),
       `${label}: only \`${onlyQuery}\` may explain why ${unit} was scanned again`);
   }
   const analysisReusable = [...analysis.values()].filter((verdict) => verdict === modes[mode].ok).length;
   assert.ok(analysisReusable > 0, `${label}: no analysis summary held, so the step tested no saved summary`);
-  return `${reusable} ${modes[mode].ok}, ${analysisReusable}/${analysis.size} summaries`;
+  const borrow = new Map([...startup].filter(([unit]) => unit.startsWith("borrow:")));
+  const borrowReusable = [...borrow.values()].filter((verdict) => verdict === modes[mode].ok).length;
+  assert.ok(borrowReusable > 0, `${label}: no borrow-region result held, so the step tested no saved result`);
+  return `${reusable} ${modes[mode].ok}, ${analysisReusable}/${analysis.size} summaries, ${borrowReusable}/${borrow.size} borrow checks`;
 }
 
 /** One server and one copy of the fixture, through every step, in the current `mode`. */

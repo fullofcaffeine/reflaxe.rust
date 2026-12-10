@@ -2878,7 +2878,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Diagnostics are anchored to the Haxe expression that returns or stores the borrow alias.
 	**/
 	function enforceBorrowRegionContracts(moduleTypes:Array<ModuleType>):Void {
-		var diagnostics = BorrowRegionAnalyzer.analyze(moduleTypes, shouldReportBorrowRegionDiagnostic);
+		var diagnostics = BorrowRegionAnalyzer.analyze(moduleTypes, shouldReportBorrowRegionDiagnostic,
+			classType -> classByKey(classType.pack.join(".") + "." + classType.name) != null);
 		#if eval
 		for (error in diagnostics.errors)
 			RustDiagnostic.error(RustDiagnosticId.BorrowRegion, "Rust borrow region violation: " + error.message, error.pos);
@@ -2915,6 +2916,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		abstractKeyPrefixByPath.clear();
 		// Haxe's filters have finished rewriting typed bodies, so read-only passes can share them.
 		TypedFieldBodies.start();
+		// Saved start-up results are checked by asking their reads again (`StartupCache`, steps 9b and 9c).
+		reflaxe.rust.incremental.StartupCache.StartupCaches.answer = answerFact;
 		// Extra files live on the compiler instance across warm requests. Remove the exact support
 		// paths registered by the previous request before any validation can stop this one.
 		for (path in supportCrateExtraFilePaths)
@@ -3095,8 +3098,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (capturedOperations != null)
 				typedNoHxrtOperations = typedNoHxrtOperations.concat(capturedOperations);
 		}
-		// Step 9c: saved analysis summaries are checked by asking their reads again (`AnalysisCache`).
-		reflaxe.rust.incremental.AnalysisCache.answer = answerFact;
 		var representationSnapshot = collectRepresentationSnapshotWithInference(completeUserModules);
 		typedRepresentationDecisions = representationSnapshot.decisions();
 		CompilePhaseTimes.mark("  onCompileStart: representation analysis");

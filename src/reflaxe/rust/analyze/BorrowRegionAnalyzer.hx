@@ -3,6 +3,10 @@ package reflaxe.rust.analyze;
 import haxe.macro.Expr.Binop;
 import haxe.macro.Type;
 import haxe.macro.TypedExprTools;
+import reflaxe.rust.facts.ClassShape;
+import reflaxe.rust.facts.FactReadLog;
+import reflaxe.rust.incremental.StartupCache;
+import reflaxe.rust.incremental.StartupCache.StartupCaches;
 
 /**
 	BorrowRegionAnalyzer
@@ -43,7 +47,22 @@ import haxe.macro.TypedExprTools;
 	  can only be proven equal by inspecting the whole program remain follow-up typed-pass work.
 **/
 class BorrowRegionAnalyzer {
-	public static function analyze(moduleTypes:Array<ModuleType>, shouldReport:haxe.macro.Expr.Position->Bool):BorrowRegionDiagnostics {
+	/**
+		Step 9b (`StartupCache`): under the incremental defines, a class whose check passed in an earlier
+		request is not checked again while it carries the same typing mark and its member list (`shape`) is
+		unchanged. The check reads only the class's own members and the types in their bodies, which Haxe
+		types again with the class. A saved result always means "no error": an error stops the build, and a
+		failed request saves nothing.
+	**/
+	@:persistent static var cache(default, null):StartupCache<Bool> = StartupCaches.register(new StartupCache("borrow", "borrow-region check",
+		(passed:Bool) -> passed ? "no error" : "error"));
+
+	/**
+		`isKept` (step 9b): whether dead-code elimination kept the class. A removed class is still checked,
+		but never reused, because its member list can no longer be asked by key.
+	**/
+	public static function analyze(moduleTypes:Array<ModuleType>, shouldReport:haxe.macro.Expr.Position->Bool,
+			?isKept:ClassType->Bool):BorrowRegionDiagnostics {
 		var errors:Array<BorrowRegionDiagnostic> = [];
 		var seen = new Map<String, Bool>();
 
@@ -58,16 +77,35 @@ class BorrowRegionAnalyzer {
 			errors.push({message: message, pos: pos});
 		}
 
+		function scanUnit(owner:ClassType, neverReuse:Bool):Void {
+			var key = "class:" + owner.module + "|" + (owner.pack.length == 0 ? owner.name : owner.pack.join(".") + "." + owner.name);
+			var unit = cache.unitName(key);
+			var saved = cache.lookup(unit, owner, neverReuse);
+			FactReadLog.beginUnit(cache.name, key);
+			if (saved != null) {
+				FactReadLog.adopt(saved.reads);
+				cache.stage(unit, owner, true, saved.reads, false);
+			} else {
+				// Dead-code elimination can add or remove members without typing the class again. A unit that is
+				// never reused needs no reads; an abstract implementation may not even be found by its key.
+				if (!neverReuse)
+					ClassShape.record(owner);
+				scanClassFieldExprs(owner, TypedClassExecutableFields.collect(owner), add);
+				cache.stage(unit, owner, true, FactReadLog.unitReadsCopy(unit), false);
+			}
+			FactReadLog.endUnit();
+		}
+
 		for (moduleType in moduleTypes) {
 			switch (moduleType) {
 				case TClassDecl(classRef):
 					var classType = classRef.get();
-					scanClassFieldExprs(classType, TypedClassExecutableFields.collect(classType), add);
+					scanUnit(classType, classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || isKept == null || !isKept(classType));
 				case TAbstract(abstractRef):
 					var abstractType = abstractRef.get();
 					if (abstractType != null && abstractType.impl != null) {
 						var impl = abstractType.impl.get();
-						scanClassFieldExprs(impl, TypedClassExecutableFields.collect(impl), add);
+						scanUnit(impl, true);
 					}
 				case _:
 			}

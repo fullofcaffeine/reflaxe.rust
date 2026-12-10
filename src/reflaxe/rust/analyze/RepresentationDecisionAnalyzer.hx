@@ -12,7 +12,8 @@ import reflaxe.rust.RustSourcePosition;
 import reflaxe.rust.facts.ClassShape;
 import reflaxe.rust.facts.FactReadLog;
 import reflaxe.rust.incremental.AnalysisCache;
-import reflaxe.rust.incremental.AnalysisCache.SavedAnalysis;
+import reflaxe.rust.incremental.StartupCache;
+import reflaxe.rust.incremental.StartupCache.StartupCaches;
 import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
 import reflaxe.rust.analyze.DynamicBuiltinMethodPolicy;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
@@ -99,7 +100,7 @@ class RepresentationDecisionAnalyzer {
 			var fresh = RepresentationUnitSummary.describeSnapshot(snapshot);
 			var reused = RepresentationUnitSummary.describeSnapshot(RepresentationUnitSummary.merge(withSaved, valueStructs));
 			if (fresh != reused) {
-				AnalysisCache.forget();
+				StartupCaches.forget();
 				Context.error("internal compiler error: the representation snapshot merged from saved summaries differs from fresh scans "
 					+ "(-D reflaxe_rust_incremental_check): " + RepresentationUnitSummary.firstDifferentLine(fresh, reused), Context.currentPos());
 			}
@@ -174,7 +175,7 @@ class RepresentationDecisionAnalyzer {
 		var unitName:Null<String> = null;
 		var unitType:Null<BaseType> = null;
 		var unitRejected = false;
-		var unitReused:Null<SavedAnalysis> = null;
+		var unitReused:Null<SavedStartupUnit<RepresentationUnitSummary>> = null;
 		if (onInferredStructCrossing != null) {
 			var report = onInferredStructCrossing;
 			onInferredStructCrossing = (classes, pos) -> {
@@ -187,9 +188,9 @@ class RepresentationDecisionAnalyzer {
 			if (unitName == null)
 				return;
 			if (unitReused != null)
-				AnalysisCache.stage(unitName, unitType, unitReused.summary, unitReused.reads, false);
+				AnalysisCache.cache.stage(unitName, unitType, unitReused.summary, unitReused.reads, false);
 			else
-				AnalysisCache.stage(unitName, unitType, unitSummary, FactReadLog.unitReadsCopy(unitName), unitRejected);
+				AnalysisCache.cache.stage(unitName, unitType, unitSummary, FactReadLog.unitReadsCopy(unitName), unitRejected);
 			FactReadLog.endUnit();
 			unitName = null;
 		}
@@ -203,11 +204,11 @@ class RepresentationDecisionAnalyzer {
 			if (!splitUnits)
 				return true;
 			finishUnit();
-			unitName = "analysis:" + key;
+			unitName = AnalysisCache.cache.unitName(key);
 			unitType = type;
 			unitRejected = false;
-			unitReused = AnalysisCache.lookup(unitName, type, neverReuse);
-			FactReadLog.beginUnit("analysis", key);
+			unitReused = AnalysisCache.cache.lookup(unitName, type, neverReuse);
+			FactReadLog.beginUnit(AnalysisCache.cache.name, key);
 			if (unitReused != null) {
 				FactReadLog.adopt(unitReused.reads);
 				summaries.push(unitReused.summary);
@@ -1112,8 +1113,10 @@ class RepresentationDecisionAnalyzer {
 					if (classType != null && firstScan(classType)
 						&& beginUnit("class:" + classType.module + "|" + typePath(classType.pack, classType.name), classType,
 							classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)))) {
-						// Dead-code elimination can remove fields without typing the class again.
-						ClassShape.record(classType);
+						// Dead-code elimination can remove fields without typing the class again. A unit that is never
+						// reused needs no reads; an abstract implementation may not even be found by its key.
+						if (!classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)))
+							ClassShape.record(classType);
 						if (forcedRejection != null && onInferredStructCrossing != null
 							&& typePath(classType.pack, classType.name) == forcedRejection)
 							onInferredStructCrossing([classType], classType.pos);
@@ -1127,7 +1130,6 @@ class RepresentationDecisionAnalyzer {
 						if (implementation != null && firstScan(implementation)
 							&& beginUnit("class:" + implementation.module + "|" + typePath(implementation.pack, implementation.name),
 								implementation, true)) {
-							ClassShape.record(implementation);
 							var modulePath = moduleName(abstractType.module, abstractType.pack, abstractType.name);
 							scanFields(modulePath, implementation, TypedClassExecutableFields.collect(implementation), implementation.statics.get());
 						}
