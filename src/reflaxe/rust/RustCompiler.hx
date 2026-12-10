@@ -489,6 +489,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		"after-typing capture", describeAfterTypingCapture));
 
 	/**
+		Step 9b (`StartupCache`): each class's reserved-metadata check (`rejectReservedRustMetadata`), kept
+		between compile-server requests. A saved result always means "clean": a reserved spelling stops
+		the request, so nothing is saved. Reads: `shape` of the class, because dead-code elimination
+		decides which of its fields the scan sees.
+	**/
+	@:persistent static var reservedMetadataCache(default, null):StartupCache<Bool> = StartupCaches.register(new StartupCache("reserved",
+		"reserved-metadata check", (clean:Bool) -> clean ? "clean" : "rejected"));
+
+	/**
 		Step 9b (`StartupCache`): each emitted class's Dynamic field names and registry use, kept between
 		compile-server requests. Reads: `shape` of the class; the bodies are covered by the typing mark.
 	**/
@@ -7006,19 +7015,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Walks typed module metadata from `Context.getAllModuleTypes()`.
 		- Uses the same metadata-name normalization as other Rust metadata readers.
 		- Support-crate placement and parsing belong to `SupportCrateRequestPlanner`.
+		- A class whose saved check still holds is not scanned again (step 9b, `reservedMetadataCache`).
 	**/
 	function rejectReservedRustMetadata():Void {
 		for (moduleType in ProgramModules.all()) {
 			switch (moduleType) {
 				case TClassDecl(clsRef):
 					var cls = clsRef.get();
-					rejectReservedRustMeta(cls.meta);
-					for (field in cls.fields.get())
-						rejectReservedRustField(cls, field);
-					for (field in cls.statics.get())
-						rejectReservedRustField(cls, field);
-					if (cls.constructor != null)
-						rejectReservedRustField(cls, cls.constructor.get());
+					var unitKey = StartupCache.classUnitKey(cls);
+					var unit = reservedMetadataCache.unitName(unitKey);
+					var neverReuse = cls.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || !isKeptClass(cls);
+					var saved = reservedMetadataCache.lookup(unit, cls, neverReuse);
+					FactReadLog.beginUnit(reservedMetadataCache.name, unitKey);
+					if (saved != null) {
+						FactReadLog.adopt(saved.reads);
+						reservedMetadataCache.stage(unit, cls, true, saved.reads, false);
+					} else {
+						if (!neverReuse)
+							ClassShape.record(cls);
+						rejectReservedRustMeta(cls.meta);
+						for (field in cls.fields.get())
+							rejectReservedRustField(cls, field);
+						for (field in cls.statics.get())
+							rejectReservedRustField(cls, field);
+						if (cls.constructor != null)
+							rejectReservedRustField(cls, cls.constructor.get());
+						reservedMetadataCache.stage(unit, cls, true, FactReadLog.unitReadsCopy(unit), false);
+					}
+					FactReadLog.endUnit();
 				case TEnumDecl(enRef):
 					var en = enRef.get();
 					rejectReservedRustMeta(en.meta);

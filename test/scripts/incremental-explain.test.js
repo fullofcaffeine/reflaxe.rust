@@ -178,7 +178,8 @@ const steps = [
     rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
       ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
       ["visible:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
-      ["dynamic-use:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
+      ["dynamic-use:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["reserved:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
   },
   {
     name: "edit a typedef",
@@ -447,11 +448,11 @@ function allVerdicts(tree) {
 
 const analysisPrefix = "analysis:";
 // Start-up passes whose per-unit results are saved between requests (`StartupCache`, steps 9b and 9c).
-const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:", "after-typing:"];
+const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:", "after-typing:", "reserved:"];
 // The start-up passes split by class in step 9b: the borrow-region check, crate-visible field keys, the
-// Dynamic field-name scan and the after-typing capture. Every step must reuse some borrow, crate-visible
-// and after-typing results.
-const heldPasses = ["borrow:", "visible:", "after-typing:"];
+// Dynamic field-name scan, the after-typing capture and the reserved-metadata check. Every step must
+// reuse some borrow, crate-visible, after-typing and reserved-metadata results.
+const heldPasses = ["borrow:", "visible:", "after-typing:", "reserved:"];
 const isStartupUnit = (unit) => startupPrefixes.some((prefix) => unit.startsWith(prefix));
 
 /** The lowered units' verdicts (`UnitCache`). */
