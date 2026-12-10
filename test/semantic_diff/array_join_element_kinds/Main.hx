@@ -91,5 +91,20 @@ class Main {
 		Sys.println(holder.describe(","));
 		for (round in 0...2)
 			Sys.println(points.join("+") + round);
+
+		// A null nested array prints `null`.
+		var holes:Array<Array<Point>> = [[new Point(1, 0)], null];
+		var intHoles:Array<Null<Array<Int>>> = [[1], null];
+		Sys.println(holes.join(";") + " " + holes.toString() + " " + intHoles.join(";"));
+
+		// The receiver is read, then the separator, then the elements, so the separator's push is joined.
+		var growing = [new Point(5, 5)];
+		Sys.println(growing.join({
+			growing.push(new Point(6, 6));
+			",";
+		}));
+
+		var dynamicSeparator:Dynamic = " ~ "; // dynamic-usage-guard: allow a Dynamic separator is converted to String
+		Sys.println(points.join(dynamicSeparator));
 	}
 }

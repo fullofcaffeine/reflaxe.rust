@@ -37,5 +37,12 @@ class Main {
 		Sys.println(nestedWords.join(";"));
 
 		Sys.println([1, 2].join(",") + " " + [true].toString() + " " + ["s", "t"].join(""));
+
+		var separator:Null<String> = "/";
+		Sys.println(points.join(separator));
+
+		var holes:Array<Null<Array<Int>>> = [[1], null];
+		var pointHoles:Array<Array<Point>> = [null, [new Point(4)]];
+		Sys.println(holes.toString() + " " + pointHoles.join(";"));
 	}
 }

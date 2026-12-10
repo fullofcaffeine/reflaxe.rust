@@ -15364,19 +15364,33 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  Haxe prints it: a class through its `toString`, an enum as its constructor text, null as `null`, a
 		  nested array as `[...]`.
 		How
-		- The elements are copied out first, as hxrt's `join` does, so an element's `toString` may change the
-		  array. The loop variable is a compiler-made local that `compileStdStringValue` reads like any other.
+		- As in hxrt's `join`, the receiver is read, then the separator, and then the elements are copied out,
+		  so a separator that adds elements is seen and an element's `toString` may change the array. A
+		  separator of another Rust type than the parameter's is converted as for any call. The loop variable
+		  is a compiler-made local that `compileStdStringValue` reads like any other.
 	**/
-	function compileArrayFormattingCall(array:TypedExpr, name:String, args:Array<TypedExpr>, fullExpr:TypedExpr):Null<RustExpr> {
+	function compileArrayFormattingCall(array:TypedExpr, name:String, args:Array<TypedExpr>, fullExpr:TypedExpr,
+			separatorType:Null<Type>):Null<RustExpr> {
 		var isJoin = name == "join" && args.length == 1;
 		var isToString = name == "toString" && args.length == 0;
 		if (!isJoin && !isToString)
 			return null;
 		var element = RepresentationTypeAnalyzer.formattedArrayElementType(array.t);
-		if (element == null || elementFormatsWithDisplay(element, array.pos))
+		// An element of a type parameter keeps hxrt's join: `Std.string` formats such a value with Rust's
+		// `Debug`, which differs from Haxe's text (haxe_rust-oala tracks formatting type parameters).
+		if (element == null || RepresentationTypeAnalyzer.containsTypeParameter(element) || elementFormatsWithDisplay(element, array.pos))
 			return null;
-		var result = isJoin ? compileArrayElementsText(compileExpr(array), element, compileExpr(args[0]), fullExpr.pos,
-			0) : compileArrayValueText(compileExpr(array), element, fullExpr.pos, 0);
+		var receiver = compileExpr(array);
+		var result = if (isJoin) {
+			var separator = compileExpr(args[0]);
+			// Only a separator of another Rust type (metal `Option<String>`, Dynamic) is converted; a string is
+			// read in place, so a captured separator is not moved out of its closure.
+			if (separatorType != null && !rustTypesEqual(toRustType(args[0].t, args[0].pos), toRustType(separatorType, args[0].pos)))
+				separator = coerceArgForParam(separator, args[0], separatorType);
+			compileArrayElementsText(receiver, element, separator, fullExpr.pos, 0);
+		} else {
+			compileArrayValueText(receiver, element, fullExpr.pos, 0);
+		}
 		return useNullableStringRepresentation() && isStringType(fullExpr.t) ? wrapRustStringExpr(result) : result;
 	}
 
@@ -15389,12 +15403,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/**
 		The Rust `String` that joins the elements of the array `items` with `separator` (`","` when null), each
-		formatted as `Std.string` formats it. `depth` keeps the names of nested arrays' loops apart.
+		formatted as `Std.string` formats it: a null nested array as `null`. `depth` keeps the names of nested
+		arrays' loops apart.
 	**/
 	function compileArrayElementsText(items:RustExpr, element:Type, separator:Null<RustExpr>, pos:Position, depth:Int):RustExpr {
 		function name(base:String):String
 			return depth == 0 ? base : base + "_" + depth;
+		var arrayName = name("__hx_array");
 		var itemsName = name("__hx_items");
+		var textName = name("__hx_text");
 		var joinedName = name("__hx_joined");
 		var firstName = name("__hx_first");
 		var separatorName = name("__hx_separator");
@@ -15403,17 +15420,35 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var itemText:RustExpr;
 		if (innerElement != null) {
 			itemName = name("__hx_item");
-			itemText = compileArrayValueText(rustSingleExpr(itemName), innerElement, pos, depth + 1);
+			var nullText = ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")]);
+			if (rustTypeIsOption(toRustType(element, pos))) {
+				var presentName = name("__hx_present");
+				itemText = EMatch(rustSingleExpr(itemName), [
+					{
+						pat: PTupleStruct(RustPath.single("Some"), [PBind(presentName)]),
+						expr: compileArrayValueText(rustSingleExpr(presentName), innerElement, pos, depth + 1)
+					},
+					{pat: PPath(RustPath.single("None")), expr: nullText}
+				]);
+			} else {
+				itemText = EIf(ECall(rustField(rustSingleExpr(itemName), "is_null"), []), EBlock({stmts: [], tail: nullText}),
+					EBlock({stmts: [], tail: compileArrayValueText(rustSingleExpr(itemName), innerElement, pos, depth + 1)}));
+			}
 		} else {
 			var item = compilerLocal("__hx_item", element);
 			itemName = rustLocalDeclIdent(item);
 			itemText = compileStdStringValue({expr: TLocal(item), t: element, pos: pos});
 		}
-		var stmts:Array<RustStmt> = [RLet(itemsName, false, null, ECall(rustField(items, "to_vec"), []))];
+		var stmts:Array<RustStmt> = [];
 		var separatorText:RustExpr = ELitString(",");
 		if (separator != null) {
+			// The array handle is read before the separator, and its elements after it.
+			stmts.push(RLet(arrayName, false, null, ECall(rustField(items, "clone"), [])));
 			stmts.push(RLet(separatorName, false, null, ECall(rustField(separator, "to_string"), [])));
+			stmts.push(RLet(itemsName, false, null, ECall(rustField(rustSingleExpr(arrayName), "to_vec"), [])));
 			separatorText = EUnary("&", rustSingleExpr(separatorName));
+		} else {
+			stmts.push(RLet(itemsName, false, null, ECall(rustField(items, "to_vec"), [])));
 		}
 		stmts.push(RLet(joinedName, true, null, ECall(rustRelativeExpr(["String", "new"]), [])));
 		stmts.push(RLet(firstName, true, null, ELitBool(true)));
@@ -15424,7 +15459,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					tail: null
 				}), null), false),
 				RSemi(EAssign(rustSingleExpr(firstName), ELitBool(false))),
-				RSemi(ECall(rustField(rustSingleExpr(joinedName), "push_str"), [ECall(rustField(itemText, "as_str"), [])]))
+				RLet(textName, false, null, itemText),
+				RSemi(ECall(rustField(rustSingleExpr(joinedName), "push_str"), [ECall(rustField(rustSingleExpr(textName), "as_str"), [])]))
 			],
 			tail: null
 		}));
@@ -20411,7 +20447,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										return coerceOptionDynamicReturn(fieldCall, fieldReturn, owner, obj.t);
 									}
 									if (isArrayType(obj.t)) {
-										var formatted = compileArrayFormattingCall(obj, cf.getHaxeName(), args, fullExpr);
+										var formatted = compileArrayFormattingCall(obj, cf.getHaxeName(), args, fullExpr,
+											paramDefs != null && paramDefs.length > 0 ? paramDefs[0].t : null);
 										if (formatted != null)
 											return formatted;
 									}
