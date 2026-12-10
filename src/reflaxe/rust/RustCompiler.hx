@@ -2525,7 +2525,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							pos: pos
 						});
 					}
-				});
+				}, isKeptClass);
 			if (late.length == 0 || valueStructInference.rejectLate == null)
 				return snapshot;
 			installValueStructInference(valueStructInference.rejectLate(late));
@@ -2769,6 +2769,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var ambiguousClassKeyAsked:Bool = false;
 
 	/** The one class declared under `key`; null when there is none, or more than one. **/
+	/**
+		Whether dead-code elimination kept the class: it is found by its key in the module list. Start-up
+		passes never reuse a saved result for a removed class (step 9b).
+	**/
+	function isKeptClass(classType:ClassType):Bool {
+		return classByKey(classType.pack.join(".") + "." + classType.name) != null;
+	}
+
 	function classByKey(key:String):Null<ClassType> {
 		if (classesByKey == null) {
 			classesByKey = [];
@@ -2878,8 +2886,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Diagnostics are anchored to the Haxe expression that returns or stores the borrow alias.
 	**/
 	function enforceBorrowRegionContracts(moduleTypes:Array<ModuleType>):Void {
-		var diagnostics = BorrowRegionAnalyzer.analyze(moduleTypes, shouldReportBorrowRegionDiagnostic,
-			classType -> classByKey(classType.pack.join(".") + "." + classType.name) != null);
+		var diagnostics = BorrowRegionAnalyzer.analyze(moduleTypes, shouldReportBorrowRegionDiagnostic, isKeptClass);
 		#if eval
 		for (error in diagnostics.errors)
 			RustDiagnostic.error(RustDiagnosticId.BorrowRegion, "Rust borrow region violation: " + error.message, error.pos);

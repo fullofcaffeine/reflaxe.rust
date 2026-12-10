@@ -83,7 +83,8 @@ class RepresentationDecisionAnalyzer {
 	**/
 	public static function collectSnapshot(moduleTypes:Array<ModuleType>, nullableStringCompat:Bool,
 			?classHasSubclasses:ClassType->Bool, ?inferredValueStructs:Array<ClassType>,
-			?onInferredStructCrossing:(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void):RustRepresentationAnalysisSnapshot {
+			?onInferredStructCrossing:(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void,
+			?isKept:ClassType->Bool):RustRepresentationAnalysisSnapshot {
 		if (moduleTypes == null)
 			return RustRepresentationAnalysisSnapshot.of([], [], []);
 		var valueStructs = savedValueStructs(inferredValueStructs);
@@ -93,7 +94,8 @@ class RepresentationDecisionAnalyzer {
 		// A later pass of the inference loop records the analysis units again (`FactReadLog.dropUnits`).
 		FactReadLog.dropUnits("analysis:");
 		var forced = forcedLateRejection(inferredValueStructs);
-		var summaries = collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses, onInferredStructCrossing, true, forced);
+		var summaries = collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses, onInferredStructCrossing, true, forced,
+			isKept);
 		var snapshot = RepresentationUnitSummary.merge(summaries, valueStructs, check ? stats : null);
 		var withSaved = AnalysisCache.substituteHeld(summaries);
 		if (withSaved != null) {
@@ -108,7 +110,7 @@ class RepresentationDecisionAnalyzer {
 		if (check) {
 			// The reference scan opens no read-log unit, so it records no reads.
 			var reference = RepresentationUnitSummary.merge(collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses,
-				onInferredStructCrossing, false, forced), valueStructs);
+				onInferredStructCrossing, false, forced, null), valueStructs);
 			var expected = RepresentationUnitSummary.describeSnapshot(reference);
 			var actual = RepresentationUnitSummary.describeSnapshot(snapshot);
 			if (expected != actual)
@@ -159,7 +161,7 @@ class RepresentationDecisionAnalyzer {
 	**/
 	static function collectUnitSummaries(moduleTypes:Array<ModuleType>, nullableStringCompat:Bool, classHasSubclasses:Null<ClassType->Bool>,
 			onInferredStructCrossing:Null<(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void>, splitUnits:Bool,
-			forcedRejection:Null<String>):Array<RepresentationUnitSummary> {
+			forcedRejection:Null<String>, isKept:Null<ClassType->Bool>):Array<RepresentationUnitSummary> {
 		var unitSummary = new RepresentationUnitSummary("program");
 		var summaries:Array<RepresentationUnitSummary> = splitUnits ? [] : [unitSummary];
 		// The summary findings go to: the unit's, or the shared definition being analyzed.
@@ -1110,12 +1112,15 @@ class RepresentationDecisionAnalyzer {
 			switch (moduleType) {
 				case TClassDecl(classRef):
 					var classType = classRef.get();
+					// A class that dead-code elimination removed is never reused: its member list can no longer
+					// be asked by key, and it may come back with members without being typed again.
+					var neverReuse = classType != null
+						&& (classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || isKept == null || !isKept(classType));
 					if (classType != null && firstScan(classType)
-						&& beginUnit("class:" + classType.module + "|" + typePath(classType.pack, classType.name), classType,
-							classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)))) {
+						&& beginUnit("class:" + classType.module + "|" + typePath(classType.pack, classType.name), classType, neverReuse)) {
 						// Dead-code elimination can remove fields without typing the class again. A unit that is never
 						// reused needs no reads; an abstract implementation may not even be found by its key.
-						if (!classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)))
+						if (!neverReuse)
 							ClassShape.record(classType);
 						if (forcedRejection != null && onInferredStructCrossing != null
 							&& typePath(classType.pack, classType.name) == forcedRejection)

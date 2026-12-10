@@ -52,7 +52,8 @@ class BorrowRegionAnalyzer {
 		request is not checked again while it carries the same typing mark and its member list (`shape`) is
 		unchanged. The check reads only the class's own members and the types in their bodies, which Haxe
 		types again with the class. A saved result always means "no error": an error stops the build, and a
-		failed request saves nothing.
+		failed request saves nothing. The summary is whether the class's walk hit no reported error, so the
+		check define (`-D reflaxe_rust_incremental_check`) catches a saved result that a fresh walk contradicts.
 	**/
 	@:persistent static var cache(default, null):StartupCache<Bool> = StartupCaches.register(new StartupCache("borrow", "borrow-region check",
 		(passed:Bool) -> passed ? "no error" : "error"));
@@ -65,10 +66,13 @@ class BorrowRegionAnalyzer {
 			?isKept:ClassType->Bool):BorrowRegionDiagnostics {
 		var errors:Array<BorrowRegionDiagnostic> = [];
 		var seen = new Map<String, Bool>();
+		// Reported errors so far, counted before duplicates are dropped, so each class knows it hit one.
+		var reported = 0;
 
 		function add(message:String, pos:haxe.macro.Expr.Position):Void {
 			if (!shouldReport(pos))
 				return;
+			reported++;
 			var posInfos = haxe.macro.Context.getPosInfos(pos);
 			var key = posInfos.file + ":" + posInfos.min + ":" + posInfos.max + ":" + message;
 			if (seen.exists(key))
@@ -84,14 +88,15 @@ class BorrowRegionAnalyzer {
 			FactReadLog.beginUnit(cache.name, key);
 			if (saved != null) {
 				FactReadLog.adopt(saved.reads);
-				cache.stage(unit, owner, true, saved.reads, false);
+				cache.stage(unit, owner, saved.summary, saved.reads, false);
 			} else {
+				var reportedBefore = reported;
 				// Dead-code elimination can add or remove members without typing the class again. A unit that is
 				// never reused needs no reads; an abstract implementation may not even be found by its key.
 				if (!neverReuse)
 					ClassShape.record(owner);
 				scanClassFieldExprs(owner, TypedClassExecutableFields.collect(owner), add);
-				cache.stage(unit, owner, true, FactReadLog.unitReadsCopy(unit), false);
+				cache.stage(unit, owner, reported == reportedBefore, FactReadLog.unitReadsCopy(unit), false);
 			}
 			FactReadLog.endUnit();
 		}

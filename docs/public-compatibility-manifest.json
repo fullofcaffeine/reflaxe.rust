@@ -11371,7 +11371,7 @@
           "id": "function:collectSnapshot",
           "kind": "function",
           "name": "collectSnapshot",
-          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool, ?inferredValueStructs : Array < ClassType >, ?onInferredStructCrossing : (classes : Array < ClassType >, pos : haxe.macro.Expr.Position) -> Void) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool, ?inferredValueStructs : Array < ClassType >, ?onInferredStructCrossing : (classes : Array < ClassType >, pos : haxe.macro.Expr.Position) -> Void, ?isKept : ClassType -> Bool) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
