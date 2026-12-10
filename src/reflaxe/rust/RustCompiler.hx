@@ -23744,8 +23744,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		`HxDynRef<dyn Trait>`, and the comparison and formatting traits a generic bound may add.
 	**/
 	static final traitObjectCarrierMethods = [
-		"as_mut", "as_ref", "borrow", "borrow_mut", "clone", "clone_from", "clone_into", "cmp", "deref", "deref_mut", "eq", "fmt", "ge", "gt",
-		"hash", "into", "is_null", "is_some", "le", "lt", "ne", "partial_cmp", "ptr_eq", "to_owned", "try_into", "type_id"
+		"as_arc_opt", "as_mut", "as_ref", "borrow", "borrow_mut", "clone", "clone_from", "clone_into", "cmp", "deref", "deref_mut", "drop", "eq",
+		"fmt", "ge", "gt", "hash", "into", "is_null", "is_some", "le", "lt", "ne", "partial_cmp", "ptr_eq", "to_owned", "try_into", "type_id"
 	];
 
 	/**
@@ -23756,12 +23756,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  receiver type before it dereferences to the trait object. The Haxe `clone` silently did not run, and
 		  names such as `into` or `ptr_eq` did not compile.
 		What
-		- A carrier method name gets the `__hx_` prefix in the trait declaration, every impl and every call
-		  through a trait object. The class's own associated function keeps its name, so concrete calls and the
-		  Rust API of a class are unchanged. Extern traits keep their Rust names.
+		- A carrier method name gets the `__hx_m_` prefix in the trait declaration, every impl and every call
+		  through a trait object. No compiler-generated trait method uses that prefix (they use `__hx_` names
+		  such as `__hx_type_id`, which a Haxe `typeId` must not meet). The class's own associated function
+		  keeps its name, so concrete calls and the Rust API of a class are unchanged. Extern traits keep their
+		  Rust names.
 	**/
 	function traitMethodIdent(rustName:String):String {
-		return traitObjectCarrierMethods.contains(rustName) ? "__hx_" + rustName : rustName;
+		return traitObjectCarrierMethods.contains(rustName) ? "__hx_m_" + rustName : rustName;
 	}
 
 	/**

@@ -1,8 +1,9 @@
 /**
 	Haxe methods whose Rust names are also methods of the trait-object carrier (`Arc<dyn Trait>`, hxrt's
-	`HxDynRef`): `clone`, `toOwned`, `asRef`, `isNull`, `ptrEq`, `into`. Through a base-class or interface
-	reference, method-call syntax found the carrier's method first, so `shape.clone()` returned the same
-	object instead of a copy (haxe_rust-h1s7). Each call must run the Haxe method.
+	`HxDynRef`): `clone`, `toOwned`, `asRef`, `isNull`, `ptrEq`, `into`, `drop`. Through a base-class or
+	interface reference, method-call syntax found the carrier's method first, so `shape.clone()` returned the
+	same object instead of a copy (haxe_rust-h1s7). Each call must run the Haxe method. The trait name of
+	`typeId` must not meet the compiler's own `__hx_type_id` trait method.
 **/
 interface Named {
 	function toOwned():String;
@@ -44,6 +45,14 @@ class Shape implements Named {
 	public function label():String {
 		return "shape " + name;
 	}
+
+	public function drop():String {
+		return "dropped " + name;
+	}
+
+	public function typeId():Int {
+		return 1;
+	}
 }
 
 class Square extends Shape {
@@ -62,6 +71,10 @@ class Square extends Shape {
 	override public function label():String {
 		return "square " + name;
 	}
+
+	override public function typeId():Int {
+		return 2;
+	}
 }
 
 class Main {
@@ -70,6 +83,8 @@ class Main {
 		var copy = base.clone();
 		Sys.println(copy.label() + " " + (copy == base));
 		Sys.println(base.toOwned() + "; " + base.asRef() + "; " + base.isNull() + "; " + base.ptrEq(copy) + "; " + base.into("> "));
+
+		Sys.println(base.drop() + " " + base.typeId());
 
 		var plain:Shape = new Shape("");
 		Sys.println(plain.clone().label() + " " + plain.isNull());
