@@ -20,6 +20,7 @@ class Main {
 		trace(counts.get("a"));
 		trace(Mode.Fast);
 		trace(Holder.sum(new Point(1, 2)));
+		trace(CoordUser.sum(new Coord(3, 4)));
 		trace(Catcher.run());
 		trace(new Crash());
 		trace(new Meters(1.5).doubled());

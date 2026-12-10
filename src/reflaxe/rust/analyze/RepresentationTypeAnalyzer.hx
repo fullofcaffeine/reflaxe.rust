@@ -921,6 +921,8 @@ class RepresentationTypeAnalyzer {
 
 	/** Clears per-compilation caches; the compiler calls it when it resets its subclass index. */
 	public static function resetCaches():Void {
+		// Between inference passes. `declarationKinds` replays saved reads on a hit; clearing it here is what
+		// lets `FactReadLog.dropUnits` forget the previous pass's `analysis:` rows without losing a read.
 		declarationKinds = [];
 		decisionsByInput = [];
 	}
@@ -996,7 +998,7 @@ class RepresentationTypeAnalyzer {
 				if (abstractType.meta != null && abstractType.meta.has(":coreType")) {
 					if (abstractType.module == "haxe.Int64" && abstractType.name == "__Int64")
 						return SourceScalar;
-					if (abstractType.module == "StdTypes" && abstractType.name == "Dynamic")
+					if (abstractType.module == "StdTypes" && abstractType.name == "Dynamic") // dynamic-usage-guard: allow Classifies the Dynamic core type; no Dynamic value is used.
 						return SourceDynamic;
 					if ((abstractType.name == "Class" || abstractType.name == "Enum")
 						&& (abstractType.module == "StdTypes" || abstractType.pack.length == 0))

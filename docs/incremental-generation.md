@@ -25,7 +25,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 10a-3 | Done (haxe_rust-cddt.13): `incremental/UnitCache` under `-D reflaxe_rust_incremental_check`. The compile server keeps each unit's text, effects and reads; the build hook marks each class and enum with a token unique to its typing, and an entry holds only while its type carries the entry's token; the plan at the end of `onCompileStart` checks the reads; at the end of output every entry that held is compared with the fresh unit. `-D reflaxe_rust_incremental_log` writes `incremental_log.txt`. Nothing is reused yet. See the notes above |
 | 10a-4 | Done (haxe_rust-cddt.14): reuse behind `-D reflaxe_rust_incremental`. A unit whose entry holds (reads unchanged, typing mark equal, not the main class, no other declaration of the request mapping to its file) is not lowered or printed: at its turn in the compile order, `RustCompiler.reuseUnit` installs its saved effects and reads and raises its saved warnings again, and the output iterator writes its saved text. See the notes above |
 | 9a | Done (haxe_rust-cddt.16): `analyze/RepresentationUnitSummary`. Representation analysis scans each class, abstract implementation and enum into a summary of its own, and `merge` builds the snapshot. `-D reflaxe_rust_representation_split_check` also runs the old shared scan and stops on a difference; `test/scripts/representation-split.test.js`. Nothing is kept between requests yet (9c). See the notes below |
-| 9b to 10b | Planned, see sections 4a and 6. Section 4a recommends 10a before 9 |
+| 9c | Done (haxe_rust-cddt.17): `incremental/AnalysisCache`. Under the incremental defines the compile server keeps each unit's analysis summary and the reads its scan made (read-log unit `analysis:<kind>:<module>\|<path>`), and uses it instead of a scan when the unit carries the same typing mark, every read gets the same answer (`shape` now recorded for the unit's own members and for constant-name reflection on other classes, so dead-code elimination is seen), and the scan raised no late struct rejection. Abstract implementations and `@:generic` instances are always scanned. Under `reflaxe_rust_incremental_check` every unit is scanned and compared with the saved summary that held, and the merged snapshot with the one merged from saved summaries. `incremental_log.txt` gains one `analysis:` line per unit. Design and results in section 3.5 |
+| 9b, 10b | Planned, see sections 4a and 6. Section 4a recommends 10a before 9 |
 
 Found while reviewing 8d-1, for step 10:
 
@@ -748,6 +749,117 @@ every body walk gone. Each of these is a whole-program walk today:
 | `@:rustTest` collection | RC:6489 | small | per class: its test specs |
 | Subclass index | RC:22112 | small | per class: its ancestor keys; needs no body walk already |
 | Metal island / viability / send-sync / profile contracts | RC:2785, 3232, 2397, 1590 | part of the 0.5 s end phase | diagnostics and reports; per-module where possible, otherwise keep running them (they are not in the lowering path) |
+
+### 3.5 Step 9c design: keeping unit summaries between requests
+
+Status: done (haxe_rust-cddt.17). Written after step 9a, against `claude/analysis-split`, and revised after
+Fable's review; the results are at the end of this section. Goal: on a warm
+request, representation analysis scans only the units whose saved summary no longer holds, and `merge`
+runs over all summaries as in 9a. On codex-hxrust that should take the analysis from about 2.5 s to the
+cost of the edited units plus the merge.
+
+**Shape.** `incremental/AnalysisCache` keeps `@:persistent` saved summaries by unit key
+(`class:<module>|<path>`, `enum:<module>|<path>`): the unit's typing token, the reads its scan made, and
+the `RepresentationUnitSummary` with its definition summaries. It is on under the same defines as
+`UnitCache` (`reflaxe_rust_incremental`, `reflaxe_rust_incremental_check`) and is emptied by the same
+build key. A summary holds instances of compiler classes (decisions, crossings, replay families with
+only an id), not only strings and maps as `UnitCache` entries do; the build key's compiler fingerprint
+empties the cache before an entry made by other compiler code could be read. No Haxe `Type` or
+`TypedExpr` is kept.
+
+**When a saved summary is used instead of scanning** (in `collectUnitSummaries`, split mode):
+
+1. The unit's class or enum carries the token the summary was saved with (`UnitCache.markOf`). Haxe types
+   a module again when a module it depends on changes, so this also covers what the scan reads from other
+   classes' code: default expressions, constructor defaults, static constant initializers, inlined
+   bodies, supertypes, typedefs and abstracts all come from modules the unit's module depends on. A
+   definition's summary also depends on the call site's argument type (`defaultType`), which is the
+   unit's own code. Abstract implementation classes and `@:generic` instances are built by Haxe without
+   the build hook and carry no token; they are always scanned, and the code asserts that a class of kind
+   `KAbstractImpl` or `KGenericInstance` is never reused rather than relying on the missing token.
+2. Every read the scan recorded gets the same answer now (`RustCompiler.answerFact`). The scan runs inside
+   read-log unit `analysis:<unit key>`. Its questions: `class-has-subclass` (the oracle records it),
+   `struct-kind` (`RustStructPolicy`), `struct-mutating` (`RustStructMutation`), the framed
+   `declaration-kind` cache, and `shape`, which the scan does not record yet and must:
+   - Dead-code elimination changes a class's member list without typing it again. Under `-dce full`, when
+     another module stops calling `U.helper()`, `U` keeps its token but loses `helper`, and a saved
+     summary would keep `helper`'s actions. The scan records `ClassShape.record(owner)` for its own unit
+     before walking its fields, and at every read of another class's member list: the constant-name
+     `Reflect.field`/`setField`/`hasField` lookups (`reflectedVariableField`).
+   - The other caches the scan fills are safe: `decisionsByInput` in `RepresentationTypeAnalyzer` is
+     looked up after `sourceKind` has run and logged its reads; `RustStructPolicy`'s explicit-struct
+     paths mirror the class's own metadata; `nullableStringCompat` comes from the defines.
+3. The scan raised no late struct rejection (`onInferredStructCrossing`) in this pass. That callback is a
+   side effect a saved summary cannot repeat.
+
+**Saving.** Two levels, as `UnitCache` has: a map for this request, which the inference loop's later
+passes read, and the `@:persistent` map, written only when the output is complete
+(`onOutputComplete`). A request that fails keeps the previous saved summaries. After a late rejection
+(`collectRepresentationSnapshotWithInference`), the next pass asks the reads again, and the units that
+read the demoted class's `struct-kind`, or that raised the rejection in the previous pass, are scanned
+again. The last pass's summaries and reads are saved. In the next request inference accepts the class
+again, so those units' `struct-kind` reads differ, and they are scanned twice per request; no program is
+known to reach a late rejection (see 9a).
+
+**Read log.** A reused unit's `analysis:<unit>` rows are adopted into this request's log
+(`FactReadLog.adopt`), so the log equals a cold compile's. Lowering's own reads do not change: the
+analysis fills the framed `declaration-kind` cache in fewer units, and lowering logs the same rows from a
+cold cache; the module-order test runs once with reuse to confirm it.
+
+**Check mode.** Under `reflaxe_rust_incremental_check` every unit is scanned. When its saved summary held,
+the fresh summary must equal the saved one in a full description: decisions, crossings, coverage, array
+bodies, anchored keys, the definition summaries in order, and the reads. The snapshot merged from the
+summaries that would have been reused must also equal the snapshot merged from all fresh scans
+(`describeSnapshot`). A difference stops the build with an internal compiler error. The output always
+comes from fresh scans.
+
+**What else stays the same.** Lowering reads the snapshot through `representation-digest` per module,
+so a unit lowered in a warm request still logs what it depends on. Value-struct decisions are rebuilt
+from this request's inference. The scan reports problems only through `Context.error`, which stops the
+build, and raises no warnings.
+
+**Known gaps shared with `UnitCache`** (not solved here): a build macro that reads files or types without
+registering a dependency, and a newly created `import.hx` or shadowing module, can change what a module
+means without Haxe typing it again.
+
+**Tests.**
+
+- `incremental-explain`: every edit step with the check, and with reuse. In reuse mode the tree must
+  equal a cold compile (already asserted), now with summaries reused. The log (`-D
+  reflaxe_rust_incremental_log`) gains one `analysis:<unit>` line per unit: `reused`, or why it was
+  scanned.
+- The edit "add a subclass in another module" must scan again the units that asked `class-has-subclass`
+  about the base class, though Haxe did not type them again. A new edit under `-dce full` removes the
+  last call of another class's method; only `shape` explains the rescan.
+- The module-order test also compares the `analysis:` read-log units, once without and once with reuse.
+- Measurement: codex-hxrust warm request after a comment edit of the main module, representation
+  analysis time before and after.
+
+**Results.**
+
+- `incremental-explain` passes every edit step in both modes. In reuse mode the warm tree, read log
+  included, equals a cold compile. Typically 17 to 20 of 21 to 23 summaries hold per step.
+- Rescans that only a read explains, with every other read of the unit unchanged (asserted per step):
+  - `shape` after dead-code elimination: `Problem` when its std base class `haxe.Exception` loses
+    `details`, and `Names` when it loses `fooBar`. Haxe typed neither class again.
+  - `struct-kind`: `Point` and `Holder`, when storing a `Point` in a `Dynamic` demotes it.
+- The order test needs no server: it compiles cold in both orders and compares `facts_read_log.txt`, which
+  now holds the `analysis:` rows. `incremental-explain` covers the read log under reuse.
+- codex-hxrust, a warm request after a comment edit of the main module (CPU seconds, measured while
+  another harness ran):
+  - representation analysis drops from 3.7 s on the first request to 0.8 to 0.9 s;
+  - 19 of 20 summaries are reused; the main class is scanned again.
+  - Without the incremental define, warm requests take 4.0 to 4.7 s.
+- No program is known to reach a late struct rejection. A test-only define,
+  `reflaxe_rust_force_late_struct_rejection=incr.Coord`, makes `Coord`'s own scan reject it, so
+  `incremental-explain` drives the second inference pass in both modes over two requests:
+  - `Coord` and `CoordUser` are scanned again in the second pass;
+  - the other units use the summaries their first pass staged;
+  - in the second request, 20 of 25 summaries saved by the first request hold;
+  - both requests write what a cold compile with the same define writes.
+- Cost of a late rejection: such a program scans the rejecting unit, and the units that read the rejected
+  class's `struct-kind`, twice on every request (once per pass). The next request accepts the class
+  again before the rejection repeats.
 
 ## 4. Step 10 notes that affect the design now
 

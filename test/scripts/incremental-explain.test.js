@@ -132,12 +132,16 @@ const steps = [
     edit: (src) => replaceIn(src, "incr/Main.hx", "\t\ttrace(problem.details());\n", "\t\ttrace(problem.message);\n"),
     mustChange: ["src/incr/problem.rs"],
     notRetyped: ["class:incr.Problem"],
+    // Dead-code elimination removed `details` from the std base class; only `shape` shows it.
+    rescanned: [["analysis:class:incr.Problem|incr.Problem", "read changed: shape haxe.Exception", "shape"]],
   },
   {
     name: "remove a member whose Rust name another member shares",
     edit: (src) => replaceIn(src, "incr/Main.hx", "\t\ttrace(names.fooBar());\n", ""),
     mustChange: ["src/incr/names.rs", "src/incr/names_user.rs"],
     notRetyped: ["class:incr.Names", "class:incr.NamesUser"],
+    // Dead-code elimination removed `fooBar` from a user class that Haxe did not type again.
+    rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
   },
   {
     name: "edit a typedef",
@@ -200,6 +204,8 @@ const steps = [
       "trace(Holder.sum(new Point(1, 2)));\n\t\tvar loosePoint:Dynamic = new Point(3, 4);\n\t\ttrace(loosePoint != null);"),
     mustChange: ["src/incr/point.rs", "src/incr/holder.rs"],
     notRetyped: ["class:incr.Point", "class:incr.Holder"],
+    rescanned: [["analysis:class:incr.Point|incr.Point", "read changed: struct-kind incr.Point", "struct-kind"],
+      ["analysis:class:incr.Holder|incr.Holder", "read changed: struct-kind incr.Point", "struct-kind"]],
   },
   {
     // The new class's unit key is the old one's (`class:.Renamed`), but Haxe typed a different class.
@@ -393,8 +399,8 @@ function withoutRetypedLog(tree) {
   return copy;
 }
 
-/** `incremental_log.txt` as unit -> verdict. */
-function incrementalVerdicts(tree) {
+/** `incremental_log.txt` as unit -> verdict, for every line, analysis summaries (`analysis:`) included. */
+function allVerdicts(tree) {
   assert.ok(tree[incrementalLog] !== undefined, `${incrementalLog} must be written`);
   return new Map(tree[incrementalLog].split("\n").filter((line) => line.length > 0).map((line) => {
     const tab = line.indexOf("\t");
@@ -402,21 +408,42 @@ function incrementalVerdicts(tree) {
   }));
 }
 
+const analysisPrefix = "analysis:";
+
+/** The lowered units' verdicts (`UnitCache`). */
+function incrementalVerdicts(tree) {
+  return new Map([...allVerdicts(tree)].filter(([unit]) => !unit.startsWith(analysisPrefix)));
+}
+
+/** The saved representation analysis summaries' verdicts (`AnalysisCache`), by `analysis:<kind>:<module>|<path>`. */
+function analysisVerdicts(tree) {
+  return new Map([...allVerdicts(tree)].filter(([unit]) => unit.startsWith(analysisPrefix)));
+}
+
+/** `analysis:class:incr.Shape|incr.Shape` -> `class:incr.Shape`, the lowered unit of the same declaration. */
+function loweredUnitOf(analysisUnit) {
+  const rest = analysisUnit.slice(analysisPrefix.length);
+  const kind = rest.slice(0, rest.indexOf(":"));
+  const declaration = rest.slice(rest.indexOf("|") + 1);
+  return `${kind}:${declaration.includes(".") ? declaration : `.${declaration}`}`;
+}
+
 function assertNoneReusable(tree, label) {
-  const reusable = [...incrementalVerdicts(tree)].filter(([, verdict]) => verdict === modes[mode].ok).map(([unit]) => unit);
-  assert.deepEqual(reusable, [], `${label}: no cached entry may be reusable`);
+  const reusable = [...allVerdicts(tree)].filter(([, verdict]) => verdict === modes[mode].ok).map(([unit]) => unit);
+  assert.deepEqual(reusable, [], `${label}: no cached entry or analysis summary may be reusable`);
 }
 
 /** Verdicts that mean the unit can never be cached. */
 const neverCached = new Set(["main", "shared file", "not tracked"]);
 
 function assertAllReusable(tree, label) {
-  for (const [unit, verdict] of incrementalVerdicts(tree)) {
+  for (const [unit, verdict] of allVerdicts(tree)) {
     if (!neverCached.has(verdict)) assert.equal(verdict, modes[mode].ok, `${label}: ${unit}'s entry must hold`);
   }
+  assert.ok([...analysisVerdicts(tree).values()].includes(modes[mode].ok), `${label}: no analysis summary held`);
 }
 
-function checkVerdicts(label, before, after, changed, retyped, notRetyped = []) {
+function checkVerdicts(label, before, after, changed, retyped, notRetyped = [], rescanned = []) {
   const verdicts = incrementalVerdicts(after);
   const fileUnit = readLog(after).fileUnit;
   for (const file of changed) {
@@ -432,7 +459,26 @@ function checkVerdicts(label, before, after, changed, retyped, notRetyped = []) 
   }
   const reusable = [...verdicts.values()].filter((verdict) => verdict === modes[mode].ok).length;
   assert.ok(reusable > 0, `${label}: no entry held, so the step tested no cached unit`);
-  return reusable;
+  // Analysis summaries (step 9c): `re-typed` only when Haxe typed the declaration again, and a step's
+  // `rescanned` units must not hold, for the reason given (the start of the verdict).
+  const analysis = analysisVerdicts(after);
+  for (const [unit, verdict] of analysis) {
+    if (verdict === "re-typed") {
+      assert.ok(retyped.has(loweredUnitOf(unit)), `${label}: ${unit} is logged as re-typed but Haxe did not type ${loweredUnitOf(unit)} again`);
+    }
+  }
+  const otherRows = (tree, unit, query) => (readLog(tree).rows.get(unit) || []).filter((line) => line.split("\t")[1] !== query);
+  for (const [unit, reason, onlyQuery] of rescanned) {
+    assert.ok(analysis.has(unit), `${label}: ${unit} has no analysis verdict; units: ${[...analysis.keys()].join(", ")}`);
+    assert.ok(analysis.get(unit).startsWith(reason), `${label}: ${unit}'s analysis summary must not hold because \`${reason}...\`, `
+      + `but its verdict is \`${analysis.get(unit)}\``);
+    // Without that question the summary would have been reused: the scan's other reads did not change.
+    assert.deepEqual(otherRows(after, unit, onlyQuery), otherRows(before, unit, onlyQuery),
+      `${label}: only \`${onlyQuery}\` may explain why ${unit} was scanned again`);
+  }
+  const analysisReusable = [...analysis.values()].filter((verdict) => verdict === modes[mode].ok).length;
+  assert.ok(analysisReusable > 0, `${label}: no analysis summary held, so the step tested no saved summary`);
+  return `${reusable} ${modes[mode].ok}, ${analysisReusable}/${analysis.size} summaries`;
 }
 
 /** One server and one copy of the fixture, through every step, in the current `mode`. */
@@ -461,7 +507,7 @@ async function runMode() {
     for (const unit of ["class:incr.Gen_Int", "class:haxe.Exception"]) {
       assert.ok(firstListed.has(unit) && !typedUnits(previous).has(unit), `${unit} is invisible to the build hook and must be listed as not tracked`);
     }
-    assert.deepEqual([...incrementalVerdicts(previous).values()].filter((verdict) => verdict !== "no entry" && !neverCached.has(verdict)), [],
+    assert.deepEqual([...allVerdicts(previous).values()].filter((verdict) => verdict !== "no entry" && !neverCached.has(verdict)), [],
       "on the first request no unit has a cached entry");
     const repeat = compile("repeated request without edits", src, warmOut, connect);
     assert.deepEqual([...typedUnits(repeat)], [], "a request without edits types nothing again");
@@ -484,10 +530,10 @@ async function runMode() {
         + "unit was not typed again and its read log shows no changed answer, so incremental generation would keep stale "
         + "Rust for them. Record the whole-program question their Rust depends on (FactReadLog), or, for a known gap, "
         + `list them in knownUnexplained. Re-typed: ${[...retypedUnits(current)].join(", ")}`);
-      const reusable = checkVerdicts(step.name, previous, current, changed, retyped, step.notRetyped);
+      const reusable = checkVerdicts(step.name, previous, current, changed, retyped, step.notRetyped, step.rescanned);
       const cold = compile(`${step.name} (cold)`, src, path.join(scratch, "cold"), []);
       assert.deepEqual(withoutRetypedLog(current), withoutRetypedLog(cold), `${step.name}: the server must write what a cold compile writes`);
-      report.push(`${step.name}: ${changed.length} changed, ${reusable} ${modes[mode].ok}`);
+      report.push(`${step.name}: ${changed.length} changed, ${reusable}`);
       previous = current;
     }
 
@@ -505,7 +551,7 @@ async function runMode() {
     const restoredReusable = checkVerdicts("the previous text after a failed request", previous, restored, [], retypedUnits(restored));
     assert.deepEqual(withoutRetypedLog(restored), withoutRetypedLog(compile("the previous text (cold)", src, path.join(scratch, "cold"), [])),
       "after a failed request, the server must write what a cold compile writes");
-    report.push(`failed request, then the previous text: ${restoredReusable} ${modes[mode].ok}`);
+    report.push(`failed request, then the previous text: ${restoredReusable}`);
 
     // An editor's display request types files but writes nothing; the next build must still reuse.
     compile("the build before a display request", src, warmOut, connect);
@@ -529,6 +575,29 @@ async function runMode() {
     replaceIn(src, "incr/Early.hx", "return 1;", "return 2;");
     assert.equal(earlyVerdict("edit Early, which the initialization macro types"), "not tracked",
       "a class typed before the build hook exists has no typing mark, so the cache must not keep it");
+
+    // A late struct rejection (step 9c): `Coord`'s own scan rejects it while inference still accepts it, so
+    // the inference loop runs a second pass. In that pass a unit uses the summary its first pass staged,
+    // unless it raised the rejection or read `struct-kind` of `Coord`. The log keeps a reused unit's
+    // first-pass verdict and gives the rescanned units' second-pass reasons. Both requests must write what
+    // a cold compile with the same defines writes; the second also starts from saved summaries.
+    const late = { extra: ["-D", "reflaxe_rust_force_late_struct_rejection=incr.Coord", "-D", "rust_value_struct_inference_report"] };
+    const lateCold = withoutRetypedLog(compile("a forced late struct rejection (cold)", src, path.join(scratch, "cold"), [], late));
+    assert.match(lateCold["value_struct_inference.txt"], /^rejected\|incr\.Coord\|/m, "the forced late rejection must reject Coord");
+    const coordUnit = "analysis:class:incr.Coord|incr.Coord";
+    const coordUserUnit = "analysis:class:incr.CoordUser|incr.CoordUser";
+    for (const [label, firstPassOk] of [["a forced late struct rejection", false], ["the forced late struct rejection again", true]]) {
+      const tree = compile(label, src, warmOut, connect, late);
+      assert.deepEqual(withoutRetypedLog(tree), lateCold, `${label}: the server must write what a cold compile writes`);
+      const verdicts = analysisVerdicts(tree);
+      assert.equal(verdicts.get(coordUnit), "raised a late struct rejection", `${label}: Coord raised the rejection, so its summary must not hold`);
+      assert.ok((verdicts.get(coordUserUnit) || "").startsWith("read changed: struct-kind incr.Coord was `copy`, now `0`"),
+        `${label}: CoordUser read whether Coord is a struct, so the second pass must scan it again; verdict: ${verdicts.get(coordUserUnit)}`);
+      const held = [...verdicts.values()].filter((verdict) => verdict === modes[mode].ok).length;
+      if (firstPassOk) assert.ok(held > 0, `${label}: summaries saved by the previous request must hold in the first pass`);
+      else assert.equal(held, 0, `${label}: the first request of a define set has no saved summary`);
+      report.push(`${label}: ${held}/${verdicts.size} summaries held`);
+    }
 
     // A new define set makes Haxe start a new macro context, which empties the cache. With the same set on
     // the next request, the tamper define changes the first reusable entry; the check must stop that

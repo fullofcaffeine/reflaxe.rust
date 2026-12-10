@@ -14240,6 +14240,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:describeFull",
+          "kind": "function",
+          "name": "describeFull",
+          "signature": "public function describeFull () : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:describeSnapshot",
           "kind": "function",
           "name": "describeSnapshot",
@@ -26577,6 +26588,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:dropUnits",
+          "kind": "function",
+          "name": "dropUnits",
+          "signature": "public static function dropUnits (prefix : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:unitReadsCopy",
           "kind": "function",
           "name": "unitReadsCopy",
@@ -26831,6 +26853,248 @@
       ]
     },
     {
+      "name": "reflaxe.rust.incremental.AnalysisCache",
+      "source": "src/reflaxe/rust/incremental/AnalysisCache.hx",
+      "kind": "class",
+      "signature": "class AnalysisCache",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationUnitSummary",
+        "reflaxe.rust.facts.FactQuery",
+        "reflaxe.rust.incremental.AnalysisCache.SavedAnalysis"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
+        "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
+        "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustMutationFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullEncoding",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustOwnershipPolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationReason",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRequiredBound",
+        "reflaxe.rust.analyze.RepresentationPlan.RustReusePolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
+        "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
+        "reflaxe.rust.analyze.RepresentationUnitSummary",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate",
+        "reflaxe.rust.analyze.TypedExprReplayFamily",
+        "reflaxe.rust.facts.FactQuery",
+        "reflaxe.rust.incremental.AnalysisCache.SavedAnalysis"
+      ],
+      "operations": [
+        {
+          "id": "field:answer",
+          "kind": "field",
+          "name": "answer",
+          "signature": "public static var answer : Null < (FactQuery, String) -> Null < String >> = null",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.FactQuery"
+          ]
+        },
+        {
+          "id": "function:beginRequest",
+          "kind": "function",
+          "name": "beginRequest",
+          "signature": "public static function beginRequest (keep : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:lookup",
+          "kind": "function",
+          "name": "lookup",
+          "signature": "public static function lookup (unit : String, type : BaseType, neverReuse : Bool) : Null < SavedAnalysis >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.incremental.AnalysisCache.SavedAnalysis"
+          ]
+        },
+        {
+          "id": "function:stage",
+          "kind": "function",
+          "name": "stage",
+          "signature": "public static function stage (unit : String, type : BaseType, summary : RepresentationUnitSummary, reads : Map < String, String >, rejected : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationUnitSummary"
+          ]
+        },
+        {
+          "id": "function:substituteHeld",
+          "kind": "function",
+          "name": "substituteHeld",
+          "signature": "public static function substituteHeld (summaries : Array < RepresentationUnitSummary >) : Null < Array < RepresentationUnitSummary >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationUnitSummary"
+          ]
+        },
+        {
+          "id": "function:forget",
+          "kind": "function",
+          "name": "forget",
+          "signature": "public static function forget () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:commit",
+          "kind": "function",
+          "name": "commit",
+          "signature": "public static function commit () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:logLines",
+          "kind": "function",
+          "name": "logLines",
+          "signature": "public static function logLines () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.incremental.AnalysisCache.SavedAnalysis",
+      "source": "src/reflaxe/rust/incremental/AnalysisCache.hx",
+      "kind": "typedef",
+      "signature": "typedef SavedAnalysis =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationUnitSummary"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
+        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
+        "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
+        "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustMutationFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullEncoding",
+        "reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact",
+        "reflaxe.rust.analyze.RepresentationPlan.RustOwnershipPolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationReason",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRequiredBound",
+        "reflaxe.rust.analyze.RepresentationPlan.RustReusePolicy",
+        "reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
+        "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
+        "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
+        "reflaxe.rust.analyze.RepresentationUnitSummary",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate",
+        "reflaxe.rust.analyze.TypedExprReplayFamily"
+      ],
+      "operations": [
+        {
+          "id": "field:token",
+          "kind": "field",
+          "name": "token",
+          "signature": "var token : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:reads",
+          "kind": "field",
+          "name": "reads",
+          "signature": "var reads : Map < String, String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:summary",
+          "kind": "field",
+          "name": "summary",
+          "signature": "var summary : RepresentationUnitSummary",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationUnitSummary"
+          ]
+        },
+        {
+          "id": "field:reusable",
+          "kind": "field",
+          "name": "reusable",
+          "signature": "var reusable : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.incremental.UnitCache",
       "source": "src/reflaxe/rust/incremental/UnitCache.hx",
       "kind": "class",
@@ -26982,6 +27246,17 @@
           "kind": "function",
           "name": "commit",
           "signature": "public static function commit () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:tokenOf",
+          "kind": "function",
+          "name": "tokenOf",
+          "signature": "public static inline function tokenOf (type : BaseType) : Null < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -46067,6 +46342,15 @@
       "name": "reflaxe_rust_incremental_check",
       "contract": "build-internal",
       "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_force_late_struct_rejection",
+      "contract": "build-internal",
+      "valueGrammar": "one class path (test only)",
       "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"

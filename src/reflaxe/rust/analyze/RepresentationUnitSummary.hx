@@ -289,6 +289,29 @@ class RepresentationUnitSummary {
 		return lines.join("\n");
 	}
 
+	/**
+		Everything this summary holds as text, its definitions included, for comparing a saved summary with a
+		fresh scan (`AnalysisCache`, `-D reflaxe_rust_incremental_check`).
+	**/
+	public function describeFull():String {
+		var lines = ["summary " + key, describe()];
+		for (index in 0...crossings.length)
+			if (anchoredKeys.exists(index))
+				lines.push("anchored " + index + " " + StringTools.replace(anchoredKeys.get(index), "\u0000", "|"));
+		for (arrayBody in arrayBodies) {
+			lines.push("array-body " + StringTools.replace(arrayBody.body, "\u0000", "|"));
+			for (candidate in arrayBody.candidates)
+				lines.push("  candidate " + candidate.key + " " + candidate.name + " " + candidate.mutated + " " + candidate.movedOut + " "
+					+ candidate.group);
+			var counts = [for (key => count in arrayBody.declarationCounts) "  count " + key + " " + count];
+			counts.sort(compare);
+			lines = lines.concat(counts);
+		}
+		for (definition in definitions)
+			lines.push(definition.describeFull());
+		return lines.join("\n");
+	}
+
 	/** Every part of a snapshot as text, in the snapshot's canonical order. **/
 	public static function describeSnapshot(snapshot:RustRepresentationAnalysisSnapshot):String {
 		var lines:Array<String> = [];
