@@ -24,7 +24,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 10a-2 | Done (haxe_rust-cddt.6): questions `overrider-bounds`, `program-has-structs`, `struct-mutating` and `representation-digest`; `shape` recorded at member-list reads outside the unit's ancestry (`facts/ClassShape`); `FactReadLog.pause` detaches the unit instead of stopping frames. See the notes above |
 | 10a-3 | Done (haxe_rust-cddt.13): `incremental/UnitCache` under `-D reflaxe_rust_incremental_check`. The compile server keeps each unit's text, effects and reads; the build hook marks each class and enum with a token unique to its typing, and an entry holds only while its type carries the entry's token; the plan at the end of `onCompileStart` checks the reads; at the end of output every entry that held is compared with the fresh unit. `-D reflaxe_rust_incremental_log` writes `incremental_log.txt`. Nothing is reused yet. See the notes above |
 | 10a-4 | Done (haxe_rust-cddt.14): reuse behind `-D reflaxe_rust_incremental`. A unit whose entry holds (reads unchanged, typing mark equal, not the main class, no other declaration of the request mapping to its file) is not lowered or printed: at its turn in the compile order, `RustCompiler.reuseUnit` installs its saved effects and reads and raises its saved warnings again, and the output iterator writes its saved text. See the notes above |
-| 9 to 10b | Planned, see sections 4a and 6. Section 4a recommends 10a before 9 |
+| 9a | Done (haxe_rust-cddt.16): `analyze/RepresentationUnitSummary`. Representation analysis scans each class, abstract implementation and enum into a summary of its own, and `merge` builds the snapshot. `-D reflaxe_rust_representation_split_check` also runs the old shared scan and stops on a difference; `test/scripts/representation-split.test.js`. Nothing is kept between requests yet (9c). See the notes below |
+| 9b to 10b | Planned, see sections 4a and 6. Section 4a recommends 10a before 9 |
 
 Found while reviewing 8d-1, for step 10:
 
@@ -264,6 +265,60 @@ What 8b added, and where it differs from section 2.4:
     helper class raises a print-time warning: the tree (effect ledger, read log, source map, metal
     reports) and every compiler message must equal a cold compile's, and the reused helper shows its
     warning again.
+
+- Step 9a (haxe_rust-cddt.16) split representation analysis per unit, as section 3.3 proposes, with no
+  reuse yet:
+  - `collectUnitSummaries` runs the old scan with the shared state scoped to one unit: the decisions,
+    coverage, crossings and their numbers, owned-array findings per method body, anchored crossings, and
+    the expression-identity maps. A default argument, constructor default or read-only static constant
+    that the unit's code reaches is scanned into a summary of its own, filed under the declaring module
+    as before, once per unit that reaches it (the shared scan did it once per program). `merge` takes
+    the first copy and requires every later copy to describe the same decisions and crossings.
+  - Units can share a position, and so a crossing base key or an owned-array key, in two ways. Haxe
+    gives inlined code the call site's position unless `-D keep_inline_positions` is set, so inlining
+    shares one only under that define (or in macro-built code that reuses one position). And the
+    instances of a `@:generic` class share their fields' positions and module. `merge` repeats what the
+    shared scan did in each case:
+    - a crossing's action number is given again in merge order, per base key, so the second unit's
+      actions follow the first's (and each summary's numbers must run 0, 1, 2... in save order);
+    - a crossing saved for an anchor (a `Reflect.field` result) is kept once per program, by its label
+      and base key;
+    - a method body's owned arrays come from the first unit that scanned that body (the field's name and
+      range), so a `@:generic` method's array is judged once, as before; the counts of the bodies taken
+      are summed before a key shared by two declarations (inlined code in classes of different modules:
+      the key has no module path) excludes its group.
+    - One order differs: `merge` takes a unit's crossings and then those of the definitions it reached,
+      where the shared scan took a definition's at the point the unit reached it. That matters only if a
+      unit and a definition it reaches save crossings under one base key or one anchored key, which
+      needs shared positions inside one module; the check would show it (`describeCrossing` prints the
+      action number and the repeated-definition family), and no program is known to reach it.
+  - A program whose two units share a crossing does not build today, before or after this step: it stops
+    at the cross-unit guard of 8d-3a (haxe_rust-ijrg; giving each unit its own base keys would fix it and
+    remove the renumbering), or earlier: inlined code from another module that becomes Dynamic under the
+    define (haxe_rust-a050), and a `@:generic` method that boxes a value (haxe_rust-2jbo).
+  - Section 3.2's uncertain point holds: a definition's crossings never share base keys with a unit's own,
+    because they are filed under the declaring module and position.
+  - The late struct rejection (a Dynamic crossing of an inferred struct that only representation analysis
+    finds) reruns the whole analysis as before. No program is known to reach it: the struct validator
+    finds those crossings first, and AGENTS.md treats a rerun as a missing validator rule.
+  - The check passes on all 168 snapshot cases and on codex-hxrust. The test covers a default argument,
+    a constructor default and a read-only static constant each reached from two units, an inlined owned
+    array in three classes of two modules, a `@:generic` method's owned array, an accepted and a demoted
+    inferred struct, and (in programs that then stop in lowering) a renumbered crossing and an anchored
+    crossing kept once, in both module orders. It has no fixture for a definition reached from another
+    definition. The check compares the split scan with the same code run unsplit, not with the code
+    before this step; the snapshot suite guards that.
+  - Fable's review of the first commit found the `@:generic` owned-array case (the merge excluded the
+    array, so the instances' Rust changed from `Vec` to `hxrt::array::Array`) and the anchored-crossing
+    case; both are fixed as above.
+  - For step 9c, which keeps summaries between requests, the review notes that a summary does not yet
+    hold everything a scan does: a late struct rejection (`onInferredStructCrossing`) is a side effect,
+    so a unit that raised one must not be reused, or the summary must record it. A definition's summary
+    is built from the declaring class's code and the call site's argument type (`defaultType`); Haxe types
+    the calling module again when a module it depends on changes, which covers the first. `structMutation`
+    (does a struct method mutate) is a whole-program answer the read log must cover.
+  - Cost on codex-hxrust, six alternating cold runs each: representation analysis took a median of
+    3.26 s before and 3.35 s after, within the run-to-run spread (2.8 to 3.7 s).
 
 The rest of this document was written by reading `main` at `5de534ae`; `file:line` anchors refer to
 that commit and will drift. `RC` means `src/reflaxe/rust/RustCompiler.hx`. Points that could not be
