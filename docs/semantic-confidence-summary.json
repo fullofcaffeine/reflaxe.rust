@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 89,
+    "portableSemanticDiffCases": 90,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -135,6 +135,7 @@
       "sys_process_failure_paths",
       "this_method_closure",
       "this_receiver_borrow",
+      "trait_method_carrier_names",
       "type_parameter_path_names",
       "type_reflection_registry",
       "typed_catch_interface",
