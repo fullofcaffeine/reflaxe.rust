@@ -5,6 +5,7 @@ import haxe.macro.Expr.Position;
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
 import haxe.macro.TypedExprTools;
+import reflaxe.rust.TypedFieldBodies;
 
 /** Which diagnostic family a rejected `@:rustStruct` declaration or use belongs to. **/
 enum RustStructViolationKind {
@@ -407,15 +408,20 @@ class RustStructValidator {
 			reflaxe.rust.CompilePhaseTimes.mark("    value-struct inference: candidates and declarations");
 			for (enumType in enums)
 				validator.checkEnum(enumType);
+			reflaxe.rust.CompilePhaseTimes.mark("      uses: enums");
 			for (classType in classes)
 				if (!reportAt(classType.pos))
 					validator.checkLibraryReferences(classType);
+			reflaxe.rust.CompilePhaseTimes.mark("      uses: library classes");
 			for (abstractType in abstracts)
 				validator.checkAbstractUnderlying(abstractType);
+			reflaxe.rust.CompilePhaseTimes.mark("      uses: abstracts");
 			for (classType in userClasses)
 				validator.checkClassSignatures(classType);
+			reflaxe.rust.CompilePhaseTimes.mark("      uses: signatures");
 			for (classType in userClasses)
 				validator.checkClassBodies(classType);
+			reflaxe.rust.CompilePhaseTimes.mark("      uses: bodies");
 			validator.rejectShrinkableIndexedWrites();
 			reflaxe.rust.CompilePhaseTimes.mark("    value-struct inference: uses");
 			validator.rejectFieldTypeChanges();
@@ -868,7 +874,7 @@ class RustStructValidator {
 		explicit check and inference.
 	**/
 	static function constructorShapeError(classType:ClassType, ctor:ClassField):Null<{message:String, pos:Position}> {
-		var ctorExpr = ctor.expr();
+		var ctorExpr = TypedFieldBodies.read(classType, ctor);
 		var body = functionBody(ctorExpr);
 		if (body == null)
 			return null;
@@ -958,7 +964,8 @@ class RustStructValidator {
 	function checkOwnerFields(classType:ClassType):Void {
 		var structFields = [for (field in storedFields(classType)) if (RustStructPolicy.isRustStructType(field.type)) field];
 		for (member in classType.statics.get())
-			if (member.kind.match(FVar(_, _)) && RustStructPolicy.isRustStructType(member.type) && member.expr() == null)
+			if (member.kind.match(FVar(_, _)) && RustStructPolicy.isRustStructType(member.type)
+				&& TypedFieldBodies.read(classType, member) == null)
 				if (use('static field `${member.name}` of a `@:rustStruct` type needs an initializer: it would otherwise be null', member.pos,
 					[member.type]))
 					return;
@@ -975,7 +982,7 @@ class RustStructValidator {
 				structFields[0].pos, structFieldTypes);
 			return;
 		}
-		var body = functionBody(classType.constructor.get().expr());
+		var body = functionBody(TypedFieldBodies.read(classType, classType.constructor.get()));
 		var statements = body == null ? [] : switch (body.expr) {
 			case TBlock(exprs): exprs;
 			case _: [body];
@@ -1006,6 +1013,11 @@ class RustStructValidator {
 	// Bodies
 
 	function checkClassBodies(classType:ClassType):Void {
+		// Nothing of the previous class's last function may leak into this class's field initializers, so a
+		// class's walk depends only on the class (step 9b walks each class on its own).
+		currentFunctionBody = null;
+		ownedArrayIds = [];
+		enterWriteScope(null);
 		var members = classType.fields.get().concat(classType.statics.get());
 		if (classType.constructor != null) {
 			if (RustStructPolicy.isRustStruct(classType))
@@ -1014,7 +1026,7 @@ class RustStructValidator {
 				members.push(classType.constructor.get());
 		}
 		for (field in members) {
-			var expr = field.expr();
+			var expr = TypedFieldBodies.read(classType, field);
 			if (expr == null)
 				continue;
 			switch (field.kind) {
@@ -1181,7 +1193,7 @@ class RustStructValidator {
 		other statement is checked like any body.
 	**/
 	function checkStructConstructorBody(classType:ClassType, ctor:ClassField):Void {
-		var ctorExpr = ctor.expr();
+		var ctorExpr = TypedFieldBodies.read(classType, ctor);
 		if (ctorExpr == null)
 			return;
 		switch (ctorExpr.expr) {

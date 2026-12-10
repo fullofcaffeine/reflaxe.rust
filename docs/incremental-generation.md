@@ -26,7 +26,8 @@ This document is the design for steps 8-10 of that plan. Steps 6 (find which mod
 | 10a-4 | Done (haxe_rust-cddt.14): reuse behind `-D reflaxe_rust_incremental`. A unit whose entry holds (reads unchanged, typing mark equal, not the main class, no other declaration of the request mapping to its file) is not lowered or printed: at its turn in the compile order, `RustCompiler.reuseUnit` installs its saved effects and reads and raises its saved warnings again, and the output iterator writes its saved text. See the notes above |
 | 9a | Done (haxe_rust-cddt.16): `analyze/RepresentationUnitSummary`. Representation analysis scans each class, abstract implementation and enum into a summary of its own, and `merge` builds the snapshot. `-D reflaxe_rust_representation_split_check` also runs the old shared scan and stops on a difference; `test/scripts/representation-split.test.js`. Nothing is kept between requests yet (9c). See the notes below |
 | 9c | Done (haxe_rust-cddt.17): `incremental/AnalysisCache`. Under the incremental defines the compile server keeps each unit's analysis summary and the reads its scan made (read-log unit `analysis:<kind>:<module>\|<path>`), and uses it instead of a scan when the unit carries the same typing mark, every read gets the same answer (`shape` now recorded for the unit's own members and for constant-name reflection on other classes, so dead-code elimination is seen), and the scan raised no late struct rejection. Abstract implementations and `@:generic` instances are always scanned. Under `reflaxe_rust_incremental_check` every unit is scanned and compared with the saved summary that held, and the merged snapshot with the one merged from saved summaries. `incremental_log.txt` gains one `analysis:` line per unit. Design and results in section 3.5 |
-| 9b, 10b | Planned, see sections 4a and 6. Section 4a recommends 10a before 9 |
+| 9b | In progress (haxe_rust-cddt.18): design in section 3.6 |
+| 10b | Planned, see sections 4a and 6 |
 
 Found while reviewing 8d-1, for step 10:
 
@@ -860,6 +861,103 @@ means without Haxe typing it again.
 - Cost of a late rejection: such a program scans the rejecting unit, and the units that read the rejected
   class's `struct-kind`, twice on every request (once per pass). The next request accepts the class
   again before the rejection repeats.
+
+### 3.6 Step 9b design: the other start-up passes
+
+Written after step 9c (haxe_rust-cddt.18). A Plan subagent wrote the draft by reading only, and Fable
+reviewed it ("go with changes"). The rules are those of 9c: a unit's saved summary is used when its
+class carries the same typing mark, every read it recorded gets the same answer, and it raised no side
+effect a summary cannot repeat. Each slice is byte-identical and is checked against the old
+whole-program code by one test-only define, `reflaxe_rust_startup_split_check`. Reuse uses the existing
+`reflaxe_rust_incremental` define and its check; there is no new opt-in define.
+
+**Measured on a warm codex-hxrust request** (CPU seconds, comment edit of the main module, 9c reuse on):
+
+| Pass | Time |
+|---|---|
+| Value-struct inference: body walk (`RustStructValidator.checkClassBodies`) | 0.55 s (0.33-0.40 s after 9b-0) |
+| Value-struct inference: signatures, library classes, enums, abstracts, candidates | 0.05 s together |
+| Explicit struct validation (`RustStructValidator.validate`) | 0.07 s |
+| Dynamic-use scan (`scanEmittedBodiesForDynamicUse`, run by inference, not lazily; mark "dynamic field-name scan") | 0.13 s |
+| Crate-visible field keys | 0.44 s |
+| Borrow-region contracts | 0.14 s |
+| After-typing capture (`SupportCrateRequestPlanner.build` per module type) | 0.3-0.7 s |
+
+**Value-struct inference.** Only the body walk is split; candidate selection, the signature, library,
+enum and abstract walks and the fixed point (`rejectFieldTypeChanges`, `rejectLate`) stay
+whole-program, as they cost little once fed.
+- Split: each user class's body walk runs in a validator whose run starts as a copy of the run after
+  the signature walks, with the candidate set S installed. It journals every `reject` and
+  `rejectAllOpen`, its guarded indexed writes and its first shrink site. The merge replays the journals
+  in today's class order, then runs `rejectShrinkableIndexedWrites` and `rejectFieldTypeChanges` live.
+- Why the replay is exact: the walk reads the run only through `isOpen`, `isCandidate` and
+  `remaining()`, and each only rejects more when more classes are open. In inference mode `violate`
+  never stops the walk. S stays installed for the whole walk, and class order is the sorted module
+  list. `reject` keeps the first reason, so the extra calls a unit makes for classes that an earlier
+  unit already rejected change nothing.
+- The walk is not per class: the `==` rule rejects every candidate in both operand types when one
+  operand is a struct, so a class can be rejected because of another class's membership in S.
+- Validator state that builds up across classes is keyed by `TVar` id (`parameterIds`,
+  `loopVariableIds`), which Haxe numbers per process. The per-function fields (`currentFunctionBody`,
+  `ownedArrayIds`, the write scope) leaked from one class's last method into the next class's field
+  initializers; 9b-0 resets them at the start of each class. One `RustStructMutation` instance is
+  shared by every unit's validator: its cache is computed under the fixed S.
+- Rejections hold a `ClassType` and a `Position`; a summary keeps the class key and
+  `file/min/max` and rebuilds both at the merge.
+- Reads of a saved unit (read-log unit `structs:class:<module>|<path>`):
+  - the typing mark (inlined code, callee declarations, struct mutation sets, `@:rustStruct` metadata
+    of mentioned types);
+  - `shape` of the unit's class, and at every member-list read of another class: `Reflect.field` with a
+    constant name, `hasToString`, and `storedFields` of a mentioned struct (one helper records it);
+  - a new question `struct-inference-input`, key `*`: a digest of the sorted explicit keys, candidate
+    keys and S with `copy` or `clone` for each.
+  The walks record no `struct-kind` or `struct-mutating` rows: they see S, not the final set, and the
+  read log would report a changed answer. A policy flag, `candidateView`, turns those two taps off during
+  the walks; opening a cache frame while it is on is an internal compiler error. `FactReadLog.mute` is
+  not used, because it would also drop `shape`.
+- A class that dead-code elimination removed is never reused: its saved `shape` read has no answer.
+- Any change to the candidate set rescans every class's walk, which is never slower than today.
+
+**Dynamic-use scan.** Per class: the field names used on Dynamic values and a registry-call flag;
+merge is union and or, order-free. Reads: `shape` of the class and the typing mark.
+
+**Crate-visible field keys.** Per caller class: the `owner#field` keys it accesses, including the
+inherited bodies emission repeats in it; merge is union. Reads: `shape` of the caller with its
+ancestors (it decides which inherited bodies are repeated); ancestor bodies are covered by the typing
+mark.
+
+**Borrow-region contracts.** Per class: "no error"; the first error in class order stops the build as
+today. Reads: `shape` of the class. Worth doing as the first client of the shared cache.
+
+**After-typing capture.** Per module type: the typing mark and its `SupportCrateRequestPlan`, merged
+by the existing `merge`. Under `rust_no_hxrt` the no-hxrt operation capture runs there too and is
+cached the same way or stays live. Haxe may change cached types and bodies after `onAfterTyping`, so a
+warm recompute can differ from the plan saved when the module was typed. A server experiment comes
+first: a `@:rustSupportCrate` request in an unedited module over two requests, comparing plans.
+
+**Body decodes.** `TypedFieldBodies` keeps the first decode of each body after `onCompileStart`
+begins. The validator, `RustStructMutation.mutatingMethods` and crate-visible's inherited-body walk
+decoded bodies themselves; 9b-0 moves them to the shared decode (lowering's shim path keeps its own
+copy, because it transforms bodies). Once the start-up passes skip a reused class, its decode moves to
+the send-sync analysis at `onCompileEnd`, which stays whole-program.
+
+**Defaults taken** (the draft listed them as open choices):
+- send-sync stays whole-program, because making it per unit means saving its request-level warnings;
+- std types without a typing mark are rescanned every request, because reusing them would need a new
+  validity rule;
+- no new opt-in define;
+- wider invalidation after a candidate-set change is accepted.
+
+**Slices.**
+
+| Slice | Content | Contract tests |
+|---|---|---|
+| 9b-0 | sub-marks; shared body decodes; per-class reset of the validator's per-function state | snapshot suite byte-identical; codex phase table before and after |
+| 9b-1 | borrow-region split; a generic `incremental/StartupCache` extracted from `AnalysisCache`, with borrow regions as its first client | negative borrow fixtures give the same first diagnostic; `incremental-explain` in both modes; a `-dce full` step that keeps a method again; `borrow:` log lines |
+| 9b-2 | validator body-walk split (journal and replay) | split check on every snapshot and codex; fixtures in both module orders: a reason from module B against an earlier one from A, a computed `Type.resolveClass` after an earlier rejection, a guarded indexed write in A with a `pop` in B, a constant `Reflect.field` on another module's class, explicit-struct negatives, the forced late rejection |
+| 9b-3 | validator reuse: `struct-inference-input`, `candidateView`, the `shape` helper | an edit of the main class rescans only its `structs:` unit; an edit that changes S rescans every unit with `read changed: struct-inference-input`; a `-dce full` step explained by `shape`; no `struct-kind` rows in `structs:` units |
+| 9b-4 | crate-visible keys and the Dynamic-use scan: split, then reuse | split check; inherited-body access from a child in another module; Dynamic names in two modules; a registry call in one module; reuse steps that add and remove a private access |
+| 9b-5 | capture reuse, after the server experiment | check mode; `compile-server-rebuild`; a conflicting `@:rustSupportCrate` request added in a second module while the first is reused still fails |
 
 ## 4. Step 10 notes that affect the design now
 

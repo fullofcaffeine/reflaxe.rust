@@ -2438,6 +2438,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function enforceRustStructContracts(moduleTypes:Array<ModuleType>):Void {
 		var validation = RustStructValidator.validate(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition);
+		CompilePhaseTimes.mark("      explicit struct validation");
 		programHasRustStructs = validation.hasStructs;
 		rustStructTypeKeys = null;
 		var violation = validation.violation;
@@ -2476,6 +2477,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (Context.defined("rust_no_inferred_value_structs"))
 			return;
 		var dynamicFieldValues = dynamicFieldTableValueClasses();
+		CompilePhaseTimes.mark("      dynamic field-name scan");
 		// A String is cheap to copy only as shared text (`HxString`); a Rust `String` copy allocates.
 		installValueStructInference(RustStructValidator.infer(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition,
 			classType -> isMainClass(classType) || !hasSourceFile(classType.pos) || dynamicFieldValues.exists(classKey(classType)),
@@ -6786,10 +6788,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var implemented:Map<String, Bool> = [];
 						for (field in caller.fields.get()) {
 							var key = instanceMethodBodyKey(field);
-							if (key != null && field.expr() != null)
+							if (key != null && TypedFieldBodies.read(caller, field) != null)
 								implemented.set(key, true);
 						}
-						for (inherited in collectInheritedInstanceMethodSources(caller, implemented))
+						for (inherited in collectInheritedInstanceMethodSources(caller, implemented, true))
 							scanExpression(caller, inherited.body);
 					}
 				case _:
@@ -23978,9 +23980,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- Consumes a request-local set of implemented method slots and extends it as bodies are selected.
 		- Returns typed source records only to the current caller; it retains no graph across requests.
+		- `readOnly`: the caller only reads the bodies (crate-visible keys), so they come from the shared
+		  decode (`TypedFieldBodies`, owned by the declaring class). Lowering's shim path transforms them and
+		  reads its own copy.
 	**/
-	function collectInheritedInstanceMethodSources(classType:ClassType,
-			implemented:Map<String, Bool>):Array<{owner:ClassType, field:ClassField, body:TypedExpr}> {
+	function collectInheritedInstanceMethodSources(classType:ClassType, implemented:Map<String, Bool>,
+			readOnly:Bool = false):Array<{owner:ClassType, field:ClassField, body:TypedExpr}> {
 		var sources:Array<{owner:ClassType, field:ClassField, body:TypedExpr}> = [];
 		var current = classType.superClass == null ? null : classType.superClass.t.get();
 		while (current != null) {
@@ -23988,7 +23993,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var key = instanceMethodBodyKey(field);
 				if (key == null || implemented.exists(key))
 					continue;
-				var expression = field.expr();
+				var expression = readOnly ? TypedFieldBodies.read(current, field) : field.expr();
 				if (expression == null)
 					continue;
 				sources.push({owner: current, field: field, body: unwrapFieldFunctionBody(expression)});

@@ -70,7 +70,7 @@ class RustStructMutation {
 		for (field in classType.fields.get()) {
 			if (!field.kind.match(FMethod(_)))
 				continue;
-			var expr = field.expr();
+			var expr = reflaxe.rust.TypedFieldBodies.read(classType, field);
 			if (expr != null)
 				methods.set(field.name, expr);
 		}
