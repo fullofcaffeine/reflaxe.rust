@@ -23735,7 +23735,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (f.isStatic || f.expr != null)
 				continue;
 			var arguments = structuralClassMethodArguments(f);
-			associated.push(borrowedAssociatedMethod(rustMethodName(classType, f.field), arguments.parameters,
+			associated.push(borrowedAssociatedMethod(traitMethodIdent(rustMethodName(classType, f.field)), arguments.parameters,
 				rustReturnTypeForField(f.field, f.ret, f.field.pos), null));
 		}
 		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
@@ -23868,13 +23868,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				current = current.superClass != null ? current.superClass.t.get() : null;
 			}
 			if (declaration != null)
-				slot = {owner: declarationOwner, field: declaration, name: rustMethodName(cls, declaration)};
+				slot = {owner: declarationOwner, field: declaration, name: traitMethodIdent(rustMethodName(cls, declaration))};
 		} else {
 			var inherited = classTraitMethodSlot(parent, name, arity);
 			if (own == null) {
 				slot = inherited;
 			} else if (inherited == null) {
-				slot = {owner: cls, field: own, name: rustMethodName(cls, own)};
+				slot = {owner: cls, field: own, name: traitMethodIdent(rustMethodName(cls, own))};
 			} else {
 				var ownReturn = toRustType(methodSignatureReturnType(own.type), own.pos);
 				var inheritedReturn = toRustType(methodSignatureReturnType(specializeAncestorType(cls, inherited.owner, inherited.field.type)), own.pos);
@@ -23901,7 +23901,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function classTraitOwnMethodName(traitOwner:ClassType, field:ClassField):Null<String> {
 		var slot = classTraitMethodSlot(traitOwner, field.getHaxeName(), methodFieldArity(field));
 		if (classTraitParent(traitOwner) == null)
-			return slot != null ? slot.name : rustMethodName(traitOwner, field);
+			return slot != null ? slot.name : traitMethodIdent(rustMethodName(traitOwner, field));
 		return slot != null && classKey(slot.owner) == classKey(traitOwner) ? slot.name : null;
 	}
 
@@ -23914,10 +23914,42 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  receiver's narrower type. A wrong name here is a Rust compile error, not a silent change.
 	**/
 	function classTraitMethodName(receiverClass:ClassType, field:ClassField):String {
-		if (receiverClass == null || receiverClass.isInterface || receiverClass.isExtern || !classHasSubclasses(receiverClass))
+		if (receiverClass == null || receiverClass.isExtern)
+			return rustMethodName(receiverClass, field);
+		if (receiverClass.isInterface)
+			return traitMethodIdent(rustMethodName(receiverClass, field));
+		if (!classHasSubclasses(receiverClass))
 			return rustMethodName(receiverClass, field);
 		var slot = classTraitMethodSlot(receiverClass, field.getHaxeName(), methodFieldArity(field));
-		return slot != null ? slot.name : rustMethodName(receiverClass, field);
+		return slot != null ? slot.name : traitMethodIdent(rustMethodName(receiverClass, field));
+	}
+
+	/**
+		Rust methods that method-call syntax on a trait object finds before the trait's own methods: methods
+		of traits that `Arc<dyn Trait>` (`HxRc`) implements, inherent methods of hxrt's nullable
+		`HxDynRef<dyn Trait>`, and the comparison and formatting traits a generic bound may add.
+	**/
+	static final traitObjectCarrierMethods = [
+		"as_arc_opt", "as_mut", "as_ref", "borrow", "borrow_mut", "clone", "clone_from", "clone_into", "cmp", "deref", "deref_mut", "drop", "eq",
+		"fmt", "ge", "gt", "hash", "into", "is_null", "is_some", "le", "lt", "ne", "partial_cmp", "ptr_eq", "to_owned", "try_into", "type_id"
+	];
+
+	/**
+		The name a generated class or interface trait gives a method whose Rust name is `rustName`.
+
+		Why (haxe_rust-h1s7)
+		- `shape.clone()` on an `Arc<dyn ShapeTrait>` calls `Arc::clone`, because Rust looks for methods on the
+		  receiver type before it dereferences to the trait object. The Haxe `clone` silently did not run, and
+		  names such as `into` or `ptr_eq` did not compile.
+		What
+		- A carrier method name gets the `__hx_m_` prefix in the trait declaration, every impl and every call
+		  through a trait object. No compiler-generated trait method uses that prefix (they use `__hx_` names
+		  such as `__hx_type_id`, which a Haxe `typeId` must not meet). The class's own associated function
+		  keeps its name, so concrete calls and the Rust API of a class are unchanged. Extern traits keep their
+		  Rust names.
+	**/
+	function traitMethodIdent(rustName:String):String {
+		return traitObjectCarrierMethods.contains(rustName) ? "__hx_m_" + rustName : rustName;
 	}
 
 	/**
@@ -24212,7 +24244,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				&& isHxRefValueType(implementation.ret)
 				&& !isPolymorphicClassType(implementation.ret);
 			var body = needsTraitUpcast ? structuralCovariantUpcast(call, rustReturnType) : {stmts: [], tail: call};
-			associated.push(borrowedAssociatedMethod(rustMethodName(ifaceType, ifaceField), parameters, rustReturnType, body));
+			var traitName = rustMethodName(ifaceType, ifaceField);
+			associated.push(borrowedAssociatedMethod(ifaceType.isExtern ? traitName : traitMethodIdent(traitName), parameters, rustReturnType,
+				body));
 		}
 
 		var typeIdPath = rustModuleSegmentsForClass(classType);
