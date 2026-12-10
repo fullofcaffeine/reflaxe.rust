@@ -482,16 +482,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		"crate-visible field keys", (keys:Array<String>) -> keys.join("\n")));
 
 	/**
-		Step 9b (`StartupCache`): each emitted class's Dynamic field names and registry use, kept between
-		compile-server requests. Reads: `shape` of the class; the bodies are covered by the typing mark.
-	**/
-	/**
 		Step 9b-5 (`StartupCache`): each class's and enum's after-typing capture (`captureTypedModule`), kept
 		between compile-server requests. It has no reads: the capture depends only on typed declarations.
 	**/
 	@:persistent static var afterTypingCache(default, null):StartupCache<AfterTypingCapture> = StartupCaches.register(new StartupCache("after-typing",
 		"after-typing capture", describeAfterTypingCapture));
 
+	/**
+		Step 9b (`StartupCache`): each emitted class's Dynamic field names and registry use, kept between
+		compile-server requests. Reads: `shape` of the class; the bodies are covered by the typing mark.
+	**/
 	@:persistent static var dynamicUseCache(default, null):StartupCache<{names:Array<String>, registry:Bool}> = StartupCaches.register(new StartupCache("dynamic-use",
 		"Dynamic field names", (use:{names:Array<String>, registry:Bool}) -> use.names.join(",") + (use.registry ? " registry" : ""))); // dynamic-usage-guard: allow Label text that names the scan, not a Dynamic value.
 	// Haxe can remove metadata from typed expression types after onAfterTyping.

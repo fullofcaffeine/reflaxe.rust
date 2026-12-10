@@ -131,7 +131,10 @@ private class RustStructInferenceRun {
 	final candidates:Map<String, ClassType>;
 	final rejections:Map<String, RustStructInferenceRejection> = [];
 
-	/** This run's own rejections, in the order they were made (a layer's do not include the base's). **/
+	/**
+		This run's own rejections, in the order they were made. A layer's list does not include the base's,
+		so only code that runs with the base installed may read it (`rejectFieldTypeChanges`).
+	**/
 	public final rejectionOrder:Array<String> = [];
 
 	public function new(?base:RustStructInferenceRun) {
@@ -214,6 +217,8 @@ private class RustStructInferenceRun {
 	}
 
 	public function rejectedInDeclarationOrder():Array<RustStructInferenceRejection> {
+		if (base != null)
+			throw "internal error: a value-struct body-walk layer does not list the base's rejections";
 		return [
 			for (classType in order) {
 				var found = rejections.get(RustStructPolicy.classKey(classType));

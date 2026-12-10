@@ -83,7 +83,7 @@ class InternalHelperBoundary {
 	**/
 	public static function collectDirectReferences(source:String):Array<String> {
 		var out:Array<String> = [];
-		if (source == null || source.length == 0)
+		if (source == null || source.length == 0 || !mayMentionInternalRoot(source))
 			return out;
 		var code = HaxeSourceSpelling.maskCommentsAndLiterals(source);
 		for (modulePath in collectQualifiedPaths(code)) {
@@ -92,6 +92,27 @@ class InternalHelperBoundary {
 		}
 		out.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
 		return out;
+	}
+
+	/**
+		Whether `source` contains the longest segment of some internal root as plain text, for example
+		`BoundaryTypes` or `_internal`.
+
+		Why: the scan below walks the source one character at a time, which is slow in the macro
+		interpreter, and most application files mention no internal root. Every path the scan returns is
+		made of identifiers that appear in `source` (masking only blanks text out), so a source without
+		any of these segments has no internal path, and skipping its scan returns the same empty list.
+	**/
+	static function mayMentionInternalRoot(source:String):Bool {
+		for (root in applicationInternalRoots) {
+			var longest = "";
+			for (segment in root.split("."))
+				if (segment.length > longest.length)
+					longest = segment;
+			if (source.indexOf(longest) >= 0)
+				return true;
+		}
+		return false;
 	}
 
 	/**

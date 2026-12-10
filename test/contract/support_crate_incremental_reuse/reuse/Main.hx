@@ -4,7 +4,7 @@ import rust.process.CurrentProcess;
 
 class Main {
 	static function main():Void {
-		if (SampleApi.answer() != 42)
+		if (Helper.half(SampleApi.answer() * 2) != 42)
 			CurrentProcess.exit(1);
 	}
 }

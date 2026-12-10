@@ -1512,6 +1512,8 @@ test('an incremental warm server reuses a declaration\'s support-crate request a
   const mainText = fs.readFileSync(mainFile, 'utf8')
   const log = 'incremental_log.txt'
   const unit = 'after-typing:class:reuse.SampleApi|reuse.SampleApi'
+  // An ordinary class with a body that no step edits: its saved capture holds its runtime operations.
+  const helperUnit = 'after-typing:class:reuse.Helper|reuse.Helper'
   const compilerServer = spawn(haxeServer, ['--wait', String(port)], {
     cwd: repoRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -1528,9 +1530,9 @@ test('an incremental warm server reuses a declaration\'s support-crate request a
     encoding: 'utf8',
     env: process.env
   })
-  const verdict = () => {
-    const line = fs.readFileSync(path.join(output, log), 'utf8').split('\n').find(entry => entry.startsWith(`${unit}\t`))
-    return line === undefined ? '(no line)' : line.slice(unit.length + 1)
+  const verdict = (name = unit) => {
+    const line = fs.readFileSync(path.join(output, log), 'utf8').split('\n').find(entry => entry.startsWith(`${name}\t`))
+    return line === undefined ? '(no line)' : line.slice(name.length + 1)
   }
   const tree = () => snapshotTree(output, true).filter(entry => entry.path !== log)
   let edits = 0
@@ -1546,6 +1548,7 @@ test('an incremental warm server reuses a declaration\'s support-crate request a
     assert.ifError(result.error)
     assert.equal(result.status, 0, `${label}: ${transcript(result)}`)
     assert.equal(verdict(), expected, `${label}: the verdict of ${unit}`)
+    assert.equal(verdict(helperUnit), expected, `${label}: the verdict of ${helperUnit}`)
   }
 
   try {
@@ -1562,7 +1565,7 @@ test('an incremental warm server reuses a declaration\'s support-crate request a
 
     // Main starts using a second declaration of the same crate with another source root. The saved
     // request of SampleApi is merged with the new one, so the conflict is still found.
-    editMain(mainText.replace('if (SampleApi.answer() != 42)', 'if (SampleApi.answer() + Conflict.answer() != 42)'))
+    editMain(mainText.replace('SampleApi.answer() * 2', 'SampleApi.answer() + Conflict.answer()'))
     const conflict = compile()
     assert.ifError(conflict.error)
     assert.notEqual(conflict.status, 0, 'the conflicting declaration unexpectedly compiled')
