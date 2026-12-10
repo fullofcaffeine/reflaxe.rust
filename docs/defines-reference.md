@@ -82,6 +82,11 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     records every unit's reads, so requests are slower. A request without this define, a different define
     set, different arguments or class paths, or an edit to the compiler's own source empties the saved
     units.
+- `reflaxe_rust_force_late_struct_rejection=<pack.Name>`
+  - Test-only. While inference still accepts the named class as a value struct, its own representation
+    analysis scan reports a late rejection of it, so the inference loop runs its second pass. No known
+    program reaches that pass otherwise; `test/scripts/incremental-explain.test.js` uses it to test saved
+    analysis summaries across passes (step 9c). Never use it for real builds.
 - `reflaxe_rust_incremental_check_tamper`
   - Test-only. With `reflaxe_rust_incremental_check`, change the saved text of the first unit that still
     holds, so a test can show that the check stops the request.

@@ -850,8 +850,16 @@ means without Haxe typing it again.
   - representation analysis drops from 3.7 s on the first request to 0.8 to 0.9 s;
   - 19 of 20 summaries are reused; the main class is scanned again.
   - Without the incremental define, warm requests take 4.0 to 4.7 s.
-- No program is known to reach a late struct rejection, so the second inference pass with saved
-  summaries has no test (the same gap as in 9a).
+- No program is known to reach a late struct rejection. A test-only define,
+  `reflaxe_rust_force_late_struct_rejection=incr.Coord`, makes `Coord`'s own scan reject it, so
+  `incremental-explain` drives the second inference pass in both modes over two requests:
+  - `Coord` and `CoordUser` are scanned again in the second pass;
+  - the other units use the summaries their first pass staged;
+  - in the second request, 20 of 25 summaries saved by the first request hold;
+  - both requests write what a cold compile with the same define writes.
+- Cost of a late rejection: such a program scans the rejecting unit, and the units that read the rejected
+  class's `struct-kind`, twice on every request (once per pass). The next request accepts the class
+  again before the rejection repeats.
 
 ## 4. Step 10 notes that affect the design now
 

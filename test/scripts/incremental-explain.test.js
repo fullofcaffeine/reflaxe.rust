@@ -576,6 +576,29 @@ async function runMode() {
     assert.equal(earlyVerdict("edit Early, which the initialization macro types"), "not tracked",
       "a class typed before the build hook exists has no typing mark, so the cache must not keep it");
 
+    // A late struct rejection (step 9c): `Coord`'s own scan rejects it while inference still accepts it, so
+    // the inference loop runs a second pass. In that pass a unit uses the summary its first pass staged,
+    // unless it raised the rejection or read `struct-kind` of `Coord`. The log keeps a reused unit's
+    // first-pass verdict and gives the rescanned units' second-pass reasons. Both requests must write what
+    // a cold compile with the same defines writes; the second also starts from saved summaries.
+    const late = { extra: ["-D", "reflaxe_rust_force_late_struct_rejection=incr.Coord", "-D", "rust_value_struct_inference_report"] };
+    const lateCold = withoutRetypedLog(compile("a forced late struct rejection (cold)", src, path.join(scratch, "cold"), [], late));
+    assert.match(lateCold["value_struct_inference.txt"], /^rejected\|incr\.Coord\|/m, "the forced late rejection must reject Coord");
+    const coordUnit = "analysis:class:incr.Coord|incr.Coord";
+    const coordUserUnit = "analysis:class:incr.CoordUser|incr.CoordUser";
+    for (const [label, firstPassOk] of [["a forced late struct rejection", false], ["the forced late struct rejection again", true]]) {
+      const tree = compile(label, src, warmOut, connect, late);
+      assert.deepEqual(withoutRetypedLog(tree), lateCold, `${label}: the server must write what a cold compile writes`);
+      const verdicts = analysisVerdicts(tree);
+      assert.equal(verdicts.get(coordUnit), "raised a late struct rejection", `${label}: Coord raised the rejection, so its summary must not hold`);
+      assert.ok((verdicts.get(coordUserUnit) || "").startsWith("read changed: struct-kind incr.Coord was `copy`, now `0`"),
+        `${label}: CoordUser read whether Coord is a struct, so the second pass must scan it again; verdict: ${verdicts.get(coordUserUnit)}`);
+      const held = [...verdicts.values()].filter((verdict) => verdict === modes[mode].ok).length;
+      if (firstPassOk) assert.ok(held > 0, `${label}: summaries saved by the previous request must hold in the first pass`);
+      else assert.equal(held, 0, `${label}: the first request of a define set has no saved summary`);
+      report.push(`${label}: ${held}/${verdicts.size} summaries held`);
+    }
+
     // A new define set makes Haxe start a new macro context, which empties the cache. With the same set on
     // the next request, the tamper define changes the first reusable entry; the check must stop that
     // request and empty the cache.

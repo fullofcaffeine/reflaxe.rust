@@ -91,7 +91,8 @@ class RepresentationDecisionAnalyzer {
 			skippedAnchoredCrossings: 0, summedArrayCounts: 0, skippedArrayBodies: 0};
 		// A later pass of the inference loop records the analysis units again (`FactReadLog.dropUnits`).
 		FactReadLog.dropUnits("analysis:");
-		var summaries = collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses, onInferredStructCrossing, true);
+		var forced = forcedLateRejection(inferredValueStructs);
+		var summaries = collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses, onInferredStructCrossing, true, forced);
 		var snapshot = RepresentationUnitSummary.merge(summaries, valueStructs, check ? stats : null);
 		var withSaved = AnalysisCache.substituteHeld(summaries);
 		if (withSaved != null) {
@@ -106,7 +107,7 @@ class RepresentationDecisionAnalyzer {
 		if (check) {
 			// The reference scan opens no read-log unit, so it records no reads.
 			var reference = RepresentationUnitSummary.merge(collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses,
-				onInferredStructCrossing, false), valueStructs);
+				onInferredStructCrossing, false, forced), valueStructs);
 			var expected = RepresentationUnitSummary.describeSnapshot(reference);
 			var actual = RepresentationUnitSummary.describeSnapshot(snapshot);
 			if (expected != actual)
@@ -156,8 +157,8 @@ class RepresentationDecisionAnalyzer {
 		  9a. That is the reference `-D reflaxe_rust_representation_split_check` compares against.
 	**/
 	static function collectUnitSummaries(moduleTypes:Array<ModuleType>, nullableStringCompat:Bool, classHasSubclasses:Null<ClassType->Bool>,
-			onInferredStructCrossing:Null<(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void>,
-			splitUnits:Bool):Array<RepresentationUnitSummary> {
+			onInferredStructCrossing:Null<(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void>, splitUnits:Bool,
+			forcedRejection:Null<String>):Array<RepresentationUnitSummary> {
 		var unitSummary = new RepresentationUnitSummary("program");
 		var summaries:Array<RepresentationUnitSummary> = splitUnits ? [] : [unitSummary];
 		// The summary findings go to: the unit's, or the shared definition being analyzed.
@@ -1113,6 +1114,9 @@ class RepresentationDecisionAnalyzer {
 							classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)))) {
 						// Dead-code elimination can remove fields without typing the class again.
 						ClassShape.record(classType);
+						if (forcedRejection != null && onInferredStructCrossing != null
+							&& typePath(classType.pack, classType.name) == forcedRejection)
+							onInferredStructCrossing([classType], classType.pos);
 						var modulePath = moduleName(classType.module, classType.pack, classType.name);
 						scanFields(modulePath, classType, TypedClassExecutableFields.collect(classType), classType.statics.get());
 					}
@@ -1359,6 +1363,22 @@ class RepresentationDecisionAnalyzer {
 
 	static inline function moduleName(module:String, pack:Array<String>, name:String):String {
 		return module != null && module.length > 0 ? module : (pack == null || pack.length == 0 ? name : pack.join(".") + "." + name);
+	}
+
+	/**
+		`-D reflaxe_rust_force_late_struct_rejection=<pack.Name>` (test only): the class's own scan reports a
+		late struct rejection of it while inference still accepts it, so a test can drive the inference loop's
+		second pass (no known program reaches it). Null when the define is absent or the class is not an
+		accepted value struct in this pass, so the loop stops after the class is rejected.
+	**/
+	static function forcedLateRejection(inferredValueStructs:Null<Array<ClassType>>):Null<String> {
+		var path = Context.definedValue("reflaxe_rust_force_late_struct_rejection");
+		if (path == null || path == "" || inferredValueStructs == null)
+			return null;
+		for (classType in inferredValueStructs)
+			if (typePath(classType.pack, classType.name) == path)
+				return path;
+		return null;
 	}
 
 	static inline function typePath(pack:Array<String>, name:String):String {

@@ -106,12 +106,17 @@ class AnalysisCache {
 			verdicts.set(unit, verdict);
 			return null;
 		}
+		// A summary staged by this request's previous inference pass keeps that pass's verdict in the log, so
+		// the log says why the unit was scanned in this request rather than "reused".
+		var keepVerdict = fromThisRequest != null && verdicts.exists(unit);
 		if (UnitCache.checking) {
-			verdicts.set(unit, "reusable");
+			if (!keepVerdict)
+				verdicts.set(unit, "reusable");
 			held.set(unit, saved);
 			return null;
 		}
-		verdicts.set(unit, "reused");
+		if (!keepVerdict)
+			verdicts.set(unit, "reused");
 		return saved;
 	}
 
