@@ -26,20 +26,31 @@ import haxe.macro.Type;
 **/
 class ClassShape {
 	/**
-		Digests computed in this request, by module and class key. Member lists do not change once a
-		request reaches the compiler, and every saved unit asks the `shape` of its class again, so a large
-		program asked for the same digests thousands of times (haxe_rust-sz3l). Not `@:persistent`, so
-		each request starts empty.
+		Digests computed in this request, by module and class key, with the declaration's position.
+
+		Member lists do not change once a request reaches the compiler, and every saved unit asks the
+		`shape` of its class again, so a large program asked for the same digests thousands of times
+		(haxe_rust-sz3l). Not `@:persistent`, so each request starts empty.
+
+		Two declarations of one module can share a class key: an extern whose `@:native` name matches
+		another class, or a constant type argument (`Tag<"foo">` makes a root-package class `Sfoo`). A
+		remembered digest is used only for the declaration at the same position, so the read log still
+		sees each declaration's own answer and still reports the conflict. Type parameters and constant
+		type arguments are never remembered.
 	**/
-	static var digestByClass:Map<String, String> = [];
+	static var digestByClass:Map<String, {digest:String, file:String, min:Int}> = [];
 
 	public static function digest(classType:ClassType):String {
+		if (classType.kind.match(KTypeParameter(_) | KExpr(_)))
+			return computeDigest(classType);
 		var cacheKey = classType.module + "|" + classType.pack.join(".") + "." + classType.name;
+		var position = haxe.macro.Context.getPosInfos(classType.pos);
 		var known = digestByClass.get(cacheKey);
-		if (known != null)
-			return known;
+		if (known != null && known.min == position.min && known.file == position.file)
+			return known.digest;
 		var computed = computeDigest(classType);
-		digestByClass.set(cacheKey, computed);
+		if (known == null)
+			digestByClass.set(cacheKey, {digest: computed, file: position.file, min: position.min});
 		return computed;
 	}
 
