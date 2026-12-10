@@ -15352,6 +15352,197 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		`Array.join(separator)` and `Array.toString()` when the element type has no Rust `Display`, or null
+		when hxrt's own `join` and `toString` apply.
+
+		Why (haxe_rust-iy0q)
+		- hxrt formats elements with `Display`, which only `Int`, `Float`, `Bool` and strings have. Arrays of
+		  classes, enums, nullable values or arrays failed rustc with E0277, though joining them is ordinary
+		  Haxe.
+		What
+		- Each element is formatted with `compileStdStringValue`, the `Std.string` lowering, so it prints as
+		  Haxe prints it: a class through its `toString`, an enum as its constructor text, null as `null`, a
+		  nested array as `[...]`.
+		How
+		- The elements are copied out first, as hxrt's `join` does, so an element's `toString` may change the
+		  array. The loop variable is a compiler-made local that `compileStdStringValue` reads like any other.
+	**/
+	function compileArrayFormattingCall(array:TypedExpr, name:String, args:Array<TypedExpr>, fullExpr:TypedExpr):Null<RustExpr> {
+		var isJoin = name == "join" && args.length == 1;
+		var isToString = name == "toString" && args.length == 0;
+		if (!isJoin && !isToString)
+			return null;
+		var element = RepresentationTypeAnalyzer.formattedArrayElementType(array.t);
+		if (element == null || elementFormatsWithDisplay(element, array.pos))
+			return null;
+		var result = isJoin ? compileArrayElementsText(compileExpr(array), element, compileExpr(args[0]), fullExpr.pos,
+			0) : compileArrayValueText(compileExpr(array), element, fullExpr.pos, 0);
+		return useNullableStringRepresentation() && isStringType(fullExpr.t) ? wrapRustStringExpr(result) : result;
+	}
+
+	/** The Rust `String` that Haxe's `Std.string` gives for the array `items`, whose elements have type `element`. **/
+	function compileArrayValueText(items:RustExpr, element:Type, pos:Position, depth:Int):RustExpr {
+		if (elementFormatsWithDisplay(element, pos))
+			return ECall(rustField(items, "toString"), []);
+		return EMacroCall("format", [ELitString("[{}]"), compileArrayElementsText(items, element, null, pos, depth)]);
+	}
+
+	/**
+		The Rust `String` that joins the elements of the array `items` with `separator` (`","` when null), each
+		formatted as `Std.string` formats it. `depth` keeps the names of nested arrays' loops apart.
+	**/
+	function compileArrayElementsText(items:RustExpr, element:Type, separator:Null<RustExpr>, pos:Position, depth:Int):RustExpr {
+		function name(base:String):String
+			return depth == 0 ? base : base + "_" + depth;
+		var itemsName = name("__hx_items");
+		var joinedName = name("__hx_joined");
+		var firstName = name("__hx_first");
+		var separatorName = name("__hx_separator");
+		var innerElement = RepresentationTypeAnalyzer.formattedArrayElementType(element);
+		var itemName:String;
+		var itemText:RustExpr;
+		if (innerElement != null) {
+			itemName = name("__hx_item");
+			itemText = compileArrayValueText(rustSingleExpr(itemName), innerElement, pos, depth + 1);
+		} else {
+			var item = compilerLocal("__hx_item", element);
+			itemName = rustLocalDeclIdent(item);
+			itemText = compileStdStringValue({expr: TLocal(item), t: element, pos: pos});
+		}
+		var stmts:Array<RustStmt> = [RLet(itemsName, false, null, ECall(rustField(items, "to_vec"), []))];
+		var separatorText:RustExpr = ELitString(",");
+		if (separator != null) {
+			stmts.push(RLet(separatorName, false, null, ECall(rustField(separator, "to_string"), [])));
+			separatorText = EUnary("&", rustSingleExpr(separatorName));
+		}
+		stmts.push(RLet(joinedName, true, null, ECall(rustRelativeExpr(["String", "new"]), [])));
+		stmts.push(RLet(firstName, true, null, ELitBool(true)));
+		stmts.push(RFor(itemName, rustSingleExpr(itemsName), {
+			stmts: [
+				RExpr(EIf(EUnary("!", rustSingleExpr(firstName)), EBlock({
+					stmts: [RSemi(ECall(rustField(rustSingleExpr(joinedName), "push_str"), [separatorText]))],
+					tail: null
+				}), null), false),
+				RSemi(EAssign(rustSingleExpr(firstName), ELitBool(false))),
+				RSemi(ECall(rustField(rustSingleExpr(joinedName), "push_str"), [ECall(rustField(itemText, "as_str"), [])]))
+			],
+			tail: null
+		}));
+		return EBlock({stmts: stmts, tail: rustSingleExpr(joinedName)});
+	}
+
+	/**
+		True when hxrt's `join` can format `element` itself: its Rust type has `Display`, which prints scalars,
+		strings and Dynamic as Haxe does, and `Std.string` would not box it. The representation analysis saves a
+		boxing decision for an element that `Std.string` boxes, so that element must reach `compileStdStringValue`.
+	**/
+	function elementFormatsWithDisplay(element:Type, pos:Position):Bool {
+		if (RepresentationTypeAnalyzer.stringFormattingBoxes(element, pos, useNullableStringRepresentation(), classHasSubclasses))
+			return false;
+		var rust = toRustType(element, pos);
+		return switch (rust) {
+			case RBool | RI32 | RF64 | RString: true;
+			case _:
+				rustTypeIsNullableStringCarrier(rust) || rustTypeIsDynamicCarrier(rust)
+				|| Lambda.exists(displayPrimitiveNames, name -> rustTypeIsRelativePath(rust, [name]));
+		};
+	}
+
+	/** Rust primitive types besides `bool`, `i32` and `f64` whose `Display` matches Haxe's text. **/
+	static final displayPrimitiveNames = ["i8", "i16", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "f32", "char"];
+
+	/** Ids for `compilerLocal`, below the range Haxe uses so they never meet a typed local. **/
+	static var nextCompilerLocalId = -1000000;
+
+	/**
+		A local that only the compiler declares, for lowering that reuses a typed-expression path on a value
+		it binds itself (for example a loop variable). It has no metadata and is not captured.
+	**/
+	function compilerLocal(name:String, type:Type):TVar {
+		var noMetadata:MetaAccess = {
+			get: () -> [],
+			extract: (_) -> [],
+			add: (_, _, _) -> {},
+			remove: (_) -> {},
+			has: (_) -> false
+		};
+		return {
+			id: nextCompilerLocalId--,
+			name: name,
+			t: type,
+			capture: false,
+			extra: null,
+			meta: noMetadata,
+			isStatic: false
+		};
+	}
+
+	/**
+		The Rust text of `Std.string(value)`: what `Std.string`, `Array.join` and `Array.toString` print for
+		one value (haxe_rust-iy0q shares it with the array formatting below).
+	**/
+	function compileStdStringValue(value:TypedExpr):RustExpr {
+		var ft = followType(value.t);
+		// A class or interface value formats with its own `toString`, past Haxe's implicit cast
+		// to Dynamic (haxe_rust-4uuz).
+		var formattedValue = RepresentationTypeAnalyzer.toStringFormattedValue(value);
+		if (formattedValue != null)
+			return wrapRustStringExpr(classToStringExpr(compileExpr(formattedValue), formattedValue));
+
+		if (isStringType(ft)) {
+			// Why: cloning HxString preserves its null sentinel, but Std.string
+			// must return the non-null text "null" for a null input.
+			// What/How: use the existing carrier formatter only for nullable
+			// Haxe strings; native non-null Rust strings retain their clone path.
+			var stringType = toRustType(value.t, value.pos);
+			if (rustTypeIsNullableStringCarrier(stringType)) {
+				return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
+			}
+			if (rustTypeIsOption(stringType)) {
+				// Metal's `Null<String>` is `Option<String>`: null formats as `null`, text as itself.
+				return EMatch(EUnary("&", compileExpr(value)), [
+					{
+						pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_text")]),
+						expr: ECall(rustField(rustSingleExpr("__hx_text"), "clone"), [])
+					},
+					{pat: PPath(RustPath.single("None")), expr: ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")])}
+				]);
+			}
+			return ECall(rustField(compileExpr(value), "clone"), []);
+		} else if (isDynamicType(ft)) {
+			return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
+		} else if (rustStructToStringMethod(value.t) != null) {
+			// A `@:rustStruct` value formats with its own `toString`, which already returns the
+			// target String representation.
+			var structToString = rustStructToStringMethod(value.t);
+			return ECall(rustGeneratedClassMemberExpr(structToString.owner,
+				rustMethodName(structToString.owner, structToString.field)),
+				[RustStructPolicy.isCloneStruct(structToString.owner) ? compileCloneStructBorrow(value) : compileExpr(value)]);
+		} else if (isCopyType(ft) && nullOptionInnerType(value.t, value.pos) != null) {
+			// A nullable scalar (`Null<Bool>`, an optional field) is an `Option`: null formats as
+			// `null`, a value as itself.
+			return wrapRustStringExpr(EMatch(compileExpr(value), [
+				{
+					pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_scalar")]),
+					expr: ECall(rustField(rustSingleExpr("__hx_scalar"), "to_string"), [])
+				},
+				{pat: PPath(RustPath.single("None")), expr: ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")])}
+			]));
+		} else if (isCopyType(ft)) {
+			return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_string"), []));
+		} else if (!RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(value.t, useNullableStringRepresentation(), classHasSubclasses)) {
+			// `hxrt::dynamic::from(...)` requires `T: Any + 'static`, which generic type parameters
+			// don't necessarily satisfy. Fall back to `Debug` formatting for generic types.
+			return wrapRustStringExpr(EMacroCall("format", [ELitString("{:?}"), compileExpr(value)]));
+		} else {
+			var compiled = coerceExprToExpected(compileExpr(value), value, haxeDynamicBoundaryType());
+			// Route through the runtime so `Std.string`, `trace`, and `Sys.println`
+			// converge on the same formatting rules.
+			return wrapRustStringExpr(ECall(rustField(compiled, "to_haxe_string"), []));
+		}
+	}
+
+	/**
 		Formats a class or interface value by calling its `toString`, as Haxe's string conversion does, or
 		returns `null` when the value has none (`RepresentationTypeAnalyzer.instanceToStringMethod`).
 
@@ -19302,54 +19493,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case "string": {
 								if (args.length != 1)
 									return unsupported(fullExpr, "Std.string args");
-								var value = args[0];
-								var ft = followType(value.t);
-								// A class or interface value formats with its own `toString`, past Haxe's implicit cast
-								// to Dynamic (haxe_rust-4uuz).
-								var formattedValue = RepresentationTypeAnalyzer.toStringFormattedValue(value);
-								if (formattedValue != null)
-									return wrapRustStringExpr(classToStringExpr(compileExpr(formattedValue), formattedValue));
-
-								if (isStringType(ft)) {
-									// Why: cloning HxString preserves its null sentinel, but Std.string
-									// must return the non-null text "null" for a null input.
-									// What/How: use the existing carrier formatter only for nullable
-									// Haxe strings; native non-null Rust strings retain their clone path.
-									if (rustTypeIsNullableStringCarrier(toRustType(value.t, value.pos))) {
-										return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
-									}
-									return ECall(rustField(compileExpr(value), "clone"), []);
-								} else if (isDynamicType(ft)) {
-									return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
-								} else if (rustStructToStringMethod(value.t) != null) {
-									// A `@:rustStruct` value formats with its own `toString`, which already returns the
-									// target String representation.
-									var structToString = rustStructToStringMethod(value.t);
-									return ECall(rustGeneratedClassMemberExpr(structToString.owner,
-										rustMethodName(structToString.owner, structToString.field)),
-										[RustStructPolicy.isCloneStruct(structToString.owner) ? compileCloneStructBorrow(value) : compileExpr(value)]);
-								} else if (isCopyType(ft) && nullOptionInnerType(value.t, value.pos) != null) {
-									// A nullable scalar (`Null<Bool>`, an optional field) is an `Option`: null formats as
-									// `null`, a value as itself.
-									return wrapRustStringExpr(EMatch(compileExpr(value), [
-										{
-											pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_scalar")]),
-											expr: ECall(rustField(rustSingleExpr("__hx_scalar"), "to_string"), [])
-										},
-										{pat: PPath(RustPath.single("None")), expr: ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")])}
-									]));
-								} else if (isCopyType(ft)) {
-									return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_string"), []));
-								} else if (!RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(value.t, useNullableStringRepresentation(), classHasSubclasses)) {
-									// `hxrt::dynamic::from(...)` requires `T: Any + 'static`, which generic type parameters
-									// don't necessarily satisfy. Fall back to `Debug` formatting for generic types.
-									return wrapRustStringExpr(EMacroCall("format", [ELitString("{:?}"), compileExpr(value)]));
-								} else {
-									var compiled = coerceExprToExpected(compileExpr(value), value, haxeDynamicBoundaryType());
-									// Route through the runtime so `Std.string`, `trace`, and `Sys.println`
-									// converge on the same formatting rules.
-									return wrapRustStringExpr(ECall(rustField(compiled, "to_haxe_string"), []));
-								}
+								return compileStdStringValue(args[0]);
 							}
 
 						case "parseFloat" | "parseInt": {
@@ -20265,6 +20409,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										// The same result conversions as an ordinary extern call below.
 										fieldCall = coerceGenericNullReturnToExplicitNull(fieldCall, fieldReturn, owner, obj.t);
 										return coerceOptionDynamicReturn(fieldCall, fieldReturn, owner, obj.t);
+									}
+									if (isArrayType(obj.t)) {
+										var formatted = compileArrayFormattingCall(obj, cf.getHaxeName(), args, fullExpr);
+										if (formatted != null)
+											return formatted;
 									}
 									var recv = compileExpr(obj);
 									var rustMember = rustExternInstanceMember(cf);

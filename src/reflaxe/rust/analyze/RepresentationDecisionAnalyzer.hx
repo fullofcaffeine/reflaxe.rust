@@ -698,6 +698,23 @@ class RepresentationDecisionAnalyzer {
 							&& intrinsicOwner.name == "Std" && intrinsicField.name == "string";
 						var stdIsOfTypeCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.length == 0
 							&& intrinsicOwner.name == "Std" && intrinsicField.name == "isOfType";
+						// `array.join(separator)` and `array.toString()` format each element as `Std.string` does
+						// (RustCompiler.compileArrayFormattingCall, haxe_rust-iy0q). Nested arrays are formatted as
+						// arrays, so only the innermost element can be boxed; that happens at the call, so its
+						// decision is saved at the call's position. Lowering keeps hxrt's own join only for an
+						// element that `Std.string` would not box, so the two sides agree.
+						if (declaredCallOwner != null && declaredCallField != null && declaredCallOwner.pack.length == 0
+							&& declaredCallOwner.name == "Array" && (declaredCallField.name == "join" || declaredCallField.name == "toString")) {
+							switch (callableTarget.expr) {
+								case TField(arrayValue, FInstance(_, _, _)):
+									var elementType = RepresentationTypeAnalyzer.formattedArrayLeafElementType(arrayValue.t);
+									if (elementType != null
+										&& RepresentationTypeAnalyzer.stringFormattingBoxes(elementType, current.pos, nullableStringCompat, classHasSubclasses))
+										addCrossing(modulePath, "array-format-element-boundary", {expr: TIdent("__hx_item"), t: elementType, pos: current.pos},
+											Context.getType("Dynamic"), relatedModulePath); // dynamic-usage-guard: allow the boundary type of an array element formatted through Dynamic
+								case _:
+							}
+						}
 						var traceCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.join(".") == "haxe"
 							&& intrinsicOwner.name == "Log" && intrinsicField.name == "trace";
 						// The exact `rust.Vec.of([...])` intrinsic consumes only the array-literal elements and
