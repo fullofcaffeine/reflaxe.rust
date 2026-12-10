@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 89,
+    "portableSemanticDiffCases": 90,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -93,6 +93,7 @@
       "float_compound_int",
       "function_value_mutable_callbacks",
       "generic_base_specialization",
+      "generic_class_instances",
       "generic_interface_specialization",
       "generic_nullable_string_return",
       "import_alias_private_typedef",
