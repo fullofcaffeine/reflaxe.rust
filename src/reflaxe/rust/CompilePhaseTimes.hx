@@ -79,7 +79,10 @@ class CompilePhaseTimes {
 		if (!enabled)
 			return;
 		mark(label);
-		var lines = ["[reflaxe.rust phase times] CPU seconds (cumulative, since previous mark)"];
+		var lines = [
+			"[reflaxe.rust phase times] CPU seconds (cumulative, since previous mark)",
+			"  garbage collector: " + CompilerGc.describe()
+		];
 		var previous = 0.0;
 		for (entry in marks) {
 			lines.push('  ${format(entry.cpu)}  +${format(entry.cpu - previous)}  ${entry.label}');

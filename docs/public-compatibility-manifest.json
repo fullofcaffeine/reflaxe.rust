@@ -25268,6 +25268,64 @@
       ]
     },
     {
+      "name": "reflaxe.rust.CompilerGc",
+      "source": "src/reflaxe/rust/CompilerGc.hx",
+      "kind": "class",
+      "signature": "class CompilerGc",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:defaultMinorHeapWords",
+          "kind": "field",
+          "name": "defaultMinorHeapWords",
+          "signature": "public static inline final defaultMinorHeapWords = 4 * 1024 * 1024",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:defaultSpaceOverhead",
+          "kind": "field",
+          "name": "defaultSpaceOverhead",
+          "signature": "public static inline final defaultSpaceOverhead = 200",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:tune",
+          "kind": "function",
+          "name": "tune",
+          "signature": "public static function tune () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:describe",
+          "kind": "function",
+          "name": "describe",
+          "signature": "public static function describe () : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.CompilerInit",
       "source": "src/reflaxe/rust/CompilerInit.hx",
       "kind": "class",
@@ -46588,6 +46646,15 @@
       "contract": "build-experimental",
       "valueGrammar": "presence flag",
       "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_gc",
+      "contract": "build-internal",
+      "valueGrammar": "`off`, or `<minor heap words>,<space overhead>`",
+      "default": "raised to a 4M-word minor heap and space overhead 200",
       "evidenceIds": [
         "test:public-compatibility"
       ]
