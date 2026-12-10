@@ -3328,6 +3328,9 @@ run_negative_case "test/negative/portable_native_typed_strict" 'portable contrac
 run_negative_case "test/negative/send_sync_borrow_capture" 'Rust concurrency contract violation: sys\.thread\.Thread\.create\(job\) captures `borrowed` with borrowed type `rust\.Ref<T>`' \
 	'spawn closure captures borrow-only value under rust_send_sync_strict' \
 	'^Main\.hx:[0-9]+: characters [0-9]+-[0-9]+ : \[HXRS-SEND-SYNC-ERROR\] Rust concurrency contract violation:'
+run_negative_case "test/negative/send_sync_constructor_capture" 'Rust concurrency contract violation: sys\.thread\.Thread\.create\(job\) captures `borrowed` with borrowed type `rust\.Ref<T>`' \
+	'spawn closure in a constructor captures borrow-only value under rust_send_sync_strict' \
+	'^Main\.hx:[0-9]+: characters [0-9]+-[0-9]+ : \[HXRS-SEND-SYNC-ERROR\] Rust concurrency contract violation:'
 run_negative_case "test/negative/send_sync_str_capture" 'Rust concurrency contract violation: sys\.thread\.Thread\.create\(job\) captures `borrowed` with borrowed type `rust\.Str`' \
 	'spawn closure captures borrowed Str under rust_send_sync_strict' \
 	'^Main\.hx:[0-9]+: characters [0-9]+-[0-9]+ : \[HXRS-SEND-SYNC-ERROR\] Rust concurrency contract violation:'

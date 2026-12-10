@@ -29,7 +29,7 @@ import reflaxe.rust.DynamicBoundary;
 	- Returns typed diagnostics (`warnings`, `errors`) so caller policy can decide strictness.
 
 	How
-	- Walk all typed class/static field expressions.
+	- Walk all typed instance field, static field and constructor expressions.
 	- Match thread/task APIs by resolved owner path + method name in typed AST (`FStatic`).
 	- Extract capture set from closure bodies (locals referenced but not declared inside closure scope).
 	- Classify risky types and emit actionable boundary messages.
@@ -71,7 +71,8 @@ class SendSyncAnalyzer {
 	}
 
 	/**
-		The findings in one class's instance and static field bodies, in field order, repeats included.
+		The findings in one class's instance field, static field and constructor bodies, in that order,
+		repeats included.
 		The compiler saves them per class between compile-server requests (step 9b) and passes every
 		class's findings, in program order, to `classify`.
 	**/
@@ -82,6 +83,8 @@ class SendSyncAnalyzer {
 		}
 		scanClassFieldExprs(classType, classType.fields.get(), add);
 		scanClassFieldExprs(classType, classType.statics.get(), add);
+		if (classType.constructor != null)
+			scanClassFieldExprs(classType, [classType.constructor.get()], add);
 		return found;
 	}
 
