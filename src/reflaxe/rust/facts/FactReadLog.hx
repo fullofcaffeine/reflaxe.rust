@@ -115,6 +115,25 @@ class FactReadLog {
 		}
 	}
 
+	/**
+		Forgets every unit whose name starts with `prefix`, and their answers in the changed-answer check.
+		Representation analysis records units `analysis:...` before lowering; after a late struct rejection
+		it runs again with a changed `struct-kind` answer, and the earlier pass's rows must not count.
+	**/
+	public static function dropUnits(prefix:String):Void {
+		if (!enabled)
+			return;
+		for (unit in [for (unit in unitEntries.keys()) unit])
+			if (StringTools.startsWith(unit, prefix))
+				unitEntries.remove(unit);
+		answerByQuestion = [];
+		var outputFile = (FactQuery.OutputFile : String) + "\t";
+		for (entries in unitEntries)
+			for (question => answer in entries)
+				if (!StringTools.startsWith(question, outputFile))
+					answerByQuestion.set(question, answer);
+	}
+
 	/** A copy of one unit's entries (`query<TAB>key` to answer, output file included), for `UnitCache`. **/
 	public static function unitReadsCopy(unit:String):Map<String, String> {
 		var entries = unitEntries.get(unit);

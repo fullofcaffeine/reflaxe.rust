@@ -63,7 +63,9 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     change: Haxe did not type it again, every whole-program answer its lowering read is the same, and the
     Dynamic crossings and owned arrays it uses still exist. A reused unit is neither lowered nor printed;
     its saved file, effects, reads and warnings are used, so the output and every message equal a cold
-    compile's. The main class is always lowered. This is step 10a-4 of `docs/incremental-generation.md`
+    compile's. The main class is always lowered. Representation analysis is reused the same way: a class
+    or enum Haxe did not type again, whose analysis read the same answers, is not scanned again (step 9c).
+    This is step 10a-4 of `docs/incremental-generation.md`
     and is opt-in while it is new; `reflaxe_rust_incremental_check` runs the same checks without reusing.
     It records every lowered unit's reads, which costs some time. A different define set, different
     arguments or class paths, or an edit to the compiler's own source empties the saved units. Haxe's
@@ -73,7 +75,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     and check it: before lowering, the compiler decides which saved units still hold (Haxe did not type
     them again, every whole-program answer they read is the same, and the Dynamic crossings and owned
     arrays they use still exist); after writing the output, it compares each of those with what it
-    generated again and stops with an internal compiler error on a difference. Nothing is reused, so the
+    generated again and stops with an internal compiler error on a difference. It checks the saved
+    representation analysis summaries the same way, against a fresh scan. Nothing is reused, so the
     output is always freshly generated; this is step 10a-3 of `docs/incremental-generation.md`, and it
     wins over `reflaxe_rust_incremental` when both are given. It
     records every unit's reads, so requests are slower. A request without this define, a different define
@@ -86,7 +89,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   - With `reflaxe_rust_incremental` or `reflaxe_rust_incremental_check`, write `incremental_log.txt` in the
     generated crate root: one sorted `unit<TAB>verdict` line per generated class and enum. The verdict is
     `reused`, `reusable` (under the check), `re-typed`,
-    `no entry`, `main`, `shared file`, `not tracked`, or the read or crossing that no longer holds. A
+    `no entry`, `main`, `shared file`, `not tracked`, or the read or crossing that no longer holds. Lines
+    for saved representation analysis summaries start with `analysis:` (step 9c). A
     review aid, not a stable schema.
 - `reflaxe_rust_representation_split_check`
   - Test-only. Representation analysis scans each class, abstract implementation and enum on its own

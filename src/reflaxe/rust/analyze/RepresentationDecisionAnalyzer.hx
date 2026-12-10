@@ -9,6 +9,10 @@ import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.RustDiagnostic;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
 import reflaxe.rust.RustSourcePosition;
+import reflaxe.rust.facts.ClassShape;
+import reflaxe.rust.facts.FactReadLog;
+import reflaxe.rust.incremental.AnalysisCache;
+import reflaxe.rust.incremental.AnalysisCache.SavedAnalysis;
 import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
 import reflaxe.rust.analyze.DynamicBuiltinMethodPolicy;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
@@ -85,9 +89,22 @@ class RepresentationDecisionAnalyzer {
 		var check = Context.defined("reflaxe_rust_representation_split_check");
 		var stats:RepresentationMergeStats = {units: 0, sharedDefinitions: 0, comparedCopies: 0, renumberedCrossings: 0,
 			skippedAnchoredCrossings: 0, summedArrayCounts: 0, skippedArrayBodies: 0};
-		var snapshot = RepresentationUnitSummary.merge(collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses,
-			onInferredStructCrossing, true), valueStructs, check ? stats : null);
+		// A later pass of the inference loop records the analysis units again (`FactReadLog.dropUnits`).
+		FactReadLog.dropUnits("analysis:");
+		var summaries = collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses, onInferredStructCrossing, true);
+		var snapshot = RepresentationUnitSummary.merge(summaries, valueStructs, check ? stats : null);
+		var withSaved = AnalysisCache.substituteHeld(summaries);
+		if (withSaved != null) {
+			var fresh = RepresentationUnitSummary.describeSnapshot(snapshot);
+			var reused = RepresentationUnitSummary.describeSnapshot(RepresentationUnitSummary.merge(withSaved, valueStructs));
+			if (fresh != reused) {
+				AnalysisCache.forget();
+				Context.error("internal compiler error: the representation snapshot merged from saved summaries differs from fresh scans "
+					+ "(-D reflaxe_rust_incremental_check): " + RepresentationUnitSummary.firstDifferentLine(fresh, reused), Context.currentPos());
+			}
+		}
 		if (check) {
+			// The reference scan opens no read-log unit, so it records no reads.
 			var reference = RepresentationUnitSummary.merge(collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses,
 				onInferredStructCrossing, false), valueStructs);
 			var expected = RepresentationUnitSummary.describeSnapshot(reference);
@@ -151,9 +168,50 @@ class RepresentationDecisionAnalyzer {
 		var currentReplayFamily:Null<TypedExprReplayFamily> = null;
 		var ownedArrayBodiesCollected:Map<String, Bool> = [];
 
-		function beginUnit(key:String):Void {
-			if (!splitUnits)
+		// Step 9c (`AnalysisCache`): the read-log unit of the unit being scanned, its declaration, whether its
+		// scan raised a late struct rejection, and the saved summary used instead of a scan.
+		var unitName:Null<String> = null;
+		var unitType:Null<BaseType> = null;
+		var unitRejected = false;
+		var unitReused:Null<SavedAnalysis> = null;
+		if (onInferredStructCrossing != null) {
+			var report = onInferredStructCrossing;
+			onInferredStructCrossing = (classes, pos) -> {
+				unitRejected = true;
+				report(classes, pos);
+			};
+		}
+
+		function finishUnit():Void {
+			if (unitName == null)
 				return;
+			if (unitReused != null)
+				AnalysisCache.stage(unitName, unitType, unitReused.summary, unitReused.reads, false);
+			else
+				AnalysisCache.stage(unitName, unitType, unitSummary, FactReadLog.unitReadsCopy(unitName), unitRejected);
+			FactReadLog.endUnit();
+			unitName = null;
+		}
+
+		/**
+			Starts one unit: its own summary and per-scan state, and its read-log unit `analysis:<key>`, for
+			example `analysis:class:pack.Module|pack.Name` (the module keeps two private classes apart).
+			Returns false when a saved summary is used instead of a scan.
+		**/
+		function beginUnit(key:String, type:BaseType, neverReuse:Bool):Bool {
+			if (!splitUnits)
+				return true;
+			finishUnit();
+			unitName = "analysis:" + key;
+			unitType = type;
+			unitRejected = false;
+			unitReused = AnalysisCache.lookup(unitName, type, neverReuse);
+			FactReadLog.beginUnit("analysis", key);
+			if (unitReused != null) {
+				FactReadLog.adopt(unitReused.reads);
+				summaries.push(unitReused.summary);
+				return false;
+			}
 			unitSummary = new RepresentationUnitSummary(key);
 			current = unitSummary;
 			summaries.push(unitSummary);
@@ -161,6 +219,7 @@ class RepresentationDecisionAnalyzer {
 			seenReplayDefinitions = [];
 			contextualFunctionReturnByExpression = new ObjectMap();
 			ownedArrayBodiesCollected = [];
+			return true;
 		}
 
 
@@ -1049,8 +1108,11 @@ class RepresentationDecisionAnalyzer {
 			switch (moduleType) {
 				case TClassDecl(classRef):
 					var classType = classRef.get();
-					if (classType != null && firstScan(classType)) {
-						beginUnit("class:" + classType.module + "|" + typePath(classType.pack, classType.name));
+					if (classType != null && firstScan(classType)
+						&& beginUnit("class:" + classType.module + "|" + typePath(classType.pack, classType.name), classType,
+							classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)))) {
+						// Dead-code elimination can remove fields without typing the class again.
+						ClassShape.record(classType);
 						var modulePath = moduleName(classType.module, classType.pack, classType.name);
 						scanFields(modulePath, classType, TypedClassExecutableFields.collect(classType), classType.statics.get());
 					}
@@ -1058,16 +1120,17 @@ class RepresentationDecisionAnalyzer {
 					var abstractType = abstractRef.get();
 					if (abstractType != null && abstractType.impl != null) {
 						var implementation = abstractType.impl.get();
-						if (implementation != null && firstScan(implementation)) {
-							beginUnit("class:" + implementation.module + "|" + typePath(implementation.pack, implementation.name));
+						if (implementation != null && firstScan(implementation)
+							&& beginUnit("class:" + implementation.module + "|" + typePath(implementation.pack, implementation.name),
+								implementation, true)) {
+							ClassShape.record(implementation);
 							var modulePath = moduleName(abstractType.module, abstractType.pack, abstractType.name);
 							scanFields(modulePath, implementation, TypedClassExecutableFields.collect(implementation), implementation.statics.get());
 						}
 					}
 				case TEnumDecl(enumRef):
 					var enumType = enumRef.get();
-					if (enumType != null) {
-						beginUnit("enum:" + enumType.module + "|" + typePath(enumType.pack, enumType.name));
+					if (enumType != null && beginUnit("enum:" + enumType.module + "|" + typePath(enumType.pack, enumType.name), enumType, false)) {
 						var modulePath = moduleName(enumType.module, enumType.pack, enumType.name);
 						var constructorNames = [for (name in enumType.constructs.keys()) name];
 						constructorNames.sort(compareStrings);
@@ -1086,6 +1149,7 @@ class RepresentationDecisionAnalyzer {
 				case TTypeDecl(_):
 			}
 		}
+		finishUnit();
 
 		return summaries;
 	}
@@ -1121,6 +1185,9 @@ class RepresentationDecisionAnalyzer {
 		var fields:Array<ClassField> = switch (TypeTools.follow(receiver.t)) {
 			case TInst(classRef, _):
 				var classType = classRef.get();
+				// The field exists only if dead-code elimination kept it (step 9c reuses summaries by reads).
+				if (classType != null)
+					ClassShape.record(classType);
 				classType == null || classType.fields == null ? [] : classType.fields.get();
 			case TAnonymous(anonymousRef):
 				var anonymous = anonymousRef.get();

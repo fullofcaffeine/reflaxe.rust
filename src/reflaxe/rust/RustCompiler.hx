@@ -3093,6 +3093,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (capturedOperations != null)
 				typedNoHxrtOperations = typedNoHxrtOperations.concat(capturedOperations);
 		}
+		// Step 9c: saved analysis summaries are checked by asking their reads again (`AnalysisCache`).
+		reflaxe.rust.incremental.AnalysisCache.answer = answerFact;
 		var representationSnapshot = collectRepresentationSnapshotWithInference(completeUserModules);
 		typedRepresentationDecisions = representationSnapshot.decisions();
 		CompilePhaseTimes.mark("  onCompileStart: representation analysis");
