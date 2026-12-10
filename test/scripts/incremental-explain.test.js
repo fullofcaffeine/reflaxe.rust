@@ -89,6 +89,8 @@ const steps = [
     mustChange: ["src/incr/util.rs"],
     retyped: ["class:incr.Util", "class:incr.Main"],
     notRetyped: ["class:incr.Box", "class:incr.Shape", "class:incr.Tree", "enum:incr.Mode"],
+    // The candidate set is the same, so the walks of the classes Haxe did not type again hold.
+    structs: "held",
   },
   {
     name: "add a subclass in another module",
@@ -110,6 +112,28 @@ const steps = [
     name: "read a field through a Dynamic",
     edit: (src) => replaceIn(src, "incr/Main.hx", "trace(box.label);", "trace(box.label);\n\t\tvar loose:Dynamic = box;\n\t\ttrace(loose.label);"),
     mustChange: ["src/incr/box_.rs"],
+    notRetyped: ["class:incr.Box"],
+  },
+  {
+    // `Main` already reads `label` through a Dynamic; `Util`'s own name joins the saved names of `Main`.
+    name: "read a field through a Dynamic in a second module",
+    edit: (src) => replaceIn(src, "incr/Util.hx", "return pair.a * Std.int(pair.b) + @:privateAccess box.secret;",
+      "var loose:Dynamic = box;\n\t\ttrace(loose.secret);\n\t\treturn pair.a * Std.int(pair.b) + @:privateAccess box.secret;"),
+    mustChange: ["src/incr/box_.rs", "src/incr/util.rs"],
+    notRetyped: ["class:incr.Box"],
+  },
+  {
+    // A class name looked up at run time needs the type registry in the crate root.
+    name: "look up a class name at run time",
+    edit: (src) => replaceIn(src, "incr/Util.hx", "var loose:Dynamic = box;", "trace(Type.getClassName(Type.getClass(box)));\n\t\tvar loose:Dynamic = box;"),
+    mustChange: ["src/incr/util.rs"],
+    notRetyped: ["class:incr.Box"],
+  },
+  {
+    // `Box.secret` stops being visible to the crate: `Util`'s saved keys must not keep it.
+    name: "stop reading a private field from another module",
+    edit: (src) => replaceIn(src, "incr/Util.hx", "return pair.a * Std.int(pair.b) + @:privateAccess box.secret;", "return pair.a * Std.int(pair.b);"),
+    mustChange: ["src/incr/box_.rs", "src/incr/util.rs"],
     notRetyped: ["class:incr.Box"],
   },
   {
@@ -141,7 +165,25 @@ const steps = [
     mustChange: ["src/incr/names.rs", "src/incr/names_user.rs"],
     notRetyped: ["class:incr.Names", "class:incr.NamesUser"],
     // Dead-code elimination removed `fooBar` from a user class that Haxe did not type again.
-    rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
+    rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["visible:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["dynamic-use:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
+  },
+  {
+    name: "use a member again that dead-code elimination removed",
+    edit: (src) => replaceIn(src, "incr/Main.hx", "\t\ttrace(NamesUser.use(names));\n", "\t\ttrace(names.fooBar());\n\t\ttrace(NamesUser.use(names));\n"),
+    mustChange: ["src/incr/names.rs"],
+    notRetyped: ["class:incr.Names", "class:incr.NamesUser"],
+    // The member is back without Haxe typing `Names` again: its body was not checked in the previous
+    // request, so the borrow-region result saved then must not hold.
+    rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["visible:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["dynamic-use:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["reserved:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["structs:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["send-sync:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
   },
   {
     name: "edit a typedef",
@@ -154,6 +196,21 @@ const steps = [
     edit: (src) => replaceIn(src, "incr/Mode.hx", "\tFast;\n", "\tFast;\n\tCareful;\n"),
     mustChange: ["src/incr/mode.rs"],
     retyped: ["enum:incr.Mode"],
+  },
+  {
+    // A new value-struct candidate changes the set every body walk sees, so no saved walk holds. `Lookup`
+    // already names `incr.Extent` by a constant, so its walk now rejects `Extent`: a saved walk reused here
+    // would keep `Extent` a struct, and the server's output would differ from a cold compile.
+    name: "add a value-struct candidate in a new module",
+    edit: (src) => {
+      write(src, "incr/Extent.hx", "package incr;\n\nclass Extent {\n\tpublic final w:Int;\n\tpublic final h:Int;\n\n"
+        + "\tpublic function new(w:Int, h:Int) {\n\t\tthis.w = w;\n\t\tthis.h = h;\n\t}\n}\n");
+      replaceIn(src, "incr/Main.hx", "trace(CoordUser.sum(new Coord(3, 4)));", "trace(CoordUser.sum(new Coord(3, 4)));\n\t\ttrace(new Extent(5, 6).w);");
+    },
+    mustChange: [],
+    retyped: ["class:incr.Main"],
+    notRetyped: ["class:incr.Coord", "class:incr.CoordUser", "class:incr.Point", "class:incr.Lookup"],
+    structs: "read changed: struct-inference-input",
   },
   {
     name: "edit an abstract's method body",
@@ -409,10 +466,25 @@ function allVerdicts(tree) {
 }
 
 const analysisPrefix = "analysis:";
+// Start-up passes whose per-unit results are saved between requests (`StartupCache`, steps 9b and 9c).
+const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:", "after-typing:", "reserved:", "structs:", "send-sync:"];
+// The value-struct body walks (step 9b-3). A step that changes the candidate set rescans all of them, so
+// they are not in `heldPasses`; the steps say what they expect (`structs`).
+const structsPrefix = "structs:";
+// The start-up passes split by class in step 9b: the borrow-region check, crate-visible field keys, the
+// Dynamic field-name scan, the after-typing capture, the reserved-metadata check and the send-sync check.
+// Every step must reuse some borrow, crate-visible, after-typing, reserved-metadata and send-sync results.
+const heldPasses = ["borrow:", "visible:", "after-typing:", "reserved:", "send-sync:"];
+const isStartupUnit = (unit) => startupPrefixes.some((prefix) => unit.startsWith(prefix));
 
 /** The lowered units' verdicts (`UnitCache`). */
 function incrementalVerdicts(tree) {
-  return new Map([...allVerdicts(tree)].filter(([unit]) => !unit.startsWith(analysisPrefix)));
+  return new Map([...allVerdicts(tree)].filter(([unit]) => !isStartupUnit(unit)));
+}
+
+/** Every start-up pass's saved results' verdicts, analysis included. */
+function startupVerdicts(tree) {
+  return new Map([...allVerdicts(tree)].filter(([unit]) => isStartupUnit(unit)));
 }
 
 /** The saved representation analysis summaries' verdicts (`AnalysisCache`), by `analysis:<kind>:<module>|<path>`. */
@@ -420,9 +492,9 @@ function analysisVerdicts(tree) {
   return new Map([...allVerdicts(tree)].filter(([unit]) => unit.startsWith(analysisPrefix)));
 }
 
-/** `analysis:class:incr.Shape|incr.Shape` -> `class:incr.Shape`, the lowered unit of the same declaration. */
-function loweredUnitOf(analysisUnit) {
-  const rest = analysisUnit.slice(analysisPrefix.length);
+/** `analysis:class:incr.Shape|incr.Shape` (or `borrow:...`) -> `class:incr.Shape`, the lowered unit of the same declaration. */
+function loweredUnitOf(startupUnit) {
+  const rest = startupUnit.slice(startupUnit.indexOf(":") + 1);
   const kind = rest.slice(0, rest.indexOf(":"));
   const declaration = rest.slice(rest.indexOf("|") + 1);
   return `${kind}:${declaration.includes(".") ? declaration : `.${declaration}`}`;
@@ -462,23 +534,54 @@ function checkVerdicts(label, before, after, changed, retyped, notRetyped = [], 
   // Analysis summaries (step 9c): `re-typed` only when Haxe typed the declaration again, and a step's
   // `rescanned` units must not hold, for the reason given (the start of the verdict).
   const analysis = analysisVerdicts(after);
-  for (const [unit, verdict] of analysis) {
+  const startup = startupVerdicts(after);
+  for (const [unit, verdict] of startup) {
     if (verdict === "re-typed") {
       assert.ok(retyped.has(loweredUnitOf(unit)), `${label}: ${unit} is logged as re-typed but Haxe did not type ${loweredUnitOf(unit)} again`);
     }
   }
   const otherRows = (tree, unit, query) => (readLog(tree).rows.get(unit) || []).filter((line) => line.split("\t")[1] !== query);
   for (const [unit, reason, onlyQuery] of rescanned) {
-    assert.ok(analysis.has(unit), `${label}: ${unit} has no analysis verdict; units: ${[...analysis.keys()].join(", ")}`);
-    assert.ok(analysis.get(unit).startsWith(reason), `${label}: ${unit}'s analysis summary must not hold because \`${reason}...\`, `
-      + `but its verdict is \`${analysis.get(unit)}\``);
+    assert.ok(startup.has(unit), `${label}: ${unit} has no verdict; units: ${[...startup.keys()].join(", ")}`);
+    assert.ok(startup.get(unit).startsWith(reason), `${label}: ${unit}'s saved result must not hold because \`${reason}...\`, `
+      + `but its verdict is \`${startup.get(unit)}\``);
     // Without that question the summary would have been reused: the scan's other reads did not change.
     assert.deepEqual(otherRows(after, unit, onlyQuery), otherRows(before, unit, onlyQuery),
       `${label}: only \`${onlyQuery}\` may explain why ${unit} was scanned again`);
   }
   const analysisReusable = [...analysis.values()].filter((verdict) => verdict === modes[mode].ok).length;
   assert.ok(analysisReusable > 0, `${label}: no analysis summary held, so the step tested no saved summary`);
-  return `${reusable} ${modes[mode].ok}, ${analysisReusable}/${analysis.size} summaries`;
+  const passCounts = [];
+  for (const prefix of startupPrefixes.slice(1)) {
+    const pass = [...startup].filter(([unit]) => unit.startsWith(prefix));
+    const held = pass.filter(([, verdict]) => verdict === modes[mode].ok).length;
+    if (heldPasses.includes(prefix)) assert.ok(held > 0, `${label}: no ${prefix} result held, so the step tested no saved result`);
+    passCounts.push(`${held}/${pass.length} ${prefix.slice(0, -1)}`);
+  }
+  return `${reusable} ${modes[mode].ok}, ${analysisReusable}/${analysis.size} summaries, ${passCounts.join(", ")}`;
+}
+
+/**
+	The value-struct body walks (step 9b-3): they record no `struct-kind` or `struct-mutating` rows, which
+	would describe the candidate set rather than the final one. `expected` is `held` (some walk holds) or
+	the start of the verdict every walk Haxe did not type again must have.
+*/
+function checkStructsUnits(label, tree, retyped, expected) {
+  const verdicts = [...startupVerdicts(tree)].filter(([unit]) => unit.startsWith(structsPrefix));
+  assert.ok(verdicts.length > 0, `${label}: no value-struct body walk has a verdict`);
+  for (const [unit, lines] of readLog(tree).rows) {
+    if (!unit.startsWith(structsPrefix)) continue;
+    const kindRows = lines.filter((line) => ["struct-kind", "struct-mutating"].includes(line.split("\t")[1]));
+    assert.deepEqual(kindRows, [], `${label}: ${unit} must not record struct-kind or struct-mutating rows`);
+  }
+  if (expected === "held") {
+    assert.ok(verdicts.some(([, verdict]) => verdict === modes[mode].ok), `${label}: no value-struct body walk held`);
+  } else if (expected !== undefined) {
+    for (const [unit, verdict] of verdicts) {
+      if (verdict === "re-typed" || verdict === "no entry" || neverCached.has(verdict)) continue;
+      assert.ok(verdict.startsWith(expected), `${label}: ${unit}'s walk must not hold because \`${expected}...\`, but its verdict is \`${verdict}\``);
+    }
+  }
 }
 
 /** One server and one copy of the fixture, through every step, in the current `mode`. */
@@ -531,6 +634,7 @@ async function runMode() {
         + "Rust for them. Record the whole-program question their Rust depends on (FactReadLog), or, for a known gap, "
         + `list them in knownUnexplained. Re-typed: ${[...retypedUnits(current)].join(", ")}`);
       const reusable = checkVerdicts(step.name, previous, current, changed, retyped, step.notRetyped, step.rescanned);
+      checkStructsUnits(step.name, current, retyped, step.structs);
       const cold = compile(`${step.name} (cold)`, src, path.join(scratch, "cold"), []);
       assert.deepEqual(withoutRetypedLog(current), withoutRetypedLog(cold), `${step.name}: the server must write what a cold compile writes`);
       report.push(`${step.name}: ${changed.length} changed, ${reusable}`);

@@ -9,6 +9,7 @@ import haxe.macro.Expr;
 import haxe.macro.Type.BaseType;
 import sys.FileSystem;
 import reflaxe.rust.facts.EffectLedger;
+import reflaxe.rust.incremental.StartupCache.StartupCaches;
 import reflaxe.rust.facts.EffectLedger.EffectKind;
 import reflaxe.rust.facts.EffectLedger.UnitEffects;
 import reflaxe.rust.facts.FactQuery;
@@ -152,7 +153,7 @@ class UnitCache {
 			// Free the saved text; a later request with the define starts a new cache anyway.
 			entries = [];
 			buildKey = "";
-			AnalysisCache.beginRequest(false);
+			StartupCaches.beginRequest(false);
 			return;
 		}
 		var key = currentBuildKey();
@@ -161,7 +162,7 @@ class UnitCache {
 			entries = [];
 			buildKey = key;
 		}
-		AnalysisCache.beginRequest(keep);
+		StartupCaches.beginRequest(keep);
 	}
 
 	/**
@@ -328,7 +329,7 @@ class UnitCache {
 			kept.set(unit, fresh);
 		}
 		entries = kept;
-		AnalysisCache.commit();
+		StartupCaches.commit();
 	}
 
 	/** The typing token the build hook put on `type`, or null (`AnalysisCache`). **/
@@ -356,7 +357,7 @@ class UnitCache {
 			if (old != now) {
 				// The cache produced a wrong entry, so none of it can be trusted by the next request.
 				entries = [];
-				AnalysisCache.forget();
+				StartupCaches.forget();
 				Context.error("internal compiler error: incremental check: the cached entry of `" + unit + "` differs from what this request generated: `"
 					+ shorten(old) + "` was cached, `" + shorten(now) + "` was generated; please report this", Context.currentPos());
 			}
@@ -386,7 +387,7 @@ class UnitCache {
 
 	/** `incremental_log.txt`: one sorted `unit<TAB>verdict` line per unit printed in this request. **/
 	public static function dump():String {
-		var lines = [for (unit => verdict in verdicts()) unit + "\t" + verdict].concat(AnalysisCache.logLines());
+		var lines = [for (unit => verdict in verdicts()) unit + "\t" + verdict].concat(StartupCaches.logLines());
 		return sortedLines(lines).join("\n") + (lines.length == 0 ? "" : "\n");
 	}
 

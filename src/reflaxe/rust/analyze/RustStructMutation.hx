@@ -42,7 +42,7 @@ class RustStructMutation {
 			return false;
 		var methods = mutatingMethods(classType);
 		// The read log's class key (`RustCompiler.declarationKey`).
-		if (reflaxe.rust.facts.FactReadLog.enabled)
+		if (reflaxe.rust.facts.FactReadLog.enabled && !RustStructPolicy.candidateView)
 			reflaxe.rust.facts.FactReadLog.record(StructMutating, classType.pack.join(".") + "." + classType.name, answer(methods));
 		return methods.exists(name);
 	}
@@ -70,7 +70,7 @@ class RustStructMutation {
 		for (field in classType.fields.get()) {
 			if (!field.kind.match(FMethod(_)))
 				continue;
-			var expr = field.expr();
+			var expr = reflaxe.rust.TypedFieldBodies.read(classType, field);
 			if (expr != null)
 				methods.set(field.name, expr);
 		}

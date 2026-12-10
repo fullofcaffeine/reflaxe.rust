@@ -63,8 +63,10 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     change: Haxe did not type it again, every whole-program answer its lowering read is the same, and the
     Dynamic crossings and owned arrays it uses still exist. A reused unit is neither lowered nor printed;
     its saved file, effects, reads and warnings are used, so the output and every message equal a cold
-    compile's. The main class is always lowered. Representation analysis is reused the same way: a class
-    or enum Haxe did not type again, whose analysis read the same answers, is not scanned again (step 9c).
+    compile's. The main class is always lowered. Start-up passes are reused the same way: a class or enum
+    Haxe did not type again, whose pass read the same answers, is not analyzed again by representation
+    analysis (step 9c), checked again for borrow regions, or scanned again for crate-visible field keys
+    and Dynamic field names (step 9b).
     This is step 10a-4 of `docs/incremental-generation.md`
     and is opt-in while it is new; `reflaxe_rust_incremental_check` runs the same checks without reusing.
     It records every lowered unit's reads, which costs some time. A different define set, different
@@ -87,6 +89,12 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     analysis scan reports a late rejection of it, so the inference loop runs its second pass. No known
     program reaches that pass otherwise; `test/scripts/incremental-explain.test.js` uses it to test saved
     analysis summaries across passes (step 9c). Never use it for real builds.
+- `reflaxe_rust_startup_split_check`
+  - Test-only. Value-struct inference walks each class's bodies on its own and replays the results in
+    class order (step 9b); with this define it also walks them the earlier way, as one walk over every
+    class, and stops with an internal compiler error when the two disagree.
+    `test/scripts/struct-inference-split.test.js` uses it. The value `fault` drops one result of the
+    split walk, so a test can show that the comparison fails. Never use it for real builds.
 - `reflaxe_rust_incremental_check_tamper`
   - Test-only. With `reflaxe_rust_incremental_check`, change the saved text of the first unit that still
     holds, so a test can show that the check stops the request.
@@ -95,7 +103,11 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     generated crate root: one sorted `unit<TAB>verdict` line per generated class and enum. The verdict is
     `reused`, `reusable` (under the check), `re-typed`,
     `no entry`, `main`, `shared file`, `not tracked`, or the read or crossing that no longer holds. Lines
-    for saved representation analysis summaries start with `analysis:` (step 9c). A
+    for the saved results of start-up passes start with the pass's name: `analysis:` for representation
+    analysis (step 9c), and `borrow:` for the borrow-region check, `visible:` for crate-visible field keys,
+    `dynamic-use:` for the Dynamic field-name scan, `after-typing:` for the support-crate requests and
+    no-hxrt operations read after typing, `reserved:` for the reserved-metadata check, `structs:` for
+    each class's value-struct body walk, and `send-sync:` for the send-sync check (step 9b). A
     review aid, not a stable schema.
 - `reflaxe_rust_representation_split_check`
   - Test-only. Representation analysis scans each class, abstract implementation and enum on its own

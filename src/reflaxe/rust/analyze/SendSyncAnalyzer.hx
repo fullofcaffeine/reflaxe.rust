@@ -29,7 +29,7 @@ import reflaxe.rust.DynamicBoundary;
 	- Returns typed diagnostics (`warnings`, `errors`) so caller policy can decide strictness.
 
 	How
-	- Walk all typed class/static field expressions.
+	- Walk all typed instance field, static field and constructor expressions.
 	- Match thread/task APIs by resolved owner path + method name in typed AST (`FStatic`).
 	- Extract capture set from closure bodies (locals referenced but not declared inside closure scope).
 	- Classify risky types and emit actionable boundary messages.
@@ -59,34 +59,51 @@ class SendSyncAnalyzer {
 	];
 
 	public static function analyze(moduleTypes:Array<ModuleType>, strict:Bool):SendSyncDiagnostics {
-		var warnings:Array<SendSyncDiagnostic> = [];
-		var errors:Array<SendSyncDiagnostic> = [];
-		var seen = new Map<String, Bool>();
-
-		function add(message:String, pos:haxe.macro.Expr.Position):Void {
-			var posInfos = haxe.macro.Context.getPosInfos(pos);
-			var key = posInfos.file + ":" + posInfos.min + ":" + posInfos.max + ":" + message;
-			if (seen.exists(key))
-				return;
-			seen.set(key, true);
-			var diagnostic:SendSyncDiagnostic = {message: message, pos: pos};
-			if (strict)
-				errors.push(diagnostic)
-			else
-				warnings.push(diagnostic);
-		}
-
+		var found:Array<SendSyncDiagnostic> = [];
 		for (moduleType in moduleTypes) {
 			switch (moduleType) {
 				case TClassDecl(classRef):
-					var classType = classRef.get();
-					scanClassFieldExprs(classType, classType.fields.get(), add);
-					scanClassFieldExprs(classType, classType.statics.get(), add);
+					found = found.concat(analyzeClass(classRef.get()));
 				case _:
 			}
 		}
+		return classify(found, strict);
+	}
 
-		return {warnings: warnings, errors: errors};
+	/**
+		The findings in one class's instance field, static field and constructor bodies, in that order,
+		repeats included.
+		The compiler saves them per class between compile-server requests (step 9b) and passes every
+		class's findings, in program order, to `classify`.
+	**/
+	public static function analyzeClass(classType:ClassType):Array<SendSyncDiagnostic> {
+		var found:Array<SendSyncDiagnostic> = [];
+		function add(message:String, pos:haxe.macro.Expr.Position):Void {
+			found.push({message: message, pos: pos});
+		}
+		scanClassFieldExprs(classType, classType.fields.get(), add);
+		scanClassFieldExprs(classType, classType.statics.get(), add);
+		if (classType.constructor != null)
+			scanClassFieldExprs(classType, [classType.constructor.get()], add);
+		return found;
+	}
+
+	/**
+		Makes `found` warnings, or errors under `strict`, keeping the first of the findings that repeat a
+		message at the same position.
+	**/
+	public static function classify(found:Array<SendSyncDiagnostic>, strict:Bool):SendSyncDiagnostics {
+		var kept:Array<SendSyncDiagnostic> = [];
+		var seen = new Map<String, Bool>();
+		for (diagnostic in found) {
+			var posInfos = haxe.macro.Context.getPosInfos(diagnostic.pos);
+			var key = posInfos.file + ":" + posInfos.min + ":" + posInfos.max + ":" + diagnostic.message;
+			if (seen.exists(key))
+				continue;
+			seen.set(key, true);
+			kept.push(diagnostic);
+		}
+		return strict ? {warnings: [], errors: kept} : {warnings: kept, errors: []};
 	}
 
 	static function scanClassFieldExprs(owner:ClassType, fields:Array<ClassField>, add:(String, haxe.macro.Expr.Position) -> Void):Void {

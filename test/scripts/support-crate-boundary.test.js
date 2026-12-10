@@ -1494,3 +1494,104 @@ test('recursive generic constraints compile without support metadata', () => {
   assert.ifError(result.error)
   assert.equal(result.status, 0, transcript(result))
 })
+
+test('an incremental warm server reuses a declaration\'s support-crate request and still finds conflicts', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64'
+}, async () => {
+  // Step 9b-5 of docs/incremental-generation.md: the after-typing capture of a class that Haxe did not
+  // type again is saved between requests. The fixture is metal with `rust_no_hxrt`, so the saved capture
+  // of `SampleApi` holds its support-crate request and its runtime operations.
+  const port = await unusedLoopbackPort()
+  const fixtureRoot = path.join(repoRoot, 'test', 'contract', 'support_crate_incremental_reuse')
+  const cacheRoot = path.join(repoRoot, '.cache')
+  fs.mkdirSync(cacheRoot, { recursive: true })
+  const scratch = fs.mkdtempSync(path.join(cacheRoot, 'hxrs-support-reuse-'))
+  fs.cpSync(fixtureRoot, scratch, { recursive: true })
+  const output = path.join(scratch, 'out')
+  const mainFile = path.join(scratch, 'reuse', 'Main.hx')
+  const mainText = fs.readFileSync(mainFile, 'utf8')
+  const log = 'incremental_log.txt'
+  const unit = 'after-typing:class:reuse.SampleApi|reuse.SampleApi'
+  // An ordinary class with a body that no step edits: its saved capture holds its runtime operations.
+  const helperUnit = 'after-typing:class:reuse.Helper|reuse.Helper'
+  const compilerServer = spawn(haxeServer, ['--wait', String(port)], {
+    cwd: repoRoot,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: process.env
+  })
+  const compile = (...defines) => spawnSync(haxe, [
+    '--connect', String(port),
+    'compile.hxml',
+    '-D', 'reflaxe_rust_incremental',
+    '-D', 'reflaxe_rust_incremental_log',
+    ...defines.flatMap(define => ['-D', define])
+  ], {
+    cwd: scratch,
+    encoding: 'utf8',
+    env: process.env
+  })
+  const verdict = (name = unit) => {
+    const line = fs.readFileSync(path.join(output, log), 'utf8').split('\n').find(entry => entry.startsWith(`${name}\t`))
+    return line === undefined ? '(no line)' : line.slice(name.length + 1)
+  }
+  const tree = () => snapshotTree(output, true).filter(entry => entry.path !== log)
+  let edits = 0
+  let editClock = Math.floor(Date.now() / 1000)
+  // Each edit moves the modification time forward, so the server sees it even within the same second.
+  const editMain = (text) => {
+    fs.writeFileSync(mainFile, `${text}\n// edit ${++edits}\n`)
+    editClock += 10
+    fs.utimesSync(mainFile, editClock, editClock)
+  }
+  const succeeds = (label, defines, expected) => {
+    const result = compile(...defines)
+    assert.ifError(result.error)
+    assert.equal(result.status, 0, `${label}: ${transcript(result)}`)
+    assert.equal(verdict(), expected, `${label}: the verdict of ${unit}`)
+    assert.equal(verdict(helperUnit), expected, `${label}: the verdict of ${helperUnit}`)
+  }
+
+  try {
+    await waitForCompilerServer(port, compilerServer)
+
+    succeeds('the first request', [], 'no entry')
+    assert.equal(fs.existsSync(path.join(output, 'support-crates', 'sample_support', 'src', 'lib.rs')), true)
+    const firstTree = tree()
+
+    // An edit of Main types Main again but not SampleApi, whose saved capture is used.
+    editMain(mainText)
+    succeeds('an edit of Main', [], 'reused')
+    assert.deepEqual(tree(), firstTree, 'the request that reused the saved capture changed the output tree')
+
+    // Main starts using a second declaration of the same crate with another source root. The saved
+    // request of SampleApi is merged with the new one, so the conflict is still found.
+    editMain(mainText.replace('SampleApi.answer() * 2', 'SampleApi.answer() + Conflict.answer()'))
+    const conflict = compile()
+    assert.ifError(conflict.error)
+    assert.notEqual(conflict.status, 0, 'the conflicting declaration unexpectedly compiled')
+    assert.match(transcript(conflict), /Conflicting `@:rustSupportCrate` declaration for crate `sample_support`/)
+    assert.deepEqual(tree(), firstTree, 'the failed request changed the output tree')
+
+    editMain(mainText)
+    succeeds('Main without the conflict', [], 'reused')
+    assert.deepEqual(tree(), firstTree, 'the request after the conflict changed the output tree')
+
+    // The check runs the capture again and stops with an internal error if it differs from the saved one.
+    // A new define set starts a new macro context, so its first request fills the cache again.
+    succeeds('the first checked request', ['reflaxe_rust_incremental_check'], 'no entry')
+    editMain(mainText)
+    succeeds('a checked edit of Main', ['reflaxe_rust_incremental_check'], 'reusable')
+    assert.deepEqual(tree(), firstTree, 'a checked request changed the output tree')
+  } finally {
+    compilerServer.kill('SIGTERM')
+    await new Promise(resolve => {
+      if (compilerServer.exitCode !== null) return resolve()
+      compilerServer.once('exit', resolve)
+      setTimeout(() => {
+        compilerServer.kill('SIGKILL')
+        resolve()
+      }, 2000).unref()
+    })
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
+})

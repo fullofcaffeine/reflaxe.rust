@@ -40,6 +40,16 @@ class ClassShape {
 			recordWithAncestors(classType, []);
 	}
 
+	/**
+		Records `shape` of `classType` alone, for a scan that reads only the class's own metadata, fields,
+		statics and constructor. Recording its ancestors too would rescan it whenever dead-code
+		elimination changes an ancestor, although its result cannot change.
+	**/
+	public static inline function recordOwn(classType:ClassType):Void {
+		if (FactReadLog.enabled && !classType.kind.match(KTypeParameter(_)))
+			FactReadLog.record(Shape, classType.pack.join(".") + "." + classType.name, digest(classType));
+	}
+
 	static function recordWithAncestors(classType:ClassType, seen:Map<String, Bool>):Void {
 		// A type parameter (`T` of `Box<T>`) is not a declaration: it has no members to lose.
 		if (classType.kind.match(KTypeParameter(_)))

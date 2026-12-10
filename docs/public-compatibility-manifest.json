@@ -8096,7 +8096,7 @@
           "id": "function:analyze",
           "kind": "function",
           "name": "analyze",
-          "signature": "public static function analyze (moduleTypes : Array < ModuleType >, shouldReport : haxe.macro.Expr.Position -> Bool) : BorrowRegionDiagnostics",
+          "signature": "public static function analyze (moduleTypes : Array < ModuleType >, shouldReport : haxe.macro.Expr.Position -> Bool, ?isKept : ClassType -> Bool) : BorrowRegionDiagnostics",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -11371,7 +11371,7 @@
           "id": "function:collectSnapshot",
           "kind": "function",
           "name": "collectSnapshot",
-          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool, ?inferredValueStructs : Array < ClassType >, ?onInferredStructCrossing : (classes : Array < ClassType >, pos : haxe.macro.Expr.Position) -> Void) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool, ?inferredValueStructs : Array < ClassType >, ?onInferredStructCrossing : (classes : Array < ClassType >, pos : haxe.macro.Expr.Position) -> Void, ?isKept : ClassType -> Bool) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -15112,6 +15112,50 @@
           "typeReferences": []
         },
         {
+          "id": "field:candidateView",
+          "kind": "field",
+          "name": "candidateView",
+          "signature": "public static var candidateView (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:beginCandidateView",
+          "kind": "function",
+          "name": "beginCandidateView",
+          "signature": "public static function beginCandidateView (input : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:endCandidateView",
+          "kind": "function",
+          "name": "endCandidateView",
+          "signature": "public static function endCandidateView () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:inferenceInputAnswer",
+          "kind": "function",
+          "name": "inferenceInputAnswer",
+          "signature": "public static function inferenceInputAnswer () : Null < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:structKindAnswer",
           "kind": "function",
           "name": "structKindAnswer",
@@ -15138,6 +15182,17 @@
           "kind": "function",
           "name": "isInferredRustStruct",
           "signature": "public static function isInferredRustStruct (classType : Null < ClassType >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:resetInferenceInput",
+          "kind": "function",
+          "name": "resetInferenceInput",
+          "signature": "public static function resetInferenceInput () : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -15361,7 +15416,7 @@
           "id": "function:infer",
           "kind": "function",
           "name": "infer",
-          "signature": "public static function infer (moduleTypes : Array < ModuleType >, metal : Bool, reportAt : Position -> Bool, isExcluded : ClassType -> Bool, cheapStringCopies : Bool) : RustStructInference",
+          "signature": "public static function infer (moduleTypes : Array < ModuleType >, metal : Bool, reportAt : Position -> Bool, isExcluded : ClassType -> Bool, cheapStringCopies : Bool, isKept : ClassType -> Bool) : RustStructInference",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -15791,6 +15846,7 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostic",
         "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostics"
       ],
       "transitiveTypeReferences": [
@@ -15808,6 +15864,33 @@
             "test:public-compatibility"
           ],
           "typeReferences": [
+            "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostics"
+          ]
+        },
+        {
+          "id": "function:analyzeClass",
+          "kind": "function",
+          "name": "analyzeClass",
+          "signature": "public static function analyzeClass (classType : ClassType) : Array < SendSyncDiagnostic >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostic"
+          ]
+        },
+        {
+          "id": "function:classify",
+          "kind": "function",
+          "name": "classify",
+          "signature": "public static function classify (found : Array < SendSyncDiagnostic >, strict : Bool) : SendSyncDiagnostics",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostic",
             "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostics"
           ]
         }
@@ -25794,6 +25877,17 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:recordOwn",
+          "kind": "function",
+          "name": "recordOwn",
+          "signature": "public static inline function recordOwn (classType : ClassType) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -26493,6 +26587,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:StructInferenceInput",
+          "kind": "enum-value",
+          "name": "StructInferenceInput",
+          "signature": "var StructInferenceInput = \"struct-inference-input\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:RepresentationDigest",
           "kind": "enum-value",
           "name": "RepresentationDigest",
@@ -26863,8 +26968,7 @@
       ],
       "directTypeReferences": [
         "reflaxe.rust.analyze.RepresentationUnitSummary",
-        "reflaxe.rust.facts.FactQuery",
-        "reflaxe.rust.incremental.AnalysisCache.SavedAnalysis"
+        "reflaxe.rust.incremental.StartupCache"
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
@@ -26898,58 +27002,23 @@
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate",
         "reflaxe.rust.analyze.TypedExprReplayFamily",
-        "reflaxe.rust.facts.FactQuery",
-        "reflaxe.rust.incremental.AnalysisCache.SavedAnalysis"
+        "reflaxe.rust.incremental.StartupCache",
+        "reflaxe.rust.incremental.StartupCache.SavedStartupUnit",
+        "reflaxe.rust.incremental.StartupCache.StartupCacheHooks"
       ],
       "operations": [
         {
-          "id": "field:answer",
+          "id": "field:cache",
           "kind": "field",
-          "name": "answer",
-          "signature": "public static var answer : Null < (FactQuery, String) -> Null < String >> = null",
+          "name": "cache",
+          "signature": "@:persistent public static var cache (default, null) : StartupCache < RepresentationUnitSummary > = StartupCaches.register (new StartupCache (\"analysis\", \"representation analysis\", (summary : RepresentationUnitSummary) -> summary.describeFull (), \"raised a late struct rejection\"))",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
-            "reflaxe.rust.facts.FactQuery"
-          ]
-        },
-        {
-          "id": "function:beginRequest",
-          "kind": "function",
-          "name": "beginRequest",
-          "signature": "public static function beginRequest (keep : Bool) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": []
-        },
-        {
-          "id": "function:lookup",
-          "kind": "function",
-          "name": "lookup",
-          "signature": "public static function lookup (unit : String, type : BaseType, neverReuse : Bool) : Null < SavedAnalysis >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "reflaxe.rust.incremental.AnalysisCache.SavedAnalysis"
-          ]
-        },
-        {
-          "id": "function:stage",
-          "kind": "function",
-          "name": "stage",
-          "signature": "public static function stage (unit : String, type : BaseType, summary : RepresentationUnitSummary, reads : Map < String, String >, rejected : Bool) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "reflaxe.rust.analyze.RepresentationUnitSummary"
+            "reflaxe.rust.analyze.RepresentationUnitSummary",
+            "reflaxe.rust.incremental.StartupCache"
           ]
         },
         {
@@ -26964,12 +27033,122 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationUnitSummary"
           ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.incremental.StartupCache",
+      "source": "src/reflaxe/rust/incremental/StartupCache.hx",
+      "kind": "class",
+      "signature": "class StartupCache < T > implements StartupCacheHooks",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.incremental.StartupCache.SavedStartupUnit",
+        "reflaxe.rust.incremental.StartupCache.StartupCacheHooks"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.incremental.StartupCache.SavedStartupUnit",
+        "reflaxe.rust.incremental.StartupCache.StartupCacheHooks"
+      ],
+      "operations": [
+        {
+          "id": "field:name",
+          "kind": "field",
+          "name": "name",
+          "signature": "public final name : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (name : String, label : String, describe : T -> String, sideEffect : String = \"raised a side effect\")",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:classUnitKey",
+          "kind": "function",
+          "name": "classUnitKey",
+          "signature": "public static function classUnitKey (classType : haxe.macro.Type.ClassType) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:unitName",
+          "kind": "function",
+          "name": "unitName",
+          "signature": "public inline function unitName (key : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:beginRequest",
+          "kind": "function",
+          "name": "beginRequest",
+          "signature": "public function beginRequest (keep : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:lookup",
+          "kind": "function",
+          "name": "lookup",
+          "signature": "public function lookup (unit : String, type : BaseType, neverReuse : Bool) : Null < SavedStartupUnit < T >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.incremental.StartupCache.SavedStartupUnit"
+          ]
+        },
+        {
+          "id": "function:stage",
+          "kind": "function",
+          "name": "stage",
+          "signature": "public function stage (unit : String, type : BaseType, summary : T, reads : Map < String, String >, rejected : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:heldSummaries",
+          "kind": "function",
+          "name": "heldSummaries",
+          "signature": "public function heldSummaries () : Array < T >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         },
         {
           "id": "function:forget",
           "kind": "function",
           "name": "forget",
-          "signature": "public static function forget () : Void",
+          "signature": "public function forget () : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26980,7 +27159,7 @@
           "id": "function:commit",
           "kind": "function",
           "name": "commit",
-          "signature": "public static function commit () : Void",
+          "signature": "public function commit () : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26991,7 +27170,18 @@
           "id": "function:logLines",
           "kind": "function",
           "name": "logLines",
-          "signature": "public static function logLines () : Array < String >",
+          "signature": "public function logLines () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:firstDifferentLine",
+          "kind": "function",
+          "name": "firstDifferentLine",
+          "signature": "public static function firstDifferentLine (expected : String, actual : String) : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -27001,50 +27191,16 @@
       ]
     },
     {
-      "name": "reflaxe.rust.incremental.AnalysisCache.SavedAnalysis",
-      "source": "src/reflaxe/rust/incremental/AnalysisCache.hx",
+      "name": "reflaxe.rust.incremental.StartupCache.SavedStartupUnit",
+      "source": "src/reflaxe/rust/incremental/StartupCache.hx",
       "kind": "typedef",
-      "signature": "typedef SavedAnalysis =",
+      "signature": "typedef SavedStartupUnit < T > =",
       "contract": "internal-helper",
       "evidenceIds": [
         "test:public-compatibility"
       ],
-      "directTypeReferences": [
-        "reflaxe.rust.analyze.RepresentationUnitSummary"
-      ],
-      "transitiveTypeReferences": [
-        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
-        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
-        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
-        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot",
-        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
-        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
-        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
-        "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
-        "reflaxe.rust.analyze.RepresentationDecisionAnalyzer",
-        "reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind",
-        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
-        "reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact",
-        "reflaxe.rust.analyze.RepresentationPlan.RustIdentityFact",
-        "reflaxe.rust.analyze.RepresentationPlan.RustMutationFact",
-        "reflaxe.rust.analyze.RepresentationPlan.RustNullEncoding",
-        "reflaxe.rust.analyze.RepresentationPlan.RustNullabilityFact",
-        "reflaxe.rust.analyze.RepresentationPlan.RustOwnershipPolicy",
-        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
-        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationKind",
-        "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationReason",
-        "reflaxe.rust.analyze.RepresentationPlan.RustRequiredBound",
-        "reflaxe.rust.analyze.RepresentationPlan.RustReusePolicy",
-        "reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind",
-        "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
-        "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
-        "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
-        "reflaxe.rust.analyze.RepresentationUnitSummary",
-        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
-        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
-        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate",
-        "reflaxe.rust.analyze.TypedExprReplayFamily"
-      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
       "operations": [
         {
           "id": "field:token",
@@ -27072,20 +27228,168 @@
           "id": "field:summary",
           "kind": "field",
           "name": "summary",
-          "signature": "var summary : RepresentationUnitSummary",
+          "signature": "var summary : T",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
           ],
-          "typeReferences": [
-            "reflaxe.rust.analyze.RepresentationUnitSummary"
-          ]
+          "typeReferences": []
         },
         {
           "id": "field:reusable",
           "kind": "field",
           "name": "reusable",
           "signature": "var reusable : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.incremental.StartupCache.StartupCacheHooks",
+      "source": "src/reflaxe/rust/incremental/StartupCache.hx",
+      "kind": "interface",
+      "signature": "interface StartupCacheHooks",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:beginRequest",
+          "kind": "function",
+          "name": "beginRequest",
+          "signature": "function beginRequest (keep : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:commit",
+          "kind": "function",
+          "name": "commit",
+          "signature": "function commit () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:forget",
+          "kind": "function",
+          "name": "forget",
+          "signature": "function forget () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:logLines",
+          "kind": "function",
+          "name": "logLines",
+          "signature": "function logLines () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.incremental.StartupCache.StartupCaches",
+      "source": "src/reflaxe/rust/incremental/StartupCache.hx",
+      "kind": "class",
+      "signature": "class StartupCaches",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.facts.FactQuery",
+        "reflaxe.rust.incremental.StartupCache"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.facts.FactQuery",
+        "reflaxe.rust.incremental.StartupCache",
+        "reflaxe.rust.incremental.StartupCache.SavedStartupUnit",
+        "reflaxe.rust.incremental.StartupCache.StartupCacheHooks"
+      ],
+      "operations": [
+        {
+          "id": "field:answer",
+          "kind": "field",
+          "name": "answer",
+          "signature": "public static var answer : Null < (FactQuery, String) -> Null < String >> = null",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.FactQuery"
+          ]
+        },
+        {
+          "id": "function:register",
+          "kind": "function",
+          "name": "register",
+          "signature": "public static function register < T > (cache : StartupCache < T >) : StartupCache < T >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.incremental.StartupCache"
+          ]
+        },
+        {
+          "id": "function:beginRequest",
+          "kind": "function",
+          "name": "beginRequest",
+          "signature": "public static function beginRequest (keep : Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:commit",
+          "kind": "function",
+          "name": "commit",
+          "signature": "public static function commit () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:forget",
+          "kind": "function",
+          "name": "forget",
+          "signature": "public static function forget () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:logLines",
+          "kind": "function",
+          "name": "logLines",
+          "signature": "public static function logLines () : Array < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -29512,6 +29816,28 @@
           "typeReferences": [
             "reflaxe.rust.CompilationContext"
           ]
+        },
+        {
+          "id": "function:setupModule",
+          "kind": "function",
+          "name": "setupModule",
+          "signature": "override public function setupModule (mt : Null < ModuleType >)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:getTypeUsage",
+          "kind": "function",
+          "name": "getTypeUsage",
+          "signature": "override public function getTypeUsage () : Null < TypeUsageMap >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         },
         {
           "id": "function:generateOutputIterator",
@@ -46351,6 +46677,15 @@
       "name": "reflaxe_rust_force_late_struct_rejection",
       "contract": "build-internal",
       "valueGrammar": "one class path (test only)",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "reflaxe_rust_startup_split_check",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag, or fault (test only)",
       "default": "disabled",
       "evidenceIds": [
         "test:public-compatibility"

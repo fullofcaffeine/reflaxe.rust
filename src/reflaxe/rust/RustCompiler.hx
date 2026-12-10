@@ -20,6 +20,8 @@ import sys.FileSystem;
 import sys.io.File;
 import reflaxe.GenericCompiler;
 import reflaxe.compiler.TargetCodeInjection as ReflaxeTargetCodeInjection;
+import reflaxe.compiler.TypeUsageTracker;
+import reflaxe.compiler.TypeUsageTracker.TypeUsageMap;
 import reflaxe.data.ClassFuncArg;
 import reflaxe.data.ClassFuncData;
 import reflaxe.data.ClassVarData;
@@ -159,6 +161,8 @@ import reflaxe.rust.facts.FactQuery;
 import reflaxe.rust.facts.FactReadLog;
 import reflaxe.rust.facts.ClassShape;
 import reflaxe.rust.incremental.UnitCache;
+import reflaxe.rust.incremental.StartupCache;
+import reflaxe.rust.incremental.StartupCache.StartupCaches;
 import reflaxe.rust.facts.RetypedLog;
 import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.facts.ProgramModules;
@@ -304,6 +308,13 @@ private typedef ClassTraitMethodSlot = {
 	var field:ClassField;
 	var name:String;
 };
+
+/** What the after-typing hook keeps of one module type (`RustCompiler.captureTypedModule`). **/
+private typedef AfterTypingCapture = {
+	var plan:Null<SupportCrateRequestPlan>;
+	var failure:Null<SupportCratePlanningFailure>;
+	var noHxrtOperations:Null<Array<reflaxe.rust.analyze.RuntimeRequirementAnalyzer.RuntimeRequirementEntry>>;
+}
 
 /**
  * RustCompiler
@@ -469,6 +480,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// Haxe-accepted cross-class private accesses need crate visibility in generated Rust modules.
 	// Retain exact detached owner/field keys after typed module bodies have been released.
 	var haxeCrateVisibleFieldKeys:Map<String, Bool> = [];
+
+	/**
+		Step 9b (`StartupCache`): each class's crate-visible field keys, kept between compile-server requests.
+		Reads: `shape` of the class and its ancestors, which decides the inherited bodies emission repeats in
+		it; the bodies themselves are covered by the typing mark.
+	**/
+	@:persistent static var crateVisibleCache(default, null):StartupCache<Array<String>> = StartupCaches.register(new StartupCache("visible",
+		"crate-visible field keys", (keys:Array<String>) -> keys.join("\n")));
+
+	/**
+		Step 9b-5 (`StartupCache`): each class's and enum's after-typing capture (`captureTypedModule`), kept
+		between compile-server requests. It has no reads: the capture depends only on typed declarations.
+	**/
+	@:persistent static var afterTypingCache(default, null):StartupCache<AfterTypingCapture> = StartupCaches.register(new StartupCache("after-typing",
+		"after-typing capture", describeAfterTypingCapture));
+
+	/**
+		Step 9b (`StartupCache`): each class's send-sync findings (`enforceSendSyncContracts`), kept
+		between compile-server requests and reported again on reuse. Reads: `shape` of the class, because
+		dead-code elimination decides which of its fields the scan sees.
+	**/
+	@:persistent static var sendSyncCache(default, null):StartupCache<Array<SendSyncDiagnostic>> = StartupCaches.register(new StartupCache("send-sync",
+		"send-sync findings", describeSendSyncFindings));
+
+	/** One line per finding, for the incremental check's comparison of saved and fresh findings. **/
+	static function describeSendSyncFindings(found:Array<SendSyncDiagnostic>):String {
+		return [
+			for (diagnostic in found) {
+				var info = Context.getPosInfos(diagnostic.pos);
+				'${info.file}:${info.min}-${info.max}: ${diagnostic.message}';
+			}
+		].join("\n");
+	}
+
+	/**
+		Step 9b (`StartupCache`): each class's reserved-metadata check (`rejectReservedRustMetadata`), kept
+		between compile-server requests. A saved result always means "clean": a reserved spelling stops
+		the request, so nothing is saved. Reads: `shape` of the class, because dead-code elimination
+		decides which of its fields the scan sees.
+	**/
+	@:persistent static var reservedMetadataCache(default, null):StartupCache<Bool> = StartupCaches.register(new StartupCache("reserved",
+		"reserved-metadata check", (clean:Bool) -> clean ? "clean" : "rejected"));
+
+	/**
+		Step 9b (`StartupCache`): each emitted class's Dynamic field names and registry use, kept between
+		compile-server requests. Reads: `shape` of the class; the bodies are covered by the typing mark.
+	**/
+	@:persistent static var dynamicUseCache(default, null):StartupCache<{names:Array<String>, registry:Bool}> = StartupCaches.register(new StartupCache("dynamic-use",
+		"Dynamic field names", (use:{names:Array<String>, registry:Bool}) -> use.names.join(",") + (use.registry ? " registry" : ""))); // dynamic-usage-guard: allow Label text that names the scan, not a Dynamic value.
 	// Haxe can remove metadata from typed expression types after onAfterTyping.
 	// Parse it there and retain only detached facts. Stage 2A never stores source
 	// bytes, hashes, resolved paths, or generated-output state.
@@ -1509,21 +1569,88 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (moduleType in moduleTypes) {
 				var identity = moduleType.getUniqueId();
 				typedModuleSnapshotByIdentity.set(identity, moduleType);
-				// Only the no-hxrt check reads these operations (haxe_rust-sz3l). `Context.defined` rather
-				// than `compileFlag`, whose per-compilation cache must not be filled during typing.
-				if (Context.defined("rust_no_hxrt"))
-					typedNoHxrtOperationsByIdentity.set(identity, NoHxrtEligibilityAnalyzer.captureOperationEntries([moduleType]));
-				try {
-					var plan = SupportCrateRequestPlanner.build([moduleType], Context.definedValue("rust_target"));
-					supportCratePlanByIdentity.set(identity, plan);
-					supportCrateFailureByIdentity.remove(identity);
-				} catch (failure:SupportCratePlanningFailure) {
+				// Step 9b-5: a class or enum that Haxe did not type again keeps its saved capture.
+				var unitType:Null<BaseType> = null;
+				var unitKey:Null<String> = null;
+				var neverReuse = false;
+				switch (moduleType) {
+					case TClassDecl(ref):
+						var classType = ref.get();
+						unitType = classType;
+						unitKey = StartupCache.classUnitKey(classType);
+						neverReuse = classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_));
+					case TEnumDecl(ref):
+						var enumType = ref.get();
+						unitType = enumType;
+						unitKey = "enum:" + enumType.module + "|" + (enumType.pack.length == 0 ? enumType.name : enumType.pack.join(".") + "." + enumType.name);
+					default:
+				}
+				var unit = unitKey == null ? null : afterTypingCache.unitName(unitKey);
+				var saved = unit == null ? null : afterTypingCache.lookup(unit, unitType, neverReuse);
+				var capture = saved != null ? saved.summary : captureTypedModule(moduleType);
+				if (unit != null)
+					afterTypingCache.stage(unit, unitType, capture, [], false);
+				if (capture.noHxrtOperations != null)
+					typedNoHxrtOperationsByIdentity.set(identity, capture.noHxrtOperations);
+				if (capture.failure != null) {
 					supportCratePlanByIdentity.remove(identity);
-					supportCrateFailureByIdentity.set(identity, failure);
+					supportCrateFailureByIdentity.set(identity, capture.failure);
+				} else {
+					supportCratePlanByIdentity.set(identity, capture.plan);
+					supportCrateFailureByIdentity.remove(identity);
 				}
 			}
 			CompilePhaseTimes.add("after-typing capture", captureStarted);
 		});
+	}
+
+	/**
+		What the after-typing hook keeps of one module type: its support-crate requests or the planning
+		failure, and under `-D rust_no_hxrt` its runtime operations (haxe_rust-sz3l).
+
+		Why: Haxe and Reflaxe can remove metadata and calls after typing, so these are read here. Both read
+		only the module type itself and the declarations its types name, which Haxe types again when they
+		change; the build key covers the defines. So a class or enum with the same typing mark gets the same
+		capture (step 9b-5, `afterTypingCache`).
+	**/
+	static function captureTypedModule(moduleType:ModuleType):AfterTypingCapture {
+		// `Context.defined` rather than `compileFlag`, whose per-compilation cache must not be filled during typing.
+		var noHxrtOperations = Context.defined("rust_no_hxrt") ? NoHxrtEligibilityAnalyzer.captureOperationEntries([moduleType]) : null;
+		try {
+			return {
+				plan: SupportCrateRequestPlanner.build([moduleType], Context.definedValue("rust_target")),
+				failure: null,
+				noHxrtOperations: noHxrtOperations
+			};
+		} catch (failure:SupportCratePlanningFailure) {
+			return {plan: null, failure: failure, noHxrtOperations: noHxrtOperations};
+		}
+	}
+
+	/** One line per kept fact, for the incremental check's comparison of a saved and a fresh capture. **/
+	static function describeAfterTypingCapture(capture:AfterTypingCapture):String {
+		function at(pos:haxe.macro.Expr.Position):String {
+			var info = Context.getPosInfos(pos);
+			return info.file + ":" + info.min + "-" + info.max;
+		}
+		var lines = [];
+		if (capture.failure != null)
+			lines.push("failure " + capture.failure.id + " " + capture.failure.detail + " at " + at(capture.failure.pos));
+		if (capture.plan != null)
+			for (request in capture.plan.requests()) {
+				var dependencies = [
+					for (dependency in request.dependencies())
+						dependency.name + "@" + dependency.version + (dependency.defaultFeatures ? "" : " no-default") + " [" + dependency.features().join(",") + "]"
+				];
+				var owners = [for (owner in request.owners()) owner.declaration + " at " + at(owner.pos)];
+				lines.push("support crate " + request.name + " root " + request.sourceRoot + " unsafe " + request.unsafePolicy + " targets "
+					+ request.targets().join(",") + " dependencies " + dependencies.join("; ") + " owners " + owners.join("; "));
+			}
+		if (capture.noHxrtOperations != null)
+			for (entry in capture.noHxrtOperations)
+				lines.push("no-hxrt " + entry.reasonKind + " " + entry.sourceKind + " " + entry.sourceModule + " " + entry.sourceSpan + " "
+					+ entry.surfaceId + " " + entry.requiresHxrt + " " + entry.noHxrtBlocked + " " + entry.message);
+		return lines.join("\n");
 	}
 
 	public function createCompilationContext():CompilationContext {
@@ -1556,6 +1683,31 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** The module paths used by declarations whose source is application code, sorted. **/
 	function snapshotUserUsedModulePaths():Array<String> {
 		return EffectLedger.sortedKeys(AppUsedModule);
+	}
+
+	/** The declaration whose type usage `getTypeUsage` has not collected yet (see `setupModule`). **/
+	var typeUsagePending:Null<ModuleType> = null;
+
+	/**
+		Reflaxe calls this before each declaration. It collected the declaration's type usage here, which
+		walks the declaration's typed code; that is now done on the first `getTypeUsage` call, so a class
+		or enum that the incremental cache reuses (`UnitCache.reusable`) does not pay for it. The result
+		is the same: the walk reads only the typed declaration, which nothing changes in between.
+	**/
+	override public function setupModule(mt:Null<ModuleType>) {
+		currentModule = mt;
+		typeUsage = null;
+		typeUsagePending = mt;
+	}
+
+	override public function getTypeUsage():Null<TypeUsageMap> {
+		var pending = typeUsagePending;
+		if (pending != null) {
+			typeUsagePending = null;
+			if (options.trackUsedTypes)
+				typeUsage = TypeUsageTracker.trackTypesInModuleType(pending);
+		}
+		return typeUsage;
 	}
 
 	/** Records the module paths the current declaration's typed code uses as effects of its unit. **/
@@ -2423,10 +2575,40 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- Analyzer returns typed warnings/errors with original Haxe positions.
 		- `rust_send_sync_strict` flips analyzer output into hard errors for regression/CI use.
+		- Each class's findings are saved between compile-server requests (step 9b, `sendSyncCache`); a
+		  class whose saved findings still hold is not scanned again, and its findings are reported again
+		  in the same order.
 	**/
 	function enforceSendSyncContracts():Void {
 		var strict = Context.defined("rust_send_sync_strict");
-		var diagnostics = SendSyncAnalyzer.analyze(ProgramModules.all(), strict);
+		var found:Array<SendSyncDiagnostic> = [];
+		for (moduleType in ProgramModules.all()) {
+			switch (moduleType) {
+				case TClassDecl(classRef):
+					var classType = classRef.get();
+					var unitKey = StartupCache.classUnitKey(classType);
+					var unit = sendSyncCache.unitName(unitKey);
+					var neverReuse = classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || !isKeptClass(classType);
+					var saved = sendSyncCache.lookup(unit, classType, neverReuse);
+					FactReadLog.beginUnit(sendSyncCache.name, unitKey);
+					var classFindings:Array<SendSyncDiagnostic>;
+					if (saved != null) {
+						FactReadLog.adopt(saved.reads);
+						classFindings = saved.summary;
+						sendSyncCache.stage(unit, classType, saved.summary, saved.reads, false);
+					} else {
+						// The scan reads the class's own member list after dead-code elimination.
+						if (!neverReuse)
+							ClassShape.recordOwn(classType);
+						classFindings = SendSyncAnalyzer.analyzeClass(classType);
+						sendSyncCache.stage(unit, classType, classFindings, FactReadLog.unitReadsCopy(unit), false);
+					}
+					FactReadLog.endUnit();
+					found = found.concat(classFindings);
+				case _:
+			}
+		}
+		var diagnostics = SendSyncAnalyzer.classify(found, strict);
 		#if eval
 		for (warning in diagnostics.warnings)
 			RustDiagnostic.warning(RustDiagnosticId.SendSyncWarning, "Rust concurrency contract: " + warning.message, warning.pos); // effect-ledger: request-level
@@ -2446,6 +2628,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function enforceRustStructContracts(moduleTypes:Array<ModuleType>):Void {
 		var validation = RustStructValidator.validate(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition);
+		CompilePhaseTimes.mark("      explicit struct validation");
 		programHasRustStructs = validation.hasStructs;
 		rustStructTypeKeys = null;
 		var violation = validation.violation;
@@ -2484,10 +2667,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (Context.defined("rust_no_inferred_value_structs"))
 			return;
 		var dynamicFieldValues = dynamicFieldTableValueClasses();
+		CompilePhaseTimes.mark("      dynamic field-name scan");
 		// A String is cheap to copy only as shared text (`HxString`); a Rust `String` copy allocates.
 		installValueStructInference(RustStructValidator.infer(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition,
 			classType -> isMainClass(classType) || !hasSourceFile(classType.pos) || dynamicFieldValues.exists(classKey(classType)),
-			useNullableStringRepresentation()));
+			useNullableStringRepresentation(), isKeptClass));
 	}
 
 	/** Makes `result` the inference answer that `RustStructPolicy` gives for the rest of the compilation. **/
@@ -2531,7 +2715,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							pos: pos
 						});
 					}
-				});
+				}, isKeptClass);
 			if (late.length == 0 || valueStructInference.rejectLate == null)
 				return snapshot;
 			installValueStructInference(valueStructInference.rejectLate(late));
@@ -2630,7 +2814,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// these answers are computed as they would be then (the other questions read no lowering cache).
 		physicalVarFieldCache = [];
 		classHasSubclass = null;
-		cachedDynamicFieldNames = null;
+		// A plain scan: no saved per-class results and no read-log units.
+		scanEmittedBodiesForDynamicUse(false);
 		// The read log already stops on two answers to one question, so each question is asked once.
 		var asked:Map<String, Bool> = [];
 		for (row in rows) {
@@ -2699,6 +2884,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					Std.parseInt(key.substr(arity + 1))));
 			case ProgramHasStructs:
 				programHasRustStructs ? "1" : "0";
+			case StructInferenceInput:
+				RustStructPolicy.inferenceInputAnswer();
 			case RepresentationDigest:
 				representationDigestAnswer(key);
 			case StructMutating:
@@ -2775,6 +2962,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var ambiguousClassKeyAsked:Bool = false;
 
 	/** The one class declared under `key`; null when there is none, or more than one. **/
+	/**
+		Whether dead-code elimination kept the class: it is found by its key in the module list. Start-up
+		passes never reuse a saved result for a removed class (step 9b).
+	**/
+	function isKeptClass(classType:ClassType):Bool {
+		return classByKey(classType.pack.join(".") + "." + classType.name) != null;
+	}
+
 	function classByKey(key:String):Null<ClassType> {
 		if (classesByKey == null) {
 			classesByKey = [];
@@ -2884,7 +3079,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Diagnostics are anchored to the Haxe expression that returns or stores the borrow alias.
 	**/
 	function enforceBorrowRegionContracts(moduleTypes:Array<ModuleType>):Void {
-		var diagnostics = BorrowRegionAnalyzer.analyze(moduleTypes, shouldReportBorrowRegionDiagnostic);
+		var diagnostics = BorrowRegionAnalyzer.analyze(moduleTypes, shouldReportBorrowRegionDiagnostic, isKeptClass);
 		#if eval
 		for (error in diagnostics.errors)
 			RustDiagnostic.error(RustDiagnosticId.BorrowRegion, "Rust borrow region violation: " + error.message, error.pos);
@@ -2921,6 +3116,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		abstractKeyPrefixByPath.clear();
 		// Haxe's filters have finished rewriting typed bodies, so read-only passes can share them.
 		TypedFieldBodies.start();
+		// Saved start-up results are checked by asking their reads again (`StartupCache`, steps 9b and 9c).
+		reflaxe.rust.incremental.StartupCache.StartupCaches.answer = answerFact;
 		// Extra files live on the compiler instance across warm requests. Remove the exact support
 		// paths registered by the previous request before any validation can stop this one.
 		for (path in supportCrateExtraFilePaths)
@@ -2956,6 +3153,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		programHasRustStructs = false;
 		rustStructTypeKeys = null;
 		RustStructPolicy.clearInferred();
+		RustStructPolicy.resetInferenceInput();
 		valueStructInference = {accepted: [], rejected: [], rejectLate: null};
 		savedValueStructs = [];
 		frameworkStdDir = null;
@@ -3010,6 +3208,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CompilePhaseTimes.mark("  onCompileStart: source ownership");
 		haxeCrateVisibleFieldKeys = collectHaxeCrateVisibleFieldKeys(completeTypedModules);
 		CompilePhaseTimes.mark("  onCompileStart: crate-visible field keys");
+		// Its per-class read-log units (step 9b) must not open inside a lowered class's unit, so the scan
+		// runs here rather than at its first use. Its classes do not change after dead-code elimination.
+		dynamicFieldAccessNames();
+		CompilePhaseTimes.mark("  onCompileStart: dynamic field-name scan");
 		planGeneratedRootModules();
 		CompilePhaseTimes.mark("  onCompileStart: plan root modules");
 		RustExtraSrcRegistry.collectFromContext();
@@ -3103,8 +3305,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (capturedOperations != null)
 				typedNoHxrtOperations = typedNoHxrtOperations.concat(capturedOperations);
 		}
-		// Step 9c: saved analysis summaries are checked by asking their reads again (`AnalysisCache`).
-		reflaxe.rust.incremental.AnalysisCache.answer = answerFact;
 		var representationSnapshot = collectRepresentationSnapshotWithInference(completeUserModules);
 		typedRepresentationDecisions = representationSnapshot.decisions();
 		CompilePhaseTimes.mark("  onCompileStart: representation analysis");
@@ -3348,8 +3548,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			validateRepresentationCrossingConsumption();
 		emitRepresentationCrossingAudit();
 		emitValueStructInferenceReport();
+		CompilePhaseTimes.mark("  onCompileEnd: crossing checks and reports");
 		enforceProfileContracts();
+		CompilePhaseTimes.mark("  onCompileEnd: profile contracts");
 		enforceSendSyncContracts();
+		CompilePhaseTimes.mark("  onCompileEnd: send-sync contracts");
 
 		if (!didEmitMain()) {
 			// No main class emitted; don't generate Cargo.toml.
@@ -3381,6 +3584,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Emit the bundled runtime crate (hxrt) alongside the generated crate unless this compile
 		// explicitly opts into the minimal no-runtime path.
 		emitRuntimeCrate();
+		CompilePhaseTimes.mark("  onCompileEnd: runtime crate");
 
 		// Allow overriding the entire Cargo.toml with `-D rust_cargo_toml=path/to/Cargo.toml`.
 		var cargoTomlPath = Context.definedValue("rust_cargo_toml");
@@ -4691,6 +4895,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	public function compileClassImpl(classType:ClassType, varFields:Array<ClassVarData>, funcFields:Array<ClassFuncData>):Null<RustFile> {
 		CompilePhaseTimes.markOnce("first class compile (onCompileStart done)");
+		if (RustStructPolicy.candidateView)
+			Context.error("internal compiler error: a class is lowered while the value-struct body walks still see the candidate set", classType.pos);
 		var started = CompilePhaseTimes.start();
 		FactReadLog.beginUnit("class", classKey(classType));
 		EffectLedger.beginUnit("class", classKey(classType));
@@ -4703,7 +4909,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var compiled = cached != null ? reuseUnit(cached) : compileClassImplTimed(classType, varFields, funcFields);
 		EffectLedger.endUnit();
 		FactReadLog.endUnit();
-		CompilePhaseTimes.add("compileClassImpl", started);
+		CompilePhaseTimes.add(cached != null ? "compileClassImpl (reused)" : "compileClassImpl", started);
 		return compiled;
 	}
 
@@ -6850,11 +7056,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function collectHaxeCrateVisibleFieldKeys(moduleTypes:Array<ModuleType>):Map<String, Bool> {
 		var visible:Map<String, Bool> = [];
+		// The keys of the caller being scanned (step 9b saves them per caller).
+		var callerKeys:Map<String, Bool> = [];
 
 		function record(caller:ClassType, owner:Null<ClassType>, field:Null<ClassField>):Void {
 			if (owner == null || field == null || field.isPublic || classKey(owner) == classKey(caller))
 				return;
-			visible.set(haxeCrateVisibleFieldKey(owner, field), true);
+			var key = haxeCrateVisibleFieldKey(owner, field);
+			visible.set(key, true);
+			callerKeys.set(key, true);
 		}
 
 		function instanceReceiverOwner(caller:ClassType, receiver:TypedExpr, declaredOwner:Null<ClassType>):Null<ClassType> {
@@ -6893,30 +7103,56 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				scanExpression(caller, expression);
 		}
 
+		function scanCaller(caller:ClassType):Void {
+			if (caller.init != null)
+				scanExpression(caller, caller.init);
+			if (caller.constructor != null)
+				scanField(caller, caller.constructor.get());
+			for (field in caller.fields.get())
+				scanField(caller, field);
+			for (field in caller.statics.get())
+				scanField(caller, field);
+			if (!shouldEmitClass(caller, isMainClass(caller)))
+				return;
+			var implemented:Map<String, Bool> = [];
+			for (field in caller.fields.get()) {
+				var key = instanceMethodBodyKey(field);
+				if (key != null && TypedFieldBodies.read(caller, field) != null)
+					implemented.set(key, true);
+			}
+			for (inherited in collectInheritedInstanceMethodSources(caller, implemented, true))
+				scanExpression(caller, inherited.body);
+		}
+
 		for (moduleType in moduleTypes) {
 			switch (moduleType) {
 				case TClassDecl(classRef): {
 						var caller = classRef.get();
 						if (caller == null)
 							continue;
-						if (caller.init != null)
-							scanExpression(caller, caller.init);
-						if (caller.constructor != null)
-							scanField(caller, caller.constructor.get());
-						for (field in caller.fields.get())
-							scanField(caller, field);
-						for (field in caller.statics.get())
-							scanField(caller, field);
-						if (!shouldEmitClass(caller, isMainClass(caller)))
-							continue;
-						var implemented:Map<String, Bool> = [];
-						for (field in caller.fields.get()) {
-							var key = instanceMethodBodyKey(field);
-							if (key != null && field.expr() != null)
-								implemented.set(key, true);
+						// The keys are a union, so a caller's saved keys can stand in for its scan (step 9b).
+						var unitKey = StartupCache.classUnitKey(caller);
+						var unit = crateVisibleCache.unitName(unitKey);
+						var neverReuse = caller.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || !isKeptClass(caller);
+						var saved = crateVisibleCache.lookup(unit, caller, neverReuse);
+						FactReadLog.beginUnit(crateVisibleCache.name, unitKey);
+						if (saved != null) {
+							FactReadLog.adopt(saved.reads);
+							for (key in saved.summary)
+								visible.set(key, true);
+							crateVisibleCache.stage(unit, caller, saved.summary, saved.reads, false);
+						} else {
+							// Dead-code elimination can change which inherited bodies are repeated without typing
+							// the caller again; `shape` covers the caller and its ancestors.
+							if (!neverReuse)
+								ClassShape.record(caller);
+							callerKeys = [];
+							scanCaller(caller);
+							var keys = [for (key in callerKeys.keys()) key];
+							keys.sort(compareStrings);
+							crateVisibleCache.stage(unit, caller, keys, FactReadLog.unitReadsCopy(unit), false);
 						}
-						for (inherited in collectInheritedInstanceMethodSources(caller, implemented))
-							scanExpression(caller, inherited.body);
+						FactReadLog.endUnit();
 					}
 				case _:
 			}
@@ -6958,19 +7194,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Walks typed module metadata from `Context.getAllModuleTypes()`.
 		- Uses the same metadata-name normalization as other Rust metadata readers.
 		- Support-crate placement and parsing belong to `SupportCrateRequestPlanner`.
+		- A class whose saved check still holds is not scanned again (step 9b, `reservedMetadataCache`).
 	**/
 	function rejectReservedRustMetadata():Void {
 		for (moduleType in ProgramModules.all()) {
 			switch (moduleType) {
 				case TClassDecl(clsRef):
 					var cls = clsRef.get();
-					rejectReservedRustMeta(cls.meta);
-					for (field in cls.fields.get())
-						rejectReservedRustField(cls, field);
-					for (field in cls.statics.get())
-						rejectReservedRustField(cls, field);
-					if (cls.constructor != null)
-						rejectReservedRustField(cls, cls.constructor.get());
+					var unitKey = StartupCache.classUnitKey(cls);
+					var unit = reservedMetadataCache.unitName(unitKey);
+					var neverReuse = cls.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || !isKeptClass(cls);
+					var saved = reservedMetadataCache.lookup(unit, cls, neverReuse);
+					FactReadLog.beginUnit(reservedMetadataCache.name, unitKey);
+					if (saved != null) {
+						FactReadLog.adopt(saved.reads);
+						reservedMetadataCache.stage(unit, cls, true, saved.reads, false);
+					} else {
+						if (!neverReuse)
+							ClassShape.recordOwn(cls);
+						rejectReservedRustMeta(cls.meta);
+						for (field in cls.fields.get())
+							rejectReservedRustField(cls, field);
+						for (field in cls.statics.get())
+							rejectReservedRustField(cls, field);
+						if (cls.constructor != null)
+							rejectReservedRustField(cls, cls.constructor.get());
+						reservedMetadataCache.stage(unit, cls, true, FactReadLog.unitReadsCopy(unit), false);
+					}
+					FactReadLog.endUnit();
 				case TEnumDecl(enRef):
 					var en = enRef.get();
 					rejectReservedRustMeta(en.meta);
@@ -7921,8 +8172,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return cachedDynamicFieldNames;
 	}
 
-	/** One walk of every emitted body for `needsReflectionSupport` and `dynamicFieldAccessNames`. **/
-	function scanEmittedBodiesForDynamicUse():Void {
+	/**
+		One walk of every emitted body for `needsReflectionSupport` and `dynamicFieldAccessNames`. With
+		`units`, each class is a read-log unit whose result is kept between requests (step 9b).
+	**/
+	function scanEmittedBodiesForDynamicUse(units:Bool = true):Void {
 		var dynamicFieldNames = new Map<String, Bool>();
 
 		function isRegistryCall(expr:TypedExpr):Bool {
@@ -7951,10 +8205,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
+		// The names and registry use of the class being scanned (step 9b saves them per class).
+		var classNames:Map<String, Bool> = [];
+
 		function recordDynamicFieldName(expr:TypedExpr):Void {
 			switch (expr.expr) {
 				case TField(_, FDynamic(name)):
-					dynamicFieldNames.set(name, true);
+					classNames.set(name, true);
 				case TCall({expr: TField(_, FStatic(classRef, fieldRef))}, args) if (args.length >= 2):
 					var classType = classRef.get();
 					var field = fieldRef.get();
@@ -7973,7 +8230,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return;
 					switch (unwrapMetaParen(args[1]).expr) {
 						case TConst(TString(name)):
-							dynamicFieldNames.set(name, true);
+							classNames.set(name, true);
 						case _:
 					}
 				case _:
@@ -8001,15 +8258,44 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			visitRoot(expression);
 		}
 
+		var registry = false;
 		for (classType in getEmittedClassesForTypeIdRegistry()) {
-			visitRoot(classType.init);
-			if (classType.constructor != null)
-				visitField(classType, classType.constructor.get());
-			for (field in classType.fields.get().concat(classType.statics.get()))
-				visitField(classType, field);
+			var unitKey = StartupCache.classUnitKey(classType);
+			var unit = dynamicUseCache.unitName(unitKey);
+			// Every listed class was kept by dead-code elimination.
+			var neverReuse = classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_));
+			var saved = units ? dynamicUseCache.lookup(unit, classType, neverReuse) : null;
+			if (units)
+				FactReadLog.beginUnit(dynamicUseCache.name, unitKey);
+			var use = if (saved != null) {
+				FactReadLog.adopt(saved.reads);
+				saved.summary;
+			} else {
+				// Dead-code elimination can remove a member, and the uses in its body, without typing the class again.
+				if (units && !neverReuse)
+					ClassShape.record(classType);
+				classNames = [];
+				found = false;
+				visitRoot(classType.init);
+				if (classType.constructor != null)
+					visitField(classType, classType.constructor.get());
+				for (field in classType.fields.get().concat(classType.statics.get()))
+					visitField(classType, field);
+				var names = [for (name in classNames.keys()) name];
+				names.sort(compareStrings);
+				{names: names, registry: found};
+			};
+			if (units) {
+				dynamicUseCache.stage(unit, classType, use, saved != null ? saved.reads : FactReadLog.unitReadsCopy(unit), false);
+				FactReadLog.endUnit();
+			}
+			for (name in use.names)
+				dynamicFieldNames.set(name, true);
+			if (use.registry)
+				registry = true;
 		}
 
-		cachedNeedsReflectionSupport = found;
+		cachedNeedsReflectionSupport = registry;
 		cachedDynamicFieldNames = dynamicFieldNames;
 	}
 
@@ -24104,9 +24390,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- Consumes a request-local set of implemented method slots and extends it as bodies are selected.
 		- Returns typed source records only to the current caller; it retains no graph across requests.
+		- `readOnly`: the caller only reads the bodies (crate-visible keys), so they come from the shared
+		  decode (`TypedFieldBodies`, owned by the declaring class). Lowering's shim path transforms them and
+		  reads its own copy.
 	**/
-	function collectInheritedInstanceMethodSources(classType:ClassType,
-			implemented:Map<String, Bool>):Array<{owner:ClassType, field:ClassField, body:TypedExpr}> {
+	function collectInheritedInstanceMethodSources(classType:ClassType, implemented:Map<String, Bool>,
+			readOnly:Bool = false):Array<{owner:ClassType, field:ClassField, body:TypedExpr}> {
 		var sources:Array<{owner:ClassType, field:ClassField, body:TypedExpr}> = [];
 		var current = classType.superClass == null ? null : classType.superClass.t.get();
 		while (current != null) {
@@ -24114,7 +24403,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var key = instanceMethodBodyKey(field);
 				if (key == null || implemented.exists(key))
 					continue;
-				var expression = field.expr();
+				var expression = readOnly ? TypedFieldBodies.read(current, field) : field.expr();
 				if (expression == null)
 					continue;
 				sources.push({owner: current, field: field, body: unwrapFieldFunctionBody(expression)});
