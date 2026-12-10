@@ -345,6 +345,13 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   target's crate-wide output. Do not remove it. A project that keeps its own copy of
   `reflaxe.rust.hxml` should copy the define too; without it the compiler still turns the partial rebuild
   off, but Reflaxe adds a build macro to every class.
+- The same files set Haxe's `eval-call-stack-depth` to 100,000 interpreter frames (Haxe's default is
+  1,000). The compiler walks typed expressions recursively, about ten frames per level of nesting, so at
+  the default a body with about 300 levels of nesting, such as a long string concatenation, stopped the
+  compile with "Uncaught exception Stack overflow". 100,000 frames cover about 10,000 levels. Haxe reads
+  the value when it creates its macro interpreter, and a compile server keeps that interpreter until a
+  request fails, so a server that first compiled a project without the define keeps 1,000 frames. A
+  project that keeps its own copy of `reflaxe.rust.hxml` should copy this define too.
 
 ## Related docs
 
