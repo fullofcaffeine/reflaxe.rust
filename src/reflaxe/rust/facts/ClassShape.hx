@@ -25,7 +25,25 @@ import haxe.macro.Type;
 	  top-level class).
 **/
 class ClassShape {
+	/**
+		Digests computed in this request, by module and class key. Member lists do not change once a
+		request reaches the compiler, and every saved unit asks the `shape` of its class again, so a large
+		program asked for the same digests thousands of times (haxe_rust-sz3l). Not `@:persistent`, so
+		each request starts empty.
+	**/
+	static var digestByClass:Map<String, String> = [];
+
 	public static function digest(classType:ClassType):String {
+		var cacheKey = classType.module + "|" + classType.pack.join(".") + "." + classType.name;
+		var known = digestByClass.get(cacheKey);
+		if (known != null)
+			return known;
+		var computed = computeDigest(classType);
+		digestByClass.set(cacheKey, computed);
+		return computed;
+	}
+
+	static function computeDigest(classType:ClassType):String {
 		var instance = [for (field in classType.fields.get()) field.name];
 		var statics = [for (field in classType.statics.get()) field.name];
 		instance.sort(Reflect.compare);

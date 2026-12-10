@@ -67,10 +67,13 @@ class CargoMetaRegistry {
 	}
 
 	public static function collect(types:Array<ModuleType>):Void {
-		var ordered = types.copy();
-		ordered.sort((a, b) -> compareStrings(moduleTypeKey(a), moduleTypeKey(b)));
-		for (t in ordered) {
-			var owner = moduleTypeKey(t);
+		// Each key is built once: a comparator that builds both keys made one request build them
+		// tens of thousands of times on a large program (haxe_rust-sz3l).
+		var ordered = [for (type in types) {type: type, key: moduleTypeKey(type)}];
+		ordered.sort((a, b) -> compareStrings(a.key, b.key));
+		for (entry in ordered) {
+			var t = entry.type;
+			var owner = entry.key;
 			switch (t) {
 				// A Cargo dependency belongs to its owner: an owner that dead-code elimination removed
 				// (see `DceLiveness.isLiveOwner`) must not add a crate the program never calls.

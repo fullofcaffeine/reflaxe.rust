@@ -6440,8 +6440,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return StringTools.endsWith(path, "/") ? path : (path + "/");
 	}
 
+	/**
+		`Path.normalize` with `/` separators, kept for the compilation. It is a pure string function, but
+		one call costs about 20 µs in the macro interpreter, and the source-ownership checks normalize the
+		same few hundred paths (and the framework roots) tens of thousands of times per request
+		(haxe_rust-sz3l).
+	**/
+	final normalizedPaths:Map<String, String> = [];
+
 	function normalizePath(path:String):String {
-		return Path.normalize(path).split("\\").join("/");
+		var known = normalizedPaths.get(path);
+		if (known != null)
+			return known;
+		var normalized = Path.normalize(path).split("\\").join("/");
+		normalizedPaths.set(path, normalized);
+		return normalized;
 	}
 
 	function canonicalizePath(path:String):String {
