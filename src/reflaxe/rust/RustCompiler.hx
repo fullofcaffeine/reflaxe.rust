@@ -489,6 +489,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		"after-typing capture", describeAfterTypingCapture));
 
 	/**
+		Step 9b (`StartupCache`): each class's send-sync findings (`enforceSendSyncContracts`), kept
+		between compile-server requests and reported again on reuse. Reads: `shape` of the class, because
+		dead-code elimination decides which of its fields the scan sees.
+	**/
+	@:persistent static var sendSyncCache(default, null):StartupCache<Array<SendSyncDiagnostic>> = StartupCaches.register(new StartupCache("send-sync",
+		"send-sync findings", describeSendSyncFindings));
+
+	/** One line per finding, for the incremental check's comparison of saved and fresh findings. **/
+	static function describeSendSyncFindings(found:Array<SendSyncDiagnostic>):String {
+		return [
+			for (diagnostic in found) {
+				var info = Context.getPosInfos(diagnostic.pos);
+				'${info.file}:${info.min}-${info.max}: ${diagnostic.message}';
+			}
+		].join("\n");
+	}
+
+	/**
 		Step 9b (`StartupCache`): each class's reserved-metadata check (`rejectReservedRustMetadata`), kept
 		between compile-server requests. A saved result always means "clean": a reserved spelling stops
 		the request, so nothing is saved. Reads: `shape` of the class, because dead-code elimination
@@ -2549,10 +2567,40 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- Analyzer returns typed warnings/errors with original Haxe positions.
 		- `rust_send_sync_strict` flips analyzer output into hard errors for regression/CI use.
+		- Each class's findings are saved between compile-server requests (step 9b, `sendSyncCache`); a
+		  class whose saved findings still hold is not scanned again, and its findings are reported again
+		  in the same order.
 	**/
 	function enforceSendSyncContracts():Void {
 		var strict = Context.defined("rust_send_sync_strict");
-		var diagnostics = SendSyncAnalyzer.analyze(ProgramModules.all(), strict);
+		var found:Array<SendSyncDiagnostic> = [];
+		for (moduleType in ProgramModules.all()) {
+			switch (moduleType) {
+				case TClassDecl(classRef):
+					var classType = classRef.get();
+					var unitKey = StartupCache.classUnitKey(classType);
+					var unit = sendSyncCache.unitName(unitKey);
+					var neverReuse = classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || !isKeptClass(classType);
+					var saved = sendSyncCache.lookup(unit, classType, neverReuse);
+					FactReadLog.beginUnit(sendSyncCache.name, unitKey);
+					var classFindings:Array<SendSyncDiagnostic>;
+					if (saved != null) {
+						FactReadLog.adopt(saved.reads);
+						classFindings = saved.summary;
+						sendSyncCache.stage(unit, classType, saved.summary, saved.reads, false);
+					} else {
+						// The scan reads the class's member list after dead-code elimination.
+						if (!neverReuse)
+							ClassShape.record(classType);
+						classFindings = SendSyncAnalyzer.analyzeClass(classType);
+						sendSyncCache.stage(unit, classType, classFindings, FactReadLog.unitReadsCopy(unit), false);
+					}
+					FactReadLog.endUnit();
+					found = found.concat(classFindings);
+				case _:
+			}
+		}
+		var diagnostics = SendSyncAnalyzer.classify(found, strict);
 		#if eval
 		for (warning in diagnostics.warnings)
 			RustDiagnostic.warning(RustDiagnosticId.SendSyncWarning, "Rust concurrency contract: " + warning.message, warning.pos); // effect-ledger: request-level

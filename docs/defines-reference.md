@@ -106,8 +106,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     for the saved results of start-up passes start with the pass's name: `analysis:` for representation
     analysis (step 9c), and `borrow:` for the borrow-region check, `visible:` for crate-visible field keys,
     `dynamic-use:` for the Dynamic field-name scan, `after-typing:` for the support-crate requests and
-    no-hxrt operations read after typing, `reserved:` for the reserved-metadata check, and `structs:` for
-    each class's value-struct body walk (step 9b). A
+    no-hxrt operations read after typing, `reserved:` for the reserved-metadata check, `structs:` for
+    each class's value-struct body walk, and `send-sync:` for the send-sync check (step 9b). A
     review aid, not a stable schema.
 - `reflaxe_rust_representation_split_check`
   - Test-only. Representation analysis scans each class, abstract implementation and enum on its own

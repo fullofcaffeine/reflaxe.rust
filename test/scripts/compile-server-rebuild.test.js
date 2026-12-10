@@ -145,6 +145,49 @@ function checkReuse(scratch, connect) {
   return reusedTotal;
 }
 
+/**
+	Send-sync findings are saved per class (step 9b). A class whose spawned job captures a borrowed value
+	is reused across an edit of `Main`, and its warning must still be shown, as a cold compile shows it.
+*/
+function checkSendSyncReuse(scratch, connect) {
+  const source = path.join(scratch, "send-sync-src");
+  fs.mkdirSync(source);
+  let clock = Date.now() / 1000;
+  const write = (name, text) => {
+    const file = path.join(source, name);
+    fs.writeFileSync(file, text);
+    // The server notices an edit by its modification time, and two quick edits can share one tick.
+    clock += 10;
+    fs.utimesSync(file, clock, clock);
+  };
+  const main = (value) => `class Main {\n\tstatic function main():Void {\n\t\tSpawner.run();\n\t\ttrace(${value});\n\t}\n}\n`;
+  const spawner = (job) => "import rust.Borrow;\nimport sys.thread.Thread;\n\nclass Spawner {\n\tpublic static function run():Void {\n"
+    + "\t\tvar values = [1, 2, 3];\n\t\tBorrow.withRef(values, borrowed -> {\n" + job + "\t\t});\n\t}\n}\n";
+  const capturing = "\t\t\tThread.create(() -> {\n\t\t\t\tvar keep = borrowed;\n\t\t\t\tSys.println(Std.string(keep));\n\t\t\t});\n";
+  const owned = "\t\t\tThread.create(() -> Sys.println(\"owned\"));\n";
+  const reuse = ["-D", "reflaxe_rust_incremental", "-D", "reflaxe_rust_incremental_log"];
+  const unit = "send-sync:class:Spawner|Spawner";
+  const warnings = (messages) => messages.split("HXRS-SEND-SYNC-WARNING").length - 1;
+  const request = (label, expected, warns) => {
+    const warm = compileWithMessages(label, source, path.join(scratch, "send-sync-out"), connect, reuse);
+    const cold = compileWithMessages(`${label} (cold)`, source, path.join(scratch, "send-sync-cold"), [], []);
+    assert.equal(warnings(cold.messages), warns ? 1 : 0, `${label}: send-sync warnings of the cold compile:\n${cold.messages}`);
+    assert.equal(warm.messages, cold.messages, `${label}: the server must show what a cold compile shows`);
+    const verdicts = new Map(warm.tree["incremental_log.txt"].split("\n").filter((line) => line.length > 0).map((line) => {
+      const tab = line.indexOf("\t");
+      return [line.slice(0, tab), line.slice(tab + 1)];
+    }));
+    assert.equal(verdicts.get(unit), expected, `${label}: verdict of ${unit}`);
+  };
+  write("Main.hx", main("1"));
+  write("Spawner.hx", spawner(capturing));
+  request("send-sync: first request", "no entry", true);
+  write("Main.hx", main("2"));
+  request("send-sync: edit of Main only", "reused", true);
+  write("Spawner.hx", spawner(owned));
+  request("send-sync: the job no longer captures the borrowed value", "re-typed", false);
+  request("send-sync: repeated request", "reused", false);
+}
 
 async function main() {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "hxrust-compile-server-"));
@@ -213,7 +256,9 @@ async function main() {
       "a later request must reuse the digest of a generated file whose bytes did not change (haxe_rust-8xlv)");
 
     const reused = checkReuse(scratch, connect);
-    console.log(`[compile-server-rebuild] OK (with incremental reuse: ${reused} units reused over 5 requests, output and messages equal to cold)`);
+    checkSendSyncReuse(scratch, connect);
+    console.log(`[compile-server-rebuild] OK (with incremental reuse: ${reused} units reused over 5 requests, output and messages equal to cold; `
+      + "a reused class's send-sync warning still shown)");
   } finally {
     server.kill("SIGTERM");
     fs.rmSync(scratch, { recursive: true, force: true });

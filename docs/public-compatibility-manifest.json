@@ -15846,6 +15846,7 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostic",
         "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostics"
       ],
       "transitiveTypeReferences": [
@@ -15863,6 +15864,33 @@
             "test:public-compatibility"
           ],
           "typeReferences": [
+            "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostics"
+          ]
+        },
+        {
+          "id": "function:analyzeClass",
+          "kind": "function",
+          "name": "analyzeClass",
+          "signature": "public static function analyzeClass (classType : ClassType) : Array < SendSyncDiagnostic >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostic"
+          ]
+        },
+        {
+          "id": "function:classify",
+          "kind": "function",
+          "name": "classify",
+          "signature": "public static function classify (found : Array < SendSyncDiagnostic >, strict : Bool) : SendSyncDiagnostics",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostic",
             "reflaxe.rust.analyze.SendSyncAnalyzer.SendSyncDiagnostics"
           ]
         }

@@ -182,7 +182,8 @@ const steps = [
       ["visible:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
       ["dynamic-use:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
       ["reserved:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
-      ["structs:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
+      ["structs:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["send-sync:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
   },
   {
     name: "edit a typedef",
@@ -466,14 +467,14 @@ function allVerdicts(tree) {
 
 const analysisPrefix = "analysis:";
 // Start-up passes whose per-unit results are saved between requests (`StartupCache`, steps 9b and 9c).
-const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:", "after-typing:", "reserved:", "structs:"];
+const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:", "after-typing:", "reserved:", "structs:", "send-sync:"];
 // The value-struct body walks (step 9b-3). A step that changes the candidate set rescans all of them, so
 // they are not in `heldPasses`; the steps say what they expect (`structs`).
 const structsPrefix = "structs:";
 // The start-up passes split by class in step 9b: the borrow-region check, crate-visible field keys, the
-// Dynamic field-name scan, the after-typing capture and the reserved-metadata check. Every step must
-// reuse some borrow, crate-visible, after-typing and reserved-metadata results.
-const heldPasses = ["borrow:", "visible:", "after-typing:", "reserved:"];
+// Dynamic field-name scan, the after-typing capture, the reserved-metadata check and the send-sync check.
+// Every step must reuse some borrow, crate-visible, after-typing, reserved-metadata and send-sync results.
+const heldPasses = ["borrow:", "visible:", "after-typing:", "reserved:", "send-sync:"];
 const isStartupUnit = (unit) => startupPrefixes.some((prefix) => unit.startsWith(prefix));
 
 /** The lowered units' verdicts (`UnitCache`). */
