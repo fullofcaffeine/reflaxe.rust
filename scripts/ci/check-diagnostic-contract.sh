@@ -28,6 +28,8 @@ run_with_time_limit() {
     my $pid = fork() // die "fork: $!";
     if ($pid == 0) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV or exit 127; }
     local $SIG{ALRM} = sub { kill "KILL", -$pid; waitpid($pid, 0); exit 124; };
+    # The child has its own process group, so pass on an interrupt of the check.
+    $SIG{INT} = $SIG{TERM} = sub { kill "KILL", -$pid; waitpid($pid, 0); exit 130; };
     alarm $seconds;
     waitpid($pid, 0);
     exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
@@ -94,6 +96,7 @@ run_warning_case test/negative/portable_native_import_strict compile.warn.hxml H
 run_error_case test/negative/portable_native_import_strict compile.hxml HXRS-NATIVE-IMPORT-ERROR 'portable contract imported native target modules' native-import-error
 run_error_case test/negative/internal_hxrt_helper_import compile.hxml HXRS-INTERNAL-HELPER-IMPORT 'application code cannot import internal framework helper' internal-helper-import
 run_error_case test/negative/recursive_inline_local compile.hxml HXRS-TYPED-BODY-UNREADABLE 'Inline function cannot be recursive' recursive-inline-local
+run_error_case test/negative/recursive_inline_local_init compile.hxml HXRS-TYPED-BODY-UNREADABLE 'typed declaration of class `Main`' recursive-inline-local-init
 run_error_case test/negative/rust_cargo_metadata_arity compile.hxml HXRS-METADATA-ARITY '`@:rustCargo` requires a single parameter' metadata-arity
 run_error_case test/negative/rust_generic_metadata_value compile.hxml HXRS-METADATA-VALUE '`@:rustGeneric` must be a string or array of strings' metadata-value
 run_error_case test/negative/rust_impl_invalid_trait_path compile.hxml HXRS-METADATA-VALUE 'Invalid `@:rustImpl` trait path syntax' rust-impl-trait-path

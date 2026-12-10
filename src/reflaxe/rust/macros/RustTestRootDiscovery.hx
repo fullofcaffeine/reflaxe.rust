@@ -387,6 +387,7 @@ class RustTestRootDiscovery {
 	}
 
 	static function retainTypedRustTestFields(types:Array<ModuleType>):Void {
+		reflaxe.rust.TypedFieldBodies.checkTypedClasses(types);
 		for (moduleType in types) {
 			switch (moduleType) {
 				case TClassDecl(classRef):

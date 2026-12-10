@@ -34952,6 +34952,17 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:checkTypedClasses",
+          "kind": "function",
+          "name": "checkTypedClasses",
+          "signature": "public static function checkTypedClasses (moduleTypes : Null < Array < ModuleType >>) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },

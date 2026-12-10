@@ -1561,6 +1561,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return;
 			CompilePhaseTimes.markOnce("typing finished");
 			var captureStarted = CompilePhaseTimes.start();
+			// Before any `get()`: a class read can recurse without end after a typing error (haxe_rust-iuze).
+			TypedFieldBodies.checkTypedClasses(moduleTypes);
 			DceLiveness.recordTyped(moduleTypes);
 			markFrameworkStdForDce(moduleTypes);
 			// Haxe may invoke onAfterTyping more than once as macros add modules. Reflaxe's collision-safe

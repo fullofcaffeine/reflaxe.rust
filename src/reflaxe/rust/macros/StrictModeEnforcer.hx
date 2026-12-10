@@ -47,8 +47,11 @@ class StrictModeEnforcer {
 		var frameworkSourceRoots = detectFrameworkSourceRoots(projectRoot);
 		var frameworkTypedInjectionRoots = detectFrameworkTypedInjectionRoots(projectRoot);
 		var allowFrameworkTypedInjections = ProfileResolver.resolve() == RustProfile.Metal;
-		Context.onAfterTyping(types -> enforce(types, projectRoot, frameworkSourceRoots, allowFrameworkTypedInjections, frameworkTypedInjectionRoots,
-			allowedRawInjectionModules(types)));
+		Context.onAfterTyping(types -> {
+			reflaxe.rust.TypedFieldBodies.checkTypedClasses(types);
+			enforce(types, projectRoot, frameworkSourceRoots, allowFrameworkTypedInjections, frameworkTypedInjectionRoots,
+				allowedRawInjectionModules(types));
+		});
 	}
 
 	static function enforce(types:Array<ModuleType>, projectRoot:String, frameworkSourceRoots:Array<String>, allowFrameworkTypedInjections:Bool,
