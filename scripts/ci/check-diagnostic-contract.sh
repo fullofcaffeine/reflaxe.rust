@@ -18,6 +18,22 @@ if [[ -z "$haxe_bin" ]]; then
   fi
 fi
 
+# Runs a command in its own process group and kills the group after a number of seconds (exit 124), so a
+# compile that hangs fails the check instead of the job (haxe_rust-iuze).
+run_with_time_limit() {
+  local seconds="$1"
+  shift
+  perl -e '
+    my $seconds = shift @ARGV;
+    my $pid = fork() // die "fork: $!";
+    if ($pid == 0) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV or exit 127; }
+    local $SIG{ALRM} = sub { kill "KILL", -$pid; waitpid($pid, 0); exit 124; };
+    alarm $seconds;
+    waitpid($pid, 0);
+    exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+  ' "$seconds" "$@"
+}
+
 run_error_case() {
   local fixture="$1"
   local hxml="$2"
@@ -27,9 +43,13 @@ run_error_case() {
   local log="$tmp_root/${label}.log"
   local out="$tmp_root/${label}-out"
   set +e
-  (cd "$root_dir/$fixture" && "$haxe_bin" "$hxml" -D rust_codegen_only -D "rust_output=$out") >"$log" 2>&1
+  (cd "$root_dir/$fixture" && run_with_time_limit 300 "$haxe_bin" "$hxml" -D rust_codegen_only -D "rust_output=$out") >"$log" 2>&1
   local status=$?
   set -e
+  if [[ "$status" -eq 124 ]]; then
+    echo "error: $label did not finish within 300 seconds" >&2
+    exit 1
+  fi
   if [[ "$status" -eq 0 ]]; then
     echo "error: expected diagnostic error for $label" >&2
     exit 1
@@ -73,6 +93,7 @@ run_error_case test/negative/metal_ref_alias_return_escape compile.hxml HXRS-BOR
 run_warning_case test/negative/portable_native_import_strict compile.warn.hxml HXRS-NATIVE-IMPORT-WARNING 'portable contract imported native target modules' native-import-warning
 run_error_case test/negative/portable_native_import_strict compile.hxml HXRS-NATIVE-IMPORT-ERROR 'portable contract imported native target modules' native-import-error
 run_error_case test/negative/internal_hxrt_helper_import compile.hxml HXRS-INTERNAL-HELPER-IMPORT 'application code cannot import internal framework helper' internal-helper-import
+run_error_case test/negative/recursive_inline_local compile.hxml HXRS-TYPED-BODY-UNREADABLE 'Inline function cannot be recursive' recursive-inline-local
 run_error_case test/negative/rust_cargo_metadata_arity compile.hxml HXRS-METADATA-ARITY '`@:rustCargo` requires a single parameter' metadata-arity
 run_error_case test/negative/rust_generic_metadata_value compile.hxml HXRS-METADATA-VALUE '`@:rustGeneric` must be a string or array of strings' metadata-value
 run_error_case test/negative/rust_impl_invalid_trait_path compile.hxml HXRS-METADATA-VALUE 'Invalid `@:rustImpl` trait path syntax' rust-impl-trait-path

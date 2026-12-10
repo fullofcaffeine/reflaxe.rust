@@ -70,7 +70,7 @@ class BoundaryEnforcer {
 	static function enforceNoRustInjectionInFields(fields:Array<ClassField>, allowFrameworkTypedInjections:Bool, allowScopedRawAuthority:Bool):Void {
 		var allFields = fields;
 		for (field in allFields) {
-			var expr = field.expr();
+			var expr = reflaxe.rust.TypedFieldBodies.readDirect(field);
 			if (expr == null)
 				continue;
 			scanForRustInjection(expr, allowFrameworkTypedInjections, allowScopedRawAuthority);

@@ -30142,6 +30142,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:TypedBodyUnreadable",
+          "kind": "enum-value",
+          "name": "TypedBodyUnreadable",
+          "signature": "var TypedBodyUnreadable = \"HXRS-TYPED-BODY-UNREADABLE\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:NoHxrtRequiresMetal",
           "kind": "enum-value",
           "name": "NoHxrtRequiresMetal",
@@ -34925,6 +34936,17 @@
           "kind": "function",
           "name": "read",
           "signature": "public static function read (owner : Null < ClassType >, field : ClassField) : Null < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:readDirect",
+          "kind": "function",
+          "name": "readDirect",
+          "signature": "public static function readDirect (field : ClassField) : Null < TypedExpr >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

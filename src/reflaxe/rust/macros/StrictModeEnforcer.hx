@@ -85,7 +85,7 @@ class StrictModeEnforcer {
 			frameworkTypedInjectionRoots:Array<String>, allowScopedRawAuthority:Bool):Void {
 		var allFields = fields;
 		for (field in allFields) {
-			var expr = field.expr();
+			var expr = reflaxe.rust.TypedFieldBodies.readDirect(field);
 			if (expr == null)
 				continue;
 			scanForRustInjection(expr, projectRoot, allowFrameworkTypedInjections, frameworkTypedInjectionRoots, allowScopedRawAuthority);

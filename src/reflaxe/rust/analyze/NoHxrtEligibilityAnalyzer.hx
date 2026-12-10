@@ -179,7 +179,7 @@ class NoHxrtEligibilityAnalyzer {
 		for (field in fields) {
 			if (field == null)
 				continue;
-			var expr = field.expr();
+			var expr = reflaxe.rust.TypedFieldBodies.readDirect(field);
 			if (expr != null)
 				scanExpr(module, expr, requirements);
 		}
