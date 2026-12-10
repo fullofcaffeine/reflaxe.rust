@@ -287,6 +287,11 @@ What 8b added, and where it differs from section 2.4:
       range), so a `@:generic` method's array is judged once, as before; the counts of the bodies taken
       are summed before a key shared by two declarations (inlined code in classes of different modules:
       the key has no module path) excludes its group.
+    - One order differs: `merge` takes a unit's crossings and then those of the definitions it reached,
+      where the shared scan took a definition's at the point the unit reached it. That matters only if a
+      unit and a definition it reaches save crossings under one base key or one anchored key, which
+      needs shared positions inside one module; the check would show it (`describeCrossing` prints the
+      action number and the repeated-definition family), and no program is known to reach it.
   - A program whose two units share a crossing does not build today, before or after this step: it stops
     at the cross-unit guard of 8d-3a (haxe_rust-ijrg; giving each unit its own base keys would fix it and
     remove the renumbering), or earlier: inlined code from another module that becomes Dynamic under the
