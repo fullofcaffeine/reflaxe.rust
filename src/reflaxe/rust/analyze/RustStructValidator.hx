@@ -6,6 +6,9 @@ import haxe.macro.Type;
 import haxe.macro.TypeTools;
 import haxe.macro.TypedExprTools;
 import reflaxe.rust.TypedFieldBodies;
+import reflaxe.rust.facts.ClassShape;
+import reflaxe.rust.facts.FactReadLog;
+import reflaxe.rust.incremental.StartupCache;
 
 /** Which diagnostic family a rejected `@:rustStruct` declaration or use belongs to. **/
 enum RustStructViolationKind {
@@ -95,7 +98,7 @@ typedef RustStructInference = {
 }
 
 /**
-	One user class's body walk in value-struct inference (step 9b). The walk runs against a copy of the
+	One user class's body walk in value-struct inference (step 9b). The walk runs against a layer over the
 	run as it stood after the signature walks, so the unit depends only on the class, the candidate set
 	and the rejections made before the body walks. `RustStructValidator.replayBodyUnit` adds it to the
 	shared run, in class order.
@@ -108,6 +111,16 @@ private typedef RustStructBodyUnit = {
 	var guardedWrites:Array<{classes:Array<ClassType>, pos:Position}>;
 
 	/** The first `pop`, `shift`, or `splice` on an array holding each candidate, in walk order. **/
+	var shrinkSites:Array<{key:String, pos:Position}>;
+}
+
+/**
+	A body-walk unit as `RustStructValidator.bodyWalkCache` keeps it between compile-server requests
+	(step 9b-3): classes by key, so a later request's run gives them back as its own `ClassType` values.
+**/
+private typedef SavedRustStructBodyUnit = {
+	var rejections:Array<{key:String, rule:RustStructInferenceRule, message:String, pos:Position}>;
+	var guardedWrites:Array<{keys:Array<String>, pos:Position}>;
 	var shrinkSites:Array<{key:String, pos:Position}>;
 }
 
@@ -182,6 +195,11 @@ private class RustStructInferenceRun {
 
 	public function remaining():Array<ClassType> {
 		return [for (classType in order) if (!isRejected(RustStructPolicy.classKey(classType))) classType];
+	}
+
+	/** The candidate with class key `key`, or null. **/
+	public function candidate(key:String):Null<ClassType> {
+		return candidates.get(key);
 	}
 
 	public function rejection(key:String):RustStructInferenceRejection {
@@ -411,7 +429,7 @@ class RustStructValidator {
 		  Dynamic (a use these rules missed) without walking the program again.
 	**/
 	public static function infer(moduleTypes:Array<ModuleType>, metal:Bool, reportAt:Position->Bool, isExcluded:ClassType->Bool,
-			cheapStringCopies:Bool):RustStructInference {
+			cheapStringCopies:Bool, isKept:ClassType->Bool):RustStructInference {
 		var classes:Array<ClassType> = [];
 		var enums:Array<EnumType> = [];
 		var abstracts:Array<AbstractType> = [];
@@ -487,9 +505,14 @@ class RustStructValidator {
 			for (classType in userClasses)
 				validator.checkClassSignatures(classType);
 			reflaxe.rust.CompilePhaseTimes.mark("      uses: signatures");
-			// Each class's bodies are walked on their own (step 9b), then replayed in class order.
-			var units = [for (classType in userClasses) validator.walkClassBody(classType, run)];
+			// Each class's bodies are walked on their own (step 9b), then replayed in class order. A class's
+			// saved walk stands in for it while its reads hold (step 9b-3, `bodyWalkCache`).
+			var input = inferenceInputDigest(classes, run);
+			FactReadLog.dropUnits(bodyWalkCache.name + ":");
+			RustStructPolicy.beginCandidateView(input);
+			var units = [for (classType in userClasses) validator.walkClassBodyOrReuse(classType, run, input, isKept)];
 			var whole = splitCheck() ? validator.walkBodiesWhole(userClasses, run) : null;
+			RustStructPolicy.endCandidateView();
 			for (unit in units)
 				validator.replayBodyUnit(unit);
 			reflaxe.rust.CompilePhaseTimes.mark("      uses: bodies");
@@ -1084,6 +1107,132 @@ class RustStructValidator {
 
 	// ---------------------------------------------------------------------------------------------
 	// Bodies
+
+	/**
+		Step 9b-3: each user class's body walk, kept between compile-server requests. Reads: the typing mark,
+		`shape` of the class and of each class whose member list the walk reads (`noteMemberListRead`),
+		and `struct-inference-input`.
+	**/
+	@:persistent static var bodyWalkCache(default, null):StartupCache<SavedRustStructBodyUnit> = StartupCaches.register(new StartupCache("structs",
+		"value-struct body walk", describeSavedBodyUnit));
+
+	/** The `struct-inference-input` answer: explicit structs, candidates, and the open candidates with their kind. **/
+	static function inferenceInputDigest(classes:Array<ClassType>, run:RustStructInferenceRun):String {
+		var explicit = [for (classType in classes) if (RustStructPolicy.isExplicitRustStruct(classType)) RustStructPolicy.classKey(classType)];
+		explicit.sort(Reflect.compare);
+		var candidates = [for (classType in run.order) RustStructPolicy.classKey(classType)];
+		candidates.sort(Reflect.compare);
+		var open = [
+			for (classType in run.remaining()) {
+				var key = RustStructPolicy.classKey(classType);
+				key + "=" + RustStructPolicy.structKindAnswer(key);
+			}
+		];
+		open.sort(Reflect.compare);
+		return "explicit " + explicit.join(",") + "; candidates " + candidates.join(",") + "; open " + open.join(",");
+	}
+
+	/**
+		The classes whose `shape` the body walk being saved has recorded, or null when no walk is being
+		saved (a reused unit, the test-only whole walk, the signature walks, explicit validation).
+	**/
+	static var memberListsNoted:Null<Map<String, Bool>> = null;
+
+	/**
+		Records `shape` of a class whose member list the body walk reads (`Reflect.field` with a constant
+		name, a struct's `toString`, a struct's stored fields): dead-code elimination can change the list
+		without Haxe typing either class again. Only a `structs:` unit being saved records it, once per
+		class.
+	**/
+	static function noteMemberListRead(classType:Null<ClassType>):Void {
+		if (classType == null || memberListsNoted == null)
+			return;
+		var key = RustStructPolicy.classKey(classType);
+		if (memberListsNoted.exists(key))
+			return;
+		memberListsNoted.set(key, true);
+		ClassShape.record(classType);
+	}
+
+	/** The walk of `classType`: the saved one when it still holds, else a new walk that is saved. **/
+	function walkClassBodyOrReuse(classType:ClassType, base:RustStructInferenceRun, input:String, isKept:ClassType->Bool):RustStructBodyUnit {
+		var unitKey = StartupCache.classUnitKey(classType);
+		var unit = bodyWalkCache.unitName(unitKey);
+		// A generic instance or abstract implementation has no stable typing mark of its own; a class that
+		// dead-code elimination removed has no `shape` answer.
+		var neverReuse = classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || !isKept(classType);
+		var saved = bodyWalkCache.lookup(unit, classType, neverReuse);
+		FactReadLog.beginUnit(bodyWalkCache.name, unitKey);
+		var result:RustStructBodyUnit;
+		if (saved != null) {
+			FactReadLog.adopt(saved.reads);
+			result = restoreBodyUnit(unit, saved.summary, base);
+			bodyWalkCache.stage(unit, classType, saved.summary, saved.reads, false);
+		} else {
+			if (!neverReuse)
+				ClassShape.record(classType);
+			FactReadLog.record(StructInferenceInput, "*", input);
+			if (FactReadLog.enabled)
+				memberListsNoted = [];
+			result = walkClassBody(classType, base);
+			memberListsNoted = null;
+			bodyWalkCache.stage(unit, classType, saveBodyUnit(result), FactReadLog.unitReadsCopy(unit), false);
+		}
+		FactReadLog.endUnit();
+		return result;
+	}
+
+	static function saveBodyUnit(unit:RustStructBodyUnit):SavedRustStructBodyUnit {
+		return {
+			rejections: [
+				for (rejection in unit.rejections)
+					{key: RustStructPolicy.classKey(rejection.classType), rule: rejection.rule, message: rejection.message, pos: rejection.pos}
+			],
+			guardedWrites: [
+				for (write in unit.guardedWrites)
+					{keys: [for (classType in write.classes) RustStructPolicy.classKey(classType)], pos: write.pos}
+			],
+			shrinkSites: unit.shrinkSites.copy()
+		};
+	}
+
+	/**
+		A saved unit with this request's classes. Every class it names is a candidate: the saved
+		`struct-inference-input` answer, which lists the candidates, held.
+	**/
+	static function restoreBodyUnit(unit:String, saved:SavedRustStructBodyUnit, run:RustStructInferenceRun):RustStructBodyUnit {
+		function classOf(key:String):ClassType {
+			var classType = run.candidate(key);
+			if (classType == null) {
+				StartupCaches.forget();
+				haxe.macro.Context.error('internal compiler error: the saved value-struct body walk `$unit` names `$key`, which is not a candidate now; please report this',
+					haxe.macro.Context.currentPos());
+			}
+			return classType;
+		}
+		return {
+			rejections: [
+				for (rejection in saved.rejections)
+					{classType: classOf(rejection.key), rule: rejection.rule, message: rejection.message, pos: rejection.pos}
+			],
+			guardedWrites: [for (write in saved.guardedWrites) {classes: [for (key in write.keys) classOf(key)], pos: write.pos}],
+			shrinkSites: saved.shrinkSites.copy()
+		};
+	}
+
+	/** One line per saved fact, for the incremental check's comparison of a saved and a fresh walk. **/
+	static function describeSavedBodyUnit(saved:SavedRustStructBodyUnit):String {
+		function at(pos:Position):String {
+			var info = haxe.macro.Context.getPosInfos(pos);
+			return info.file + ":" + info.min + "-" + info.max;
+		}
+		var lines = [for (rejection in saved.rejections) 'reject ${rejection.key} ${rejection.rule} at ${at(rejection.pos)}: ${rejection.message}'];
+		for (write in saved.guardedWrites)
+			lines.push('guarded write ${write.keys.join(",")} at ${at(write.pos)}');
+		for (site in saved.shrinkSites)
+			lines.push('shrink ${site.key} at ${at(site.pos)}');
+		return lines.join("\n");
+	}
 
 	/**
 		Walks one user class's bodies against a layer over `base` (step 9b). What the walk finds stays in
@@ -1745,7 +1894,10 @@ class RustStructValidator {
 		if (name == null)
 			return;
 		var fields:Array<ClassField> = switch (TypeTools.follow(args[0].t)) {
-			case TInst(classRef, _): instanceFieldsWithInherited(classRef.get());
+			case TInst(classRef, _):
+				var reflected = classRef.get();
+				noteMemberListRead(reflected);
+				instanceFieldsWithInherited(reflected);
 			case TAnonymous(anonRef): anonRef.get().fields;
 			case _: [];
 		};
@@ -2567,6 +2719,7 @@ class RustStructValidator {
 	}
 
 	static inline function storedFields(classType:ClassType):Array<ClassField> {
+		noteMemberListRead(classType);
 		return RustStructPolicy.storedFields(classType);
 	}
 
@@ -2791,6 +2944,7 @@ class RustStructValidator {
 		var classType = structClass(type);
 		if (classType == null)
 			return false;
+		noteMemberListRead(classType);
 		for (field in classType.fields.get())
 			if (field.name == "toString" && field.kind.match(FMethod(_)))
 				switch (TypeTools.follow(field.type)) {

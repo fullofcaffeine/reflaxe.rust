@@ -97,6 +97,14 @@ enum abstract FactQuery(String) to String {
 	var StructMutating = "struct-mutating";
 
 	/**
+		Key: `*`. Answer: what the value-struct body walk of every class reads besides the class itself:
+		the explicit `@:rustStruct` classes, the inference candidates, and the candidates still open when
+		the body walks start, each with `copy` or `clone` (step 9b-3). Only `structs:` units ask it; a use
+		in any module that changes the candidate set changes it.
+	**/
+	var StructInferenceInput = "struct-inference-input";
+
+	/**
 		Key: a Haxe module path (`pack.Module`). Answer: a digest of the saved Dynamic crossings and owned
 		local arrays whose source is in that module, or `0` when there are none. Asked when lowering looks
 		up one, found or not, for the module of the looked-up position and of the saved action. The

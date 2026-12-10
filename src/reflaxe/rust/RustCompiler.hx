@@ -2615,7 +2615,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// A String is cheap to copy only as shared text (`HxString`); a Rust `String` copy allocates.
 		installValueStructInference(RustStructValidator.infer(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition,
 			classType -> isMainClass(classType) || !hasSourceFile(classType.pos) || dynamicFieldValues.exists(classKey(classType)),
-			useNullableStringRepresentation()));
+			useNullableStringRepresentation(), isKeptClass));
 	}
 
 	/** Makes `result` the inference answer that `RustStructPolicy` gives for the rest of the compilation. **/
@@ -2828,6 +2828,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					Std.parseInt(key.substr(arity + 1))));
 			case ProgramHasStructs:
 				programHasRustStructs ? "1" : "0";
+			case StructInferenceInput:
+				RustStructPolicy.inferenceInputAnswer();
 			case RepresentationDigest:
 				representationDigestAnswer(key);
 			case StructMutating:
@@ -3095,6 +3097,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		programHasRustStructs = false;
 		rustStructTypeKeys = null;
 		RustStructPolicy.clearInferred();
+		RustStructPolicy.resetInferenceInput();
 		valueStructInference = {accepted: [], rejected: [], rejectLate: null};
 		savedValueStructs = [];
 		frameworkStdDir = null;
@@ -4834,6 +4837,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	public function compileClassImpl(classType:ClassType, varFields:Array<ClassVarData>, funcFields:Array<ClassFuncData>):Null<RustFile> {
 		CompilePhaseTimes.markOnce("first class compile (onCompileStart done)");
+		if (RustStructPolicy.candidateView)
+			Context.error("internal compiler error: a class is lowered while the value-struct body walks still see the candidate set", classType.pos);
 		var started = CompilePhaseTimes.start();
 		FactReadLog.beginUnit("class", classKey(classType));
 		EffectLedger.beginUnit("class", classKey(classType));

@@ -15112,6 +15112,50 @@
           "typeReferences": []
         },
         {
+          "id": "field:candidateView",
+          "kind": "field",
+          "name": "candidateView",
+          "signature": "public static var candidateView (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:beginCandidateView",
+          "kind": "function",
+          "name": "beginCandidateView",
+          "signature": "public static function beginCandidateView (input : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:endCandidateView",
+          "kind": "function",
+          "name": "endCandidateView",
+          "signature": "public static function endCandidateView () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:inferenceInputAnswer",
+          "kind": "function",
+          "name": "inferenceInputAnswer",
+          "signature": "public static function inferenceInputAnswer () : Null < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:structKindAnswer",
           "kind": "function",
           "name": "structKindAnswer",
@@ -15138,6 +15182,17 @@
           "kind": "function",
           "name": "isInferredRustStruct",
           "signature": "public static function isInferredRustStruct (classType : Null < ClassType >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:resetInferenceInput",
+          "kind": "function",
+          "name": "resetInferenceInput",
+          "signature": "public static function resetInferenceInput () : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -15361,7 +15416,7 @@
           "id": "function:infer",
           "kind": "function",
           "name": "infer",
-          "signature": "public static function infer (moduleTypes : Array < ModuleType >, metal : Bool, reportAt : Position -> Bool, isExcluded : ClassType -> Bool, cheapStringCopies : Bool) : RustStructInference",
+          "signature": "public static function infer (moduleTypes : Array < ModuleType >, metal : Bool, reportAt : Position -> Bool, isExcluded : ClassType -> Bool, cheapStringCopies : Bool, isKept : ClassType -> Bool) : RustStructInference",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26486,6 +26541,17 @@
           "kind": "enum-value",
           "name": "StructMutating",
           "signature": "var StructMutating = \"struct-mutating\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:StructInferenceInput",
+          "kind": "enum-value",
+          "name": "StructInferenceInput",
+          "signature": "var StructInferenceInput = \"struct-inference-input\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

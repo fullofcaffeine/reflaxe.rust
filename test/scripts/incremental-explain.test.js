@@ -89,6 +89,8 @@ const steps = [
     mustChange: ["src/incr/util.rs"],
     retyped: ["class:incr.Util", "class:incr.Main"],
     notRetyped: ["class:incr.Box", "class:incr.Shape", "class:incr.Tree", "enum:incr.Mode"],
+    // The candidate set is the same, so the walks of the classes Haxe did not type again hold.
+    structs: "held",
   },
   {
     name: "add a subclass in another module",
@@ -179,7 +181,8 @@ const steps = [
       ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
       ["visible:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
       ["dynamic-use:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
-      ["reserved:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
+      ["reserved:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["structs:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
   },
   {
     name: "edit a typedef",
@@ -192,6 +195,20 @@ const steps = [
     edit: (src) => replaceIn(src, "incr/Mode.hx", "\tFast;\n", "\tFast;\n\tCareful;\n"),
     mustChange: ["src/incr/mode.rs"],
     retyped: ["enum:incr.Mode"],
+  },
+  {
+    // A new value-struct candidate changes the set every body walk sees, so no saved walk holds. Only
+    // `Main` changes, and its Rust is the crate root, which the step check skips.
+    name: "add a value-struct candidate in a new module",
+    edit: (src) => {
+      write(src, "incr/Extent.hx", "package incr;\n\nclass Extent {\n\tpublic final w:Int;\n\tpublic final h:Int;\n\n"
+        + "\tpublic function new(w:Int, h:Int) {\n\t\tthis.w = w;\n\t\tthis.h = h;\n\t}\n}\n");
+      replaceIn(src, "incr/Main.hx", "trace(CoordUser.sum(new Coord(3, 4)));", "trace(CoordUser.sum(new Coord(3, 4)));\n\t\ttrace(new Extent(5, 6).w);");
+    },
+    mustChange: [],
+    retyped: ["class:incr.Main"],
+    notRetyped: ["class:incr.Coord", "class:incr.CoordUser", "class:incr.Point"],
+    structs: "read changed: struct-inference-input",
   },
   {
     name: "edit an abstract's method body",
@@ -448,7 +465,10 @@ function allVerdicts(tree) {
 
 const analysisPrefix = "analysis:";
 // Start-up passes whose per-unit results are saved between requests (`StartupCache`, steps 9b and 9c).
-const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:", "after-typing:", "reserved:"];
+const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:", "after-typing:", "reserved:", "structs:"];
+// The value-struct body walks (step 9b-3). A step that changes the candidate set rescans all of them, so
+// they are not in `heldPasses`; the steps say what they expect (`structs`).
+const structsPrefix = "structs:";
 // The start-up passes split by class in step 9b: the borrow-region check, crate-visible field keys, the
 // Dynamic field-name scan, the after-typing capture and the reserved-metadata check. Every step must
 // reuse some borrow, crate-visible, after-typing and reserved-metadata results.
@@ -539,6 +559,29 @@ function checkVerdicts(label, before, after, changed, retyped, notRetyped = [], 
   return `${reusable} ${modes[mode].ok}, ${analysisReusable}/${analysis.size} summaries, ${passCounts.join(", ")}`;
 }
 
+/**
+	The value-struct body walks (step 9b-3): they record no `struct-kind` or `struct-mutating` rows, which
+	would describe the candidate set rather than the final one. `expected` is `held` (some walk holds) or
+	the start of the verdict every walk Haxe did not type again must have.
+*/
+function checkStructsUnits(label, tree, retyped, expected) {
+  const verdicts = [...startupVerdicts(tree)].filter(([unit]) => unit.startsWith(structsPrefix));
+  assert.ok(verdicts.length > 0, `${label}: no value-struct body walk has a verdict`);
+  for (const [unit, lines] of readLog(tree).rows) {
+    if (!unit.startsWith(structsPrefix)) continue;
+    const kindRows = lines.filter((line) => ["struct-kind", "struct-mutating"].includes(line.split("\t")[1]));
+    assert.deepEqual(kindRows, [], `${label}: ${unit} must not record struct-kind or struct-mutating rows`);
+  }
+  if (expected === "held") {
+    assert.ok(verdicts.some(([, verdict]) => verdict === modes[mode].ok), `${label}: no value-struct body walk held`);
+  } else if (expected !== undefined) {
+    for (const [unit, verdict] of verdicts) {
+      if (verdict === "re-typed" || verdict === "no entry" || neverCached.has(verdict)) continue;
+      assert.ok(verdict.startsWith(expected), `${label}: ${unit}'s walk must not hold because \`${expected}...\`, but its verdict is \`${verdict}\``);
+    }
+  }
+}
+
 /** One server and one copy of the fixture, through every step, in the current `mode`. */
 async function runMode() {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "hxrust-incremental-explain-"));
@@ -589,6 +632,7 @@ async function runMode() {
         + "Rust for them. Record the whole-program question their Rust depends on (FactReadLog), or, for a known gap, "
         + `list them in knownUnexplained. Re-typed: ${[...retypedUnits(current)].join(", ")}`);
       const reusable = checkVerdicts(step.name, previous, current, changed, retyped, step.notRetyped, step.rescanned);
+      checkStructsUnits(step.name, current, retyped, step.structs);
       const cold = compile(`${step.name} (cold)`, src, path.join(scratch, "cold"), []);
       assert.deepEqual(withoutRetypedLog(current), withoutRetypedLog(cold), `${step.name}: the server must write what a cold compile writes`);
       report.push(`${step.name}: ${changed.length} changed, ${reusable}`);

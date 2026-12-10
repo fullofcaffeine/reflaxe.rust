@@ -42,7 +42,7 @@ class RustStructMutation {
 			return false;
 		var methods = mutatingMethods(classType);
 		// The read log's class key (`RustCompiler.declarationKey`).
-		if (reflaxe.rust.facts.FactReadLog.enabled)
+		if (reflaxe.rust.facts.FactReadLog.enabled && !RustStructPolicy.candidateView)
 			reflaxe.rust.facts.FactReadLog.record(StructMutating, classType.pack.join(".") + "." + classType.name, answer(methods));
 		return methods.exists(name);
 	}

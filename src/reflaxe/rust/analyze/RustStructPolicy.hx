@@ -95,9 +95,34 @@ class RustStructPolicy {
 	**/
 	static function isInferredPath(path:String):Bool {
 		var inferred = anyInferred && inferredPaths.exists(path);
-		if (FactReadLog.enabled)
+		if (FactReadLog.enabled && !candidateView)
 			FactReadLog.record(StructKind, path, structKindAnswer(path));
 		return inferred;
+	}
+
+	/**
+		True while the value-struct body walks run (step 9b-3). They see the candidate set, not the final
+		one, so the `struct-kind` and `struct-mutating` taps record nothing then; the walks record
+		`struct-inference-input` instead (`inferenceInputAnswer`). A lowered unit must not start while it
+		is on.
+	**/
+	public static var candidateView(default, null):Bool = false;
+
+	static var inferenceInput:Null<String> = null;
+
+	/** Starts the body walks' view; `input` is the `struct-inference-input` answer for this pass. **/
+	public static function beginCandidateView(input:String):Void {
+		candidateView = true;
+		inferenceInput = input;
+	}
+
+	public static function endCandidateView():Void {
+		candidateView = false;
+	}
+
+	/** The `struct-inference-input` answer of the last body walk of this compilation, or null before one. **/
+	public static function inferenceInputAnswer():Null<String> {
+		return inferenceInput;
 	}
 
 	/** The read log's answer for `struct-kind` at `path`: `clone`, `copy`, or `0` when inference did not accept it. **/
@@ -123,6 +148,12 @@ class RustStructPolicy {
 		  saved here once so that representation analysis, the validator, and lowering give the same
 		  answer. `classes` replaces the previous set; an empty array removes it.
 	**/
+	/** Forgets the body walks' input at the start of a compilation. **/
+	public static function resetInferenceInput():Void {
+		candidateView = false;
+		inferenceInput = null;
+	}
+
 	public static function setInferred(classes:Array<ClassType>):Void {
 		inferredPaths = [for (classType in classes) classKey(classType) => true];
 		anyInferred = classes.length > 0;

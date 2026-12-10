@@ -43,7 +43,7 @@ const factsLog = "facts_read_log.txt";
 // Every question `FactReadLog` records (`FactQuery`), except the recorded `output-file`.
 const allQuestions = ["any-dynamic-field-name", "catch-subtypes", "child-modules", "class-has-subclass", "crate-visible-field",
   "dynamic-field-name", "metal-island", "overrider-bounds", "program-has-structs", "representation-digest", "shape",
-  "stored-field", "struct-kind", "struct-mutating"];
+  "stored-field", "struct-inference-input", "struct-kind", "struct-mutating"];
 
 const expectedContractRows = [
   "class:pack.A\tclass-has-subclass\tpack.Base\t1",
