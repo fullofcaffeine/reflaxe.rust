@@ -42,6 +42,9 @@ class CompilerBootstrap {
 
 		var targetName = Context.definedValue("target.name");
 		var isRustBuild = (targetName == "rust" || Context.defined("rust_output"));
+		// Before anything else, so typing the program already runs with the larger minor heap.
+		if (isRustBuild)
+			CompilerGc.tune();
 
 		try {
 			var bootstrapPath = Context.resolvePath("reflaxe/rust/CompilerBootstrap.hx");
