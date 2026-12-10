@@ -447,10 +447,11 @@ function allVerdicts(tree) {
 
 const analysisPrefix = "analysis:";
 // Start-up passes whose per-unit results are saved between requests (`StartupCache`, steps 9b and 9c).
-const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:"];
-// The start-up passes split by class in step 9b: the borrow-region check, crate-visible field keys and
-// the Dynamic field-name scan. Every step must reuse some borrow and crate-visible results.
-const heldPasses = ["borrow:", "visible:"];
+const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:", "after-typing:"];
+// The start-up passes split by class in step 9b: the borrow-region check, crate-visible field keys, the
+// Dynamic field-name scan and the after-typing capture. Every step must reuse some borrow, crate-visible
+// and after-typing results.
+const heldPasses = ["borrow:", "visible:", "after-typing:"];
 const isStartupUnit = (unit) => startupPrefixes.some((prefix) => unit.startsWith(prefix));
 
 /** The lowered units' verdicts (`UnitCache`). */

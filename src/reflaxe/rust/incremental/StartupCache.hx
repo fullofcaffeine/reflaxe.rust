@@ -151,6 +151,10 @@ class StartupCache<T> implements StartupCacheHooks {
 	}
 
 	function readsVerdict(reads:Map<String, String>):String {
+		// A pass that reads no whole-program fact (the after-typing capture) needs no answers; it runs
+		// before `onCompileStart` sets them.
+		if (!reads.keys().hasNext())
+			return "reusable";
 		var answer = StartupCaches.answer;
 		if (answer == null)
 			return "no answers";

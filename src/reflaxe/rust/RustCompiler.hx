@@ -301,6 +301,13 @@ private typedef ClassTraitMethodSlot = {
 	var name:String;
 };
 
+/** What the after-typing hook keeps of one module type (`RustCompiler.captureTypedModule`). **/
+private typedef AfterTypingCapture = {
+	var plan:Null<SupportCrateRequestPlan>;
+	var failure:Null<SupportCratePlanningFailure>;
+	var noHxrtOperations:Null<Array<reflaxe.rust.analyze.RuntimeRequirementAnalyzer.RuntimeRequirementEntry>>;
+}
+
 /**
  * RustCompiler
  *
@@ -478,6 +485,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Step 9b (`StartupCache`): each emitted class's Dynamic field names and registry use, kept between
 		compile-server requests. Reads: `shape` of the class; the bodies are covered by the typing mark.
 	**/
+	/**
+		Step 9b-5 (`StartupCache`): each class's and enum's after-typing capture (`captureTypedModule`), kept
+		between compile-server requests. It has no reads: the capture depends only on typed declarations.
+	**/
+	@:persistent static var afterTypingCache(default, null):StartupCache<AfterTypingCapture> = StartupCaches.register(new StartupCache("after-typing",
+		"after-typing capture", describeAfterTypingCapture));
+
 	@:persistent static var dynamicUseCache(default, null):StartupCache<{names:Array<String>, registry:Bool}> = StartupCaches.register(new StartupCache("dynamic-use",
 		"Dynamic field names", (use:{names:Array<String>, registry:Bool}) -> use.names.join(",") + (use.registry ? " registry" : ""))); // dynamic-usage-guard: allow Label text that names the scan, not a Dynamic value.
 	// Haxe can remove metadata from typed expression types after onAfterTyping.
@@ -1520,21 +1534,88 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (moduleType in moduleTypes) {
 				var identity = moduleType.getUniqueId();
 				typedModuleSnapshotByIdentity.set(identity, moduleType);
-				// Only the no-hxrt check reads these operations (haxe_rust-sz3l). `Context.defined` rather
-				// than `compileFlag`, whose per-compilation cache must not be filled during typing.
-				if (Context.defined("rust_no_hxrt"))
-					typedNoHxrtOperationsByIdentity.set(identity, NoHxrtEligibilityAnalyzer.captureOperationEntries([moduleType]));
-				try {
-					var plan = SupportCrateRequestPlanner.build([moduleType], Context.definedValue("rust_target"));
-					supportCratePlanByIdentity.set(identity, plan);
-					supportCrateFailureByIdentity.remove(identity);
-				} catch (failure:SupportCratePlanningFailure) {
+				// Step 9b-5: a class or enum that Haxe did not type again keeps its saved capture.
+				var unitType:Null<BaseType> = null;
+				var unitKey:Null<String> = null;
+				var neverReuse = false;
+				switch (moduleType) {
+					case TClassDecl(ref):
+						var classType = ref.get();
+						unitType = classType;
+						unitKey = StartupCache.classUnitKey(classType);
+						neverReuse = classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_));
+					case TEnumDecl(ref):
+						var enumType = ref.get();
+						unitType = enumType;
+						unitKey = "enum:" + enumType.module + "|" + (enumType.pack.length == 0 ? enumType.name : enumType.pack.join(".") + "." + enumType.name);
+					default:
+				}
+				var unit = unitKey == null ? null : afterTypingCache.unitName(unitKey);
+				var saved = unit == null ? null : afterTypingCache.lookup(unit, unitType, neverReuse);
+				var capture = saved != null ? saved.summary : captureTypedModule(moduleType);
+				if (unit != null)
+					afterTypingCache.stage(unit, unitType, capture, [], false);
+				if (capture.noHxrtOperations != null)
+					typedNoHxrtOperationsByIdentity.set(identity, capture.noHxrtOperations);
+				if (capture.failure != null) {
 					supportCratePlanByIdentity.remove(identity);
-					supportCrateFailureByIdentity.set(identity, failure);
+					supportCrateFailureByIdentity.set(identity, capture.failure);
+				} else {
+					supportCratePlanByIdentity.set(identity, capture.plan);
+					supportCrateFailureByIdentity.remove(identity);
 				}
 			}
 			CompilePhaseTimes.add("after-typing capture", captureStarted);
 		});
+	}
+
+	/**
+		What the after-typing hook keeps of one module type: its support-crate requests or the planning
+		failure, and under `-D rust_no_hxrt` its runtime operations (haxe_rust-sz3l).
+
+		Why: Haxe and Reflaxe can remove metadata and calls after typing, so these are read here. Both read
+		only the module type itself and the declarations its types name, which Haxe types again when they
+		change; the build key covers the defines. So a class or enum with the same typing mark gets the same
+		capture (step 9b-5, `afterTypingCache`).
+	**/
+	static function captureTypedModule(moduleType:ModuleType):AfterTypingCapture {
+		// `Context.defined` rather than `compileFlag`, whose per-compilation cache must not be filled during typing.
+		var noHxrtOperations = Context.defined("rust_no_hxrt") ? NoHxrtEligibilityAnalyzer.captureOperationEntries([moduleType]) : null;
+		try {
+			return {
+				plan: SupportCrateRequestPlanner.build([moduleType], Context.definedValue("rust_target")),
+				failure: null,
+				noHxrtOperations: noHxrtOperations
+			};
+		} catch (failure:SupportCratePlanningFailure) {
+			return {plan: null, failure: failure, noHxrtOperations: noHxrtOperations};
+		}
+	}
+
+	/** One line per kept fact, for the incremental check's comparison of a saved and a fresh capture. **/
+	static function describeAfterTypingCapture(capture:AfterTypingCapture):String {
+		function at(pos:haxe.macro.Expr.Position):String {
+			var info = Context.getPosInfos(pos);
+			return info.file + ":" + info.min + "-" + info.max;
+		}
+		var lines = [];
+		if (capture.failure != null)
+			lines.push("failure " + capture.failure.id + " " + capture.failure.detail + " at " + at(capture.failure.pos));
+		if (capture.plan != null)
+			for (request in capture.plan.requests()) {
+				var dependencies = [
+					for (dependency in request.dependencies())
+						dependency.name + "@" + dependency.version + (dependency.defaultFeatures ? "" : " no-default") + " [" + dependency.features().join(",") + "]"
+				];
+				var owners = [for (owner in request.owners()) owner.declaration + " at " + at(owner.pos)];
+				lines.push("support crate " + request.name + " root " + request.sourceRoot + " unsafe " + request.unsafePolicy + " targets "
+					+ request.targets().join(",") + " dependencies " + dependencies.join("; ") + " owners " + owners.join("; "));
+			}
+		if (capture.noHxrtOperations != null)
+			for (entry in capture.noHxrtOperations)
+				lines.push("no-hxrt " + entry.reasonKind + " " + entry.sourceKind + " " + entry.sourceModule + " " + entry.sourceSpan + " "
+					+ entry.surfaceId + " " + entry.requiresHxrt + " " + entry.noHxrtBlocked + " " + entry.message);
+		return lines.join("\n");
 	}
 
 	public function createCompilationContext():CompilationContext {

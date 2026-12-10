@@ -104,8 +104,9 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     `reused`, `reusable` (under the check), `re-typed`,
     `no entry`, `main`, `shared file`, `not tracked`, or the read or crossing that no longer holds. Lines
     for the saved results of start-up passes start with the pass's name: `analysis:` for representation
-    analysis (step 9c), and `borrow:` for the borrow-region check, `visible:` for crate-visible field keys
-    and `dynamic-use:` for the Dynamic field-name scan (step 9b). A
+    analysis (step 9c), and `borrow:` for the borrow-region check, `visible:` for crate-visible field keys,
+    `dynamic-use:` for the Dynamic field-name scan and `after-typing:` for the support-crate requests and
+    no-hxrt operations read after typing (step 9b). A
     review aid, not a stable schema.
 - `reflaxe_rust_representation_split_check`
   - Test-only. Representation analysis scans each class, abstract implementation and enum on its own
