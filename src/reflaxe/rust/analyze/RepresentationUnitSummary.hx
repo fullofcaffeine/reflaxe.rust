@@ -272,8 +272,11 @@ class RepresentationUnitSummary {
 			ownedArrays.push(RustSavedOwnedLocalArray.of(candidate.origin, candidate.name, decision, candidate.mutated, candidate.movedOut));
 		}
 
-		var decisions = merged.decisions.copy();
-		decisions.sort((left, right) -> compare(left.canonicalKey(), right.canonicalKey()));
+		// Each key is built once: a comparator that built both keys made a warm request on a large program
+		// build them over a million times (haxe_rust-sz3l). The comparisons, and so the order, are the same.
+		var keyed = [for (decision in merged.decisions) {key: decision.canonicalKey(), decision: decision}];
+		keyed.sort((left, right) -> compare(left.key, right.key));
+		var decisions = [for (entry in keyed) entry.decision];
 		return RustRepresentationAnalysisSnapshot.of(decisions, merged.crossings, merged.coverage, ownedArrays, valueStructs);
 	}
 
