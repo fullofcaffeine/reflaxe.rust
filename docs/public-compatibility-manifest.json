@@ -29713,6 +29713,28 @@
           ]
         },
         {
+          "id": "function:setupModule",
+          "kind": "function",
+          "name": "setupModule",
+          "signature": "override public function setupModule (mt : Null < ModuleType >)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:getTypeUsage",
+          "kind": "function",
+          "name": "getTypeUsage",
+          "signature": "override public function getTypeUsage () : Null < TypeUsageMap >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:generateOutputIterator",
           "kind": "function",
           "name": "generateOutputIterator",
