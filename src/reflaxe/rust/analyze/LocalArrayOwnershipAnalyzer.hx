@@ -306,8 +306,8 @@ class LocalArrayOwnershipAnalyzer {
 		for (_ in 0...256) {
 			switch (current) {
 				case TAbstract(absRef, _):
-					var abs = absRef.get();
-					return abs.pack.length == 0 && abs.name == "Null";
+					// The printed path is the package and name joined with `.`, so this is `Null` in the root package.
+					return absRef.toString() == "Null";
 				case TMono(ref):
 					var bound = ref.get();
 					if (bound == null)

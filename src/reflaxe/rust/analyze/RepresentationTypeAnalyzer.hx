@@ -648,8 +648,7 @@ class RepresentationTypeAnalyzer {
 	static function isNullWrapper(type:Type):Bool {
 		return switch (type) {
 			case TAbstract(absRef, params):
-				var abs = absRef.get();
-				abs != null && abs.module == "StdTypes" && abs.name == "Null" && params.length == 1;
+				params.length == 1 && DeclarationPaths.isStdNull(absRef);
 			case TLazy(f):
 				isNullWrapper(f());
 			case TType(typeRef, params):
@@ -701,7 +700,8 @@ class RepresentationTypeAnalyzer {
 
 	static function isNullWrapped(type:Type):Bool {
 		return switch (type) {
-			case TAbstract(abstractRef, _): abstractRef.get().name == "Null" && abstractRef.get().pack.length == 0;
+			// The printed path is the package and name joined with `.`, so this is `Null` in the root package.
+			case TAbstract(abstractRef, _): abstractRef.toString() == "Null";
 			case TMono(ref): ref.get() != null && isNullWrapped(ref.get());
 			case TLazy(resolve): isNullWrapped(resolve());
 			case TType(_, _): isNullWrapped(TypeTools.follow(type, true));
@@ -1155,8 +1155,7 @@ class RepresentationTypeAnalyzer {
 						changed = true;
 					}
 				case TAbstract(abstractRef, parameters):
-					var abstractType = abstractRef.get();
-					if (abstractType != null && abstractType.module == "StdTypes" && abstractType.name == "Null" && parameters.length == 1) {
+					if (parameters.length == 1 && DeclarationPaths.isStdNull(abstractRef)) {
 						nullable = true;
 						current = parameters[0];
 						changed = true;

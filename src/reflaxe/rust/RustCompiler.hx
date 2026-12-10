@@ -8947,8 +8947,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		switch (t) {
 			case TAbstract(absRef, params):
 				{
-					var abs = absRef.get();
-					if (abs != null && abs.module == "StdTypes" && abs.name == "Null" && params.length == 1) {
+					if (params.length == 1 && DeclarationPaths.isStdNull(absRef)) {
 						// Collapse nested nullability (`Null<Null<T>>`).
 						var innerType:Type = params[0];
 						while (true) {
@@ -9244,8 +9243,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		switch (t) {
 			case TAbstract(absRef, params):
 				{
-					var abs = absRef.get();
-					if (abs != null && abs.module == "StdTypes" && abs.name == "Null" && params.length == 1) {
+					if (params.length == 1 && DeclarationPaths.isStdNull(absRef)) {
 						// Collapse nested nullability (`Null<Null<T>>`).
 						var innerType:Type = params[0];
 						while (true) {
@@ -16496,8 +16494,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		switch (t) {
 			case TAbstract(absRef, params):
 				{
-					var abs = absRef.get();
-					if (abs != null && abs.module == "StdTypes" && abs.name == "Null" && params.length == 1) {
+					if (params.length == 1 && DeclarationPaths.isStdNull(absRef)) {
 						return params[0];
 					}
 				}
@@ -26703,8 +26700,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		switch (t) {
 			case TAbstract(absRef, params):
 				{
-					var abs = absRef.get();
-					if (abs != null && abs.module == "StdTypes" && abs.name == "Null" && params.length == 1) {
+					if (params.length == 1 && DeclarationPaths.isStdNull(absRef)) {
 						// Collapse nested nullability (`Null<Null<T>>` == `Null<T>` in practice).
 						var innerType:Type = params[0];
 						while (true) {
