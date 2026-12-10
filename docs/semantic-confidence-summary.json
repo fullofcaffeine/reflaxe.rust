@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 89,
+    "portableSemanticDiffCases": 90,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -128,6 +128,7 @@
       "std_parse_numbers",
       "string_accumulators",
       "string_methods",
+      "switch_argument_boxing",
       "sys_core_failure_paths",
       "sys_getenv_null",
       "sys_http_callback_contract",
