@@ -82,7 +82,7 @@ class BorrowRegionAnalyzer {
 		}
 
 		function scanUnit(owner:ClassType, neverReuse:Bool):Void {
-			var key = "class:" + owner.module + "|" + (owner.pack.length == 0 ? owner.name : owner.pack.join(".") + "." + owner.name);
+			var key = StartupCache.classUnitKey(owner);
 			var unit = cache.unitName(key);
 			var saved = cache.lookup(unit, owner, neverReuse);
 			FactReadLog.beginUnit(cache.name, key);

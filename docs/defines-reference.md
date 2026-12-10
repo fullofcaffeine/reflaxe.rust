@@ -65,7 +65,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     its saved file, effects, reads and warnings are used, so the output and every message equal a cold
     compile's. The main class is always lowered. Start-up passes are reused the same way: a class or enum
     Haxe did not type again, whose pass read the same answers, is not analyzed again by representation
-    analysis (step 9c) or checked again for borrow regions (step 9b).
+    analysis (step 9c), checked again for borrow regions, or scanned again for crate-visible field keys
+    and Dynamic field names (step 9b).
     This is step 10a-4 of `docs/incremental-generation.md`
     and is opt-in while it is new; `reflaxe_rust_incremental_check` runs the same checks without reusing.
     It records every lowered unit's reads, which costs some time. A different define set, different
@@ -103,7 +104,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     `reused`, `reusable` (under the check), `re-typed`,
     `no entry`, `main`, `shared file`, `not tracked`, or the read or crossing that no longer holds. Lines
     for the saved results of start-up passes start with the pass's name: `analysis:` for representation
-    analysis (step 9c), `borrow:` for the borrow-region check (step 9b). A
+    analysis (step 9c), and `borrow:` for the borrow-region check, `visible:` for crate-visible field keys
+    and `dynamic-use:` for the Dynamic field-name scan (step 9b). A
     review aid, not a stable schema.
 - `reflaxe_rust_representation_split_check`
   - Test-only. Representation analysis scans each class, abstract implementation and enum on its own

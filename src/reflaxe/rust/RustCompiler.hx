@@ -159,6 +159,8 @@ import reflaxe.rust.facts.FactQuery;
 import reflaxe.rust.facts.FactReadLog;
 import reflaxe.rust.facts.ClassShape;
 import reflaxe.rust.incremental.UnitCache;
+import reflaxe.rust.incremental.StartupCache;
+import reflaxe.rust.incremental.StartupCache.StartupCaches;
 import reflaxe.rust.facts.RetypedLog;
 import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.facts.ProgramModules;
@@ -461,6 +463,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// Haxe-accepted cross-class private accesses need crate visibility in generated Rust modules.
 	// Retain exact detached owner/field keys after typed module bodies have been released.
 	var haxeCrateVisibleFieldKeys:Map<String, Bool> = [];
+
+	/**
+		Step 9b (`StartupCache`): each class's crate-visible field keys, kept between compile-server requests.
+		Reads: `shape` of the class and its ancestors, which decides the inherited bodies emission repeats in
+		it; the bodies themselves are covered by the typing mark.
+	**/
+	@:persistent static var crateVisibleCache(default, null):StartupCache<Array<String>> = StartupCaches.register(new StartupCache("visible",
+		"crate-visible field keys", (keys:Array<String>) -> keys.join("\n")));
+
+	/**
+		Step 9b (`StartupCache`): each emitted class's Dynamic field names and registry use, kept between
+		compile-server requests. Reads: `shape` of the class; the bodies are covered by the typing mark.
+	**/
+	@:persistent static var dynamicUseCache(default, null):StartupCache<{names:Array<String>, registry:Bool}> = StartupCaches.register(new StartupCache("dynamic-use",
+		"Dynamic field names", (use:{names:Array<String>, registry:Bool}) -> use.names.join(",") + (use.registry ? " registry" : ""))); // dynamic-usage-guard: allow Label text that names the scan, not a Dynamic value.
 	// Haxe can remove metadata from typed expression types after onAfterTyping.
 	// Parse it there and retain only detached facts. Stage 2A never stores source
 	// bytes, hashes, resolved paths, or generated-output state.
@@ -2624,7 +2641,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// these answers are computed as they would be then (the other questions read no lowering cache).
 		physicalVarFieldCache = [];
 		classHasSubclass = null;
-		cachedDynamicFieldNames = null;
+		// A plain scan: no saved per-class results and no read-log units.
+		scanEmittedBodiesForDynamicUse(false);
 		// The read log already stops on two answers to one question, so each question is asked once.
 		var asked:Map<String, Bool> = [];
 		for (row in rows) {
@@ -3014,6 +3032,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CompilePhaseTimes.mark("  onCompileStart: source ownership");
 		haxeCrateVisibleFieldKeys = collectHaxeCrateVisibleFieldKeys(completeTypedModules);
 		CompilePhaseTimes.mark("  onCompileStart: crate-visible field keys");
+		// Its per-class read-log units (step 9b) must not open inside a lowered class's unit, so the scan
+		// runs here rather than at its first use. Its classes do not change after dead-code elimination.
+		dynamicFieldAccessNames();
+		CompilePhaseTimes.mark("  onCompileStart: dynamic field-name scan");
 		planGeneratedRootModules();
 		CompilePhaseTimes.mark("  onCompileStart: plan root modules");
 		RustExtraSrcRegistry.collectFromContext();
@@ -6734,11 +6756,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function collectHaxeCrateVisibleFieldKeys(moduleTypes:Array<ModuleType>):Map<String, Bool> {
 		var visible:Map<String, Bool> = [];
+		// The keys of the caller being scanned (step 9b saves them per caller).
+		var callerKeys:Map<String, Bool> = [];
 
 		function record(caller:ClassType, owner:Null<ClassType>, field:Null<ClassField>):Void {
 			if (owner == null || field == null || field.isPublic || classKey(owner) == classKey(caller))
 				return;
-			visible.set(haxeCrateVisibleFieldKey(owner, field), true);
+			var key = haxeCrateVisibleFieldKey(owner, field);
+			visible.set(key, true);
+			callerKeys.set(key, true);
 		}
 
 		function instanceReceiverOwner(caller:ClassType, receiver:TypedExpr, declaredOwner:Null<ClassType>):Null<ClassType> {
@@ -6777,30 +6803,56 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				scanExpression(caller, expression);
 		}
 
+		function scanCaller(caller:ClassType):Void {
+			if (caller.init != null)
+				scanExpression(caller, caller.init);
+			if (caller.constructor != null)
+				scanField(caller, caller.constructor.get());
+			for (field in caller.fields.get())
+				scanField(caller, field);
+			for (field in caller.statics.get())
+				scanField(caller, field);
+			if (!shouldEmitClass(caller, isMainClass(caller)))
+				return;
+			var implemented:Map<String, Bool> = [];
+			for (field in caller.fields.get()) {
+				var key = instanceMethodBodyKey(field);
+				if (key != null && TypedFieldBodies.read(caller, field) != null)
+					implemented.set(key, true);
+			}
+			for (inherited in collectInheritedInstanceMethodSources(caller, implemented, true))
+				scanExpression(caller, inherited.body);
+		}
+
 		for (moduleType in moduleTypes) {
 			switch (moduleType) {
 				case TClassDecl(classRef): {
 						var caller = classRef.get();
 						if (caller == null)
 							continue;
-						if (caller.init != null)
-							scanExpression(caller, caller.init);
-						if (caller.constructor != null)
-							scanField(caller, caller.constructor.get());
-						for (field in caller.fields.get())
-							scanField(caller, field);
-						for (field in caller.statics.get())
-							scanField(caller, field);
-						if (!shouldEmitClass(caller, isMainClass(caller)))
-							continue;
-						var implemented:Map<String, Bool> = [];
-						for (field in caller.fields.get()) {
-							var key = instanceMethodBodyKey(field);
-							if (key != null && TypedFieldBodies.read(caller, field) != null)
-								implemented.set(key, true);
+						// The keys are a union, so a caller's saved keys can stand in for its scan (step 9b).
+						var unitKey = StartupCache.classUnitKey(caller);
+						var unit = crateVisibleCache.unitName(unitKey);
+						var neverReuse = caller.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || !isKeptClass(caller);
+						var saved = crateVisibleCache.lookup(unit, caller, neverReuse);
+						FactReadLog.beginUnit(crateVisibleCache.name, unitKey);
+						if (saved != null) {
+							FactReadLog.adopt(saved.reads);
+							for (key in saved.summary)
+								visible.set(key, true);
+							crateVisibleCache.stage(unit, caller, saved.summary, saved.reads, false);
+						} else {
+							// Dead-code elimination can change which inherited bodies are repeated without typing
+							// the caller again; `shape` covers the caller and its ancestors.
+							if (!neverReuse)
+								ClassShape.record(caller);
+							callerKeys = [];
+							scanCaller(caller);
+							var keys = [for (key in callerKeys.keys()) key];
+							keys.sort(compareStrings);
+							crateVisibleCache.stage(unit, caller, keys, FactReadLog.unitReadsCopy(unit), false);
 						}
-						for (inherited in collectInheritedInstanceMethodSources(caller, implemented, true))
-							scanExpression(caller, inherited.body);
+						FactReadLog.endUnit();
 					}
 				case _:
 			}
@@ -7805,8 +7857,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return cachedDynamicFieldNames;
 	}
 
-	/** One walk of every emitted body for `needsReflectionSupport` and `dynamicFieldAccessNames`. **/
-	function scanEmittedBodiesForDynamicUse():Void {
+	/**
+		One walk of every emitted body for `needsReflectionSupport` and `dynamicFieldAccessNames`. With
+		`units`, each class is a read-log unit whose result is kept between requests (step 9b).
+	**/
+	function scanEmittedBodiesForDynamicUse(units:Bool = true):Void {
 		var dynamicFieldNames = new Map<String, Bool>();
 
 		function isRegistryCall(expr:TypedExpr):Bool {
@@ -7835,10 +7890,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
+		// The names and registry use of the class being scanned (step 9b saves them per class).
+		var classNames:Map<String, Bool> = [];
+
 		function recordDynamicFieldName(expr:TypedExpr):Void {
 			switch (expr.expr) {
 				case TField(_, FDynamic(name)):
-					dynamicFieldNames.set(name, true);
+					classNames.set(name, true);
 				case TCall({expr: TField(_, FStatic(classRef, fieldRef))}, args) if (args.length >= 2):
 					var classType = classRef.get();
 					var field = fieldRef.get();
@@ -7857,7 +7915,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return;
 					switch (unwrapMetaParen(args[1]).expr) {
 						case TConst(TString(name)):
-							dynamicFieldNames.set(name, true);
+							classNames.set(name, true);
 						case _:
 					}
 				case _:
@@ -7885,15 +7943,44 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			visitRoot(expression);
 		}
 
+		var registry = false;
 		for (classType in getEmittedClassesForTypeIdRegistry()) {
-			visitRoot(classType.init);
-			if (classType.constructor != null)
-				visitField(classType, classType.constructor.get());
-			for (field in classType.fields.get().concat(classType.statics.get()))
-				visitField(classType, field);
+			var unitKey = StartupCache.classUnitKey(classType);
+			var unit = dynamicUseCache.unitName(unitKey);
+			// Every listed class was kept by dead-code elimination.
+			var neverReuse = classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_));
+			var saved = units ? dynamicUseCache.lookup(unit, classType, neverReuse) : null;
+			if (units)
+				FactReadLog.beginUnit(dynamicUseCache.name, unitKey);
+			var use = if (saved != null) {
+				FactReadLog.adopt(saved.reads);
+				saved.summary;
+			} else {
+				// Dead-code elimination can remove a member, and the uses in its body, without typing the class again.
+				if (units && !neverReuse)
+					ClassShape.record(classType);
+				classNames = [];
+				found = false;
+				visitRoot(classType.init);
+				if (classType.constructor != null)
+					visitField(classType, classType.constructor.get());
+				for (field in classType.fields.get().concat(classType.statics.get()))
+					visitField(classType, field);
+				var names = [for (name in classNames.keys()) name];
+				names.sort(compareStrings);
+				{names: names, registry: found};
+			};
+			if (units) {
+				dynamicUseCache.stage(unit, classType, use, saved != null ? saved.reads : FactReadLog.unitReadsCopy(unit), false);
+				FactReadLog.endUnit();
+			}
+			for (name in use.names)
+				dynamicFieldNames.set(name, true);
+			if (use.registry)
+				registry = true;
 		}
 
-		cachedNeedsReflectionSupport = found;
+		cachedNeedsReflectionSupport = registry;
 		cachedDynamicFieldNames = dynamicFieldNames;
 	}
 

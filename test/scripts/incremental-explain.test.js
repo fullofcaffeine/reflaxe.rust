@@ -113,6 +113,28 @@ const steps = [
     notRetyped: ["class:incr.Box"],
   },
   {
+    // `Main` already reads `label` through a Dynamic; `Util`'s own name joins the saved names of `Main`.
+    name: "read a field through a Dynamic in a second module",
+    edit: (src) => replaceIn(src, "incr/Util.hx", "return pair.a * Std.int(pair.b) + @:privateAccess box.secret;",
+      "var loose:Dynamic = box;\n\t\ttrace(loose.secret);\n\t\treturn pair.a * Std.int(pair.b) + @:privateAccess box.secret;"),
+    mustChange: ["src/incr/box_.rs", "src/incr/util.rs"],
+    notRetyped: ["class:incr.Box"],
+  },
+  {
+    // A class name looked up at run time needs the type registry in the crate root.
+    name: "look up a class name at run time",
+    edit: (src) => replaceIn(src, "incr/Util.hx", "var loose:Dynamic = box;", "trace(Type.getClassName(Type.getClass(box)));\n\t\tvar loose:Dynamic = box;"),
+    mustChange: ["src/incr/util.rs"],
+    notRetyped: ["class:incr.Box"],
+  },
+  {
+    // `Box.secret` stops being visible to the crate: `Util`'s saved keys must not keep it.
+    name: "stop reading a private field from another module",
+    edit: (src) => replaceIn(src, "incr/Util.hx", "return pair.a * Std.int(pair.b) + @:privateAccess box.secret;", "return pair.a * Std.int(pair.b);"),
+    mustChange: ["src/incr/box_.rs", "src/incr/util.rs"],
+    notRetyped: ["class:incr.Box"],
+  },
+  {
     name: "add a class in a nested package",
     edit: (src) => {
       write(src, "incr/tree/Leaf.hx", "package incr.tree;\n\nclass Leaf {\n\tpublic static function depth():Int {\n\t\treturn 2;\n\t}\n}\n");
@@ -142,7 +164,9 @@ const steps = [
     notRetyped: ["class:incr.Names", "class:incr.NamesUser"],
     // Dead-code elimination removed `fooBar` from a user class that Haxe did not type again.
     rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
-      ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
+      ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["visible:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["dynamic-use:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
   },
   {
     name: "use a member again that dead-code elimination removed",
@@ -152,7 +176,9 @@ const steps = [
     // The member is back without Haxe typing `Names` again: its body was not checked in the previous
     // request, so the borrow-region result saved then must not hold.
     rescanned: [["analysis:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
-      ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
+      ["borrow:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["visible:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"],
+      ["dynamic-use:class:incr.Names|incr.Names", "read changed: shape incr.Names", "shape"]],
   },
   {
     name: "edit a typedef",
@@ -421,7 +447,10 @@ function allVerdicts(tree) {
 
 const analysisPrefix = "analysis:";
 // Start-up passes whose per-unit results are saved between requests (`StartupCache`, steps 9b and 9c).
-const startupPrefixes = [analysisPrefix, "borrow:"];
+const startupPrefixes = [analysisPrefix, "borrow:", "visible:", "dynamic-use:"];
+// The start-up passes split by class in step 9b: the borrow-region check, crate-visible field keys and
+// the Dynamic field-name scan. Every step must reuse some borrow and crate-visible results.
+const heldPasses = ["borrow:", "visible:"];
 const isStartupUnit = (unit) => startupPrefixes.some((prefix) => unit.startsWith(prefix));
 
 /** The lowered units' verdicts (`UnitCache`). */
@@ -498,10 +527,14 @@ function checkVerdicts(label, before, after, changed, retyped, notRetyped = [], 
   }
   const analysisReusable = [...analysis.values()].filter((verdict) => verdict === modes[mode].ok).length;
   assert.ok(analysisReusable > 0, `${label}: no analysis summary held, so the step tested no saved summary`);
-  const borrow = new Map([...startup].filter(([unit]) => unit.startsWith("borrow:")));
-  const borrowReusable = [...borrow.values()].filter((verdict) => verdict === modes[mode].ok).length;
-  assert.ok(borrowReusable > 0, `${label}: no borrow-region result held, so the step tested no saved result`);
-  return `${reusable} ${modes[mode].ok}, ${analysisReusable}/${analysis.size} summaries, ${borrowReusable}/${borrow.size} borrow checks`;
+  const passCounts = [];
+  for (const prefix of startupPrefixes.slice(1)) {
+    const pass = [...startup].filter(([unit]) => unit.startsWith(prefix));
+    const held = pass.filter(([, verdict]) => verdict === modes[mode].ok).length;
+    if (heldPasses.includes(prefix)) assert.ok(held > 0, `${label}: no ${prefix} result held, so the step tested no saved result`);
+    passCounts.push(`${held}/${pass.length} ${prefix.slice(0, -1)}`);
+  }
+  return `${reusable} ${modes[mode].ok}, ${analysisReusable}/${analysis.size} summaries, ${passCounts.join(", ")}`;
 }
 
 /** One server and one copy of the fixture, through every step, in the current `mode`. */

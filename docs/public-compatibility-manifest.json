@@ -26972,6 +26972,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:classUnitKey",
+          "kind": "function",
+          "name": "classUnitKey",
+          "signature": "public static function classUnitKey (classType : haxe.macro.Type.ClassType) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:unitName",
           "kind": "function",
           "name": "unitName",

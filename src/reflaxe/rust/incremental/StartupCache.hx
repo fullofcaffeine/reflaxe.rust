@@ -97,6 +97,11 @@ class StartupCache<T> implements StartupCacheHooks {
 		this.sideEffect = sideEffect;
 	}
 
+	/** The summary key of a class unit: `class:<module>|<pack.Name>` (`.Name`-less for a top-level class). **/
+	public static function classUnitKey(classType:haxe.macro.Type.ClassType):String {
+		return "class:" + classType.module + "|" + (classType.pack.length == 0 ? classType.name : classType.pack.join(".") + "." + classType.name);
+	}
+
 	/** The read-log unit and cache key of a unit, for example `analysis:class:pack.Module|pack.Name`. **/
 	public inline function unitName(key:String):String
 		return name + ":" + key;
