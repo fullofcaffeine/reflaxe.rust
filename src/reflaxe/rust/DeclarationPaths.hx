@@ -178,6 +178,23 @@ class DeclarationPaths {
 		return name;
 	}
 
+	/**
+		Whether `abstractRef` is the standard `Null<T>` (`StdTypes.Null`), copying the declaration only when its
+		printed path is `Null`.
+
+		`StdTypes.Null` has no `@:native` name, so it always prints `Null`, and any other printed path rules it
+		out without reading the declaration: copying it costs about 5 microseconds in the macro interpreter,
+		printing its path about 40 nanoseconds, and nullability checks ask about every `Int`, `Float` and
+		`Bool` they see (haxe_rust-sz3l). A path of `Null` can still name another declaration (an extern with
+		`@:native("Null")`), so for that path the declaration's module and name are checked as before.
+	**/
+	public static function isStdNull(abstractRef:Ref<AbstractType>):Bool {
+		if (abstractRef.toString() != "Null")
+			return false;
+		var abstractType = abstractRef.get();
+		return abstractType != null && abstractType.module == "StdTypes" && abstractType.name == "Null";
+	}
+
 	static function baseName(type:BaseType):DeclarationName {
 		return {
 			module: type.module,

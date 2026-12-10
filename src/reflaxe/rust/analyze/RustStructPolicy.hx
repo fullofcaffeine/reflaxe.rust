@@ -207,11 +207,15 @@ class RustStructPolicy {
 	static function isCopyFieldType(type:Type, visiting:Map<String, Bool>):Bool {
 		return switch (TypeTools.follow(type)) {
 			case TAbstract(abstractRef, []):
-				var abstractType = abstractRef.get();
-				if (abstractType.pack.length == 0 && (abstractType.name == "Int" || abstractType.name == "Float" || abstractType.name == "Bool"))
+				// The printed path is the package and name joined with `.`, so these are the root-package
+				// scalars, recognized without copying the declaration (haxe_rust-sz3l).
+				var path = abstractRef.toString();
+				if (path == "Int" || path == "Float" || path == "Bool") {
 					true;
-				else
+				} else {
+					var abstractType = abstractRef.get();
 					isEnumAbstract(abstractType) && isCopyFieldType(abstractType.type, visiting);
+				}
 			case TInst(classRef, []) if (isRustStructRef(classRef)):
 				!holdsCloneValue(classRef.get(), visiting);
 			case _: false;
@@ -262,8 +266,29 @@ class RustStructPolicy {
 		return null;
 	}
 
+	/**
+		Each class's stored fields for this compilation, by module and path.
+
+		Reading `fields` copies every field of the class in Haxe's macro interpreter, and the struct checks
+		ask for the same class's stored fields about ten times per compilation (haxe_rust-sz3l). Type
+		parameters and constant type arguments are not remembered, because their printed paths can match a
+		real class (see `DeclarationPaths`). `clearInferred` empties this at the start of each compilation,
+		after dead-code elimination, so no field list from before it is used.
+	**/
+	static var storedFieldsByClass:Map<String, Array<ClassField>> = [];
+
 	/** The stored (physical) instance fields of a class; computed `(get, never)` properties have no storage. **/
 	public static function storedFields(classType:ClassType):Array<ClassField> {
+		var remember = switch (classType.kind) {
+			case KTypeParameter(_) | KExpr(_): false;
+			case _: true;
+		};
+		var key = classType.module + "|" + classKey(classType);
+		if (remember) {
+			var known = storedFieldsByClass.get(key);
+			if (known != null)
+				return known.copy();
+		}
 		var out:Array<ClassField> = [];
 		for (field in classType.fields.get())
 			switch (field.kind) {
@@ -271,6 +296,8 @@ class RustStructPolicy {
 					out.push(field);
 				case _:
 			}
+		if (remember)
+			storedFieldsByClass.set(key, out.copy());
 		return out;
 	}
 
@@ -293,10 +320,14 @@ class RustStructPolicy {
 		explicitPaths = [for (classType in classes) classKey(classType) => true];
 	}
 
-	/** Forgets the inferred and explicit struct sets. The compiler calls this at the start of each compilation. **/
+	/**
+		Forgets the inferred and explicit struct sets and the remembered stored fields. The compiler calls this
+		at the start of each compilation.
+	**/
 	public static function clearInferred():Void {
 		setInferred([]);
 		explicitPaths = null;
+		storedFieldsByClass = [];
 	}
 
 	/**
