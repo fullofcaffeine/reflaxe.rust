@@ -88,6 +88,7 @@
     "test:facts-read-log": "node test/scripts/facts-read-log.test.js",
     "test:effect-ledger": "node test/scripts/effect-ledger.test.js",
     "test:incremental-explain": "node test/scripts/incremental-explain.test.js",
+    "test:struct-inference-split": "node test/scripts/struct-inference-split.test.js",
     "test:semantic-diff": "python3 test/run-semantic-diff.py",
     "test:semantic-diff:lanes": "python3 test/run-semantic-diff.py --suite lanes",
     "test:tier1-api-surface": "python3 test/run-tier1-api-surface-smoke.py",

@@ -88,6 +88,12 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     analysis scan reports a late rejection of it, so the inference loop runs its second pass. No known
     program reaches that pass otherwise; `test/scripts/incremental-explain.test.js` uses it to test saved
     analysis summaries across passes (step 9c). Never use it for real builds.
+- `reflaxe_rust_startup_split_check`
+  - Test-only. Value-struct inference walks each class's bodies on its own and replays the results in
+    class order (step 9b); with this define it also walks them the earlier way, as one walk over every
+    class, and stops with an internal compiler error when the two disagree.
+    `test/scripts/struct-inference-split.test.js` uses it. The value `fault` drops one result of the
+    split walk, so a test can show that the comparison fails. Never use it for real builds.
 - `reflaxe_rust_incremental_check_tamper`
   - Test-only. With `reflaxe_rust_incremental_check`, change the saved text of the first unit that still
     holds, so a test can show that the check stops the request.

@@ -46545,6 +46545,15 @@
       ]
     },
     {
+      "name": "reflaxe_rust_startup_split_check",
+      "contract": "build-internal",
+      "valueGrammar": "presence flag, or fault (test only)",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
       "name": "reflaxe_rust_incremental_check_tamper",
       "contract": "build-internal",
       "valueGrammar": "presence flag (test only)",

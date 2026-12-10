@@ -95,6 +95,23 @@ typedef RustStructInference = {
 }
 
 /**
+	One user class's body walk in value-struct inference (step 9b). The walk runs against a copy of the
+	run as it stood after the signature walks, so the unit depends only on the class, the candidate set
+	and the rejections made before the body walks. `RustStructValidator.replayBodyUnit` adds it to the
+	shared run, in class order.
+**/
+private typedef RustStructBodyUnit = {
+	/** The rejections the walk made, in the order it made them (each class's first reason only). **/
+	var rejections:Array<RustStructInferenceRejection>;
+
+	/** Index writes accepted while no array holding their classes shrinks; see `checkIndexedWrite`. **/
+	var guardedWrites:Array<{classes:Array<ClassType>, pos:Position}>;
+
+	/** The first `pop`, `shift`, or `splice` on an array holding each candidate, in walk order. **/
+	var shrinkSites:Array<{key:String, pos:Position}>;
+}
+
+/**
 	The bookkeeping of one inference run: the current candidates and the first rejection of each.
 
 	Why / What / How
@@ -148,6 +165,26 @@ private class RustStructInferenceRun {
 
 	public function rejection(key:String):RustStructInferenceRejection {
 		return rejections.get(key);
+	}
+
+	/**
+		A copy for one class's body walk (step 9b): it starts with this run's candidates and rejections,
+		and what the walk rejects stays in the copy.
+	**/
+	public function fork():RustStructInferenceRun {
+		var copy = new RustStructInferenceRun();
+		for (classType in order)
+			copy.addCandidate(classType);
+		for (key in rejectionOrder) {
+			copy.rejections.set(key, rejections.get(key));
+			copy.rejectionOrder.push(key);
+		}
+		return copy;
+	}
+
+	/** The rejections made after the first `count`, in the order they were made. **/
+	public function rejectionsSince(count:Int):Array<RustStructInferenceRejection> {
+		return [for (index in count...rejectionOrder.length) rejections.get(rejectionOrder[index])];
 	}
 
 	public function rejectedInDeclarationOrder():Array<RustStructInferenceRejection> {
@@ -229,9 +266,9 @@ class RustStructValidator {
 	/** The callee of the `Type.resolveClass` call being checked, so the walk does not treat it as a function value. **/
 	var checkedReflectionCallee:Null<TypedExpr> = null;
 
-	/** Locals that are function parameters or `for` loop variables, seen so far in the walk. **/
-	final parameterIds:Map<Int, Bool> = [];
-	final loopVariableIds:Map<Int, Bool> = [];
+	/** Locals that are function parameters or `for` loop variables, seen so far in the class's walk. **/
+	var parameterIds:Map<Int, Bool> = [];
+	var loopVariableIds:Map<Int, Bool> = [];
 
 	/** Local arrays of the function being checked that stay a plain `Vec` (`LocalArrayOwnershipAnalyzer`). **/
 	var ownedArrayIds:Map<Int, Bool> = [];
@@ -419,10 +456,15 @@ class RustStructValidator {
 			for (classType in userClasses)
 				validator.checkClassSignatures(classType);
 			reflaxe.rust.CompilePhaseTimes.mark("      uses: signatures");
-			for (classType in userClasses)
-				validator.checkClassBodies(classType);
+			// Each class's bodies are walked on their own (step 9b), then replayed in class order.
+			var units = [for (classType in userClasses) validator.walkClassBody(classType, run)];
+			var whole = splitCheck() ? validator.walkBodiesWhole(userClasses, run) : null;
+			for (unit in units)
+				validator.replayBodyUnit(unit);
 			reflaxe.rust.CompilePhaseTimes.mark("      uses: bodies");
 			validator.rejectShrinkableIndexedWrites();
+			if (whole != null)
+				compareSplitWalk(run, whole);
 			reflaxe.rust.CompilePhaseTimes.mark("    value-struct inference: uses");
 			validator.rejectFieldTypeChanges();
 		}
@@ -1011,6 +1053,95 @@ class RustStructValidator {
 
 	// ---------------------------------------------------------------------------------------------
 	// Bodies
+
+	/**
+		Walks one user class's bodies against a copy of `base` (step 9b). What the walk finds stays in
+		the returned unit until `replayBodyUnit`.
+
+		Why the replay gives today's result: the walk reads the run only to skip classes that are no
+		longer open (`isOpen`, `remaining`, `openCandidatesIn`), and `reject` keeps a class's first
+		reason. A unit made from the earlier state makes the same calls plus calls about classes that an
+		earlier class already rejected, which change nothing when replayed in class order.
+	**/
+	function walkClassBody(classType:ClassType, base:RustStructInferenceRun):RustStructBodyUnit {
+		var unitRun = base.fork();
+		startBodyWalk(unitRun);
+		checkClassBodies(classType);
+		var unit:RustStructBodyUnit = {
+			rejections: unitRun.rejectionsSince(base.rejectionOrder.length),
+			guardedWrites: guardedWrites,
+			shrinkSites: [for (key in shrinkOrder) {key: key, pos: shrinkSites.get(key)}]
+		};
+		startBodyWalk(base);
+		return unit;
+	}
+
+	/** Adds one class's walk to the shared run; called in class order. **/
+	function replayBodyUnit(unit:RustStructBodyUnit):Void {
+		for (rejection in unit.rejections)
+			inference.reject(rejection.classType, rejection.rule, rejection.message, rejection.pos);
+		for (write in unit.guardedWrites)
+			guardedWrites.push(write);
+		for (site in unit.shrinkSites)
+			if (!shrinkSites.exists(site.key)) {
+				shrinkSites.set(site.key, site.pos);
+				shrinkOrder.push(site.key);
+			}
+	}
+
+	/** Points the walk at `run` with no walk state: no index writes, shrink sites, or known locals. **/
+	function startBodyWalk(run:RustStructInferenceRun):Void {
+		inference = run;
+		guardedWrites = [];
+		shrinkSites = [];
+		shrinkOrder = [];
+		parameterIds = [];
+		loopVariableIds = [];
+	}
+
+	/**
+		`-D reflaxe_rust_startup_split_check` (test only): the body walk also runs the earlier way, as one
+		walk over every class, and the two results must be equal. The value `fault` drops the last
+		rejection of the split walk, to show that the comparison can fail.
+	**/
+	static function splitCheck():Bool {
+		return haxe.macro.Context.defined("reflaxe_rust_startup_split_check");
+	}
+
+	/** The earlier body walk on a copy of `base`, as one walk over every class, up to the shrink rule. **/
+	function walkBodiesWhole(classes:Array<ClassType>, base:RustStructInferenceRun):RustStructInferenceRun {
+		var whole = base.fork();
+		startBodyWalk(whole);
+		for (classType in classes)
+			checkClassBodies(classType);
+		rejectShrinkableIndexedWrites();
+		startBodyWalk(base);
+		return whole;
+	}
+
+	/** Stops with an internal compiler error when the split walk's rejections differ from the whole walk's. **/
+	static function compareSplitWalk(split:RustStructInferenceRun, whole:RustStructInferenceRun):Void {
+		function describe(run:RustStructInferenceRun, count:Int):Array<String> {
+			return [
+				for (rejection in run.rejectionsSince(0).slice(0, count)) {
+					var location = haxe.macro.PositionTools.toLocation(rejection.pos);
+					RustStructPolicy.classKey(rejection.classType) + " " + rejection.rule + " " + location.file + ":"
+						+ location.range.start.line + " " + rejection.message;
+				}
+			];
+		}
+		var splitCount = split.rejectionOrder.length;
+		if (haxe.macro.Context.definedValue("reflaxe_rust_startup_split_check") == "fault" && splitCount > 0)
+			splitCount--;
+		var a = describe(split, splitCount);
+		var b = describe(whole, whole.rejectionOrder.length);
+		var length = a.length > b.length ? a.length : b.length;
+		for (index in 0...length)
+			if (a[index] != b[index])
+				haxe.macro.Context.error('internal compiler error: value-struct inference walked class by class differs from the whole walk at rejection ${index + 1}: `'
+					+ (a[index] == null ? "(none)" : a[index]) + '` instead of `' + (b[index] == null ? "(none)" : b[index]) + '`; please report this',
+					haxe.macro.Context.currentPos());
+	}
 
 	function checkClassBodies(classType:ClassType):Void {
 		// Nothing of the previous class's last function may leak into this class's field initializers, so a
@@ -1666,10 +1797,13 @@ class RustStructValidator {
 	}
 
 	/** Index writes accepted while no array holding their classes shrinks; see `checkIndexedWrite`. **/
-	final guardedWrites:Array<{classes:Array<ClassType>, pos:Position}> = [];
+	var guardedWrites:Array<{classes:Array<ClassType>, pos:Position}> = [];
 
 	/** Class key -> the first `pop`, `shift`, or `splice` on an array holding that class (inference mode). **/
-	final shrinkSites:Map<String, Position> = [];
+	var shrinkSites:Map<String, Position> = [];
+
+	/** The keys of `shrinkSites`, in the order they were found. **/
+	var shrinkOrder:Array<String> = [];
 
 	/** Records that an array holding inference candidates can shrink, when `method` is `pop`, `shift`, or `splice`. **/
 	function noteArrayShrink(receiver:TypedExpr, method:String, pos:Position):Void {
@@ -1678,8 +1812,13 @@ class RustStructValidator {
 		var element = arrayElementType(receiver.t);
 		if (element == null || !mentions(element))
 			return;
-		forEachClassIn(element, classType -> if (inference.isCandidate(classType)
-			&& !shrinkSites.exists(RustStructPolicy.classKey(classType))) shrinkSites.set(RustStructPolicy.classKey(classType), pos));
+		forEachClassIn(element, classType -> {
+			var key = RustStructPolicy.classKey(classType);
+			if (inference.isCandidate(classType) && !shrinkSites.exists(key)) {
+				shrinkSites.set(key, pos);
+				shrinkOrder.push(key);
+			}
+		});
 	}
 
 	/** Rejects the classes of guarded index writes when an array holding them can shrink somewhere. **/
