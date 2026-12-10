@@ -9,7 +9,9 @@
  * What: compiles a program from an unrelated working directory with its main class, a second class
  * path, and a local `-lib`, then requires every module, a clean Cargo build, and the expected output.
  * A second case requires the crate-identity collision diagnostic for two class paths whose modules map
- * to the same Rust module name.
+ * to the same Rust module name. The last cases require the generated-file conflict diagnostic, in both
+ * layouts, when another declaration takes a class's Rust path with `@:native` (haxe_rust-6fgj) and when
+ * a root class `Main` would share `src/main.rs` with the main class (haxe_rust-14ou).
  */
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -244,7 +246,82 @@ class Main {
   }
 }
 
+// Two declarations that would print into one file: `a.Bar` takes root `Foo`'s Rust path with `@:native`, and
+// a root class `Main` would share `src/main.rs` with the main class `app.App`. Both layouts must stop with
+// an error naming both declarations and the file, instead of writing one file with two definitions.
+function reportsGeneratedFileConflicts() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-generated-file-conflict-'))
+  try {
+    writeFiles(root, {
+      'native/src/Foo.hx': 'class Foo {\n\tpublic static function one():Int {\n\t\treturn 1;\n\t}\n}\n',
+      'native/src/a/Bar.hx': 'package a;\n\n@:native("Foo")\nclass Bar {\n\tpublic static function two():Int {\n\t\treturn 2;\n\t}\n}\n',
+      'native/src/app/Main.hx': 'package app;\n\nclass Main {\n\tstatic function main() {\n\t\tSys.println(Foo.one() + a.Bar.two());\n\t}\n}\n',
+      'main/src/Main.hx': 'class Main {\n\tpublic var v = 3;\n\n\tpublic function new() {}\n}\n',
+      'main/src/app/App.hx': 'package app;\n\nclass App {\n\tstatic function main() {\n\t\tSys.println(new Main().v);\n\t}\n}\n',
+      'enum/src/Main.hx': 'enum Main {\n\tFirst;\n\tSecond;\n}\n',
+      'enum/src/app/App.hx': 'package app;\n\nclass App {\n\tstatic function main() {\n\t\tSys.println(Main.First == Main.Second);\n\t}\n}\n',
+      // Types that print no file must not count: an `extern` class, and a class with `@:extern` metadata,
+      // which Reflaxe skips although it has no `extern` keyword.
+      'extern/src/Foo.hx': 'class Foo {\n\tpublic static function one():Int {\n\t\treturn 1;\n\t}\n}\n',
+      'extern/src/a/Bar.hx': 'package a;\n\n@:native("Foo")\nextern class Bar {\n\tpublic static function two():Int;\n}\n',
+      'extern/src/a/Baz.hx': 'package a;\n\n@:extern\n@:native("Foo")\nclass Baz {\n\tpublic static function three():Int {\n\t\treturn 3;\n\t}\n}\n',
+      'extern/src/app/Main.hx': 'package app;\n\nclass Main {\n\tstatic function main() {\n\t\tSys.println(Foo.one());\n\t}\n}\n'
+    })
+    const cwd = path.join(root, 'cwd')
+    writeRepositoryHaxeScope(cwd, {})
+    const cases = [
+      {
+        dir: 'native',
+        main: 'app.Main',
+        file: 'src/foo.rs',
+        message: /\[HXRS-GENERATED-MODULE-PATH-CONFLICT\] class `Foo` and class `a\.Bar` \(`@:native\("Foo"\)`\) are both generated into file `src\/foo\.rs`/,
+        // The error points at the class that `@:native` moved into the file.
+        at: /a[\\/]Bar\.hx:\d+: [^\n]*HXRS-GENERATED-MODULE-PATH-CONFLICT/
+      },
+      {
+        dir: 'main',
+        main: 'app.App',
+        file: 'src/main.rs',
+        message: /\[HXRS-GENERATED-MODULE-PATH-CONFLICT\] class `Main` and class `app\.App` \(the main class\) are both generated into file `src\/main\.rs`/,
+        at: /src[\\/]Main\.hx:\d+: [^\n]*HXRS-GENERATED-MODULE-PATH-CONFLICT/
+      },
+      {
+        dir: 'enum',
+        main: 'app.App',
+        file: 'src/main.rs',
+        message: /\[HXRS-GENERATED-MODULE-PATH-CONFLICT\] class `app\.App` \(the main class\) and enum `Main` are both generated into file `src\/main\.rs`/,
+        at: /src[\\/]Main\.hx:\d+: [^\n]*HXRS-GENERATED-MODULE-PATH-CONFLICT/
+      }
+    ]
+    for (const { dir, main, file, message, at } of cases) {
+      for (const layout of [[], ['-D', 'rust_nested_modules']]) {
+        for (const order of [[], ['-D', 'reflaxe_rust_reverse_module_order']]) {
+          const label = `${dir} (${layout.length > 0 ? 'nested' : 'flat'}${order.length > 0 ? ', reverse module order' : ''})`
+          const out = path.join(root, `out-${dir}-${layout.length}-${order.length}`)
+          const result = compile(cwd, ['-cp', path.join(root, dir, 'src'), '-lib', 'reflaxe.rust', '-D', 'rust_no_build', ...layout, ...order,
+            '-D', `rust_output=${out}`, '-main', main])
+          assert.notEqual(result.status, 0, `${label}: two declarations generated into one file must fail`)
+          assert.match(output(result), message, `${label}: the error must name both declarations and the file:\n${output(result)}`)
+          assert.match(output(result), at, `${label}: the error must point at the declaration that moved into the file:\n${output(result)}`)
+          assert.ok(!fs.existsSync(path.join(out, file)), `${label}: the check must stop the build before any Rust file is written`)
+        }
+      }
+    }
+    for (const layout of [[], ['-D', 'rust_nested_modules']]) {
+      const label = `extern (${layout.length > 0 ? 'nested' : 'flat'})`
+      const out = path.join(root, `out-extern-${layout.length}`)
+      const result = compile(cwd, ['-cp', path.join(root, 'extern', 'src'), '-lib', 'reflaxe.rust', '-D', 'rust_no_build', ...layout,
+        '-D', `rust_output=${out}`, '-main', 'app.Main'])
+      assert.equal(result.status, 0, `${label}: extern and @:extern types print no file and must not conflict:\n${output(result)}`)
+      assert.ok(fs.existsSync(path.join(out, 'src', 'foo.rs')), `${label}: the real class Foo must still be written`)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
 emitsEveryClassPath()
 reportsModuleNameCollision()
 reportsNestedModulePathCollision()
+reportsGeneratedFileConflicts()
 console.log('[multi-classpath-emission] OK')

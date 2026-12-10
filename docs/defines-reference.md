@@ -151,6 +151,14 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     `Foo_bar` both `foo_bar.rs`. The build stops with `HXRS-GENERATED-MODULE-PATH-CONFLICT` naming
     both; rename one of them. Packaged pairs whose flat names also match (`app.FooBar` and
     `app.Foo_bar`) stop earlier with `HXRS-CARGO-CRATE-IDENTITY-CONFLICT`.
+  - In both module layouts, two declarations must not be written to the same generated file. This
+    happens when `@:native` gives a class the name of another one (`a.Bar` with `@:native("Foo")`
+    beside a root-package `Foo` makes two `src/foo.rs`), or when a root-package class is named
+    `Main` while another class is the main class (the main class is always written to
+    `src/main.rs`). The build stops with the same `HXRS-GENERATED-MODULE-PATH-CONFLICT` before any
+    file is written, naming both declarations (and the `@:native` path when there is one); rename one
+    of them or change its `@:native` path. Before this check, the second file silently replaced the
+    first and the generated crate did not build.
 
 ## Contracts and semantics
 

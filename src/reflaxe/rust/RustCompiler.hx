@@ -172,6 +172,14 @@ using reflaxe.helpers.BaseTypeHelper;
 using reflaxe.helpers.ClassFieldHelper;
 using reflaxe.helpers.ModuleTypeHelper;
 
+/** One class or enum this compilation prints, and its output file (`RustCompiler.plannedOutputFiles`). **/
+private typedef PlannedOutputFile = {
+	var file:String;
+	var kind:String;
+	var type:BaseType;
+	var isMain:Bool;
+}
+
 /** Text accepted only while decoding one `@:rustImpl` metadata entry. */
 private typedef RustImplMetadataInput = {
 	var traitPath:String;
@@ -3230,6 +3238,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CargoMetaRegistry.collectFromContext();
 		validateCargoDependencyNamespaces(parsedSupportCrates);
 		reportGeneratedModulePathConflict();
+		var outputFiles = plannedOutputFiles();
+		reportGeneratedFileConflict(outputFiles);
 		validateSupportCrateCargoInput(parsedSupportCrates);
 
 		if (!parsedSupportCrates.isEmpty()) {
@@ -3314,7 +3324,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CompilePhaseTimes.mark("  onCompileStart: rust tests");
 		// Every whole-program answer is ready now; decide which cached units still hold (step 10a).
 		UnitCache.plan(answerFact, use -> savedCrossingTracker.knowsUse(use), array -> savedOwnedLocalArrays.exists(array),
-			UnitCache.enabled ? plannedOutputFiles() : []);
+			[for (planned in outputFiles) planned.file]);
 		CompilePhaseTimes.mark("  onCompileStart: incremental plan");
 
 	}
@@ -3427,8 +3437,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  aliases (which differ for `app_box` and `app_box_`). Packaged pairs whose flat aliases match,
 		  such as `app.FooBar` and `app.Foo_bar`, are reported there first.
 		- Compares the full module path of every planned class and enum. The main class is not planned:
-		  it is emitted into `main.rs` (haxe_rust-14ou tracks a root class `Main` colliding with it). The
-		  report names the first conflicting path in sorted order and its two first declarations, so it
+		  it is emitted into `main.rs`; `reportGeneratedFileConflict` reports a root class `Main` beside it
+		  (haxe_rust-14ou). The report names the first conflicting path in sorted order and its two first declarations, so it
 		  does not depend on module order.
 	**/
 	function reportGeneratedModulePathConflict():Void {
@@ -4926,25 +4936,141 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		The file of every class and enum this compilation may print, one entry per declaration, for the
-		incremental cache's one-unit-per-file rule (`UnitCache.plan`).
+		The file of every class and enum this compilation prints, one entry per declaration. Read by
+		`reportGeneratedFileConflict` and by the incremental cache's one-unit-per-file rule
+		(`UnitCache.plan`).
+
+		A declaration is listed only when Reflaxe will hand it to the compiler and the compiler will print
+		it: Reflaxe skips `extern` and `@:extern` types (`shouldGenerateClass`/`shouldGenerateEnum`) and
+		the packages the `reflaxe.only_generate`/`reflaxe.generate_everything_except` defines leave out,
+		after `filterTypes` filled `compileOrderTypes`.
 	**/
-	function plannedOutputFiles():Array<String> {
-		var files = [];
+	function plannedOutputFiles():Array<PlannedOutputFile> {
+		var files:Array<PlannedOutputFile> = [];
 		for (moduleType in compileOrderTypes)
 			switch (moduleType) {
 				case TClassDecl(ref):
 					var classType = ref.get();
 					var isMain = isMainClass(classType);
-					if (shouldEmitClass(classType, isMain))
-						files.push(isMain ? "src/main.rs" : rustOutputDirForClass(classType) + "/" + rustModuleFileStemForClass(classType) + ".rs");
+					if (shouldGenerateClass(classType) && reflaxeDefinesKeepPackage(classType.pack) && shouldEmitClass(classType, isMain))
+						files.push({
+							file: isMain ? "src/main.rs" : rustOutputDirForClass(classType) + "/" + rustModuleFileStemForClass(classType) + ".rs",
+							kind: "class",
+							type: classType,
+							isMain: isMain
+						});
 				case TEnumDecl(ref):
 					var enumType = ref.get();
-					if (shouldEmitEnum(enumType))
-						files.push(rustOutputDirForEnum(enumType) + "/" + rustModuleFileStemForEnum(enumType) + ".rs");
+					if (shouldGenerateEnum(enumType) && reflaxeDefinesKeepPackage(enumType.pack) && shouldEmitEnum(enumType))
+						files.push({
+							file: rustOutputDirForEnum(enumType) + "/" + rustModuleFileStemForEnum(enumType) + ".rs",
+							kind: "enum",
+							type: enumType,
+							isMain: false
+						});
 				default:
 			}
 		return files;
+	}
+
+	/** Reflaxe's package filter for `reflaxe.only_generate`/`reflaxe.generate_everything_except` (`ReflectCompiler.applyDefineFilters`). **/
+	static function reflaxeDefinesKeepPackage(pack:Array<String>):Bool {
+		var packPath = pack.join(".");
+		function listed(define:String):Null<Array<String>> {
+			if (!Context.defined(define))
+				return null;
+			var parsed:Array<String> = try haxe.Json.parse(Context.definedValue(define)) catch (_:haxe.Exception) [];
+			return parsed == null ? [] : parsed;
+		}
+		var only = listed("reflaxe.only_generate");
+		if (only != null)
+			return Lambda.exists(only, prefix -> StringTools.startsWith(packPath, prefix));
+		var except = listed("reflaxe.generate_everything_except");
+		if (except != null)
+			return !Lambda.exists(except, prefix -> StringTools.startsWith(packPath, prefix));
+		return true;
+	}
+
+	/**
+		A declaration as diagnostics name it: kind and Haxe path. Haxe has already given a type with
+		`@:native` its native name and kept the original path in `@:realPath`, so such a type is named by
+		that path and its `@:native` argument.
+	**/
+	static function outputFileOwner(planned:PlannedOutputFile):String {
+		var type = planned.type;
+		var suffix = planned.isMain ? " (the main class)" : "";
+		var native = nativeArgument(type);
+		if (native == null)
+			return planned.kind + " `" + type.pack.concat([type.name]).join(".") + "`" + suffix;
+		var realPath:Null<String> = null;
+		for (entry in type.meta.extract(":realPath"))
+			if (entry.params != null && entry.params.length > 0)
+				realPath = switch (entry.params[0].expr) {
+					case EConst(CString(value)): value;
+					case _: null;
+				};
+		var name = realPath != null ? "`" + realPath + "`" : "in module `" + type.module + "`";
+		return planned.kind + " " + name + " (`@:native(" + native + ")`)" + suffix;
+	}
+
+	static function nativeArgument(type:BaseType):Null<String> {
+		for (entry in type.meta.extract(":native"))
+			if (entry.params != null && entry.params.length > 0)
+				return ExprTools.toString(entry.params[0]);
+		return null;
+	}
+
+	/**
+		Stops the build when two declarations would be printed into one Rust file (haxe_rust-6fgj,
+		haxe_rust-14ou).
+
+		Why / What / How
+		- One file holds one declaration. Two in one file define a type twice, or put a struct next to
+		  `fn main()` in `main.rs`, and Cargo fails far from the cause. Two ways reach it past the earlier
+		  checks: `@:native` that gives a class another declaration's Rust path (the two then also share
+		  one unit key), and a root class `Main` beside a main class with another name.
+		  `reportGeneratedModulePathConflict` reports the nested keyword and underscore pairs first, with
+		  their Rust module path.
+		- Compares the planned file of every emitted class and enum, the main class's `src/main.rs`
+		  included, in both layouts. The report names the first conflicting file in sorted order and its
+		  first two declarations by description. It points at the declaration that moved into the file: not
+		  the main class, and a type with `@:native` before one without. So it does not depend on module
+		  order. Descriptions are built only when a file is shared, so a valid program pays one map entry
+		  per declaration.
+	**/
+	function reportGeneratedFileConflict(files:Array<PlannedOutputFile>):Void {
+		var byFile:Map<String, Array<PlannedOutputFile>> = [];
+		var shared:Null<String> = null;
+		for (planned in files) {
+			var entries = byFile.get(planned.file);
+			if (entries == null) {
+				byFile.set(planned.file, [planned]);
+				continue;
+			}
+			entries.push(planned);
+			if (shared == null || compareStrings(planned.file, shared) < 0)
+				shared = planned.file;
+		}
+		if (shared == null)
+			return;
+		var described = [
+			for (planned in byFile.get(shared))
+				{planned: planned, owner: outputFileOwner(planned), position: positionKey(planned.type.pos)}
+		];
+		described.sort((a, b) -> a.owner == b.owner ? compareStrings(a.position, b.position) : compareStrings(a.owner, b.owner));
+		var first = described[0];
+		var second = described[1];
+		function moved(entry:{planned:PlannedOutputFile, owner:String, position:String}):Int
+			return entry.planned.isMain ? 0 : (nativeArgument(entry.planned.type) != null ? 2 : 1);
+		var reported = moved(first) > moved(second) ? first : second;
+		RustDiagnostic.error(RustDiagnosticId.GeneratedModulePathConflict,
+			first.owner + " and " + second.owner + " are both generated into file `" + shared + "`. Rename one of them"
+			+ " or change its `@:native` path.", reported.planned.type.pos);
+	}
+
+	static function positionKey(pos:Position):String {
+		var info = Context.getPosInfos(pos);
+		return info.file + ":" + StringTools.lpad(Std.string(info.min), "0", 10);
 	}
 
 	function compileClassImplTimed(classType:ClassType, varFields:Array<ClassVarData>, funcFields:Array<ClassFuncData>):Null<RustFile> {

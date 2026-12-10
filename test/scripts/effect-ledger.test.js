@@ -18,8 +18,8 @@
 //    Effects of the print-time passes (step 8d-2) belong to the unit whose Rust was printed. Each
 //    `printed` value must be the length and SHA-256 of the file on disk, and `rust-source-map.json` is
 //    joined from the units' `source-map` values: each row's length and MD5 must be those of its file's
-//    entry in the document. Its `compile.shared.hxml` program has two units that print one file
-//    (`src/main.rs`, haxe_rust-14ou); the file is recorded once.
+//    entry in the document. Two units can no longer print one file: the compiler rejects such a program
+//    (HXRS-GENERATED-MODULE-PATH-CONFLICT, haxe_rust-14ou; see `multi-classpath-emission.test.js`).
 //    Each saved Dynamic crossing use (`crossing-use`) is recorded by the unit that lowered it, and the
 //    crossing audit's consumed and replayed counts add up to those uses. In `compile.replay.hxml` one
 //    span saves two actions that three classes emit; each action is consumed once and replayed twice.
@@ -193,14 +193,6 @@ function main() {
     for (const unit of ["class:.Base", "class:.ChildA", "class:.ChildB"])
       assert.equal(replayRows.filter(row => row.startsWith(unit + "\tcrossing-use\t")).length, 4,
         `${unit} must record a use of both actions of both spans`);
-
-    const shared = compile(path.join(scratch, "shared"), ["reflaxe_rust_effect_ledger_log"], "compile.shared.hxml");
-    const sharedRows = ledgerRows(shared);
-    const writers = sharedRows.filter(row => /^[^\t]+\toutput-file\t-\tsrc\/main\.rs$/.test(row));
-    assert.equal(writers.length, 2, `two units must write src/main.rs in the shared program; got:\n${writers.join("\n")}`);
-    const printedMain = sharedRows.filter(row => /^[^\t]+\tprinted\tsrc\/main\.rs\t/.test(row));
-    assert.equal(printedMain.length, 1, "a file printed by two units must be recorded once");
-    checkPrintedFiles(shared, sharedRows);
 
     const island = compile(path.join(scratch, "island"), ["reflaxe_rust_effect_ledger_log", "reflaxe_rust_facts_log"], "compile.island.hxml");
     const islandFacts = island["facts_read_log.txt"].toString("utf8").split("\n");
