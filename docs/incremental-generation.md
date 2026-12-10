@@ -269,27 +269,49 @@ What 8b added, and where it differs from section 2.4:
 - Step 9a (haxe_rust-cddt.16) split representation analysis per unit, as section 3.3 proposes, with no
   reuse yet:
   - `collectUnitSummaries` runs the old scan with the shared state scoped to one unit: the decisions,
-    coverage, crossings and their numbers, owned-array candidates and declaration counts, and the
-    expression-identity maps. A default argument or constructor default that a call leaves out is scanned
-    into a summary of its own, filed under the callee's module as before, once per unit that reaches it
-    (the shared scan did it once per program). `merge` takes the first copy and requires every later
-    copy to describe the same decisions and crossings.
+    coverage, crossings and their numbers, owned-array findings per method body, anchored crossings, and
+    the expression-identity maps. A default argument, constructor default or read-only static constant
+    that the unit's code reaches is scanned into a summary of its own, filed under the declaring module
+    as before, once per unit that reaches it (the shared scan did it once per program). `merge` takes
+    the first copy and requires every later copy to describe the same decisions and crossings.
+  - Units can share a position, and so a crossing base key or an owned-array key, in two ways. Haxe
+    gives inlined code the call site's position unless `-D keep_inline_positions` is set, so inlining
+    shares one only under that define (or in macro-built code that reuses one position). And the
+    instances of a `@:generic` class share their fields' positions and module. `merge` repeats what the
+    shared scan did in each case:
+    - a crossing's action number is given again in merge order, per base key, so the second unit's
+      actions follow the first's (and each summary's numbers must run 0, 1, 2... in save order);
+    - a crossing saved for an anchor (a `Reflect.field` result) is kept once per program, by its label
+      and base key;
+    - a method body's owned arrays come from the first unit that scanned that body (the field's name and
+      range), so a `@:generic` method's array is judged once, as before; the counts of the bodies taken
+      are summed before a key shared by two declarations (inlined code in classes of different modules:
+      the key has no module path) excludes its group.
+  - A program whose two units share a crossing does not build today, before or after this step: it stops
+    at the cross-unit guard of 8d-3a (haxe_rust-ijrg; giving each unit its own base keys would fix it and
+    remove the renumbering), or earlier: inlined code from another module that becomes Dynamic under the
+    define (haxe_rust-a050), and a `@:generic` method that boxes a value (haxe_rust-2jbo).
   - Section 3.2's uncertain point holds: a definition's crossings never share base keys with a unit's own,
-    because they are filed under the callee's module and position. Units of one module share a base key
-    only when one expression position appears in two classes. Haxe gives inlined code the call site's
-    position unless `-D keep_inline_positions` is set, so only that define or macro-built code reaches
-    it. `merge` numbers the second unit's actions after the first's, so the snapshot is identical, but
-    the build then stops at the cross-unit guard of 8d-3a (haxe_rust-ijrg; giving each unit its own base
-    keys would fix it and remove the renumbering). Inlined code from another module that becomes Dynamic
-    under that define fails earlier, also on `main` (haxe_rust-a050).
-  - An owned-array key has no module path, so inlined copies in classes of different modules share it;
-    `merge` sums the counts before excluding the group, as the shared scan did.
+    because they are filed under the declaring module and position.
   - The late struct rejection (a Dynamic crossing of an inferred struct that only representation analysis
     finds) reruns the whole analysis as before. No program is known to reach it: the struct validator
     finds those crossings first, and AGENTS.md treats a rerun as a missing validator rule.
-  - The check passes on all 168 snapshot cases and on codex-hxrust. The test covers shared definitions
-    from two units, an inlined owned array in three classes of two modules, an accepted and a demoted
-    inferred struct, and the renumbering case, in both module orders.
+  - The check passes on all 168 snapshot cases and on codex-hxrust. The test covers a default argument,
+    a constructor default and a read-only static constant each reached from two units, an inlined owned
+    array in three classes of two modules, a `@:generic` method's owned array, an accepted and a demoted
+    inferred struct, and (in programs that then stop in lowering) a renumbered crossing and an anchored
+    crossing kept once, in both module orders. It has no fixture for a definition reached from another
+    definition. The check compares the split scan with the same code run unsplit, not with the code
+    before this step; the snapshot suite guards that.
+  - Fable's review of the first commit found the `@:generic` owned-array case (the merge excluded the
+    array, so the instances' Rust changed from `Vec` to `hxrt::array::Array`) and the anchored-crossing
+    case; both are fixed as above.
+  - For step 9c, which keeps summaries between requests, the review notes that a summary does not yet
+    hold everything a scan does: a late struct rejection (`onInferredStructCrossing`) is a side effect,
+    so a unit that raised one must not be reused, or the summary must record it. A definition's summary
+    is built from the declaring class's code and the call site's argument type (`defaultType`); Haxe types
+    the calling module again when a module it depends on changes, which covers the first. `structMutation`
+    (does a struct method mutate) is a whole-program answer the read log must cover.
   - Cost on codex-hxrust, six alternating cold runs each: representation analysis took a median of
     3.26 s before and 3.35 s after, within the run-to-run spread (2.8 to 3.7 s).
 

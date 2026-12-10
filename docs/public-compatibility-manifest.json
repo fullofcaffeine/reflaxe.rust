@@ -10193,6 +10193,7 @@
         "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
         "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
         "reflaxe.rust.analyze.RepresentationUnitSummary",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate",
         "reflaxe.rust.analyze.TypedExprReplayFamily"
@@ -10323,6 +10324,7 @@
         "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
         "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
         "reflaxe.rust.analyze.RepresentationUnitSummary",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate",
         "reflaxe.rust.analyze.TypedExprReplayFamily"
@@ -11346,6 +11348,7 @@
         "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
         "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
         "reflaxe.rust.analyze.RepresentationUnitSummary",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate",
         "reflaxe.rust.analyze.TypedExprReplayFamily"
@@ -14004,8 +14007,8 @@
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct",
         "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision",
-        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
-        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate"
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats"
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
@@ -14034,6 +14037,7 @@
         "reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind",
         "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
         "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate",
         "reflaxe.rust.analyze.TypedExprReplayFamily"
@@ -14090,23 +14094,23 @@
           ]
         },
         {
-          "id": "field:ownedArrayCandidates",
+          "id": "field:arrayBodies",
           "kind": "field",
-          "name": "ownedArrayCandidates",
-          "signature": "public final ownedArrayCandidates : Array < RepresentationOwnedArrayCandidate > = []",
+          "name": "arrayBodies",
+          "signature": "public final arrayBodies : Array < RepresentationArrayBody > = []",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
-            "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate"
+            "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody"
           ]
         },
         {
-          "id": "field:arrayDeclarationCounts",
+          "id": "field:definitions",
           "kind": "field",
-          "name": "arrayDeclarationCounts",
-          "signature": "public final arrayDeclarationCounts : Map < String, Int > = []",
+          "name": "definitions",
+          "signature": "public final definitions : Array < RepresentationUnitSummary > = []",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -14114,10 +14118,10 @@
           "typeReferences": []
         },
         {
-          "id": "field:definitions",
+          "id": "field:anchoredKeys",
           "kind": "field",
-          "name": "definitions",
-          "signature": "public final definitions : Array < RepresentationUnitSummary > = []",
+          "name": "anchoredKeys",
+          "signature": "public final anchoredKeys : Map < Int, String > = []",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -14184,15 +14188,30 @@
           "typeReferences": []
         },
         {
-          "id": "function:countArrayDeclaration",
+          "id": "function:addAnchoredCrossing",
           "kind": "function",
-          "name": "countArrayDeclaration",
-          "signature": "public function countArrayDeclaration (key : String) : Void",
+          "name": "addAnchoredCrossing",
+          "signature": "public function addAnchoredCrossing (crossing : RustSavedRepresentationCrossing, dedupeKey : String) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
           ],
-          "typeReferences": []
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing"
+          ]
+        },
+        {
+          "id": "function:beginArrayBody",
+          "kind": "function",
+          "name": "beginArrayBody",
+          "signature": "public function beginArrayBody (body : String) : RepresentationArrayBody",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody"
+          ]
         },
         {
           "id": "function:merge",
@@ -14238,6 +14257,60 @@
           "kind": "function",
           "name": "firstDifferentLine",
           "signature": "public static function firstDifferentLine (expected : String, actual : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
+      "source": "src/reflaxe/rust/analyze/RepresentationUnitSummary.hx",
+      "kind": "typedef",
+      "signature": "typedef RepresentationArrayBody =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate"
+      ],
+      "operations": [
+        {
+          "id": "field:body",
+          "kind": "field",
+          "name": "body",
+          "signature": "var body : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:candidates",
+          "kind": "field",
+          "name": "candidates",
+          "signature": "var candidates : Array < RepresentationOwnedArrayCandidate >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate"
+          ]
+        },
+        {
+          "id": "field:declarationCounts",
+          "kind": "field",
+          "name": "declarationCounts",
+          "signature": "var declarationCounts : Map < String, Int >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -14303,10 +14376,32 @@
           "typeReferences": []
         },
         {
+          "id": "field:skippedAnchoredCrossings",
+          "kind": "field",
+          "name": "skippedAnchoredCrossings",
+          "signature": "var skippedAnchoredCrossings : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "field:summedArrayCounts",
           "kind": "field",
           "name": "summedArrayCounts",
           "signature": "var summedArrayCounts : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:skippedArrayBodies",
+          "kind": "field",
+          "name": "skippedArrayBodies",
+          "signature": "var skippedArrayBodies : Int",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -14444,6 +14539,7 @@
         "reflaxe.rust.analyze.RepresentationPlan.RustSurfaceFact",
         "reflaxe.rust.analyze.RepresentationTypeAnalyzer",
         "reflaxe.rust.analyze.RepresentationUnitSummary",
+        "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationArrayBody",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats",
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationOwnedArrayCandidate",
         "reflaxe.rust.analyze.RuntimeRequirementAnalyzer.RuntimeFallbackSummary",

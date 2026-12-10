@@ -24,7 +24,9 @@ typedef RepresentationMergeStats = {
 	var sharedDefinitions:Int;
 	var comparedCopies:Int;
 	var renumberedCrossings:Int;
+	var skippedAnchoredCrossings:Int;
 	var summedArrayCounts:Int;
+	var skippedArrayBodies:Int;
 }
 
 /** A local array that `LocalArrayOwnershipAnalyzer` proved owned, before the program-wide key check. **/
@@ -38,6 +40,16 @@ typedef RepresentationOwnedArrayCandidate = {
 }
 
 /**
+	The owned-local-array findings of one method body. `body` is the field's name and source range: the
+	instances of a `@:generic` class, and an abstract's implementation reached twice, share it.
+**/
+typedef RepresentationArrayBody = {
+	var body:String;
+	var candidates:Array<RepresentationOwnedArrayCandidate>;
+	var declarationCounts:Map<String, Int>;
+}
+
+/**
 	What one class, abstract implementation, or enum adds to the representation snapshot (incremental
 	generation step 9a, haxe_rust-cddt).
 
@@ -48,22 +60,27 @@ typedef RepresentationOwnedArrayCandidate = {
 	  snapshot later phases read.
 
 	What
-	- The decisions, Dynamic crossings, runtime coverage, and owned-local-array candidates found while
-	  scanning one unit, in the order the scan found them.
+	- The decisions, Dynamic crossings, runtime coverage, and owned-local-array findings (per method
+	  body) found while scanning one unit, in the order the scan found them. A crossing saved for an
+	  anchor (`addAnchoredCrossing`) keeps the key it is deduplicated by.
 	- `definitions`: the same findings for each shared definition the unit's code reached. A default
 	  argument, a constructor default, or a read-only static constant is analyzed when a caller uses it,
 	  and its findings are filed under the module that declares it. Every unit that reaches it
 	  records it, so the merged snapshot does not depend on which caller comes first.
-	- Crossing action numbers start at 0 for every base key in each summary. `merge` renumbers them.
+	- Crossing action numbers start at 0 for every base key in each summary. `merge` numbers them again.
 
 	How
 	- `merge` combines summaries in compile order, the way one shared scan did:
 	  - decisions and coverage are a union by canonical key, the first one winning;
-	  - for each base key, a unit's crossing numbers continue after the previous units' numbers;
+	  - an anchored crossing is kept once per program, by its label and base key;
+	  - action numbers are given again in merge order, counting per base key, so a unit's numbers
+	    continue after the previous units' numbers;
 	  - a definition is taken once, from the first unit that reached it; later copies must describe
 	    the same findings, which the merge checks;
-	  - owned-array declaration counts are summed before a key used by two declarations (inlined code)
-	    excludes its group;
+	  - a method body's owned-array findings come from the first unit that scanned that body (the
+	    instances of a `@:generic` class share their bodies' source ranges); the declaration counts of
+	    the bodies taken are summed before a key used by two declarations (inlined code) excludes its
+	    group;
 	  - the inferred value structs and the owned arrays add their planner decisions last.
 	- A summary holds only immutable values built from strings and numbers, so a later step can keep it
 	  between compile-server requests.
@@ -75,9 +92,11 @@ class RepresentationUnitSummary {
 	public final decisions:Array<RustRepresentationDecision> = [];
 	public final crossings:Array<RustSavedRepresentationCrossing> = [];
 	public final coverage:Array<RustRuntimeRequirementCoverage> = [];
-	public final ownedArrayCandidates:Array<RepresentationOwnedArrayCandidate> = [];
-	public final arrayDeclarationCounts:Map<String, Int> = [];
+	public final arrayBodies:Array<RepresentationArrayBody> = [];
 	public final definitions:Array<RepresentationUnitSummary> = [];
+
+	/** The dedupe key (label plus base key) of each anchored crossing, by its index in `crossings`. **/
+	public final anchoredKeys:Map<Int, String> = [];
 
 	/** Anchored crossings already saved by this scan (label plus base key). **/
 	public final seenAnchoredCrossings:Map<String, Bool> = [];
@@ -131,8 +150,18 @@ class RepresentationUnitSummary {
 		return ordinal;
 	}
 
-	public function countArrayDeclaration(key:String):Void {
-		arrayDeclarationCounts.set(key, (arrayDeclarationCounts.exists(key) ? arrayDeclarationCounts.get(key) : 0) + 1);
+	/** Saves a crossing for an anchor, once per dedupe key in this summary (`merge` dedupes across summaries). **/
+	public function addAnchoredCrossing(crossing:RustSavedRepresentationCrossing, dedupeKey:String):Void {
+		anchoredKeys.set(crossings.length, dedupeKey);
+		crossings.push(crossing);
+		seenAnchoredCrossings.set(dedupeKey, true);
+	}
+
+	/** Starts the owned-array findings of one method body. **/
+	public function beginArrayBody(body:String):RepresentationArrayBody {
+		var arrayBody:RepresentationArrayBody = {body: body, candidates: [], declarationCounts: []};
+		arrayBodies.push(arrayBody);
+		return arrayBody;
 	}
 
 	/**
@@ -144,34 +173,70 @@ class RepresentationUnitSummary {
 		if (stats != null)
 			stats.units = summaries.length;
 		var merged = new RepresentationUnitSummary("program");
-		var offsets:Map<String, Int> = [];
+		var nextOrdinal:Map<String, Int> = [];
+		var anchoredSeen:Map<String, Bool> = [];
 		var definitionByKey:Map<String, RepresentationUnitSummary> = [];
+		var bodiesTaken:Map<String, Bool> = [];
 		var candidates:Array<RepresentationOwnedArrayCandidate> = [];
 		var declarationCounts:Map<String, Int> = [];
 
-		function take(summary:RepresentationUnitSummary):Void {
+		function take(summary:RepresentationUnitSummary, isDefinition:Bool):Void {
 			for (decision in summary.decisions)
 				merged.addDecision(decision);
 			for (value in summary.coverage)
 				merged.addCoverage(value);
-			for (crossing in summary.crossings) {
-				var offset = offsets.exists(crossing.baseKey) ? offsets.get(crossing.baseKey) : 0;
-				if (offset != 0 && stats != null)
+			// A summary numbers each base key's crossings 0, 1, 2... in the order it saves them; the merge
+			// numbers the ones it keeps again in merge order, as one shared scan did.
+			var expectedOrdinal:Map<String, Int> = [];
+			for (index in 0...summary.crossings.length) {
+				var crossing = summary.crossings[index];
+				var expected = expectedOrdinal.exists(crossing.baseKey) ? expectedOrdinal.get(crossing.baseKey) : 0;
+				if (crossing.ordinal != expected)
+					throw 'Representation analysis saved crossing `${crossing.key}` of `${summary.key}` out of order (expected action $expected)';
+				expectedOrdinal.set(crossing.baseKey, expected + 1);
+				var anchored = summary.anchoredKeys.get(index);
+				if (anchored != null) {
+					if (anchoredSeen.exists(anchored)) {
+						if (stats != null)
+							stats.skippedAnchoredCrossings++;
+						continue;
+					}
+					anchoredSeen.set(anchored, true);
+				}
+				var ordinal = nextOrdinal.exists(crossing.baseKey) ? nextOrdinal.get(crossing.baseKey) : 0;
+				nextOrdinal.set(crossing.baseKey, ordinal + 1);
+				if (ordinal != crossing.ordinal && stats != null)
 					stats.renumberedCrossings++;
-				merged.crossings.push(offset == 0 ? crossing : RustSavedRepresentationCrossing.of(crossing.origin, crossing.decision, crossing.typeCheck,
-					offset + crossing.ordinal, crossing.boundaryOrigin, crossing.replayFamily));
+				merged.crossings.push(ordinal == crossing.ordinal ? crossing : RustSavedRepresentationCrossing.of(crossing.origin, crossing.decision,
+					crossing.typeCheck, ordinal, crossing.boundaryOrigin, crossing.replayFamily));
 			}
-			for (baseKey => count in summary.crossingCounts)
-				offsets.set(baseKey, (offsets.exists(baseKey) ? offsets.get(baseKey) : 0) + count);
+			// Owned arrays are collected only for method bodies a unit's own fields hold.
+			if (isDefinition && summary.arrayBodies.length > 0)
+				throw 'Representation analysis saved owned arrays for shared definition `${summary.key}`';
+			for (arrayBody in summary.arrayBodies) {
+				if (bodiesTaken.exists(arrayBody.body)) {
+					if (stats != null)
+						stats.skippedArrayBodies++;
+					continue;
+				}
+				bodiesTaken.set(arrayBody.body, true);
+				for (candidate in arrayBody.candidates)
+					candidates.push(candidate);
+				for (key => count in arrayBody.declarationCounts) {
+					if (declarationCounts.exists(key) && stats != null)
+						stats.summedArrayCounts++;
+					declarationCounts.set(key, (declarationCounts.exists(key) ? declarationCounts.get(key) : 0) + count);
+				}
+			}
 		}
 
 		for (summary in summaries) {
-			take(summary);
+			take(summary, false);
 			for (definition in summary.definitions) {
 				var first = definitionByKey.get(definition.key);
 				if (first == null) {
 					definitionByKey.set(definition.key, definition);
-					take(definition);
+					take(definition, true);
 					if (stats != null)
 						stats.sharedDefinitions++;
 				} else {
@@ -183,13 +248,6 @@ class RepresentationUnitSummary {
 						throw 'Representation analysis found different results for one shared definition from two units (`${summary.key}`): '
 							+ firstDifferentLine(expected, actual);
 				}
-			}
-			for (candidate in summary.ownedArrayCandidates)
-				candidates.push(candidate);
-			for (key => count in summary.arrayDeclarationCounts) {
-				if (declarationCounts.exists(key) && stats != null)
-					stats.summedArrayCounts++;
-				declarationCounts.set(key, (declarationCounts.exists(key) ? declarationCounts.get(key) : 0) + count);
 			}
 		}
 

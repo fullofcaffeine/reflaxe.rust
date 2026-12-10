@@ -90,11 +90,11 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     review aid, not a stable schema.
 - `reflaxe_rust_representation_split_check`
   - Test-only. Representation analysis scans each class, abstract implementation and enum on its own
-    and merges the results. With this define the compiler also runs the older single scan of the whole
-    program, stops with an internal compiler error if the two results differ, and prints one
-    `[representation-split-check] identical: ...` line with what the merge combined. Step 9a of
-    `docs/incremental-generation.md`; `npm run test:representation-split` uses it. It doubles the
-    analysis time.
+    and merges the results. With this define the compiler also runs the same scan unsplit, with one
+    shared state for the whole program as before. It stops with an internal compiler error if the two
+    results differ, and prints one `[representation-split-check] identical: ...` line with what the
+    merge combined. Step 9a of `docs/incremental-generation.md`; `npm run test:representation-split`
+    uses it. It doubles the analysis time.
 - `reflaxe_rust_reverse_module_order`
   - Test-only. Reverse Haxe's module list in the order classes and enums are lowered in and in every
     scan of `Context.getAllModuleTypes()`, and print one line saying so to stderr. The output

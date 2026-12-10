@@ -84,7 +84,7 @@ class RepresentationDecisionAnalyzer {
 		var valueStructs = savedValueStructs(inferredValueStructs);
 		var check = Context.defined("reflaxe_rust_representation_split_check");
 		var stats:RepresentationMergeStats = {units: 0, sharedDefinitions: 0, comparedCopies: 0, renumberedCrossings: 0,
-			summedArrayCounts: 0};
+			skippedAnchoredCrossings: 0, summedArrayCounts: 0, skippedArrayBodies: 0};
 		var snapshot = RepresentationUnitSummary.merge(collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses,
 			onInferredStructCrossing, true), valueStructs, check ? stats : null);
 		if (check) {
@@ -96,8 +96,9 @@ class RepresentationDecisionAnalyzer {
 				throw "Representation analysis per unit differs from one shared scan (-D reflaxe_rust_representation_split_check): "
 					+ RepresentationUnitSummary.firstDifferentLine(expected, actual);
 			Sys.println("[representation-split-check] identical: " + stats.units + " units, " + stats.sharedDefinitions + " shared definitions, "
-				+ stats.comparedCopies + " copies compared, " + stats.renumberedCrossings + " crossings renumbered, " + stats.summedArrayCounts
-				+ " array counts summed");
+				+ stats.comparedCopies + " copies compared, " + stats.renumberedCrossings + " crossings renumbered, " + stats.skippedAnchoredCrossings
+				+ " anchored crossings kept once, " + stats.summedArrayCounts + " array counts summed, " + stats.skippedArrayBodies
+				+ " array bodies kept once");
 		}
 		return snapshot;
 	}
@@ -187,7 +188,10 @@ class RepresentationDecisionAnalyzer {
 		// Mutating `@:rustStruct` method calls on an element change an owned array (haxe_rust-pfb4).
 		var structMutation = new RustStructMutation();
 
-		function collectOwnedLocalArrays(modulePath:String, body:TypedExpr):Void {
+		function collectOwnedLocalArrays(modulePath:String, bodyKey:String, body:TypedExpr):Void {
+			if (current != unitSummary)
+				throw "Representation analysis collected owned arrays inside a shared definition";
+			var arrayBody = current.beginArrayBody(bodyKey);
 			var result = LocalArrayOwnershipAnalyzer.analyze(body, structMutation);
 			var keyById:Map<Int, String> = [];
 			var originById:Map<Int, RustDecisionOrigin> = [];
@@ -196,7 +200,7 @@ class RepresentationDecisionAnalyzer {
 				if (origin == null)
 					continue;
 				var key = RustSavedOwnedLocalArray.keyFor(origin, declaration.local.name);
-				current.countArrayDeclaration(key);
+				arrayBody.declarationCounts.set(key, (arrayBody.declarationCounts.exists(key) ? arrayBody.declarationCounts.get(key) : 0) + 1);
 				keyById.set(declaration.local.id, key);
 				originById.set(declaration.local.id, origin);
 			}
@@ -207,7 +211,7 @@ class RepresentationDecisionAnalyzer {
 				// A comprehension temporary is grouped under the local it moves into.
 				var groupId = result.movedInto.exists(id) ? result.movedInto.get(id) : id;
 				var group = keyById.exists(groupId) ? keyById.get(groupId) : keyById.get(id);
-				current.ownedArrayCandidates.push({
+				arrayBody.candidates.push({
 					key: keyById.get(id),
 					origin: originById.get(id),
 					name: declaration.local.name,
@@ -386,7 +390,7 @@ class RepresentationDecisionAnalyzer {
 						|| existing.decision.reuse != decision.reuse
 						|| existing.typeCheck.canonicalKey() != typeCheck.canonicalKey()
 						|| replayFamilyId(existing.replayFamily) != replayFamilyId(currentReplayFamily))
-						throw 'Conflicting saved Dynamic crossings at `${existing.baseKey}`';
+						throw 'Conflicting saved Dynamic crossings at `${existing.baseKey}`'; // dynamic-usage-guard: allow diagnostic text names the saved Dynamic crossing
 					continue;
 				}
 				var baseKey = RustSavedRepresentationCrossing.baseKeyFor(siteOrigin, typeCheck);
@@ -474,9 +478,8 @@ class RepresentationDecisionAnalyzer {
 			if (current.seenAnchoredCrossings.exists(dedupeKey))
 				return;
 			var baseKey = RustSavedRepresentationCrossing.baseKeyFor(origin, typeCheck);
-			current.crossings.push(RustSavedRepresentationCrossing.of(origin, decision, typeCheck, current.takeOrdinal(baseKey), origin,
-				currentReplayFamily));
-			current.seenAnchoredCrossings.set(dedupeKey, true);
+			current.addAnchoredCrossing(RustSavedRepresentationCrossing.of(origin, decision, typeCheck, current.takeOrdinal(baseKey), origin,
+				currentReplayFamily), dedupeKey);
 			addDecision(decision);
 			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));
 		}
@@ -657,7 +660,7 @@ class RepresentationDecisionAnalyzer {
 								case _: false;
 							};
 						if (reflectOperation == "field" && directReflectField != null)
-							addAnchoredCrossing(modulePath, "reflect-field-result-boundary", current, directReflectField.type, Context.getType("Dynamic"));
+							addAnchoredCrossing(modulePath, "reflect-field-result-boundary", current, directReflectField.type, Context.getType("Dynamic")); // dynamic-usage-guard: allow Reflect.field returns a Haxe Dynamic value
 						if (reflectOperation == "setField" && directReflectField != null && arguments.length >= 3) {
 							var anonymousWrite = RepresentationTypeAnalyzer.classify(arguments[0].t, nullableStringCompat, classHasSubclasses)
 								== RustSourceValueKind.SourceAnonymousObject;
@@ -665,7 +668,7 @@ class RepresentationDecisionAnalyzer {
 								return;
 							if (anonymousWrite)
 								addCrossing(modulePath, "reflect-field-write-shape-boundary", arguments[2], directReflectField.type);
-							var writeBoundary = anonymousWrite ? Context.getType("Dynamic") : directReflectField.type;
+							var writeBoundary = anonymousWrite ? Context.getType("Dynamic") : directReflectField.type; // dynamic-usage-guard: allow a Reflect.setField write into an anonymous object stores Dynamic
 							addCrossing(modulePath, "reflect-field-write-boundary", arguments[2], writeBoundary);
 						}
 						var directCallableTarget = switch (callableTarget.expr) {
@@ -863,7 +866,7 @@ class RepresentationDecisionAnalyzer {
 						}
 						var directStringIndex = isStringFamily(uncastIndex.t) || isStringFamily(index.t);
 						if (!directStringIndex && !TypeHelper.isInt(TypeTools.follow(index.t)))
-							addCrossing(modulePath, "dynamic-index-boundary", index, Context.getType("Dynamic"));
+							addCrossing(modulePath, "dynamic-index-boundary", index, Context.getType("Dynamic")); // dynamic-usage-guard: allow indexing a Dynamic value passes the index as Dynamic
 					case TBinop(OpAssign, left, right):
 						var expected = left.t;
 						switch (unwrapMetaParen(left).expr) {
@@ -875,7 +878,7 @@ class RepresentationDecisionAnalyzer {
 									return;
 								if (field != null)
 									addCrossing(modulePath, "anonymous-assignment-shape-boundary", right, field.type);
-								expected = Context.getType("Dynamic");
+								expected = Context.getType("Dynamic"); // dynamic-usage-guard: allow the analysis records the crossing into the Haxe Dynamic type
 							case _:
 						}
 						addCrossing(modulePath, "assignment-boundary", right, expected);
@@ -898,9 +901,9 @@ class RepresentationDecisionAnalyzer {
 						var rightDynamic = RepresentationTypeAnalyzer.classify(right.t, nullableStringCompat, classHasSubclasses)
 							== RustSourceValueKind.SourceDynamic;
 						if (leftDynamic && !rightDynamic)
-							addCrossing(modulePath, "dynamic-equality-right-boundary", right, Context.getType("Dynamic"));
+							addCrossing(modulePath, "dynamic-equality-right-boundary", right, Context.getType("Dynamic")); // dynamic-usage-guard: allow equality with a Dynamic operand compares through Dynamic
 						if (rightDynamic && !leftDynamic)
-							addCrossing(modulePath, "dynamic-equality-left-boundary", left, Context.getType("Dynamic"));
+							addCrossing(modulePath, "dynamic-equality-left-boundary", left, Context.getType("Dynamic")); // dynamic-usage-guard: allow equality with a Dynamic operand compares through Dynamic
 					case TBinop(OpLt | OpLte | OpGt | OpGte, left, right):
 						addDynamicOperatorCrossings(modulePath, "dynamic-comparison", left, right);
 					case TBinop(OpAdd, left, right)
@@ -919,17 +922,17 @@ class RepresentationDecisionAnalyzer {
 					case TBinop(OpAdd, left, right) if (isStringFamily(current.t) || isStringFamily(left.t) || isStringFamily(right.t)):
 						// A side with `toString` is formatted by calling it, never through Dynamic.
 						if (!isStringFamily(left.t) && !RepresentationTypeAnalyzer.formatsWithToString(left))
-							addCrossing(modulePath, "string-concat-left-boundary", left, Context.getType("Dynamic"));
+							addCrossing(modulePath, "string-concat-left-boundary", left, Context.getType("Dynamic")); // dynamic-usage-guard: allow string concatenation converts the operand through Dynamic
 						if (!isStringFamily(right.t) && !RepresentationTypeAnalyzer.formatsWithToString(right))
-							addCrossing(modulePath, "string-concat-right-boundary", right, Context.getType("Dynamic"));
+							addCrossing(modulePath, "string-concat-right-boundary", right, Context.getType("Dynamic")); // dynamic-usage-guard: allow string concatenation converts the operand through Dynamic
 					case TBinop(OpAssignOp(OpAdd), left, right)
 						if (isStringFamily(current.t) || isStringFamily(left.t) || isStringFamily(right.t)):
 						if (!isStringFamily(right.t) && !RepresentationTypeAnalyzer.formatsWithToString(right))
-							addCrossing(modulePath, "string-append-boundary", right, Context.getType("Dynamic"));
+							addCrossing(modulePath, "string-append-boundary", right, Context.getType("Dynamic")); // dynamic-usage-guard: allow string concatenation converts the operand through Dynamic
 					case TReturn(value) if (value != null && expectedReturn != null):
 						addCrossing(modulePath, "return-boundary", value, expectedReturn);
 					case TThrow(value) if (value != null):
-						addCrossing(modulePath, "throw-boundary", value, Context.getType("Dynamic"));
+						addCrossing(modulePath, "throw-boundary", value, Context.getType("Dynamic")); // dynamic-usage-guard: allow Haxe throws a value as Dynamic
 					case TCast(value, _):
 						addCrossing(modulePath, "cast-boundary", value, current.t);
 					case TObjectDecl(fields):
@@ -948,7 +951,7 @@ class RepresentationDecisionAnalyzer {
 								return;
 							if (declaredType != null)
 								addCrossing(modulePath, "anonymous-field-" + field.name + "-shape-boundary", field.expr, declaredType);
-							addCrossing(modulePath, "anonymous-field-" + field.name + "-boundary", field.expr, Context.getType("Dynamic"));
+							addCrossing(modulePath, "anonymous-field-" + field.name + "-boundary", field.expr, Context.getType("Dynamic")); // dynamic-usage-guard: allow a field of an anonymous object typed Dynamic stores Dynamic
 						}
 						if (rejectAnonymousBorrowedShape(current.t, current))
 							return;
@@ -1023,7 +1026,7 @@ class RepresentationDecisionAnalyzer {
 						// visited both directly and through its abstract.
 						if (method && owner != null && !owner.isExtern && !ownedArrayBodiesCollected.exists(fieldKey(field))) {
 							ownedArrayBodiesCollected.set(fieldKey(field), true);
-							collectOwnedLocalArrays(modulePath, expression);
+							collectOwnedLocalArrays(modulePath, fieldKey(field), expression);
 						}
 					}
 				}
