@@ -16598,6 +16598,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				pat: PWildcard,
 				expr: edef != null ? compileSwitchArmExpr(edef, expectedReturn) : defaultSwitchArmExpr(expectedReturn, enumExpr.pos)
 			});
+		} else if (scrutineeIsRustOption) {
+			// Every constructor is matched and there is no default: a null subject throws, as in Haxe
+			// (haxe_rust-8os3). Haxe routes `case null` to its own branch before this match.
+			arms.push({pat: PPath(RustPath.single("None")), expr: nullEnumAccessThrow()});
 		}
 		return EMatch(scrutinee, arms);
 	}
@@ -18494,21 +18498,48 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		var scrutinee = ECall(rustField(compileExpr(e1), "clone"), []);
+		var nullable = enumValueUsesRustOption(e1);
 		var arms:Array<RustMatchArm> = [];
 
 		for (name in en.constructs.keys()) {
 			var ef = en.constructs.get(name);
 			if (ef == null)
 				continue;
+			var pat = enumFieldToPattern(en, ef);
 			arms.push({
-				pat: enumFieldToPattern(en, ef),
+				pat: nullable ? PTupleStruct(RustPath.single("Some"), [pat]) : pat,
 				expr: ELitInt(ef.index)
 			});
 		}
+		// A null `Null<Enum>` has no index: Haxe throws its null-access error (haxe_rust-8os3).
+		if (nullable)
+			arms.push({pat: PPath(RustPath.single("None")), expr: nullEnumAccessThrow()});
 
 		// This match is exhaustive because we emit an arm for every enum constructor.
 		// A wildcard arm would be statically unreachable and triggers Rust `unreachable_patterns` warnings.
 		return EMatch(scrutinee, arms);
+	}
+
+	/**
+		Whether an enum value is a `Null<Enum>` held as Rust `Option<Enum>` (haxe_rust-8os3).
+
+		Why / What / How
+		- Haxe types the subject of an enum index or payload read as the enum even when the value is a
+		  `Null<Enum>` local, so the typed tree alone does not say whether the Rust value is an `Option`.
+		- Checks the expression's type, then the declared type of a local, as the enum switch does.
+	**/
+	function enumValueUsesRustOption(value:TypedExpr):Bool {
+		if (isNullOptionType(value.t, value.pos))
+			return true;
+		return switch (unwrapMetaParen(value).expr) {
+			case TLocal(v): isNullOptionType(v.t, value.pos);
+			case _: false;
+		};
+	}
+
+	/** Haxe's null-access error for reading the index or payload of a null enum value. */
+	function nullEnumAccessThrow():RustExpr {
+		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("enum-null-access", "Null Access")]);
 	}
 
 	function compileEnumParameter(e1:TypedExpr, ef:EnumField, index:Int, valueType:Type, pos:haxe.macro.Expr.Position):RustExpr {
@@ -18547,6 +18578,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		var scrutinee = ECall(rustField(compileExpr(e1), "clone"), []);
 		var pat = PTupleStruct(rustEnumVariantPath(en, ef.name), fields);
+		var nullable = enumValueUsesRustOption(e1);
+		if (nullable)
+			pat = PTupleStruct(RustPath.single("Some"), [pat]);
 
 		var arms:Array<RustMatchArm> = [{pat: pat, expr: rustSingleExpr(bindName)}];
 
@@ -18555,7 +18589,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var ctorCount = 0;
 		for (_ in en.constructs.keys())
 			ctorCount++;
-		if (ctorCount != 1) {
+		if (nullable) {
+			arms.push({pat: PPath(RustPath.single("None")), expr: nullEnumAccessThrow()});
+			if (ctorCount != 1)
+				arms.push({pat: PWildcard, expr: EMacroCall("unreachable", [])});
+		} else if (ctorCount != 1) {
 			arms.push({pat: PWildcard, expr: EMacroCall("unreachable", [])});
 		}
 
@@ -20883,6 +20921,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var innerCoerced = coerceArgForParam(compiled, argExpr, nullInner);
 				return wrapBorrowIfNeeded(ECall(rustSingleExpr("Some"), [innerCoerced]), rustParamTy, argExpr);
 			}
+			// A local holding a non-Copy `Option`, such as a `Null<Enum>`, stays usable after the call, as a
+			// plain enum local does below (haxe_rust-8os3): a closure may run again, and Haxe may read it again.
+			// A type that mentions a type parameter is left alone: generic functions carry no `Clone` bound.
+			var innerDecision = representationDecisionForType(nullInner, argExpr.pos);
+			var reusableInner = innerDecision != null ? (innerDecision.reuse == RustReusePolicy.ReuseCloneWhenNeeded
+				&& innerDecision.sourceKind != RustSourceValueKind.SourceString
+				&& innerDecision.sourceKind != RustSourceValueKind.SourceNullableStringCompat) : isEnumValueType(nullInner);
+			var byRef = rustParamTy.match(RBorrow(_, _, _));
+			if (!byRef && reusableInner && !RepresentationTypeAnalyzer.containsTypeParameter(nullInner) && isLocalExpr(argExpr)
+				&& !isObviousTemporaryExpr(argExpr) && !isCloneExpr(compiled))
+				compiled = ECall(rustField(compiled, "clone"), []);
 			return wrapBorrowIfNeeded(compiled, rustParamTy, argExpr);
 		}
 
