@@ -2250,10 +2250,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// One resolution per range and class for this compilation (haxe_rust-sz3l): about 117,000 requests in
 		// a large program cover about 16,000 ranges. The class is part of the key because it is the module
 		// fallback for files outside the provenance index; the cache is cleared whenever that index changes.
-		var key = info.file + "|" + info.min + "|" + info.max + "|" + (currentClassType == null ? "" : currentClassType.module + "." + currentClassType.name);
+		var genericModule = representationGenericInstanceModule();
+		var key = info.file + "|" + info.min + "|" + info.max + "|" + (currentClassType == null ? "" : currentClassType.module + "." + currentClassType.name)
+			+ "|" + (genericModule == null ? "" : genericModule);
 		if (representationOriginsByRange.exists(key))
 			return representationOriginsByRange.get(key);
-		var origin = resolveRepresentationOrigin(info);
+		var origin = resolveRepresentationOrigin(info, genericModule);
 		representationOriginsByRange.set(key, origin);
 		return origin;
 	}
@@ -2263,9 +2265,29 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	static final MODULE_PATH_SHAPE = ~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
-	function resolveRepresentationOrigin(info:{file:String, min:Int, max:Int}):Null<RustDecisionOrigin> {
+	/**
+		The module that the representation analysis named for the code being lowered when it belongs to a
+		`@:generic` class instance, else null (haxe_rust-2jbo).
+
+		Why / What / How
+		- The analysis records each class's decisions under the class's own module. An instance such as
+		  `GBox_Int` is its own module but shares its template's file and positions with every other instance,
+		  so the file's module cannot tell them apart.
+		- A replayed definition (a method or constructor body, a default, a read-only static) names its
+		  owner's module through its family, so an inherited copy in a subclass still finds the instance's
+		  decisions. Other code of an instance, such as its own `@:generic` method specializations (which have
+		  no replay family), uses the class being compiled; an inherited copy of such a specialization in a
+		  subclass does not find its decisions yet.
+	**/
+	function representationGenericInstanceModule():Null<String> {
+		if (currentSavedCrossingReplay != null)
+			return currentSavedCrossingReplay.family.genericInstanceModule;
+		return TypedExprReplayFamily.genericInstanceModuleOf(currentClassType);
+	}
+
+	function resolveRepresentationOrigin(info:{file:String, min:Int, max:Int}, genericModule:Null<String>):Null<RustDecisionOrigin> {
 		var full = canonicalizePosFile(info.file);
-		var modulePath = sourceModuleByCanonicalFile.get(full);
+		var modulePath = genericModule != null ? genericModule : sourceModuleByCanonicalFile.get(full);
 		if ((modulePath == null || modulePath.length == 0) && currentClassType != null)
 			modulePath = modulePathForClass(currentClassType);
 		if (modulePath == null || !MODULE_PATH_SHAPE.match(modulePath))
@@ -2538,6 +2560,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		frameworkStdSourceFiles = [];
 
 		for (moduleType in ProgramModules.all()) {
+			// A `@:generic` class instance is a module of its own in its template's file; the file belongs to
+			// the template's module (haxe_rust-2jbo).
+			switch (moduleType) {
+				case TClassDecl(classRef) if (TypedExprReplayFamily.genericInstanceModuleOf(classRef.get()) != null):
+					continue;
+				case _:
+			}
 			var sourceFile = moduleSourceFile(moduleType);
 			if (sourceFile == null || sourceFile.length == 0)
 				continue;
