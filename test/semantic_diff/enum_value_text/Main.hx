@@ -44,6 +44,12 @@ class Main {
 		Sys.println(Std.string(Red) + " " + Std.string(Named("x", 0.5)) + " " + Std.string(At(new Point(4))));
 		Sys.println('maybe ${Maybe(null)} ${Maybe(new Point(2))}');
 		Sys.println(Std.string(Many([1, 2])) + " " + Std.string(Obj(new Plain())) + " " + Std.string(Flag(true, null)) + " " + Std.string(Flag(false, 3)));
+		// haxe.Exception carries the std's recursive StackItem enum, which must still build.
+		try {
+			throw new haxe.Exception("boom");
+		} catch (error:haxe.Exception) {
+			Sys.println(error.message);
+		}
 		var b:Box<String> = Full("s");
 		var e:Box<Int> = Empty;
 		var p:Box<Color> = Pair(Red, [c]);

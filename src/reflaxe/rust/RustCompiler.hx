@@ -5853,8 +5853,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				// parameters do not promise.
 				if (typeMentionsTypeParameter(t))
 					return false;
-				if (rustTypeIsHxRef(rust))
+				if (rustTypeIsHxRef(rust)) {
+					// Whether the class has a constructor (part of its shape) decides whether it has an `HxObject` impl.
+					ClassShape.recordOwn(cls);
 					return classNeedsHxObjectImpl(cls);
+				}
 				return rustTypeIsCratePath(rust, ["HxRc"]) || rustTypeIsDynRefCarrier(rust);
 			case TEnum(enumRef, params):
 				var en = enumRef.get();

@@ -273,6 +273,14 @@ impl<T: ?Sized + HxToString> HxToString for std::sync::Arc<T> {
     }
 }
 
+/// A boxed value prints as the value inside (a recursive enum argument declared as `Box<E>`).
+impl<T: ?Sized + HxToString> HxToString for Box<T> {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        (**self).__hx_to_string()
+    }
+}
+
 impl<T: ?Sized + HxToString> HxToString for HxDynRef<T> {
     fn __hx_to_string(&self) -> String {
         match self.as_arc_opt() {
