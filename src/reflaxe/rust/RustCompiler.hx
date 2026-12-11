@@ -9648,7 +9648,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 																			return true;
 																		// `new C()` is a concrete `HxRef<C>` even when `C` has subclasses, while a
 																		// field of type `C` holds the trait object.
-																		if (isNewExpr(source) && (isPolymorphicClassType(haxeFieldType) || isInterfaceType(haxeFieldType)))
+																		if (isNewExpr(unwrapStructuralSourceExpr(source))
+																			&& (isPolymorphicClassType(haxeFieldType) || isInterfaceType(haxeFieldType)))
 																			return true;
 																				var expectedRust = toRustType(haxeFieldType, source.pos);
 																				var actualRust = toRustType(source.t, source.pos);
@@ -10174,7 +10175,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  and its placeholder threw Null Access, so `new Wrap(5)` for `class Wrap<T> extends Box<T>` threw.
 
 		What
-		- For a constructor that starts with `super(...)`: each parent constructor's leading field
+		- For a constructor that starts with `super(...)` (after its field initializers, which Haxe puts
+		  first): each parent constructor's leading field
 		  assignments (`this.value = v`, before any other statement) whose value is one of its parameters,
 		  traced back through arguments passed on unchanged (`super(v)`) to an argument of this
 		  constructor. The deepest assignment wins, as it is the first to run. Then this constructor's
@@ -10213,11 +10215,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case _: null;
 			}
 		}
+		// The index of the `super(...)` call when only field-initializer assignments come before it (Haxe
+		// puts a class's `var count = 3` initializers ahead of the super call), or -1.
+		function superCallIndex(exprs:Array<TypedExpr>):Int {
+			if (exprs == null)
+				return -1;
+			for (index in 0...exprs.length) {
+				switch (unwrapMetaParen(exprs[index]).expr) {
+					case TCall(target, _) if (unwrapMetaParen(target).expr.match(TConst(TSuper))):
+						return index;
+					case TBinop(OpAssign, {expr: TField({expr: TConst(TThis)}, FInstance(_, _, _))}, _):
+						continue;
+					case _:
+						return -1;
+				}
+			}
+			return -1;
+		}
 		function leadingSuperArgs(exprs:Array<TypedExpr>):Null<Array<TypedExpr>> {
-			if (exprs == null || exprs.length == 0)
-				return null;
-			return switch (unwrapMetaParen(exprs[0]).expr) {
-				case TCall(target, args) if (unwrapMetaParen(target).expr.match(TConst(TSuper))): args;
+			var index = superCallIndex(exprs);
+			return index < 0 ? null : switch (unwrapMetaParen(exprs[index]).expr) {
+				case TCall(_, args): args;
 				case _: null;
 			}
 		}
@@ -10259,7 +10277,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			var exprs = bodyExprs(parentFunction.expr);
 			var nextSuperArgs = leadingSuperArgs(exprs);
-			var index = nextSuperArgs != null ? 1 : 0;
+			var index = nextSuperArgs != null ? superCallIndex(exprs) + 1 : 0;
 			while (exprs != null && index < exprs.length) {
 				switch (unwrapMetaParen(exprs[index]).expr) {
 					case TBinop(OpAssign, {expr: TField({expr: TConst(TThis)}, FInstance(_, _, fieldRef))}, value):
@@ -10277,7 +10295,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			parent = parent.superClass != null ? parent.superClass.t.get() : null;
 		}
 		// This constructor's own leading assignments after `super(...)` run after every parent's.
-		var index = 1;
+		var index = superCallIndex(ownExprs) + 1;
 		while (index < ownExprs.length) {
 			switch (unwrapMetaParen(ownExprs[index]).expr) {
 				case TBinop(OpAssign, {expr: TField({expr: TConst(TThis)}, FInstance(_, _, fieldRef))}, value):

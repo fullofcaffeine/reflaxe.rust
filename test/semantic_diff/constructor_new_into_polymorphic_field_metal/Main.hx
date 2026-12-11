@@ -29,16 +29,20 @@ class Holder {
 	var second:Shape;
 	var third:Shape;
 	var named:Named;
+	var checked:Named;
+	var casted:Shape;
 
 	public function new(label:String) {
 		first = new Shape(label);
 		this.second = new Shape("fixed");
 		third = new Square(label);
 		named = new Shape("named");
+		checked = (new Square("checked") : Named);
+		casted = cast new Shape("cast");
 	}
 
 	public function show():String {
-		return first.name() + ", " + second.name() + ", " + third.name() + ", " + named.name();
+		return first.name() + ", " + second.name() + ", " + third.name() + ", " + named.name() + ", " + checked.name() + ", " + casted.name();
 	}
 }
 

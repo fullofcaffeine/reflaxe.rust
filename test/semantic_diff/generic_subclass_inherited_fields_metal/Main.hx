@@ -43,6 +43,28 @@ class Labeled<T> extends Wrap<T> {
 	}
 }
 
+class Counted<T> extends Store<T> {
+	public var count:Int = 3;
+
+	public function new(v:T) {
+		super(v);
+	}
+}
+
+class MiddleInit<T> extends Wrap<T> {
+	public var tag:String = "mid";
+
+	public function new(v:T) {
+		super(v);
+	}
+}
+
+class BelowInit<T> extends MiddleInit<T> {
+	public function new(v:T) {
+		super(v);
+	}
+}
+
 class IntBox extends Store<Int> {
 	public function new() {
 		super(40);
@@ -78,6 +100,10 @@ class Main {
 
 		var pair = new Pair(1.5, true);
 		Sys.println(pair.value + " " + pair.second + " " + pair.describe() + " " + pair.previous);
+
+		var counted = new Counted("c");
+		var below = new BelowInit(8);
+		Sys.println(counted.value + " " + counted.count + " " + below.value + " " + below.tag + " " + below.describe());
 
 		var asBox:Store<Int> = new Wrap(9);
 		Sys.println(asBox.value + " " + asBox.describe());

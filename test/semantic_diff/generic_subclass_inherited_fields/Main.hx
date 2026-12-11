@@ -2,7 +2,8 @@
 	A generic subclass that keeps its parent's type parameter (haxe_rust-krd8): the inherited field of
 	type `T` must be built from the super constructor call, not from a placeholder that throws. Covers a
 	two- and a three-level chain, a subclass that fixes `T` to a concrete type, a subclass with a second
-	parameter, and fields of type `Array<T>` and `Null<T>` beside `T`.
+	parameter, subclasses with field initializers (which Haxe puts before the super call), and fields of
+	type `Array<T>` and `Null<T>` beside `T`.
 **/
 class Store<T> {
 	public var value:T;
@@ -45,6 +46,28 @@ class Labeled<T> extends Wrap<T> {
 	}
 }
 
+class Counted<T> extends Store<T> {
+	public var count:Int = 3;
+
+	public function new(v:T) {
+		super(v);
+	}
+}
+
+class MiddleInit<T> extends Wrap<T> {
+	public var tag:String = "mid";
+
+	public function new(v:T) {
+		super(v);
+	}
+}
+
+class BelowInit<T> extends MiddleInit<T> {
+	public function new(v:T) {
+		super(v);
+	}
+}
+
 class IntBox extends Store<Int> {
 	public function new() {
 		super(40);
@@ -80,6 +103,10 @@ class Main {
 
 		var pair = new Pair(1.5, true);
 		Sys.println(pair.value + " " + pair.second + " " + pair.describe() + " " + pair.previous);
+
+		var counted = new Counted("c");
+		var below = new BelowInit(8);
+		Sys.println(counted.value + " " + counted.count + " " + below.value + " " + below.tag + " " + below.describe());
 
 		var asBox:Store<Int> = new Wrap(9);
 		Sys.println(asBox.value + " " + asBox.describe());
