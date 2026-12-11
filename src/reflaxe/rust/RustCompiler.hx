@@ -23871,7 +23871,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var source = unwrapMetaParen(valueExpr);
 		while (true) {
 			switch (source.expr) {
-				case TCast(inner, null):
+				// A cast from Dynamic (`(d : Mid)`) converts the value to the class, so the cast is the source.
+				case TCast(inner, null) if (!isDynamicType(inner.t)):
 					source = unwrapMetaParen(inner);
 					continue;
 				case _:

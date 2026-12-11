@@ -109,5 +109,10 @@ class Main {
 		var holder:Holder<Int> = new Pair([1, 2, 3]);
 		Sys.println(measure(holder));
 		Sys.println(named(mid) + " " + mid.name());
+
+		// Boxed from a Mid-typed value; a concrete boxed instance needs haxe_rust-j36d.
+		var asMid:Mid = new Leaf();
+		var boxed:Dynamic = asMid; // dynamic-usage-guard: allow a Dynamic value cast back to a class with subclasses
+		Sys.println(named((boxed : Mid)) + " " + show(cast(boxed, Mid)));
 	}
 }
