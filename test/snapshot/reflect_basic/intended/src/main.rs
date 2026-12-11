@@ -111,7 +111,7 @@ fn main() {
     println!(
         "{}",
         ({
-            let __hx_value = functions.borrow().get::<crate::HxDynRef<
+            let __hx_value = functions.borrow().get_ref::<crate::HxDynRef<
                 dyn Fn() -> hxrt::dynamic::Dynamic + Send + Sync,
             >>("factory");
             __hx_value

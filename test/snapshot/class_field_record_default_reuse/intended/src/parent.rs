@@ -15,7 +15,7 @@ impl Parent {
         let provided: crate::HxRef<crate::child::Child> = {
             let __hx_value = fields
                 .borrow()
-                .get::<crate::HxRef<crate::child::Child>>("child");
+                .get_ref::<crate::HxRef<crate::child::Child>>("child");
             __hx_value
         };
         {

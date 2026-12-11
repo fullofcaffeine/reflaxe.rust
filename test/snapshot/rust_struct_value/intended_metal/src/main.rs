@@ -64,7 +64,7 @@ fn count_tree(tree: crate::HxRef<hxrt::anon::Anon>) -> i32 {
         let _g1: hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>> = {
             let __hx_value = tree
                 .borrow()
-                .get::<hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>>("children");
+                .get_ref::<hxrt::array::Array<crate::HxRef<hxrt::anon::Anon>>>("children");
             __hx_value
         };
         for child in _g1.iter_borrowed() {
