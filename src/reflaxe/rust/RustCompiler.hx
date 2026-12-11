@@ -19219,6 +19219,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									case _: null;
 								};
 
+								// A value whose exact class is known answers at compile time, apart from null (haxe_rust-nys8).
+								var exactClass = expectedClass != null ? isOfTypeExactClass(valueExpr) : null;
+								if (exactClass != null)
+									return isClassSubtype(exactClass, expectedClass) ? isOfTypeStaticMatch(valueExpr) : isOfTypeStaticMiss(valueExpr);
 								// The static type already passes: only a null value can fail (haxe_rust-nys8).
 								if (expectedClass != null && actualClass != null && isClassSubtype(actualClass, expectedClass)) {
 									return isOfTypeStaticMatch(valueExpr);
@@ -19228,6 +19232,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								}
 								if (expectedPrimitive != null && primitiveTypeSatisfies(valueExpr.t, expectedPrimitive)) {
 									return isOfTypeStaticMatch(valueExpr);
+								}
+								if (expectedPrimitive == "Int" && primitiveTypeSatisfies(valueExpr.t, "Float")) {
+									return isOfTypeFloatHoldsInt(valueExpr);
 								}
 
 								// Dynamic values need runtime downcast checks.
@@ -19268,15 +19275,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 													return EBlock({stmts: stmts, tail: isBool});
 												}
 											case "Int": {
+												// A whole Float that fits in an Int is an Int, as in Haxe.
 												var isInt = ECall(rustField(ECall(rustGenericField(rustSingleExpr("__dyn"), "downcast_ref",
 													[GenericType(RI32)]), []), "is_some"), []);
-													return EBlock({stmts: stmts, tail: isInt});
-												}
+												var wholeFloat = EMatch(ECall(rustGenericField(rustSingleExpr("__dyn"), "downcast_ref", [GenericType(RF64)]), []), [
+													{
+														pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_float")]),
+														expr: floatHoldsIntExpr(EUnary("*", rustSingleExpr("__hx_float")))
+													},
+													{pat: PPath(RustPath.single("None")), expr: ELitBool(false)}
+												]);
+												return EBlock({stmts: stmts, tail: EBinary("||", isInt, wholeFloat)});
+											}
 											case "Float": {
+												// An Int is a Float, as in Haxe.
 												var isFloat = ECall(rustField(ECall(rustGenericField(rustSingleExpr("__dyn"), "downcast_ref",
 													[GenericType(RF64)]), []), "is_some"), []);
-													return EBlock({stmts: stmts, tail: isFloat});
-												}
+												var isInt = ECall(rustField(ECall(rustGenericField(rustSingleExpr("__dyn"), "downcast_ref",
+													[GenericType(RI32)]), []), "is_some"), []);
+												return EBlock({stmts: stmts, tail: EBinary("||", isFloat, isInt)});
+											}
 											case _:
 										}
 									}
@@ -19311,7 +19329,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									return ECall(rustCrateExpr(["__hx_is_subtype_type_id"]), [actualId, compileExpr(typeExpr)]);
 								}
 
-								return ELitBool(false);
+								return isOfTypeStaticMiss(valueExpr);
 							}
 
 						case "string": {
@@ -26384,28 +26402,110 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		What / How
 		- A carrier with a null value (`HxRef`, `HxDynRef`, `Array`, the nullable `HxString`) is checked with
 		  `!value.is_null()`, an `Option` (a nullable enum or number) with `value.is_some()`.
-		- Any other carrier answers true. A value that is not a plain local or constant is still evaluated
-		  once, for its effects.
+		- `this`, a `new` expression and any other carrier answer true.
+		- The operand is evaluated once (`isOfTypeOperand`).
 	**/
 	function isOfTypeStaticMatch(valueExpr:TypedExpr):RustExpr {
-		var source = isOfTypeValueSource(valueExpr);
-		var carrier = isOfTypeValueCarrier(valueExpr);
-		var plainRead = switch (source.expr) {
-			case TLocal(_) | TConst(_): true;
+		var operand = isOfTypeOperand(valueExpr);
+		var neverNull = switch (isOfTypeValueSource(operand.carrierSource).expr) {
+			case TConst(TThis) | TNew(_, _, _): true;
 			case _: false;
 		};
+		var carrier = neverNull ? null : isOfTypeValueCarrier(operand.carrierSource);
 		var checksNull = carrier != null
 			&& (rustTypeIsHxRef(carrier) || rustTypeIsDynRefCarrier(carrier) || rustTypeIsArrayCarrier(carrier)
 				|| rustTypeIsNullableStringCarrier(carrier));
 		var checksSome = carrier != null && rustTypeIsOption(carrier);
-		if (!checksNull && !checksSome)
-			return plainRead ? ELitBool(true) : EBlock({stmts: [RSemi(compileExpr(source))], tail: ELitBool(true)});
-		function presence(receiver:RustExpr):RustExpr {
-			return checksSome ? ECall(rustField(receiver, "is_some"), []) : EUnary("!", ECall(rustField(receiver, "is_null"), []));
+		var result = if (checksSome) {
+			ECall(rustField(operand.value, "is_some"), []);
+		} else if (checksNull) {
+			EUnary("!", ECall(rustField(operand.value, "is_null"), []));
+		} else {
+			ELitBool(true);
+		};
+		return isOfTypeOperandResult(operand, result);
+	}
+
+	/** The result of `Std.isOfType` for a value whose type cannot pass: false, after evaluating the operand. **/
+	function isOfTypeStaticMiss(valueExpr:TypedExpr):RustExpr {
+		return isOfTypeOperandResult(isOfTypeOperand(valueExpr), ELitBool(false));
+	}
+
+	/**
+		`Std.isOfType(value, Int)` for a value typed `Float` or `Null<Float>`: Haxe answers true when the
+		number is whole and fits in an Int (`Std.isOfType(2.0, Int)`), and false for null.
+	**/
+	function isOfTypeFloatHoldsInt(valueExpr:TypedExpr):RustExpr {
+		var operand = isOfTypeOperand(valueExpr);
+		var carrier = isOfTypeValueCarrier(operand.carrierSource);
+		var result = if (carrier != null && rustTypeIsOption(carrier)) {
+			EMatch(operand.value, [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_float")]), expr: floatHoldsIntExpr(rustSingleExpr("__hx_float"))},
+				{pat: PPath(RustPath.single("None")), expr: ELitBool(false)}
+			]);
+		} else {
+			floatHoldsIntExpr(operand.value);
+		};
+		return isOfTypeOperandResult(operand, result);
+	}
+
+	/** `value.fract() == 0.0 && value >= -2147483648.0 && value <= 2147483647.0` for an `f64` value. **/
+	function floatHoldsIntExpr(value:RustExpr):RustExpr {
+		var whole = EBinary("==", ECall(rustField(value, "fract"), []), ELitFloat(0.0));
+		var aboveMin = EBinary(">=", value, ELitFloat(-2147483648.0));
+		var belowMax = EBinary("<=", value, ELitFloat(2147483647.0));
+		return EBinary("&&", EBinary("&&", whole, aboveMin), belowMax);
+	}
+
+	/**
+		Evaluates a `Std.isOfType` operand once.
+
+		- A local or constant is read in place.
+		- An assignment (`Std.isOfType(x = make(), C)`) runs as a statement, then the assigned local is read:
+		  the assignment's own Rust value is not the local's carrier.
+		- Anything else is bound to `__hx_value`.
+	**/
+	function isOfTypeOperand(valueExpr:TypedExpr):{stmts:Array<RustStmt>, value:RustExpr, carrierSource:TypedExpr} {
+		var source = isOfTypeValueSource(valueExpr);
+		return switch (source.expr) {
+			case TLocal(_) | TConst(_):
+				{stmts: [], value: compileExpr(source), carrierSource: source};
+			case TBinop(OpAssign | OpAssignOp(_), target, _) if (isOfTypeValueSource(target).expr.match(TLocal(_))):
+				{stmts: [RSemi(compileExpr(source))], value: compileExpr(isOfTypeValueSource(target)), carrierSource: target};
+			case _:
+				{stmts: [RLet("__hx_value", false, null, compileExpr(source))], value: rustSingleExpr("__hx_value"), carrierSource: source};
+		};
+	}
+
+	function isOfTypeOperandResult(operand:{stmts:Array<RustStmt>, value:RustExpr, carrierSource:TypedExpr}, result:RustExpr):RustExpr {
+		return operand.stmts.length == 0 ? result : EBlock({stmts: operand.stmts, tail: result});
+	}
+
+	/**
+		The exact class of a `Std.isOfType` operand when the compiler knows it: `this` (each emitted method
+		belongs to one concrete class), a `new` expression, and a concrete `HxRef` reference, which holds
+		only its own class because classes with subclasses use trait objects.
+	**/
+	function isOfTypeExactClass(valueExpr:TypedExpr):Null<ClassType> {
+		var source = isOfTypeValueSource(valueExpr);
+		switch (source.expr) {
+			case TConst(TThis) if (currentClassType != null):
+				return currentClassType;
+			case TNew(classRef, _, _):
+				return classRef.get();
+			case _:
 		}
-		if (plainRead)
-			return presence(compileExpr(source));
-		return EBlock({stmts: [RLet("__hx_value", false, null, compileExpr(source))], tail: presence(rustSingleExpr("__hx_value"))});
+		var carrier = isOfTypeValueCarrier(valueExpr);
+		if (carrier == null || !rustTypeIsHxRef(carrier))
+			return null;
+		var sourceType = switch (source.expr) {
+			case TLocal(variable): variable.t;
+			case _: source.t;
+		};
+		return switch (followType(sourceType)) {
+			case TInst(classRef, _) if (!classRef.get().isInterface): classRef.get();
+			case _: null;
+		};
 	}
 
 	/** The `Std.isOfType` operand without its parentheses, metadata and implicit casts. **/
