@@ -9832,7 +9832,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								superSeeds = superChainFieldSeeds(classType, f);
 							var seed = superSeeds.get(haxeName);
 							if (seed != null) {
+								// The seed is an extra read the Haxe code does not have: keep the arguments' remaining
+								// read counts, so their real reads still clone before the last one moves.
+								var savedRemainingReads = currentLocalRemainingReads == null ? null : copyIntMap(currentLocalRemainingReads);
 								var compiledSeed = compileExpr(seed);
+								currentLocalRemainingReads = savedRemainingReads;
 								if (!isCopyType(seed.t))
 									compiledSeed = ECall(rustField(compiledSeed, "clone"), []);
 								defExpr = coerceExprToExpected(compiledSeed, seed, fieldType);
