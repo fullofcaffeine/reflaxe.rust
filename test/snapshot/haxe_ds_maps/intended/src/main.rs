@@ -257,7 +257,9 @@ fn main() {
                 "{}{}{}",
                 {
                     let __hx_to_string_recv = &({
-                        let __hx_value = kv_3.borrow().get::<crate::HxRef<crate::key::Key>>("key");
+                        let __hx_value = kv_3
+                            .borrow()
+                            .get_ref::<crate::HxRef<crate::key::Key>>("key");
                         __hx_value
                     });
                     if __hx_to_string_recv.is_null() {
