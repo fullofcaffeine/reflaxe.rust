@@ -21790,8 +21790,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var fieldType = toRustType(cf.type, pos);
 		var fieldName = cf.getHaxeName();
 		var dynamicField = mapsToRustDynamic(cf.type, pos);
+		// A reference field reads through `get_ref`: a null reference is stored as the `Dynamic` null
+		// (haxe_rust-gs1p), which the plain `get` downcast would reject.
+		var typedRead = rustTypeIsHxRef(fieldType) || rustTypeIsArrayCarrier(fieldType) || rustTypeIsDynRefCarrier(fieldType) ? "get_ref" : "get";
 		var read = dynamicField ? ECall(rustField(rustSingleExpr("__b"), "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(rustSingleExpr("__b"),
-			"get", [GenericType(fieldType)]), [ELitString(fieldName)]);
+			typedRead, [GenericType(fieldType)]), [ELitString(fieldName)]);
 		var optional = isOptionalAnonField(cf);
 		var value = if (optional) {
 			var hasField = ECall(rustField(rustSingleExpr("__b"), "has_key"), [ELitString(fieldName)]);
@@ -21810,7 +21813,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			});
 		}
 		if (!functionValued) {
-			var plainRead = dynamicField ? ECall(rustField(borrowed, "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(borrowed, "get",
+			var plainRead = dynamicField ? ECall(rustField(borrowed, "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(borrowed, typedRead,
 				[GenericType(fieldType)]), [ELitString(fieldName)]);
 			return EBlock({
 				stmts: [RLet("__hx_value", false, null, plainRead)],
@@ -23587,11 +23590,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return out;
 	}
 
-	/** Whether a field slot of this Rust type holds a reference that can be null (`HxRef`, `Array`, `HxDynRef`). **/
-	function rustSlotIsNullableReference(slotType:RustType):Bool {
-		return rustTypeIsHxRef(slotType) || rustTypeIsArrayCarrier(slotType) || rustTypeIsDynRefCarrier(slotType);
-	}
-
 	/** Whether `t` mentions a type parameter anywhere. **/
 	function typeMentionsTypeParameter(t:Type):Bool {
 		var found = false;
@@ -23635,11 +23633,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					},
 					{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
 				]);
-			} else if (rustSlotIsNullableReference(toRustType(entry.type, entry.field.pos))) {
-				// `from_ref` boxes a null reference as a non-null `Dynamic`; Haxe reads null.
-				EIf(ECall(rustField(rustSingleExpr("__hx_field"), "is_null"), []), rustDynamicNullExpr(),
-					dynamicFieldTableBox(classType, entry.field, entry.type, rustSingleExpr("__hx_field")));
 			} else {
+				// A null reference boxes as the `Dynamic` null (`from_ref`, haxe_rust-gs1p).
 				dynamicFieldTableBox(classType, entry.field, entry.type, rustSingleExpr("__hx_field"));
 			};
 			arms.push({

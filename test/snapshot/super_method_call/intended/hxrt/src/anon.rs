@@ -61,6 +61,27 @@ impl Anon {
             .clone()
     }
 
+    /// Reads a field that holds a reference: a class, interface, array, record or function value.
+    ///
+    /// A null reference is stored as the `Dynamic` null (haxe_rust-gs1p), so it reads back as the
+    /// typed null instead of failing the downcast that `get` makes.
+    #[inline]
+    pub fn get_ref<T>(&self, key: &str) -> T
+    where
+        T: crate::hxref::HxNullRef + Any + Clone + Send + Sync + 'static,
+    {
+        let v = self
+            .fields
+            .get(key)
+            .unwrap_or_else(|| panic!("missing anon field: {}", key));
+        if v.is_null() {
+            return T::hx_null();
+        }
+        v.downcast_ref::<T>()
+            .unwrap_or_else(|| panic!("anon field has wrong type: {}", key))
+            .clone()
+    }
+
     #[inline]
     pub fn get_dyn(&self, key: &str) -> Dynamic {
         self.fields.get(key).cloned().unwrap_or_else(Dynamic::null)
@@ -173,4 +194,22 @@ pub fn anon_entries(obj: &HxRef<Anon>) -> Vec<(String, Dynamic)> {
         .iter()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dynamic::from_ref;
+
+    #[test]
+    fn a_null_reference_field_reads_back_as_null() {
+        let mut record = Anon::new();
+        record.set_dyn("items", from_ref(Array::<i32>::null()));
+        record.set_dyn("other", from_ref(HxRef::<i32>::null()));
+        record.set_dyn("present", from_ref(Array::from_vec(vec![1, 2])));
+        assert!(record.get_dyn("items").is_null());
+        assert!(record.get_ref::<Array<i32>>("items").is_null());
+        assert!(record.get_ref::<HxRef<i32>>("other").is_null());
+        assert_eq!(record.get_ref::<Array<i32>>("present").len(), 2);
+    }
 }

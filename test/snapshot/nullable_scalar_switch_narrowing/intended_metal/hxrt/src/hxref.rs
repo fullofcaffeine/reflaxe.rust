@@ -23,6 +23,28 @@ pub trait HxRefLike {
     fn ptr_usize(&self) -> usize;
 }
 
+/// A Haxe reference carrier that has a null value: `HxRef`, `HxDynRef` and `Array`.
+///
+/// `Dynamic::from_ref` stores a null reference as the `Dynamic` null (haxe_rust-gs1p), so a typed
+/// read of a stored reference, such as `Anon::get_ref`, uses this to give back the typed null.
+pub trait HxNullRef {
+    fn hx_null() -> Self;
+}
+
+impl<T> HxNullRef for HxRef<T> {
+    #[inline]
+    fn hx_null() -> Self {
+        HxRef::null()
+    }
+}
+
+impl<T: ?Sized> HxNullRef for HxDynRef<T> {
+    #[inline]
+    fn hx_null() -> Self {
+        HxDynRef::null()
+    }
+}
+
 impl<T: ?Sized> HxRefLike for Arc<T> {
     fn ptr_usize(&self) -> usize {
         Arc::as_ptr(self) as *const () as usize
