@@ -7,3 +7,18 @@ pub enum GenericParse<T> {
     Parsed(T),
     Missing(hxrt::string::HxString),
 }
+
+impl<T: hxrt::dynamic::HxToString + Clone> hxrt::dynamic::HxToString for GenericParse<T> {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            GenericParse::Parsed(__hx_arg_0) => format!(
+                "Parsed({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            GenericParse::Missing(__hx_arg_0) => format!(
+                "Missing({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+        }
+    }
+}

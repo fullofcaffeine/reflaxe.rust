@@ -14,3 +14,32 @@ pub enum Value {
     ),
     JArray(hxrt::array::Array<crate::haxe_json_value::Value>),
 }
+
+impl hxrt::dynamic::HxToString for Value {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Value::JNull => String::from("JNull"),
+            Value::JBool(__hx_arg_0) => format!(
+                "JBool({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            Value::JNumber(__hx_arg_0) => format!(
+                "JNumber({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            Value::JString(__hx_arg_0) => format!(
+                "JString({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            Value::JObject(__hx_arg_0, __hx_arg_1) => format!(
+                "JObject({},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1)
+            ),
+            Value::JArray(__hx_arg_0) => format!(
+                "JArray({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+        }
+    }
+}

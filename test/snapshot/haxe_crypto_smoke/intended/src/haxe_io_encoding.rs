@@ -7,3 +7,12 @@ pub enum Encoding {
     UTF8,
     RawNative,
 }
+
+impl hxrt::dynamic::HxToString for Encoding {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Encoding::UTF8 => String::from("UTF8"),
+            Encoding::RawNative => String::from("RawNative"),
+        }
+    }
+}

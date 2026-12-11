@@ -5742,6 +5742,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			], enumItem));
 		}
 		items.push(enumItem);
+		// How a value of the enum prints once it is boxed into Dynamic (haxe_rust-a5e5).
+		if (!noHxrtEnabled())
+			items.push(RImpl(emitEnumHaxeTextImpl(enumType, options, enumTypeName, enumTypeInstType)));
 
 		var rustImpls = rustImplsFromMeta(enumType.meta);
 		for (spec in rustImpls) {
@@ -5749,6 +5752,127 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		return {items: attachTopLevelOrigins(items, enumType.pos)};
+	}
+
+	/**
+		Implements `hxrt::dynamic::HxToString` for one enum, so a value prints Haxe's text.
+
+		Why (haxe_rust-a5e5)
+		- `"c=" + Rgb(1, 2, 3)`, `Std.string(Red)`, `trace` and string interpolation box the value into
+		  Dynamic, which printed the Rust marker `<Dynamic:hx_app::color::Color>`. Haxe prints the
+		  constructor and its arguments: `Rgb(1,2,3)`, `Red`, `Mix(Red,At(P4))`.
+
+		What
+		- `impl<T: HxToString + Clone> HxToString for E<T>`: each constructor prints its Haxe name, and its
+		  arguments in parentheses, separated by commas, each as `Std.string` prints it.
+		- An argument whose Rust form has no Haxe text (`typeHasHaxeText`), such as a function, prints the
+		  Rust marker, as a Dynamic holding it does.
+
+		How
+		- The generic bound covers an argument of a type parameter, `Null<T>`, `Array<T>` and another
+		  enum over `T`; `Clone` is what hxrt's `Array<T>` impl needs.
+	**/
+	function emitEnumHaxeTextImpl(enumType:EnumType, options:Array<EnumOptionData>, enumTypeName:String, enumTypeInstType:RustType):RustImpl {
+		var haxeText = rustRelativePath(["hxrt", "dynamic", "HxToString"]);
+		var ownParams = [for (parameter in enumType.params) parameter.name];
+		var generics = ownParams.length == 0 ? RustGenericParameters.empty() : RustGenericParameters.of([
+			for (name in ownParams)
+				GenericTypeParam(RustIdentifier.named(name), [GenericTraitBound(haxeText), GenericTraitBound(rustRelativePath(["Clone"]))], null)
+		]);
+		var arms:Array<RustMatchArm> = [];
+		for (opt in options) {
+			var variant = rustRelativePath([enumTypeName, opt.name]);
+			if (opt.args.length == 0) {
+				arms.push({pat: PPath(variant), expr: ECall(rustRelativeExpr(["String", "from"]), [ELitString(opt.field.name)])});
+				continue;
+			}
+			var bindings:Array<RustPattern> = [];
+			var texts:Array<RustExpr> = [];
+			for (index in 0...opt.args.length) {
+				var name = "__hx_arg_" + index;
+				bindings.push(PBind(name));
+				texts.push(typeHasHaxeText(opt.args[index].type, opt.field.pos, ownParams)
+					? ECall(rustRelativeExpr(["hxrt", "dynamic", "HxToString", "__hx_to_string"]), [rustSingleExpr(name)])
+					: ECall(rustRelativeExpr(["hxrt", "dynamic", "marker_text"]), [rustSingleExpr(name)]));
+			}
+			var template = opt.field.name + "(" + [for (_ in texts) "{}"].join(",") + ")";
+			arms.push({pat: PTupleStruct(variant, bindings), expr: EMacroCall("format", [ELitString(template)].concat(texts))});
+		}
+		// An enum without constructors has no values, so `match *self {}` covers it.
+		var scrutinee = arms.length == 0 ? EUnary("*", ESelf) : ESelf;
+		var toString = AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_to_string", false, RustGenericParameters.empty(),
+			ReceiverBorrowed(false, null), [], RString, RustWhereClause.empty(), {stmts: [], tail: EMatch(scrutinee, arms)}));
+		return RustImpl.traitImplementation(generics, haxeText, enumTypeInstType, RustWhereClause.empty(), [toString]);
+	}
+
+	/**
+		Reports whether the Rust form of the Haxe type `t` implements `hxrt::dynamic::HxToString` with
+		Haxe's text, so a value of it can print through that trait (haxe_rust-a5e5).
+
+		What
+		- True for `Int`, `Float`, `Bool`, `Int64`, strings and Dynamic; for a class instance, base-class
+		  value or interface value that has its `HxObject` impl; for `Null<X>` and `Array<X>`, and for a
+		  generated enum over type arguments, when their parts are; and for a type parameter named in
+		  `ownParams`, which the caller's impl bounds by `HxToString`.
+		- False for functions, anonymous objects, other abstracts, extern classes, struct-value classes,
+		  `haxe.ds.Option` and the other enums that lower to Rust's own types (their Haxe text differs from
+		  hxrt's `Option` impl, which prints `None` as `null`), and any other type parameter.
+
+		How
+		- The Haxe type gives the structure, and `toRustType` confirms each carrier, so a type whose Rust form
+		  changes (an inferred value struct, an abstract over a native type) answers false.
+	**/
+	function typeHasHaxeText(t:Type, pos:Position, ownParams:Array<String>):Bool {
+		if (noHxrtEnabled() || t == null)
+			return false;
+		switch (t) {
+			case TMono(ref):
+				var bound = ref.get();
+				return bound != null && typeHasHaxeText(bound, pos, ownParams);
+			case TLazy(force):
+				return typeHasHaxeText(force(), pos, ownParams);
+			case TType(_, _):
+				return typeHasHaxeText(TypeTools.follow(t, true), pos, ownParams);
+			case TAbstract(abstractRef, [inner]) if (abstractRef.get().pack.length == 0 && abstractRef.get().name == "Null"):
+				return typeHasHaxeText(inner, pos, ownParams);
+			case TInst(classRef, params):
+				var cls = classRef.get();
+				switch (cls.kind) {
+					case KTypeParameter(_):
+						return ownParams.indexOf(cls.name) >= 0;
+					case _:
+				}
+				if (cls.pack.length == 0 && cls.name == "String")
+					return true;
+				var rust = toRustType(t, pos);
+				if (cls.pack.length == 0 && cls.name == "Array")
+					return rustTypeIsArrayCarrier(rust) && params.length == 1 && typeHasHaxeText(params[0], pos, ownParams);
+				if (cls.isExtern)
+					return false;
+				// A generic class's `HxObject` impl needs `Send + Sync` on its arguments, which an enum's own type
+				// parameters do not promise.
+				if (typeMentionsTypeParameter(t))
+					return false;
+				if (rustTypeIsHxRef(rust))
+					return classNeedsHxObjectImpl(cls);
+				return rustTypeIsCratePath(rust, ["HxRc"]) || rustTypeIsDynRefCarrier(rust);
+			case TEnum(enumRef, params):
+				var en = enumRef.get();
+				if (isBuiltinEnum(en) || !shouldEmitEnum(en))
+					return false;
+				for (param in params)
+					if (!typeHasHaxeText(param, pos, ownParams))
+						return false;
+				return true;
+			case TFun(_, _) | TAnonymous(_):
+				return false;
+			case _:
+				var rust = toRustType(t, pos);
+				return switch (rust) {
+					case RBool | RI32 | RF64 | RString: true;
+					case _: rustTypeIsRelativePath(rust, ["i64"]) || rustTypeIsNullableStringCarrier(rust) || rustTypeIsDynamicCarrier(rust);
+				};
+		}
 	}
 
 	override public function compileTypedefImpl(typedefType:DefType):Null<RustFile> {
@@ -17644,6 +17768,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			var staticTypeId = staticDynamicBoundaryTypeIdExpr(valueType);
 			if (staticTypeId != null) {
+				// An enum value keeps its Haxe text through Dynamic (haxe_rust-a5e5).
+				if (!byRef && followType(valueType).match(TEnum(_, _)) && typeHasHaxeText(valueType, valueExpr.pos, []))
+					return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_value_with_type_id"]), [value, staticTypeId]);
 				return ECall(rustDynamicBoxFunctionExpr(byRef, true), [value, staticTypeId]);
 			}
 

@@ -7,3 +7,15 @@ pub enum Action {
     Move(i32),
     Toggle,
 }
+
+impl hxrt::dynamic::HxToString for Action {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Action::Move(__hx_arg_0) => format!(
+                "Move({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            Action::Toggle => String::from("Toggle"),
+        }
+    }
+}

@@ -397,6 +397,23 @@ impl Dynamic {
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, ptr, None)
     }
 
+    /// Value-style `Dynamic` boxing with type id metadata and Haxe text.
+    ///
+    /// Why
+    /// - An enum value boxed into Dynamic (`"c=" + Rgb(1, 2, 3)`, `Std.string(Red)`) must print its
+    ///   constructor, as Haxe does, not the Rust marker (haxe_rust-a5e5).
+    ///
+    /// What
+    /// - Equivalent to `from_with_type_id(...)`, with a typed formatter. Generated code calls it for a
+    ///   value whose type implements `HxToString` (each generated enum).
+    #[inline]
+    pub fn from_value_with_type_id<T>(value: T, type_id: u32) -> Dynamic
+    where
+        T: HxToString + Any + Clone + Send + Sync + 'static,
+    {
+        Dynamic(Some(Box::new(value)), TypedOps::<T>::OPS, 0, Some(type_id))
+    }
+
     /// Box a value into `Dynamic` while attaching a stable target-level type id.
     ///
     /// Why
@@ -637,6 +654,21 @@ where
     T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
 {
     Dynamic::from_ref_with_type_id(value, type_id)
+}
+
+#[inline]
+pub fn from_value_with_type_id<T>(value: T, type_id: u32) -> Dynamic
+where
+    T: HxToString + Any + Clone + Send + Sync + 'static,
+{
+    Dynamic::from_value_with_type_id(value, type_id)
+}
+
+/// The text a `Dynamic` holding a value of type `T` prints when `T` has no Haxe text: the Rust
+/// marker. Generated enums print such a constructor argument (a function, for example) with it
+/// (haxe_rust-a5e5).
+pub fn marker_text<T: ?Sized>(_: &T) -> String {
+    format!("<Dynamic:{}>", std::any::type_name::<T>())
 }
 
 /// Runtime-backed "dynamic object" with string keys.

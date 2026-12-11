@@ -10,3 +10,27 @@ pub enum Constraint {
     Max(i32),
     Fill,
 }
+
+impl hxrt::dynamic::HxToString for Constraint {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Constraint::Fixed(__hx_arg_0) => format!(
+                "Fixed({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            Constraint::Percent(__hx_arg_0) => format!(
+                "Percent({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            Constraint::Min(__hx_arg_0) => format!(
+                "Min({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            Constraint::Max(__hx_arg_0) => format!(
+                "Max({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            Constraint::Fill => String::from("Fill"),
+        }
+    }
+}

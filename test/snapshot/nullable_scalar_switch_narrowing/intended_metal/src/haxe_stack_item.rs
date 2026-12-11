@@ -10,3 +10,31 @@ pub enum StackItem {
     Method(Option<String>, String),
     LocalFunction(Option<i32>),
 }
+
+impl hxrt::dynamic::HxToString for StackItem {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            StackItem::CFunction => String::from("CFunction"),
+            StackItem::Module(__hx_arg_0) => format!(
+                "Module({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            StackItem::FilePos(__hx_arg_0, __hx_arg_1, __hx_arg_2, __hx_arg_3) => format!(
+                "FilePos({},{},{},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_2),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_3)
+            ),
+            StackItem::Method(__hx_arg_0, __hx_arg_1) => format!(
+                "Method({},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1)
+            ),
+            StackItem::LocalFunction(__hx_arg_0) => format!(
+                "LocalFunction({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+        }
+    }
+}
