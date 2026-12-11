@@ -331,6 +331,18 @@ pub trait HttpBaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn HttpBaseTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn HttpBaseTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("haxe.http.HttpBase")
+    }
+}
+
 impl crate::haxe_http_http_base::HttpBaseTrait for crate::HxRefCell<HttpBase> {
     fn __hx_get_url(&self) -> hxrt::string::HxString {
         self.borrow().url.clone()

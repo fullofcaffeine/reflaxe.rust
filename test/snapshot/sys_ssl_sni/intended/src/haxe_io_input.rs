@@ -98,6 +98,18 @@ pub trait InputTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn InputTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn InputTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("haxe.io.Input")
+    }
+}
+
 impl crate::haxe_io_input::InputTrait for crate::HxRefCell<Input> {
     fn read_byte(&self) -> i32 {
         Input::read_byte(self)

@@ -51,6 +51,18 @@ pub trait GenericBaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn GenericBaseTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn GenericBaseTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("GenericBase")
+    }
+}
+
 impl crate::generic_base::GenericBaseTrait for crate::HxRefCell<GenericBase> {
     fn differs<T: PartialEq>(&self, expected: T, actual: T) -> bool {
         GenericBase::differs(self, expected, actual)

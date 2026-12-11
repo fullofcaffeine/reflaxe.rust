@@ -20,6 +20,18 @@ pub trait AnimalTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn AnimalTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn AnimalTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Animal")
+    }
+}
+
 impl crate::animal::AnimalTrait for crate::HxRefCell<Animal> {
     fn __hx_get_age(&self) -> i32 {
         self.borrow().age

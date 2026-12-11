@@ -53,6 +53,18 @@ impl B {
 
 pub trait BTrait: crate::a::ATrait + Send + Sync + hxrt::dynamic::HxToString {}
 
+impl PartialEq for dyn BTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn BTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("B")
+    }
+}
+
 impl crate::b::BTrait for crate::HxRefCell<B> {}
 
 impl crate::a::ATrait for crate::HxRefCell<B> {

@@ -204,8 +204,32 @@ impl<T> HxRef<T> {
 ///
 /// This is used for values that cannot live inside `HxCell<T>` (because `T` is `?Sized`),
 /// such as `dyn Trait` objects.
-#[derive(Debug)]
 pub struct HxDynRef<T: ?Sized>(Option<HxRc<T>>);
+
+/// Prints `null` or the referenced value's address: the value is usually a trait object or a function,
+/// which has no `Debug` of its own. A generated enum whose argument is a function derives `Debug`
+/// through this (haxe_rust-t5jx).
+impl<T: ?Sized> std::fmt::Debug for HxDynRef<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            None => f.write_str("null"),
+            Some(rc) => write!(f, "HxDynRef({:p})", HxRc::as_ptr(rc) as *const ()),
+        }
+    }
+}
+
+/// Haxe compares objects and functions by identity: two references are equal when both are null or
+/// both point to the same value. A generated enum whose argument is a function or a nullable object
+/// derives `PartialEq` through this (haxe_rust-t5jx).
+impl<T: ?Sized> PartialEq for HxDynRef<T> {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => std::ptr::addr_eq(HxRc::as_ptr(a), HxRc::as_ptr(b)),
+            _ => false,
+        }
+    }
+}
 
 impl<T: ?Sized> Clone for HxDynRef<T> {
     #[inline]

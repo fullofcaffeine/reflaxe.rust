@@ -17,3 +17,17 @@ pub trait IMap<K: Clone + Send + Sync, V: Clone + Send + Sync>:
     fn clear(&self) -> ();
     fn __hx_type_id(&self) -> u32;
 }
+
+impl<K: Clone + Send + Sync, V: Clone + Send + Sync> PartialEq for dyn IMap<K, V> + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl<K: Clone + Send + Sync, V: Clone + Send + Sync> std::fmt::Debug
+    for dyn IMap<K, V> + Send + Sync
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("haxe.IMap")
+    }
+}

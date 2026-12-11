@@ -313,6 +313,18 @@ pub trait OutputTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn OutputTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn OutputTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("haxe.io.Output")
+    }
+}
+
 impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Output> {
     fn __hx_get_big_endian(&self) -> bool {
         self.borrow().big_endian

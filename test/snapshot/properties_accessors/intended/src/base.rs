@@ -53,6 +53,18 @@ pub trait BaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn BaseTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn BaseTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Base")
+    }
+}
+
 impl crate::base::BaseTrait for crate::HxRefCell<Base> {
     fn __hx_get_x(&self) -> i32 {
         self.borrow().x

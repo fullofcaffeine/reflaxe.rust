@@ -6,3 +6,15 @@ pub trait IGet<T: Clone + Send + Sync>: Send + Sync + hxrt::dynamic::HxToString 
     fn get(&self) -> T;
     fn __hx_type_id(&self) -> u32;
 }
+
+impl<T: Clone + Send + Sync> PartialEq for dyn IGet<T> + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl<T: Clone + Send + Sync> std::fmt::Debug for dyn IGet<T> + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("IGet")
+    }
+}

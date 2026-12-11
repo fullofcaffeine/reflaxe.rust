@@ -5355,6 +5355,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			items.push(RComment(RustComment.line("Haxe interface -> Rust trait")));
 
 			items.push(RTrait(emitInterfaceTrait(classType, funcFields, classGenericDecls)));
+			for (impl in traitObjectIdentityImpls(classType, rustTypeNameForClass(classType), classGenericDecls))
+				items.push(RImpl(impl));
 		} else if (RustStructPolicy.isRustStruct(classType)) {
 			if (RustStructPolicy.isInferredRustStruct(classType))
 				requireSavedValueStruct(classType);
@@ -5562,6 +5564,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Base-class polymorphism: if this class has subclasses, emit a trait for it.
 			if (classHasSubclasses(classType)) {
 				items.push(RTrait(emitClassTrait(classType, effectiveFuncFields)));
+				for (impl in traitObjectIdentityImpls(classType, rustTypeNameForClass(classType) + "Trait", rustGenericDeclsForClass(classType)))
+					items.push(RImpl(impl));
 				items.push(RImpl(emitClassTraitImplForSelf(classType, effectiveFuncFields)));
 			}
 
@@ -20778,6 +20782,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case TFunction(_): true;
 						case TLocal(_): true;
 						case TCall(_, _): true;
+						// A function stored in an enum argument or an array element is already a function value
+						// (haxe_rust-t5jx).
+						case TEnumParameter(_, _, _) | TArray(_, _): true;
 						case TField(_, FClosure(_, _)): true;
 						case TField(_, FInstance(_, _, _)) | TField(_, FAnon(_)) | TField(_, FDynamic(_)): true;
 						case TConst(TNull): true;
@@ -23775,6 +23782,42 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Inherited members stay implemented by the per-ancestor impls (`emitBaseTraitImplForSubclass`).
 		  Repeating them here would make every call through a Mid value ambiguous (E0034).
 	**/
+	/**
+		`PartialEq` and `Debug` for the trait object of one generated class or interface trait
+		(haxe_rust-t5jx).
+
+		Why
+		- A value typed as an interface or as a class with subclasses is an `HxRc<dyn Trait + Send + Sync>`.
+		  An enum constructor (or another derive) holding one failed to build: `#[derive(Debug, PartialEq)]`
+		  needs both traits on the trait object.
+
+		What
+		- `impl PartialEq for dyn Trait + Send + Sync`: equal when both are the same object, as Haxe compares
+		  objects. `HxRc`'s own `PartialEq` then compares two references by identity too.
+		- `impl Debug for dyn Trait + Send + Sync`: the Haxe type name.
+
+		How
+		- The trait object type is local to the generated crate, so Rust allows these impls. The trait's own
+		  generic parameters (with their bounds) carry over, so a generic interface's objects get them too.
+	**/
+	function traitObjectIdentityImpls(classType:ClassType, traitName:String, generics:RustGenericParameters):Array<RustImpl> {
+		var traitObject = rustTraitObjectType(rustRelativePath([traitName], rustGenericArgumentsFromDecls(generics)));
+		var selfRef = RBorrow(RNamed(RustPath.typeSelf([])), false, null);
+		var eq = AssocFunction(RustAssociatedFunction.declaration(VPrivate, "eq", false, RustGenericParameters.empty(), ReceiverBorrowed(false, null),
+			[RustFunctionParameter.named("other", selfRef)], RBool, RustWhereClause.empty(),
+			{stmts: [], tail: ECall(rustRelativeExpr(["std", "ptr", "addr_eq"]), [ESelf, rustSingleExpr("other")])}));
+		var formatter = RBorrow(rustRelativeType(["std", "fmt", "Formatter"]), true, null);
+		var fmt = AssocFunction(RustAssociatedFunction.declaration(VPrivate, "fmt", false, RustGenericParameters.empty(), ReceiverBorrowed(false, null),
+			[RustFunctionParameter.named("f", formatter)], rustRelativeType(["std", "fmt", "Result"]), RustWhereClause.empty(), {
+				stmts: [],
+				tail: ECall(rustField(rustSingleExpr("f"), "write_str"), [ELitString(ReflectionRegistryPlan.runtimeName(classType.pack, classType.name))])
+			}));
+		return [
+			RustImpl.traitImplementation(generics, rustRelativePath(["PartialEq"]), traitObject, RustWhereClause.empty(), [eq]),
+			RustImpl.traitImplementation(generics, rustRelativePath(["std", "fmt", "Debug"]), traitObject, RustWhereClause.empty(), [fmt])
+		];
+	}
+
 	function emitClassTrait(classType:ClassType, funcFields:Array<ClassFuncData>):RustTraitDeclaration {
 		var parent = classTraitParent(classType);
 		var associated:Array<RustAssociatedItem> = [];
