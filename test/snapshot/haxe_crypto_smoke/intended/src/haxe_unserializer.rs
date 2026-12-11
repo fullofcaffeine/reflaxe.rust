@@ -442,7 +442,7 @@ impl Unserializer {
                         };
                         let __hx_value = {
                             let __hx_value =
-                                __hx_recv.borrow().get::<crate::HxDynRef<
+                                __hx_recv.borrow().get_ref::<crate::HxDynRef<
                                     dyn Fn(hxrt::string::HxString) -> u32 + Send + Sync,
                                 >>("resolveClass");
                             __hx_value
@@ -490,7 +490,7 @@ impl Unserializer {
                         };
                         let __hx_value = {
                             let __hx_value =
-                                __hx_recv.borrow().get::<crate::HxDynRef<
+                                __hx_recv.borrow().get_ref::<crate::HxDynRef<
                                     dyn Fn(hxrt::string::HxString) -> u32 + Send + Sync,
                                 >>("resolveEnum");
                             __hx_value
@@ -538,7 +538,7 @@ impl Unserializer {
                         };
                         let __hx_value = {
                             let __hx_value =
-                                __hx_recv.borrow().get::<crate::HxDynRef<
+                                __hx_recv.borrow().get_ref::<crate::HxDynRef<
                                     dyn Fn(hxrt::string::HxString) -> u32 + Send + Sync,
                                 >>("resolveClass");
                             __hx_value
@@ -848,7 +848,7 @@ impl Unserializer {
                         };
                         let __hx_value = {
                             let __hx_value =
-                                __hx_recv.borrow().get::<crate::HxDynRef<
+                                __hx_recv.borrow().get_ref::<crate::HxDynRef<
                                     dyn Fn(hxrt::string::HxString) -> u32 + Send + Sync,
                                 >>("resolveClass");
                             __hx_value
@@ -922,7 +922,7 @@ impl Unserializer {
                         };
                         let __hx_value = {
                             let __hx_value =
-                                __hx_recv.borrow().get::<crate::HxDynRef<
+                                __hx_recv.borrow().get_ref::<crate::HxDynRef<
                                     dyn Fn(hxrt::string::HxString) -> u32 + Send + Sync,
                                 >>("resolveEnum");
                             __hx_value
@@ -1473,7 +1473,7 @@ impl Unserializer {
                         };
                         let __hx_value = {
                             let __hx_value =
-                                __hx_recv.borrow().get::<crate::HxDynRef<
+                                __hx_recv.borrow().get_ref::<crate::HxDynRef<
                                     dyn Fn(hxrt::string::HxString) -> u32 + Send + Sync,
                                 >>("resolveEnum");
                             __hx_value
