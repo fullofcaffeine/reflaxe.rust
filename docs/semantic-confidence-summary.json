@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 89,
+    "portableSemanticDiffCases": 91,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -109,6 +109,8 @@
       "int_shift_compound_effects",
       "int_shift_counts",
       "int_shift_fields",
+      "is_of_type_typed_null",
+      "is_of_type_typed_null_metal",
       "iterator_helper_boundary",
       "json_stringify_replacer",
       "local_array_owned",
