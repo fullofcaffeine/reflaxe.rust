@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 90,
+    "portableSemanticDiffCases": 91,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -121,6 +121,7 @@
       "optional_anon_field_writes",
       "polymorphic_field_updates",
       "portable_option_result_basics",
+      "record_polymorphic_fields",
       "reflect_dynamic_receivers",
       "rust_struct_mutable",
       "rust_struct_value",

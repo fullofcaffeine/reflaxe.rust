@@ -17095,8 +17095,33 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var carrier = dynamicAnonymousFieldCarrier(compiled, valueExpr, declaredType);
 		if (carrier != null)
 			return boxAnonymousFieldCarrier(carrier);
+		// A class value stored in a field typed as an interface or as a class with subclasses is stored as the
+		// field's trait-object carrier, which is what the field's typed read asks for (haxe_rust-kgfn).
+		var storageType = polymorphicAnonymousFieldStorageType(valueExpr, declaredType);
+		if (storageType != null)
+			compiled = coerceExprToExpected(compiled, valueExpr, storageType);
 		return coerceExprToExpected(compiled, valueExpr, haxeDynamicBoundaryType(), cloneDynamicDirectValue,
-			preserveAnonymousStorageCarrier(declaredType, valueExpr.pos));
+			preserveAnonymousStorageCarrier(declaredType, valueExpr.pos), storageType);
+	}
+
+	/**
+		The declared field type when a value must be converted to it before a record stores it, else null.
+
+		Why / What / How
+		- A record keeps its fields as Dynamic values and reads one back by downcasting to the field's Rust
+		  type. A field typed as an interface or as a class with subclasses reads a trait object
+		  (`HxDynRef<dyn Trait>`), while a concrete class value is an `HxRef<C>`, so storing the value as is
+		  made the read fail (haxe_rust-kgfn).
+		- Returns the declared type for such a field. The caller converts the value with
+		  `coerceExprToExpected`, which looks through Haxe's implicit casts (`{shape: new Sq(2)}` against a
+		  typedef is `cast(new Sq(2), Shape)`) and upcasts a concrete `HxRef<C>`, including `new C()` of a
+		  class with subclasses; a value that already is the trait object is left as it is.
+	**/
+	function polymorphicAnonymousFieldStorageType(valueExpr:TypedExpr, declaredType:Null<Type>):Null<Type> {
+		if (declaredType == null || isNullConstExpr(valueExpr) || mapsToRustDynamic(declaredType, valueExpr.pos)
+			|| mapsToRustDynamic(valueExpr.t, valueExpr.pos))
+			return null;
+		return isInterfaceType(declaredType) || isPolymorphicClassType(declaredType) ? declaredType : null;
 	}
 
 	/** The field-typed carrier of a Dynamic value bound for a convertible field, or `null` when no conversion applies. **/
@@ -17168,7 +17193,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  normal rule where `None` becomes Dynamic null.
 	**/
 	function coerceExprToExpected(compiled:RustExpr, valueExpr:TypedExpr, expected:Null<Type>, ?cloneDynamicDirectValue:Bool = true,
-			?preserveDynamicStorageCarrier:Bool = false):RustExpr {
+			?preserveDynamicStorageCarrier:Bool = false, ?dynamicStorageType:Type):RustExpr {
 		if (expected == null)
 			return compiled;
 		if (rustExprAlwaysDiverges(compiled))
@@ -17738,7 +17763,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				});
 			}
 
-			var materialized = materializeDynamicBoundaryValue(compiled, valueExpr.t, cloneDynamicDirectValue);
+			// `dynamicStorageType`: the value was already converted to this type, so box it as such (haxe_rust-kgfn).
+			var materialized = materializeDynamicBoundaryValue(compiled, dynamicStorageType != null ? dynamicStorageType : valueExpr.t,
+				cloneDynamicDirectValue);
 			if (preserveDynamicStorageCarrier && isNullConstExpr(valueExpr)) {
 				var storageType = toRustType(materialized.valueType, valueExpr.pos);
 				return EBlock({
