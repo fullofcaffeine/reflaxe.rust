@@ -5,6 +5,17 @@
 enum Tree {
 	Leaf;
 	Node(left:Tree, value:Int, right:Tree);
+	Wrap(inner:Tree);
+}
+
+enum Odd<T> {
+	ONil;
+	OCons(head:T, tail:Odd<Int>);
+}
+
+enum Pair<A, B> {
+	PNil;
+	PCons(a:A, b:B, rest:Pair<B, A>);
 }
 
 enum Expr {
@@ -32,6 +43,7 @@ class Main {
 		return switch (t) {
 			case Leaf: Node(Leaf, v, Leaf);
 			case Node(l, x, r): v < x ? Node(insert(l, v), x, r) : Node(l, x, insert(r, v));
+			case Wrap(inner): Wrap(insert(inner, v));
 		}
 	}
 
@@ -39,6 +51,7 @@ class Main {
 		return switch (t) {
 			case Leaf: 0;
 			case Node(l, x, r): sum(l) + x + sum(r);
+			case Wrap(inner): sum(inner);
 		}
 	}
 
@@ -49,6 +62,8 @@ class Main {
 				inorder(l, out);
 				out.push(x);
 				inorder(r, out);
+			case Wrap(inner):
+				inorder(inner, out);
 		}
 	}
 
@@ -75,6 +90,17 @@ class Main {
 		}
 	}
 
+	static function apply(f:Tree->Tree, t:Tree):Tree {
+		return f(t);
+	}
+
+	static function oddLength<T>(o:Odd<T>):Int {
+		return switch (o) {
+			case ONil: 0;
+			case OCons(_, tail): 1 + oddLength(tail);
+		}
+	}
+
 	static function main():Void {
 		var t = Leaf;
 		for (v in [5, 2, 8, 1, 9, 3])
@@ -94,5 +120,16 @@ class Main {
 			case _: Sys.println("other");
 		}
 		Sys.println(t == t);
+		var make = Node;
+		var built = make(Leaf, 1, make(Leaf, 2, Leaf));
+		var wrapped = [Leaf, built].map(Wrap);
+		Sys.println(sum(built) + " " + sum(apply(Wrap, built)) + " " + wrapped.length + " " + sum(wrapped[1]));
+		var o:Odd<String> = OCons("a", OCons(1, OCons(2, ONil)));
+		Sys.println(oddLength(o));
+		var p:Pair<String, Int> = PCons("x", 1, PCons(2, "y", PNil));
+		switch (p) {
+			case PCons(a, b, PCons(c, d, _)): Sys.println(a + b + c + d);
+			case _: Sys.println("other");
+		}
 	}
 }

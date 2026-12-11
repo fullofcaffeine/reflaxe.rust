@@ -6,7 +6,12 @@ pub const __HX_TYPE_ID: u32 = 0xd7cb7b80u32;
 pub enum StackItem {
     CFunction,
     Module(String),
-    FilePos(Option<crate::HxRc<StackItem>>, String, i32, Option<i32>),
+    FilePos(
+        Option<crate::HxRc<crate::haxe_stack_item::StackItem>>,
+        String,
+        i32,
+        Option<i32>,
+    ),
     Method(Option<String>, String),
     LocalFunction(Option<i32>),
 }
