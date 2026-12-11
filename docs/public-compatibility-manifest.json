@@ -16782,6 +16782,28 @@
           "typeReferences": []
         },
         {
+          "id": "field:genericInstanceModule",
+          "kind": "field",
+          "name": "genericInstanceModule",
+          "signature": "public final genericInstanceModule : Null < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:genericInstanceModuleOf",
+          "kind": "function",
+          "name": "genericInstanceModuleOf",
+          "signature": "public static function genericInstanceModuleOf (owner : Null < ClassType >) : Null < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:constructorBody",
           "kind": "function",
           "name": "constructorBody",
