@@ -13989,6 +13989,17 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:containsTypeParameter",
+          "kind": "function",
+          "name": "containsTypeParameter",
+          "signature": "public static function containsTypeParameter (type : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
