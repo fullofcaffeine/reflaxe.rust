@@ -1071,7 +1071,7 @@ class RepresentationTypeAnalyzer {
 		- String formatting uses this conservative answer to retain its direct Debug fallback rather than
 		  saving a Dynamic action lowering cannot legally emit.
 	**/
-	static function containsTypeParameter(type:Type):Bool {
+	public static function containsTypeParameter(type:Type):Bool {
 		if (type == null)
 			return false;
 		return switch (type) {

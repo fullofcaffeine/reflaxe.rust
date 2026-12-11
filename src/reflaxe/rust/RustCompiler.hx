@@ -20708,12 +20708,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			// A local holding a non-Copy `Option`, such as a `Null<Enum>`, stays usable after the call, as a
 			// plain enum local does below (haxe_rust-8os3): a closure may run again, and Haxe may read it again.
+			// A type that mentions a type parameter is left alone: generic functions carry no `Clone` bound.
 			var innerDecision = representationDecisionForType(nullInner, argExpr.pos);
 			var reusableInner = innerDecision != null ? (innerDecision.reuse == RustReusePolicy.ReuseCloneWhenNeeded
 				&& innerDecision.sourceKind != RustSourceValueKind.SourceString
 				&& innerDecision.sourceKind != RustSourceValueKind.SourceNullableStringCompat) : isEnumValueType(nullInner);
 			var byRef = rustParamTy.match(RBorrow(_, _, _));
-			if (!byRef && reusableInner && isLocalExpr(argExpr) && !isObviousTemporaryExpr(argExpr) && !isCloneExpr(compiled))
+			if (!byRef && reusableInner && !RepresentationTypeAnalyzer.containsTypeParameter(nullInner) && isLocalExpr(argExpr)
+				&& !isObviousTemporaryExpr(argExpr) && !isCloneExpr(compiled))
 				compiled = ECall(rustField(compiled, "clone"), []);
 			return wrapBorrowIfNeeded(compiled, rustParamTy, argExpr);
 		}

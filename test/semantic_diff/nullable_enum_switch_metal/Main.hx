@@ -71,6 +71,14 @@ class Main {
 		return withNullCase(m) + " & " + withNullCase(m);
 	}
 
+	static function keepBox<T>(b:Null<Box<T>>):String {
+		return b == null ? "no box" : "box";
+	}
+
+	static function forwardBox<T>(b:Null<Box<T>>):String {
+		return keepBox(b);
+	}
+
 	static function attempt(label:String, run:() -> String):Void {
 		try {
 			Sys.println(label + ": " + run());
@@ -92,5 +100,8 @@ class Main {
 		attempt("box full", () -> boxed(Full(3)));
 		attempt("box empty", () -> boxed(Empty));
 		attempt("box null", () -> boxed(null));
+		attempt("forward full", () -> forwardBox(Full("x")));
+		var noBox:Null<Box<Int>> = null;
+		attempt("forward null", () -> forwardBox(noBox));
 	}
 }
