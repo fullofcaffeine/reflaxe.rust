@@ -19,7 +19,19 @@ class Square implements Shape {
 	}
 }
 
+typedef Link = {
+	var parent:Null<Square>;
+	var kids:Null<Array<Int>>;
+	var shape:Null<Shape>;
+	var next:Null<Link>;
+	var run:Null<Int->Int>;
+}
+
 class Main {
+	static function makeLink(parent:Null<Square>):Link {
+		return {parent: parent, kids: null, shape: null, next: null, run: null};
+	}
+
 	static function describe(label:String, value:Dynamic):Void { // dynamic-usage-guard: allow test observes Dynamic null boxing
 		Sys.println(label + ": " + (value == null) + " " + (value != null) + " " + Std.string(value) + " " + Std.isOfType(value, Square));
 	}
@@ -56,6 +68,19 @@ class Main {
 		var table = new haxe.ds.StringMap<Dynamic>(); // dynamic-usage-guard: allow test observes Dynamic null boxing
 		table.set("square", square);
 		Sys.println("map " + (table.get("square") == null) + " " + table.exists("square"));
+
+		// Record fields store their values as Dynamic, so a null reference must read back as null.
+		var link = makeLink(square);
+		Sys.println("link " + (link.parent == null) + " " + (link.kids == null) + " " + (link.shape == null) + " " + (link.next == null)
+			+ " " + (link.run == null));
+		link.next = makeLink(new Square(2));
+		link.kids = [1, 2];
+		Sys.println("link set " + (link.next == null) + " " + link.next.parent.area() + " " + link.kids.length);
+		link.next.parent = null;
+		Sys.println("link cleared " + (link.next.parent == null));
+		var links:Array<Link> = [makeLink(null), makeLink(new Square(4))];
+		for (item in links)
+			Sys.println("item " + (item.parent == null ? "none" : "" + item.parent.area()));
 
 		try {
 			throw square;

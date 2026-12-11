@@ -105,6 +105,13 @@ where
     }
 }
 
+impl<T> crate::hxref::HxNullRef for Array<T> {
+    #[inline]
+    fn hx_null() -> Self {
+        Array::null()
+    }
+}
+
 impl<T> HxRefLike for Array<T> {
     fn ptr_usize(&self) -> usize {
         self.inner.ptr_usize()

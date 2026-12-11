@@ -21526,8 +21526,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var fieldType = toRustType(cf.type, pos);
 		var fieldName = cf.getHaxeName();
 		var dynamicField = mapsToRustDynamic(cf.type, pos);
+		// A reference field reads through `get_ref`: a null reference is stored as the `Dynamic` null
+		// (haxe_rust-gs1p), which the plain `get` downcast would reject.
+		var typedRead = rustTypeIsHxRef(fieldType) || rustTypeIsArrayCarrier(fieldType) || rustTypeIsDynRefCarrier(fieldType) ? "get_ref" : "get";
 		var read = dynamicField ? ECall(rustField(rustSingleExpr("__b"), "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(rustSingleExpr("__b"),
-			"get", [GenericType(fieldType)]), [ELitString(fieldName)]);
+			typedRead, [GenericType(fieldType)]), [ELitString(fieldName)]);
 		var optional = isOptionalAnonField(cf);
 		var value = if (optional) {
 			var hasField = ECall(rustField(rustSingleExpr("__b"), "has_key"), [ELitString(fieldName)]);
@@ -21546,7 +21549,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			});
 		}
 		if (!functionValued) {
-			var plainRead = dynamicField ? ECall(rustField(borrowed, "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(borrowed, "get",
+			var plainRead = dynamicField ? ECall(rustField(borrowed, "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(borrowed, typedRead,
 				[GenericType(fieldType)]), [ELitString(fieldName)]);
 			return EBlock({
 				stmts: [RLet("__hx_value", false, null, plainRead)],
