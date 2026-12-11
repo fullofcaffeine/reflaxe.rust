@@ -22385,7 +22385,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 				rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
 			}
-			var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? rustSingleExpr("None") : ECall(rustSingleExpr("Some"),
+			var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? nullableValueAsOptionStorage(rhsVal, rhs, cf.type) : ECall(rustSingleExpr("Some"),
 				[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
 			stmts.push(RSemi(EAssign(access, assigned)));
 
@@ -22412,6 +22412,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			// Note: setters expose the *surface* type, not the storage type. Storage-level
 			// `Option<...>` wrapping (for trait objects) is handled inside the setter impl.
+			if (fieldIsOptionWrapped && rhsIsNullish && !isNullConstExpr(rhs))
+				rhsVal = requiredFromOptionStorage(nullableValueAsOptionStorage(rhsVal, rhs, cf.type));
 			var assigned = (fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal;
 			stmts.push(RSemi(ECall(rustField(compileExpr(obj), rustSetterName(owner, cf)), [assigned])));
 
@@ -22439,7 +22441,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
 		}
-		var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? rustSingleExpr("None") : ECall(rustSingleExpr("Some"),
+		var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? nullableValueAsOptionStorage(rhsVal, rhs, cf.type) : ECall(rustSingleExpr("Some"),
 			[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
 		stmts.push(RSemi(EAssign(access, assigned)));
 
@@ -22447,6 +22449,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			stmts: stmts,
 			tail: rustSingleExpr("__tmp")
 		});
+	}
+
+	/**
+		The `Option` a required class or interface field stores for a value typed `Null<T>`
+		(haxe_rust-majl).
+
+		Why
+		- A field typed as an interface or as a class with subclasses is stored as `Option<HxRc<dyn ...>>`
+		  (see `shouldOptionWrapStructFieldType`). A value typed `Null<T>` used to be stored as `None`
+		  whatever it held, so a real value was lost and the next read crashed.
+
+		What / How
+		- The `null` literal stays `None`. Any other value converts to the field's nullable carrier
+		  (`HxDynRef<dyn ...>`, through `coerceExprToExpected` with `Null<field type>`), and
+		  `as_arc_opt().cloned()` gives `Some` for a value and `None` for a real null.
+		- A field that holds `None` still crashes when it is read, because reads of a required field
+		  unwrap; how such a field should hold null is a separate design question.
+	**/
+	function nullableValueAsOptionStorage(rhsVal:RustExpr, rhs:TypedExpr, fieldType:Type):RustExpr {
+		if (isNullConstExpr(rhs))
+			return rustSingleExpr("None");
+		var nullableField = nullTypeAround(rhs.t, fieldType);
+		var carrier = nullableField != null ? coerceExprToExpected(rhsVal, rhs, nullableField) : rhsVal;
+		return ECall(rustField(ECall(rustField(carrier, "as_arc_opt"), []), "cloned"), []);
+	}
+
+	/** The required value inside an `Option` from `nullableValueAsOptionStorage`; a real null throws Haxe's Null Access. **/
+	function requiredFromOptionStorage(option:RustExpr):RustExpr {
+		return EMatch(option, [
+			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_value")]), expr: rustSingleExpr("__hx_value")},
+			{pat: PPath(RustPath.single("None")), expr: structuralNullAccessThrow()}
+		]);
+	}
+
+	/** `Null<inner>`, built from the `Null` abstract that `nullableType` (a `Null<...>` type, maybe through typedefs) uses. **/
+	function nullTypeAround(nullableType:Type, inner:Type):Null<Type> {
+		return switch (nullableType) {
+			case TAbstract(absRef, params) if (params.length == 1 && absRef.get().module == "StdTypes" && absRef.get().name == "Null"):
+				TAbstract(absRef, [inner]);
+			case TLazy(f):
+				nullTypeAround(f(), inner);
+			case TType(typeRef, params):
+				var alias = typeRef.get();
+				var under = alias.params != null && alias.params.length > 0 && params != null && params.length == alias.params.length ? TypeTools.applyTypeParameters(alias.type,
+					alias.params, params) : alias.type;
+				nullTypeAround(under, inner);
+			case _:
+				null;
+		}
 	}
 
 	function compileArrayIndexAssign(arr:TypedExpr, index:TypedExpr, rhs:TypedExpr):RustExpr {
