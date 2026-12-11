@@ -388,12 +388,19 @@ impl Dynamic {
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, 0, None)
     }
 
+    /// Box a Haxe reference (class, interface, array, anonymous record or function value).
+    ///
+    /// A null reference becomes the `Dynamic` null, as in Haxe: `var d:Dynamic = (null:C)` makes
+    /// `d == null` true and prints `null` (haxe_rust-gs1p).
     #[inline]
     pub fn from_ref<T>(value: T) -> Dynamic
     where
         T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
     {
         let ptr = value.ptr_usize();
+        if ptr == 0 {
+            return Dynamic::null();
+        }
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, ptr, None)
     }
 
@@ -429,7 +436,8 @@ impl Dynamic {
     /// - Equivalent to `from_ref(...)`, with `Some(type_id)` metadata and a typed formatter.
     ///
     /// How
-    /// - Stores pointer identity via `HxRefLike::ptr_usize()`.
+    /// - Stores pointer identity via `HxRefLike::ptr_usize()`; a null reference becomes the `Dynamic`
+    ///   null, as in `from_ref` (haxe_rust-gs1p).
     /// - Stores compiler-provided type id metadata in the dynamic header.
     /// - Stores `TypedOps::<T>::OPS`, which formats the instance and reads and writes its fields. Generated
     ///   code makes `T: HxToString` hold for every class reference it passes here (`HxRef<C>`,
@@ -440,6 +448,9 @@ impl Dynamic {
         T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
     {
         let ptr = value.ptr_usize();
+        if ptr == 0 {
+            return Dynamic::null();
+        }
         Dynamic(
             Some(Box::new(value)),
             TypedOps::<T>::OPS,
@@ -1861,12 +1872,13 @@ mod tests {
     #[test]
     fn null_class_instance_prints_null() {
         let none = HxRef::<Solo>::null();
-        let boxed = Dynamic::from_ref_with_type_id(none, 7);
+        let boxed = Dynamic::from_ref_with_type_id(none.clone(), 7);
         assert!(
-            !boxed.is_null(),
-            "a typed null reference is still a boxed payload"
+            boxed.is_null(),
+            "a null reference boxes as the Dynamic null (haxe_rust-gs1p)"
         );
         assert_eq!(boxed.to_haxe_string(), "null");
+        assert!(Dynamic::from_ref(none).is_null());
         let no_trait: HxDynRef<dyn BaseTrait> = HxDynRef::null();
         assert_eq!(no_trait.__hx_to_string(), "null");
     }
