@@ -1,7 +1,9 @@
 /**
 	Record fields typed as an interface or as a class with subclasses (haxe_rust-kgfn). A record stores its
 	fields as Dynamic values, so a concrete class written to such a field must read back through the
-	field's own type: in a literal, by assignment, after reassignment, and in an array of records.
+	field's own type: in a literal, by assignment, after reassignment, and in an array of records. A local
+	stored in a record stays usable, and a record written through one type reads back through another
+	(`{m: shape}` read as `{m:Null<Shape>}`).
 **/
 interface Shape {
 	function area():Int;
@@ -33,6 +35,14 @@ class Sub extends Sq {
 	}
 }
 
+class Leaf implements Shape {
+	public function new() {}
+
+	public function area():Int {
+		return 7;
+	}
+}
+
 typedef Slot = {
 	var shape:Shape;
 	var poly:Sq;
@@ -40,6 +50,8 @@ typedef Slot = {
 }
 
 class Main {
+	static var kept:Array<{x:Shape}> = [];
+
 	static function make():Slot {
 		return {shape: new Sq(2), poly: new Sub(3), maybe: null};
 	}
@@ -59,5 +71,15 @@ class Main {
 		var anon:{s:Shape} = {s: new Sq(9)};
 		anon.s = new Sub(10);
 		Sys.println(anon.s.area());
+
+		var leaf = new Leaf();
+		var held:{x:Shape} = {x: leaf};
+		kept.push(held);
+		var twice:{x:Shape, y:Shape} = {x: leaf, y: leaf};
+		kept.push({x: twice.y});
+		Sys.println(held.x.area() + twice.x.area() + twice.y.area() + leaf.area());
+		var shape:Shape = leaf;
+		var loose:{m:Null<Shape>, ?o:Shape} = {m: shape, o: shape};
+		Sys.println(loose.m.area() + loose.o.area() + kept.length);
 	}
 }

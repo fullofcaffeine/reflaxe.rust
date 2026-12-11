@@ -17098,8 +17098,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// A class value stored in a field typed as an interface or as a class with subclasses is stored as the
 		// field's trait-object carrier, which is what the field's typed read asks for (haxe_rust-kgfn).
 		var storageType = polymorphicAnonymousFieldStorageType(valueExpr, declaredType);
-		if (storageType != null)
+		if (storageType != null) {
+			// A local that is used again stays usable: the operand is cloned before the conversion, and the
+			// converted value is boxed as it is.
+			if (cloneDynamicDirectValue)
+				compiled = maybeCloneForReuseValue(compiled, valueExpr);
 			compiled = coerceExprToExpected(compiled, valueExpr, storageType);
+			cloneDynamicDirectValue = false;
+		}
 		return coerceExprToExpected(compiled, valueExpr, haxeDynamicBoundaryType(), cloneDynamicDirectValue,
 			preserveAnonymousStorageCarrier(declaredType, valueExpr.pos), storageType);
 	}

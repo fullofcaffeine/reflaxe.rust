@@ -77,9 +77,10 @@ impl Anon {
         if v.is_null() {
             return T::hx_null();
         }
-        v.downcast_ref::<T>()
-            .unwrap_or_else(|| panic!("anon field has wrong type: {}", key))
-            .clone()
+        if let Some(value) = v.downcast_ref::<T>() {
+            return value.clone();
+        }
+        T::hx_from_required(v).unwrap_or_else(|| panic!("anon field has wrong type: {}", key))
     }
 
     #[inline]
@@ -211,5 +212,15 @@ mod tests {
         assert!(record.get_ref::<Array<i32>>("items").is_null());
         assert!(record.get_ref::<HxRef<i32>>("other").is_null());
         assert_eq!(record.get_ref::<Array<i32>>("present").len(), 2);
+    }
+
+    #[test]
+    fn a_required_trait_object_field_reads_back_as_nullable() {
+        use crate::cell::{HxDynRef, HxRc};
+        let mut record = Anon::new();
+        let shown: HxRc<dyn std::fmt::Debug + Send + Sync> = HxRc::new(7_i32);
+        record.set_dyn("shape", from_ref(shown.clone()));
+        let read = record.get_ref::<HxDynRef<dyn std::fmt::Debug + Send + Sync>>("shape");
+        assert!(read.as_arc_opt().is_some_and(|inner| HxRc::ptr_eq(inner, &shown)));
     }
 }
