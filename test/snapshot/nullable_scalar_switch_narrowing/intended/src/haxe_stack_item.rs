@@ -7,7 +7,7 @@ pub enum StackItem {
     CFunction,
     Module(hxrt::string::HxString),
     FilePos(
-        Option<Box<StackItem>>,
+        Option<crate::HxRc<StackItem>>,
         hxrt::string::HxString,
         i32,
         Option<i32>,
