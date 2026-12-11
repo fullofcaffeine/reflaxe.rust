@@ -16873,7 +16873,53 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// - general anonymous objects map to `crate::HxRef<hxrt::anon::Anon>`.
 		// - function values lower to shared `HxDynRef<dyn Fn...>` handles and must remain reusable.
 		return isArrayType(t) || isHaxeArrayBackedIteratorType(t) || isHxRefValueType(t) || isRustHxRefType(t) || isStringType(t) || isIteratorStructType(t) || isAnonObjectType(t)
-			|| isDynamicType(t) || isFunctionValueType(t) || isEnumValueType(t) || RustStructPolicy.isCloneStructType(t);
+			|| isDynamicType(t) || isFunctionValueType(t) || isEnumValueType(t) || RustStructPolicy.isCloneStructType(t) || isCloneableClassTypeParameter(t);
+	}
+
+	/**
+		Whether `t` is a type parameter of the class being compiled whose Rust declaration has `Clone`
+		(haxe_rust-ybdn).
+
+		Why
+		- A Haxe value of type `T` stays usable after it is assigned or passed on, so a reused `T` value
+		  must be cloned in Rust or the first use moves it (`value = v; history.push(v);` failed E0382).
+		- Class type parameters get `Clone + Send + Sync` (`rustGenericDeclsForClass`) unless
+		  `@:rustGeneric` declares other bounds, so cloning such a value needs no new bound. A method's
+		  own type parameters have no `Clone` bound, so they are left alone.
+	**/
+	function isCloneableClassTypeParameter(t:Type):Bool {
+		var parameter = switch (followType(t)) {
+			case TInst(classRef, _) if (classRef.get().kind.match(KTypeParameter(_))): classRef.get();
+			case _: null;
+		};
+		if (parameter == null)
+			return false;
+		for (owner in [currentClassType, currentMethodOwnerType]) {
+			if (owner == null || owner.params == null)
+				continue;
+			for (classParameter in owner.params) {
+				var isThisParameter = switch (followType(classParameter.t)) {
+					case TInst(paramRef, _): paramRef.get().name == parameter.name && paramRef.get().pack.join(".") == parameter.pack.join(".");
+					case _: false;
+				};
+				if (!isThisParameter)
+					continue;
+				for (decl in rustGenericDeclsForClass(owner)) {
+					switch (decl) {
+						case GenericTypeParam(name, bounds, _) if (name.name == classParameter.name):
+							for (bound in bounds)
+								switch (bound) {
+									case GenericTraitBound(path) if (rustPathIsRelative(path, ["Clone"])):
+										return true;
+									case _:
+								}
+						case _:
+					}
+				}
+				return false;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -20885,6 +20931,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				|| isEnumValueType(argExpr.t)
 				|| isRcBackedType(argExpr.t)
 				|| mapsToRustDynamic(argExpr.t, argExpr.pos));
+			// A class type parameter's value is cloned only when it is read again later (haxe_rust-ybdn).
+			if (!isByRef && argRepresentationDecision == null && isCloneableClassTypeParameter(argExpr.t))
+				compiled = maybeCloneForReuseValue(compiled, argExpr);
 			if (!isByRef && reusableByValueArg && !isCloneExpr(compiled) && !isObviousTemporaryExpr(argExpr)) {
 				if (isLocalExpr(argExpr)) {
 					// Preserve the established conservative policy for direct source locals.
