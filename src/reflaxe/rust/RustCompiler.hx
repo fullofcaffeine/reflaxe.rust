@@ -9802,6 +9802,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 				var fieldInits:Array<RustStructLitField> = [];
 				var ctorAssignedFields:Map<String, Bool> = collectThisAssignedFields(f.expr);
+				var superSeeds:Null<Map<String, TypedExpr>> = null;
 				for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
 					var cf = spec.field;
 					var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
@@ -9818,6 +9819,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							nullFillExprForType(fieldType, cf.pos);
 						} else {
 							defaultValueExprForType(fieldType, cf.pos);
+						}
+						// A field with no placeholder value (a bare type parameter) takes the argument that a
+						// parent constructor assigns to it (haxe_rust-krd8).
+						if (rustExprAlwaysDiverges(defExpr)) {
+							if (superSeeds == null)
+								superSeeds = superChainFieldSeeds(classType, f);
+							var seed = superSeeds.get(haxeName);
+							if (seed != null) {
+								var compiledSeed = compileExpr(seed);
+								if (!isCopyType(seed.t))
+									compiledSeed = ECall(rustField(compiledSeed, "clone"), []);
+								defExpr = coerceExprToExpected(compiledSeed, seed, fieldType);
+							}
 						}
 						fieldInits.push({
 							name: rustFieldName(classType, cf),
@@ -10144,6 +10158,135 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ret: selfRefTy,
 			body: {stmts: stmts, tail: null}
 		};
+	}
+
+	/**
+		The constructor arguments that the parent constructor chain assigns to fields, by Haxe field name
+		(haxe_rust-krd8).
+
+		Why
+		- A subclass constructor allocates its struct before the inlined parent constructors run, so each
+		  field needs a value first. A field of a bare type parameter `T` has none (`T` has no default),
+		  and its placeholder threw Null Access, so `new Wrap(5)` for `class Wrap<T> extends Box<T>` threw.
+
+		What
+		- For a constructor that starts with `super(...)`: each parent constructor's leading field
+		  assignments (`this.value = v`, before any other statement) whose value is one of its parameters,
+		  traced back through arguments passed on unchanged (`super(v)`) to an argument of this
+		  constructor. The deepest assignment wins, as it is the first to run. Then this constructor's
+		  own leading assignments of an argument after the `super(...)` call, for fields still unseeded.
+		- Only plain argument reads are used, so reading one again has no side effects. The assignment in
+		  the inlined parent body still runs; the seed is only the struct's first value.
+	**/
+	function superChainFieldSeeds(classType:ClassType, ctor:ClassFuncData):Map<String, TypedExpr> {
+		var seeds:Map<String, TypedExpr> = [];
+		// Arguments by local id, or by name when reflaxe has no local for one (as the field lifting does).
+		var ctorArgIds:Map<Int, Bool> = [];
+		var ctorArgNames:Map<String, Bool> = [];
+		for (arg in ctor.args) {
+			if (arg.tvar != null)
+				ctorArgIds.set(arg.tvar.id, true);
+			var name = arg.getName();
+			if (name != null && name.length > 0)
+				ctorArgNames.set(name, true);
+		}
+		function isCtorArg(local:TVar):Bool {
+			return ctorArgIds.exists(local.id) || ctorArgNames.exists(local.name);
+		}
+		function plainLocal(e:TypedExpr):Null<TVar> {
+			var cur = unwrapMetaParen(e);
+			while (true) {
+				switch (cur.expr) {
+					case TCast(inner, null):
+						cur = unwrapMetaParen(inner);
+						continue;
+					case _:
+				}
+				break;
+			}
+			return switch (cur.expr) {
+				case TLocal(v): v;
+				case _: null;
+			}
+		}
+		function leadingSuperArgs(exprs:Array<TypedExpr>):Null<Array<TypedExpr>> {
+			if (exprs == null || exprs.length == 0)
+				return null;
+			return switch (unwrapMetaParen(exprs[0]).expr) {
+				case TCall(target, args) if (unwrapMetaParen(target).expr.match(TConst(TSuper))): args;
+				case _: null;
+			}
+		}
+		function bodyExprs(body:Null<TypedExpr>):Null<Array<TypedExpr>> {
+			if (body == null)
+				return null;
+			return switch (unwrapMetaParen(body).expr) {
+				case TBlock(exprs): exprs;
+				case _: [body];
+			}
+		}
+
+		var ownExprs = bodyExprs(ctor.expr);
+		var superArgs = leadingSuperArgs(ownExprs);
+		if (superArgs == null)
+			return seeds;
+		// For each parameter of the parent constructor being read, the argument of this constructor it carries.
+		var carried:Array<Null<TypedExpr>> = [
+			for (arg in superArgs) {
+				var local = plainLocal(arg);
+				local != null && isCtorArg(local) ? arg : null;
+			}
+		];
+		var parent = classType.superClass != null ? classType.superClass.t.get() : null;
+		while (parent != null && parent.constructor != null) {
+			var parentFunction = switch (parent.constructor.get().expr()) {
+				case null: null;
+				case {expr: TFunction(fn)}: fn;
+				case _: null;
+			};
+			if (parentFunction == null)
+				break;
+			var paramIndex:Map<Int, Int> = [];
+			for (index in 0...parentFunction.args.length)
+				paramIndex.set(parentFunction.args[index].v.id, index);
+			function carriedArgument(e:TypedExpr):Null<TypedExpr> {
+				var local = plainLocal(e);
+				return local != null && paramIndex.exists(local.id) ? carried[paramIndex.get(local.id)] : null;
+			}
+			var exprs = bodyExprs(parentFunction.expr);
+			var nextSuperArgs = leadingSuperArgs(exprs);
+			var index = nextSuperArgs != null ? 1 : 0;
+			while (exprs != null && index < exprs.length) {
+				switch (unwrapMetaParen(exprs[index]).expr) {
+					case TBinop(OpAssign, {expr: TField({expr: TConst(TThis)}, FInstance(_, _, fieldRef))}, value):
+						var seed = carriedArgument(value);
+						if (seed != null)
+							seeds.set(fieldRef.get().getHaxeName(), seed);
+						index++;
+					case _:
+						break;
+				}
+			}
+			if (nextSuperArgs == null)
+				break;
+			carried = [for (arg in nextSuperArgs) carriedArgument(arg)];
+			parent = parent.superClass != null ? parent.superClass.t.get() : null;
+		}
+		// This constructor's own leading assignments after `super(...)` run after every parent's.
+		var index = 1;
+		while (index < ownExprs.length) {
+			switch (unwrapMetaParen(ownExprs[index]).expr) {
+				case TBinop(OpAssign, {expr: TField({expr: TConst(TThis)}, FInstance(_, _, fieldRef))}, value):
+					var local = plainLocal(value);
+					var name = fieldRef.get().getHaxeName();
+					if (local != null && isCtorArg(local) && !seeds.exists(name))
+						seeds.set(name, value);
+					index++;
+				case _:
+					break;
+			}
+		}
+		return seeds;
 	}
 
 	/**

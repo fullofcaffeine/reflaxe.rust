@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 89,
+    "portableSemanticDiffCases": 91,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -95,6 +95,8 @@
       "generic_base_specialization",
       "generic_interface_specialization",
       "generic_nullable_string_return",
+      "generic_subclass_inherited_fields",
+      "generic_subclass_inherited_fields_metal",
       "import_alias_private_typedef",
       "inferred_clone_value_struct",
       "inferred_string_value_struct",
