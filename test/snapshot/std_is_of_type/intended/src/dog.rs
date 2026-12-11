@@ -19,6 +19,12 @@ impl crate::animal::AnimalTrait for crate::HxRefCell<Dog> {
 }
 
 impl crate::friendly::Friendly for crate::HxRefCell<Dog> {
+    fn __hx_upcast_pet(self: crate::HxRc<Self>) -> crate::HxRc<dyn crate::pet::Pet + Send + Sync>
+    where
+        Self: 'static,
+    {
+        self
+    }
     fn __hx_type_id(&self) -> u32 {
         crate::dog::__HX_TYPE_ID
     }

@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 91,
+    "portableSemanticDiffCases": 93,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -66,6 +66,8 @@
       "captured_numeric_compound",
       "captured_read_order",
       "captured_read_shapes",
+      "child_interface_inheritance",
+      "child_interface_inheritance_metal",
       "class_ancestor_upcast",
       "class_to_string",
       "class_trait_interface_upcast",

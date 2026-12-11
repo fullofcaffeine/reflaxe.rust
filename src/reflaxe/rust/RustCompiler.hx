@@ -23575,6 +23575,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			associated.push(borrowedAssociatedMethod(rustMethodName(classType, f.field), arguments.parameters,
 				rustReturnTypeForField(f.field, f.ret, f.field.pos), null));
 		}
+		// A child interface declares the methods it inherits and its conversions to its parents (haxe_rust-uqt7).
+		for (method in interfaceInheritedMethods(classType)) {
+			var signature = interfaceMethodSignature(method.owner, method.field, method.toChild, (type:Type) -> type);
+			associated.push(borrowedAssociatedMethod(rustMethodName(method.owner, method.field), signature.parameters, signature.returnType, null));
+		}
+		for (parent in interfaceUpcastableAncestors(classType))
+			associated.push(classTraitInterfaceUpcastMethod(parent, false));
 		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
 		return RustTraitDeclaration.named(VPub, rustTypeNameForClass(classType), generics, generatedTraitSupertraits(), RustWhereClause.empty(),
 			associated);
@@ -23807,6 +23814,87 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		];
 	}
 
+	/** The parent interfaces, direct and indirect, that a child interface's trait object converts to (haxe_rust-uqt7). **/
+	function interfaceUpcastableAncestors(iface:ClassType):Array<ClassType> {
+		return [
+			for (target in resolvedImplementedInterfaceTargets(iface))
+				if (classKey(target.ifaceType) != classKey(iface) && !target.ifaceType.isExtern && target.ifaceType.params.length == 0
+					&& shouldEmitClass(target.ifaceType, false))
+					target.ifaceType
+		];
+	}
+
+	/**
+		The methods a child interface inherits from its parent interfaces (haxe_rust-uqt7).
+
+		Why
+		- A child interface's trait has no supertraits: two parents both declare `__hx_type_id`, and a
+		  method two parents share, so calls through `dyn Child` would be ambiguous. The child trait
+		  therefore declares the inherited methods itself, and every implementing cell implements them.
+
+		What / How
+		- Each parent's methods once, with the parent's type arguments as the child sees them (`toChild`).
+		  A method the child, or an earlier parent, already declares with the same name and arity is
+		  left out.
+	**/
+	function interfaceInheritedMethods(iface:ClassType):Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> {
+		var seen:Map<String, Bool> = [];
+		function methodKey(field:ClassField):String {
+			var arity = switch (followType(field.type)) {
+				case TFun(arguments, _): arguments.length;
+				case _: 0;
+			};
+			return field.getHaxeName() + "/" + arity;
+		}
+		for (field in iface.fields.get())
+			seen.set(methodKey(field), true);
+		var out:Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> = [];
+		for (target in resolvedImplementedInterfaceTargets(iface)) {
+			var parent = target.ifaceType;
+			if (classKey(parent) == classKey(iface) || parent.isExtern)
+				continue;
+			var parentParams = parent.params;
+			var resolved = target.params;
+			var toChild = parentParams == null || parentParams.length == 0 || resolved.length != parentParams.length ? (type:Type) -> type : (type:Type) -> TypeTools.applyTypeParameters(type,
+				parentParams, resolved);
+			for (field in parent.fields.get()) {
+				switch (field.kind) {
+					case FMethod(_):
+					case _:
+						continue;
+				}
+				var key = methodKey(field);
+				if (seen.exists(key))
+					continue;
+				seen.set(key, true);
+				out.push({owner: parent, field: field, toChild: toChild});
+			}
+		}
+		return out;
+	}
+
+	/** The Rust parameters and return type of an interface method, after its type arguments are applied. **/
+	function interfaceMethodSignature(owner:ClassType, field:ClassField, toChild:Type->Type,
+			toTarget:Type->Type):{parameters:Array<RustFunctionParameter>, returnType:RustType} {
+		var methodParams:Array<{name:String, t:Type, opt:Bool}> = [];
+		var methodReturn:Type = field.type;
+		switch (followType(toChild(field.type))) {
+			case TFun(parameters, returnType):
+				methodParams = parameters;
+				methodReturn = returnType;
+			case _:
+		}
+		var parameters:Array<RustFunctionParameter> = [];
+		var usedArgNames:Map<String, Bool> = [];
+		for (index in 0...methodParams.length) {
+			var parameter = methodParams[index];
+			var baseName = parameter.name != null && parameter.name.length > 0 ? parameter.name : ("a" + index);
+			var argumentName = RustNaming.stableUnique(RustNaming.snakeIdent(baseName), usedArgNames);
+			parameters.push(RustFunctionParameter.named(argumentName, toRustType(toTarget(parameter.t), field.pos)));
+		}
+		return {parameters: parameters, returnType: rustReturnTypeForField(field, toTarget(methodReturn), field.pos)};
+	}
+
 	/** The name of a class trait's conversion method to an interface, `__hx_upcast_<interface module>`. **/
 	function classTraitInterfaceUpcastName(iface:ClassType):String {
 		// Each module segment loses its leading and trailing underscores, so the name has no doubled
@@ -23851,7 +23939,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/**
 		Converts a class trait object to the trait object of an interface the class implements
-		(haxe_rust-yptp), or returns null when the value is not such a conversion.
+		(haxe_rust-yptp), or a child interface's trait object to a parent interface's (haxe_rust-uqt7).
+		Returns null when the value is not such a conversion.
 
 		What
 		- `HxRc` to `HxRc` calls the class trait's conversion method; `HxRc` to `HxDynRef` wraps the result.
@@ -23885,13 +23974,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TLocal(variable): variable.t;
 			case _: source.t;
 		};
-		if (!isPolymorphicClassType(sourceType))
-			return null;
-		var actualClass = traitObjectReceiverClass(sourceType, null);
-		if (actualClass == null)
-			return null;
+		// A class trait object converts to the interfaces its class implements; a child interface's trait
+		// object to its parent interfaces (haxe_rust-uqt7).
+		var upcastable:Array<ClassType> = if (isPolymorphicClassType(sourceType)) {
+			var actualClass = traitObjectReceiverClass(sourceType, null);
+			actualClass == null ? [] : classTraitUpcastableInterfaces(actualClass);
+		} else if (isInterfaceType(sourceType)) {
+			switch (followType(sourceType)) {
+				case TInst(classRef, _) if (classKey(classRef.get()) != classKey(iface)): interfaceUpcastableAncestors(classRef.get());
+				case _: [];
+			}
+		} else {
+			[];
+		};
 		var implemented = false;
-		for (candidate in classTraitUpcastableInterfaces(actualClass))
+		for (candidate in upcastable)
 			if (classKey(candidate) == classKey(iface))
 				implemented = true;
 		if (!implemented)
@@ -24163,7 +24260,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		var associated:Array<RustAssociatedItem> = [];
 		var classGenericArguments = rustGenericArgumentsFromDecls(classGenerics);
-		for (ifaceField in ifaceType.fields.get()) {
+		// The interface's own methods, then the ones it inherits from parent interfaces (haxe_rust-uqt7).
+		var surface:Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> = [
+			for (field in ifaceType.fields.get()) {owner: ifaceType, field: field, toChild: (type:Type) -> type}
+		];
+		for (method in interfaceInheritedMethods(ifaceType))
+			surface.push(method);
+		for (entry in surface) {
+			var ifaceField = entry.field;
 			switch (ifaceField.kind) {
 				case FMethod(_):
 				case _:
@@ -24172,7 +24276,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			var ifaceMethodParams:Array<{name:String, t:Type, opt:Bool}> = [];
 			var ifaceReturn:Type = ifaceField.type;
-			switch (followType(ifaceField.type)) {
+			switch (followType(entry.toChild(ifaceField.type))) {
 				case TFun(parameters, returnType):
 					ifaceMethodParams = parameters;
 					ifaceReturn = returnType;
@@ -24204,8 +24308,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				&& isHxRefValueType(implementation.ret)
 				&& !isPolymorphicClassType(implementation.ret);
 			var body = needsTraitUpcast ? structuralCovariantUpcast(call, rustReturnType) : {stmts: [], tail: call};
-			associated.push(borrowedAssociatedMethod(rustMethodName(ifaceType, ifaceField), parameters, rustReturnType, body));
+			associated.push(borrowedAssociatedMethod(rustMethodName(entry.owner, ifaceField), parameters, rustReturnType, body));
 		}
+		for (parent in interfaceUpcastableAncestors(ifaceType))
+			associated.push(classTraitInterfaceUpcastMethod(parent, true));
 
 		var typeIdPath = rustModuleSegmentsForClass(classType);
 		typeIdPath.push("__HX_TYPE_ID");
