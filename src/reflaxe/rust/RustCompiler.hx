@@ -9646,6 +9646,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 																			return true;
 																		if (nullOptionInnerType(source.t, source.pos) != null)
 																			return true;
+																		// `new C()` is a concrete `HxRef<C>` even when `C` has subclasses, while a
+																		// field of type `C` holds the trait object.
+																		if (isNewExpr(source) && (isPolymorphicClassType(haxeFieldType) || isInterfaceType(haxeFieldType)))
+																			return true;
 																				var expectedRust = toRustType(haxeFieldType, source.pos);
 																				var actualRust = toRustType(source.t, source.pos);
 																				return !rustTypesEqual(expectedRust, actualRust);

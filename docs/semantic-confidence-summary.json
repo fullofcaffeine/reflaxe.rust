@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 91,
+    "portableSemanticDiffCases": 93,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -75,6 +75,8 @@
       "closure_return_shared",
       "closure_return_this_nested",
       "concat_operand_order",
+      "constructor_new_into_polymorphic_field",
+      "constructor_new_into_polymorphic_field_metal",
       "constructor_super_order",
       "copy_assignment_value",
       "covariant_override_polymorphic",
