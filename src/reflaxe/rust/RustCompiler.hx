@@ -23836,6 +23836,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Each parent's methods once, with the parent's type arguments as the child sees them (`toChild`).
 		  A method the child, or an earlier parent, already declares with the same name and arity is
 		  left out.
+		- So is an inherited method whose Rust name another method of the child trait already has (a
+		  parent's `getValue` and the child's `get_value`): one trait cannot declare the name twice, so
+		  that method stays callable only through the parent (haxe_rust-uqt7 review).
 	**/
 	function interfaceInheritedMethods(iface:ClassType):Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> {
 		var seen:Map<String, Bool> = [];
@@ -23846,8 +23849,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			};
 			return field.getHaxeName() + "/" + arity;
 		}
-		for (field in iface.fields.get())
+		var rustNames:Map<String, Bool> = [];
+		for (field in iface.fields.get()) {
 			seen.set(methodKey(field), true);
+			switch (field.kind) {
+				case FMethod(_):
+					rustNames.set(rustMethodName(iface, field), true);
+				case _:
+			}
+		}
 		var out:Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> = [];
 		for (target in resolvedImplementedInterfaceTargets(iface)) {
 			var parent = target.ifaceType;
@@ -23864,9 +23874,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						continue;
 				}
 				var key = methodKey(field);
-				if (seen.exists(key))
+				var rustName = rustMethodName(parent, field);
+				if (seen.exists(key) || rustNames.exists(rustName))
 					continue;
 				seen.set(key, true);
+				rustNames.set(rustName, true);
 				out.push({owner: parent, field: field, toChild: toChild});
 			}
 		}

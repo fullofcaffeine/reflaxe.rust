@@ -51,6 +51,26 @@ class Cell implements IntBox {
 	}
 }
 
+interface Valued {
+	function getValue():Int;
+}
+
+interface Renamed extends Valued {
+	function get_value():Int;
+}
+
+class Both implements Renamed {
+	public function new() {}
+
+	public function getValue():Int {
+		return 1;
+	}
+
+	public function get_value():Int {
+		return 2;
+	}
+}
+
 class Plain implements Framed {
 	public function new() {}
 
@@ -164,6 +184,12 @@ class Main {
 		var box:IntBox = new Cell(3);
 		box.put(box.get() + 4);
 		Sys.println(box.get() + " " + box.twice());
+
+		// The inherited `getValue` and the own `get_value` have one Rust name: the inherited one stays
+		// reachable through the parent.
+		var renamed:Renamed = new Both();
+		var valued:Valued = new Both();
+		Sys.println(renamed.get_value() + " " + valued.getValue());
 
 		var mid:Base = new Derived();
 		var viaClass:Shown = mid;
