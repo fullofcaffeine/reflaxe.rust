@@ -25394,6 +25394,17 @@
           ]
         },
         {
+          "id": "function:isStdNull",
+          "kind": "function",
+          "name": "isStdNull",
+          "signature": "public static function isStdNull (abstractRef : Ref < AbstractType >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:pathCannotNameTypeParameter",
           "kind": "function",
           "name": "pathCannotNameTypeParameter",
