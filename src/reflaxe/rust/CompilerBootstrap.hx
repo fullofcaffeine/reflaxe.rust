@@ -42,7 +42,7 @@ class CompilerBootstrap {
 
 		var targetName = Context.definedValue("target.name");
 		var isRustBuild = (targetName == "rust" || Context.defined("rust_output"));
-		// Before anything else, so typing the program already runs with the larger minor heap.
+		// Apply requested GC settings before typing the program.
 		if (isRustBuild)
 			CompilerGc.tune();
 

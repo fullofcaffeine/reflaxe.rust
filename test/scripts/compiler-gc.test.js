@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 
-// Contract (haxe_rust-96se): the compiler raises the Haxe process's garbage-collector settings to a
-// 4M-word minor heap and `space_overhead` 200 before typing, never lowers larger values (for example from
-// OCAMLRUNPARAM), leaves them alone with `-D reflaxe_rust_gc=off`, sets exact values with
-// `-D reflaxe_rust_gc=<words>,<overhead>`, and rejects any other value. The `reflaxe_rust_phase_times`
-// report names the settings in effect, which is what this test reads.
+// The collector belongs to the entire Haxe process, including other projects on a shared server.
+// Read the phase report in fresh processes to check that only explicit requests change the settings.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -53,17 +50,17 @@ function expectSettings(label, result, expected) {
 }
 
 try {
-  const tuned = compile("default", [], undefined);
-  expectSettings("default", tuned, { minorHeapWords: 4 * 1024 * 1024, spaceOverhead: 200 });
+  // Use known, non-default settings so silently resetting to OCaml's defaults also fails.
+  const small = { OCAMLRUNPARAM: "s=512k,o=135" };
+  const original = { minorHeapWords: 512 * 1024, spaceOverhead: 135 };
+  expectSettings("no define", compile("default", [], small), original);
+  expectSettings("off", compile("off", ["reflaxe_rust_gc=off"], small), original);
 
-  const larger = compile("larger", [], { OCAMLRUNPARAM: "s=8M,o=300" });
-  expectSettings("OCAMLRUNPARAM larger than the defaults", larger, { minorHeapWords: 8 * 1024 * 1024, spaceOverhead: 300 });
+  const tuned = compile("tuned", ["reflaxe_rust_gc"], small);
+  expectSettings("opt-in", tuned, { minorHeapWords: 4 * 1024 * 1024, spaceOverhead: 200 });
 
-  const off = compile("off", ["reflaxe_rust_gc=off"], undefined);
-  assert.equal(off.status, 0, `off: compile failed\n${off.output}`);
-  assert.ok(off.settings, "off: the phase-times report has no garbage-collector line");
-  assert.ok(off.settings.minorHeapWords < 4 * 1024 * 1024, `off: minor heap was raised (${off.settings.minorHeapWords} words)`);
-  assert.ok(off.settings.spaceOverhead < 200, `off: space overhead was raised (${off.settings.spaceOverhead})`);
+  const larger = compile("larger", ["reflaxe_rust_gc"], { OCAMLRUNPARAM: "s=8M,o=300" });
+  expectSettings("larger values kept", larger, { minorHeapWords: 8 * 1024 * 1024, spaceOverhead: 300 });
 
   const exact = compile("exact", ["reflaxe_rust_gc=1048576,150"], { OCAMLRUNPARAM: "s=8M,o=300" });
   expectSettings("exact values", exact, { minorHeapWords: 1048576, spaceOverhead: 150 });
@@ -78,8 +75,7 @@ try {
   }
 
   console.log(
-    `[compiler-gc] OK (defaults raised to 4M words and 200; OCAMLRUNPARAM's larger values kept; off leaves `
-      + `${off.settings.minorHeapWords} words and ${off.settings.spaceOverhead}; exact values set; mistyped and out-of-range values are rejected)`,
+    "[compiler-gc] OK (no define and off preserve settings, opt-in raises only smaller values, exact and invalid values checked)",
   );
 } finally {
   fs.rmSync(work, { recursive: true, force: true });

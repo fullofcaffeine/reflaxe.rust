@@ -4,7 +4,7 @@ package reflaxe.rust;
 import haxe.macro.Context;
 
 /**
-	Sets the garbage collector of the Haxe process that runs the compiler (haxe_rust-96se).
+	Tunes the Haxe process's garbage collector on request (haxe_rust-96se).
 
 	Why
 	- Haxe 4.3.7 leaves the OCaml garbage collector at its defaults: a minor heap of 256k words (2 MiB)
@@ -15,18 +15,19 @@ import haxe.macro.Context;
 	  peak memory within 100 MB. The measurements are in docs/defines-reference.md under `reflaxe_rust_gc`.
 
 	What
-	- `tune()` raises the minor heap to `defaultMinorHeapWords` and `space_overhead` to
+	- By default the compiler leaves the collector alone. OCaml 5 can abort when reserving virtual
+	  address space for a larger minor heap, and a shared server also serves unrelated projects.
+	- With `-D reflaxe_rust_gc`, `tune()` raises the minor heap to `defaultMinorHeapWords` and `space_overhead` to
 	  `defaultSpaceOverhead`, and never lowers a value that is already larger (for example one set with
 	  `OCAMLRUNPARAM`).
 	- `-D reflaxe_rust_gc=off` leaves the collector unchanged. `-D reflaxe_rust_gc=<minor heap words>,<space
 	  overhead>` sets exactly those two values, for measurements: plain decimal numbers, a minor heap of at
-	  most 2^28 words and a space overhead of at most 10000. A bare `-D reflaxe_rust_gc` means the defaults.
+	  most 2^28 words and a space overhead of at most 10000.
 	- `describe()` names the settings in effect, for the `reflaxe_rust_phase_times` report.
 
 	How
-	- `eval.vm.Gc.set` changes the process. On a compile server the setting stays for the server's life
-	  and applies to every later request, including requests for other projects. Each request calls
-	  `tune()` again; once the values are raised it changes nothing.
+	- `eval.vm.Gc.set` changes the whole process. Later requests inherit those values until another
+	  request changes them or the server restarts. Omitting the define or using `off` leaves them in place.
 	- Any other define value is a compile error, so a mistyped value does not silently keep the defaults.
 **/
 class CompilerGc {
@@ -41,12 +42,12 @@ class CompilerGc {
 	public static function tune():Void {
 		#if eval
 		var setting = Context.definedValue("reflaxe_rust_gc");
-		if (setting == "off")
+		if (setting == null || setting == "off")
 			return;
 		var control = eval.vm.Gc.get();
 		var minorHeapWords = defaultMinorHeapWords;
 		var spaceOverhead = defaultSpaceOverhead;
-		var exact = setting != null && setting != "" && setting != "1";
+		var exact = setting != "" && setting != "1";
 		if (exact) {
 			// Digits only: `Std.parseInt` would read `4M` (as in OCAMLRUNPARAM) as 4.
 			var parts = [for (part in setting.split(",")) StringTools.trim(part)];
