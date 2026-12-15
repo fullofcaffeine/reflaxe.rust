@@ -103,6 +103,10 @@ const rustCargoPolicy = {
 
 const definePolicyOverrides = {
   async_tokio_adapter: ['presence flag', 'disabled'],
+  reflaxe_rust_gc: [
+    'bare flag raises the minor heap to at least 4194304 words and space overhead to at least 200, `off` preserves both, or `<minor heap words>,<space overhead>` sets both explicitly (positive decimals up to 268435456 and 10000 respectively)',
+    'preserve the current Haxe process collector settings'
+  ],
   reflaxe_rust_profile: ['portable|metal', 'portable'],
   rust_cargo_cmd: ['executable path or command name', 'cargo'],
   rust_cargo_deps: ['raw TOML dependency lines', 'unset'],

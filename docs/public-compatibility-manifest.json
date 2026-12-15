@@ -46664,8 +46664,8 @@
     {
       "name": "reflaxe_rust_gc",
       "contract": "build-internal",
-      "valueGrammar": "`off`, or `<minor heap words>,<space overhead>`",
-      "default": "raised to a 4M-word minor heap and space overhead 200",
+      "valueGrammar": "bare flag raises the minor heap to at least 4194304 words and space overhead to at least 200, `off` preserves both, or `<minor heap words>,<space overhead>` sets both explicitly (positive decimals up to 268435456 and 10000 respectively)",
+      "default": "preserve the current Haxe process collector settings",
       "evidenceIds": [
         "test:public-compatibility"
       ]

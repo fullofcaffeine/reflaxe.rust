@@ -10,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -26,7 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 # Importing the shared helper must not write scripts/ci/__pycache__: package checks treat every
 # file under a package root as release input, so a stray .pyc fails the release-input guard.
 sys.dont_write_bytecode = True
-from python_tool_commands import project_haxe_command
+from python_tool_commands import project_haxe_command, run_command
 
 SEMANTIC_CORE_ROOT = ROOT / "test" / "semantic_diff"
 SEMANTIC_LANES_ROOT = ROOT / "test" / "semantic_diff_lanes"
@@ -233,46 +232,6 @@ def apply_filters(
 
 def normalize_stdout(text: str) -> str:
     return text.replace("\r\n", "\n")
-
-
-def run_command(
-    cmd: list[str],
-    cwd: Path,
-    timeout_s: int,
-    env: dict[str, str] | None = None,
-    unset_env: set[str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    merged_env = os.environ.copy()
-    merged_env["HAXE_NO_SERVER"] = "1"
-    if env:
-        merged_env.update(env)
-    for name in unset_env or set():
-        merged_env.pop(name, None)
-    if os.name != "posix":
-        # Windows has no killpg equivalent. Preserve its existing behavior until
-        # a tested Job Object owner can contain launcher descendants (haxe_rust-fgr9).
-        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout_s, env=merged_env)
-
-    # Lix can launch Haxe as a child. Killing only Lix lets that compiler keep
-    # writing after the case times out. A fresh session gives this invocation
-    # its own process group; no other harness or editor process belongs to it.
-    # Compiler launchers must keep children in this process group (no setpgid
-    # or setsid escape); this is group ownership, not arbitrary tree containment.
-    with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          text=True, env=merged_env, start_new_session=True) as process:
-        try:
-            stdout, stderr = process.communicate(timeout=timeout_s)
-        except BaseException:
-            # Clean up on timeout and interruption. SIGKILL also stops children
-            # that ignore SIGTERM. Drain pipes and reap the direct child before
-            # returning control to the case runner; retain the original error.
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.communicate()
-            raise
-        return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
 
 
 def command_output(proc: subprocess.CompletedProcess[str]) -> str:

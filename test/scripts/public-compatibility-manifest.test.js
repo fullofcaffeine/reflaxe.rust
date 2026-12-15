@@ -261,6 +261,12 @@ function main() {
   assert.match(structuredRustCargo.grammar, /optional:Bool=false/, 'the v1 grammar must record the optional default')
   assert.match(structuredRustCargo.grammar, /defaultFeatures:Bool=true/, 'the v1 grammar must record the default-features default')
   assert.match(structuredRustCargo.grammar, /empty features emits no key/, 'the v1 grammar must record empty-feature output')
+  const gcDefine = canonical.defines.find((entry) => entry.name === 'reflaxe_rust_gc')
+  assert.strictEqual(gcDefine.default, 'preserve the current Haxe process collector settings',
+    'omitting reflaxe_rust_gc must preserve settings, including a shared server’s previous values')
+  assert.strictEqual(gcDefine.valueGrammar,
+    'bare flag raises the minor heap to at least 4194304 words and space overhead to at least 200, `off` preserves both, or `<minor heap words>,<space overhead>` sets both explicitly (positive decimals up to 268435456 and 10000 respectively)',
+    'reflaxe_rust_gc must distinguish minimums, off, and an explicit pair')
   const rustCrateDefine = canonical.defines.find((entry) => entry.name === 'rust_crate')
   assert.strictEqual(rustCrateDefine.valueGrammar,
     '1-64 lowercase ASCII letters/digits/-/_; starts with a letter; ends with a letter or digit',
@@ -549,6 +555,16 @@ function main() {
     const invalidDefineDefaultPath = path.join(root, 'invalid-define-default.json')
     writeJson(invalidDefineDefaultPath, invalidDefineDefault)
     expectFailure(run(['--manifest', invalidDefineDefaultPath, '--skip-doc']), /define reflaxe_rust_profile must declare default/)
+
+    const staleGc = structuredClone(canonical)
+    const oldGcDefine = staleGc.defines.find((entry) => entry.name === 'reflaxe_rust_gc')
+    oldGcDefine.default = 'automatically raise the heap'
+    oldGcDefine.valueGrammar = 'off or a pair'
+    assert.deepStrictEqual(
+      checkerModule.refreshManifest(staleGc).defines.find((entry) => entry.name === 'reflaxe_rust_gc'),
+      gcDefine,
+      'refresh must correct a stale default and restore the bare flag'
+    )
 
     const refreshedOnce = checkerModule.refreshManifest(structuredClone(canonical))
     const refreshedTwice = checkerModule.refreshManifest(structuredClone(refreshedOnce))
