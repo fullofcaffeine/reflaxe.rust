@@ -42,6 +42,9 @@ class CompilerBootstrap {
 
 		var targetName = Context.definedValue("target.name");
 		var isRustBuild = (targetName == "rust" || Context.defined("rust_output"));
+		// Apply requested GC settings before typing the program.
+		if (isRustBuild)
+			CompilerGc.tune();
 
 		try {
 			var bootstrapPath = Context.resolvePath("reflaxe/rust/CompilerBootstrap.hx");

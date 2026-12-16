@@ -20,7 +20,31 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     checks, and writing output. Use it to find where compile time goes; it does not change output.
     Through a compile server, the first row also includes the CPU time of the server's earlier requests.
     A compile-server request does not show the server's stderr, so `-D reflaxe_rust_phase_times=<file>`
-    writes the table to that file instead, replacing it.
+    writes the table to that file instead, replacing it. The table's second line names the garbage
+    collector settings in effect (see `reflaxe_rust_gc`).
+- `reflaxe_rust_gc`
+  - By default, the compiler leaves the Haxe process's garbage collector unchanged. The same applies
+    with `-D reflaxe_rust_gc=off`. On Haxe 4.3.7 the usual starting values are a minor heap of 256k
+    words (2 MiB) and `space_overhead` 120.
+  - To speed up compilation, pass `-D reflaxe_rust_gc`. Before typing, the compiler raises the minor
+    heap to at least 4M words (32 MiB) and `space_overhead` to at least 200. It preserves larger
+    values, including those set with `OCAMLRUNPARAM`.
+  - For measurements, `-D reflaxe_rust_gc=<minor heap words>,<space overhead>` sets both values
+    explicitly. Use positive decimal integers up to 2^28 words and 10000 respectively. Other values
+    such as `4M,200` stop the compile with an error. OCaml may round the heap size or raise it to its
+    minimum of 2048 words. The phase-times report shows the values in effect.
+  - On a compile server, later requests inherit the settings, including requests for other projects.
+    Omitting the define or using `off` keeps the current settings. Restart the server to restore its
+    initial settings.
+  - Leave tuning off on hosts with limited virtual address space. OCaml 5 can reserve about 4 GiB
+    across all possible domains for a 4M-word heap. With `ulimit -v` or `RLIMIT_AS` below about
+    5 GiB, the process can abort with "Not enough heap memory to reserve minor heaps".
+  - In measurements on 2026-12-10 with Haxe 4.3.7 on an Apple M2 Pro, enabling the 4M-word setting
+    cut the server's first-compile instructions by 5–7% and CPU time by 9–17% (hello 19.4 →
+    18.1 billion, particles 18.4 → 17.1 billion, codex-hxrust 111.2 → 105.7 billion). A warm codex-hxrust
+    request used 3.5% fewer, and 12 requests on one server 3% fewer. Peak memory moved by less than
+    100 MB in these runs. Small programs used up to about 100 MB more (particles 336 → 435 MB). The codex-hxrust
+    compile went from 507 to 445 MB and did not grow over the 12 requests. The output was the same.
 - `reflaxe_rust_facts_log`
   - Write `facts_read_log.txt` in the generated crate root. For each lowered class and enum it lists the
     questions about the rest of the program that its Rust depended on, with the answers (for example

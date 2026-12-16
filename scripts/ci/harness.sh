@@ -463,6 +463,7 @@ run_conformance_group() {
   run_stage "per-unit effect ledger contract" npm run test:effect-ledger
   run_stage "warm rebuild changes explained contract" npm run test:incremental-explain
   run_stage "value-struct inference split by class contract" npm run test:struct-inference-split
+  run_stage "compiler garbage-collector settings contract" npm run test:compiler-gc
 
   run_stage "semantic diff (portable)" python3 test/run-semantic-diff.py
   intermediate_cleanup "semantic-diff"

@@ -49,6 +49,11 @@ This smoke uses three reviewed upstream files. Read `docs/official-haxe-portable
 for their exact digests, observation levels, adaptations, and claim limits. After the successful run,
 the smoke builds a separate injected-failure variant and requires its exact nonzero exit code.
 
+Run `npm run test:compiler-gc` to check the collector settings reported by fresh
+Haxe processes. On POSIX it also checks that a timeout stops a child that outlives
+its launcher. Run `npm run test:semantic-command-timeout` to check interruption,
+captured output and isolation from unrelated commands.
+
 Run semantic diff suites directly:
 
 ```sh

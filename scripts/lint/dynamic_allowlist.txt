@@ -57,7 +57,7 @@ src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:149
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:153
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:203
 src/reflaxe/rust/analyze/RuntimeRequirementAnalyzer.hx:275
-src/reflaxe/rust/CompilerBootstrap.hx:63
+src/reflaxe/rust/CompilerBootstrap.hx:66
 src/reflaxe/rust/CompilerInit.hx:58
 # The macro-host filesystem API can throw legacy untyped payloads; this boundary converts every failure to Null<String> immediately.
 src/reflaxe/rust/macros/RustTestRootDiscovery.hx:422

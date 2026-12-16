@@ -1,3 +1,10 @@
+# Local performance checks
+
+Run `npm run test:perf:hxrt` or set `HAXE_BIN="$PWD/node_modules/.bin/haxe"` from the checkout root
+when invoking `perf-hxrt-overhead.sh` directly. A system Haxe of the same version can resolve
+`-lib reflaxe.rust` to another checkout and miss the Rust standard-library overrides. Check the
+scoped `node_modules/.bin/haxelib path reflaxe.rust` before diagnosing unresolved `Sys` calls.
+
 # CI configuration generation
 
 Approved write-job trigger configuration is owned by `writeJobs.triggerConfig`

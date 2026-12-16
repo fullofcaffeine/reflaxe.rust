@@ -17,7 +17,7 @@
     "fflate": "0.8.3",
     "lix": "15.12.4",
     "semantic-release": "25.0.9",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "yaml": "2.9.0"
   },
   "scripts": {
@@ -89,6 +89,7 @@
     "test:effect-ledger": "node test/scripts/effect-ledger.test.js",
     "test:incremental-explain": "node test/scripts/incremental-explain.test.js",
     "test:struct-inference-split": "node test/scripts/struct-inference-split.test.js",
+    "test:compiler-gc": "python3 test/scripts/compiler-gc.test.py",
     "test:semantic-diff": "python3 test/run-semantic-diff.py",
     "test:semantic-diff:lanes": "python3 test/run-semantic-diff.py --suite lanes",
     "test:tier1-api-surface": "python3 test/run-tier1-api-surface-smoke.py",
