@@ -17,7 +17,7 @@
     "fflate": "0.8.3",
     "lix": "15.12.4",
     "semantic-release": "25.0.9",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "yaml": "2.9.0"
   },
   "scripts": {
