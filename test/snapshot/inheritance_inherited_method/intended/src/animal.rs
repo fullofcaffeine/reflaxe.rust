@@ -16,22 +16,21 @@ impl Animal {
     }
 
     pub fn speak(self_: &crate::HxRefCell<Animal>) -> hxrt::string::HxString {
-        hxrt::string::HxString::from(crate::animal::Animal::sound(self_))
+        crate::animal::AnimalTrait::speak(self_)
     }
 }
 
 pub trait AnimalTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn sound(&self) -> hxrt::string::HxString;
-    fn speak(&self) -> hxrt::string::HxString;
+    fn speak(&self) -> hxrt::string::HxString {
+        hxrt::string::HxString::from(self.sound())
+    }
     fn __hx_type_id(&self) -> u32;
 }
 
 impl crate::animal::AnimalTrait for crate::HxRefCell<Animal> {
     fn sound(&self) -> hxrt::string::HxString {
         Animal::sound(self)
-    }
-    fn speak(&self) -> hxrt::string::HxString {
-        Animal::speak(self)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::animal::__HX_TYPE_ID

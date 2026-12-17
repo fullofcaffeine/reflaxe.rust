@@ -68,65 +68,11 @@ impl SocketInput {
         pos: i32,
         len: i32,
     ) {
-        let mut p: i32 = pos;
-        let mut l: i32 = len;
-        while l > 0 {
-            let k: i32 =
-                crate::sys_net_socket_input::SocketInput::read_bytes(self_, s.clone(), p, l);
-            if k == 0 {
-                hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                    hxrt::io::Error::Blocked,
-                    0x6666eea1u32,
-                ));
-            }
-            {
-                p = p + k;
-            };
-            {
-                l = l - k;
-            };
-        }
+        crate::haxe_io_input::InputTrait::read_full_bytes(self_, s, pos, len)
     }
 
     pub fn read_line(self_: &crate::HxRefCell<SocketInput>) -> hxrt::string::HxString {
-        let buf: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> =
-            crate::haxe_io_bytes_buffer::BytesBuffer::new();
-        match hxrt::exception::catch_unwind(|| loop {
-            let last: i32 = crate::sys_net_socket_input::SocketInput::read_byte(self_);
-            if last == 10 {
-                break;
-            }
-            crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*buf, last);
-        }) {
-            Ok(__hx_ok) => __hx_ok,
-            Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRef<crate::haxe_io_eof::Eof>>() {
-                Ok(__hx_box) => {
-                    let e: crate::HxRef<crate::haxe_io_eof::Eof> = *__hx_box;
-                    let bytes: crate::HxRef<hxrt::bytes::Bytes> =
-                        crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*buf);
-                    if bytes.borrow().length() == 0 {
-                        hxrt::exception::throw(hxrt::dynamic::from_ref_with_type_id(
-                            e,
-                            0xaa32ee11u32,
-                        ));
-                    }
-                    return hxrt::string::HxString::from(bytes.borrow().to_string());
-                }
-                Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-            },
-        };
-        let mut bytes_2: crate::HxRef<hxrt::bytes::Bytes> =
-            crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*buf);
-        let bytes_len: i32 = bytes_2.borrow().length();
-        if bytes_len > 0 {
-            let last_byte: i32 = bytes_2.borrow().get(bytes_len - 1);
-            if last_byte == 13 {
-                let trimmed: crate::HxRef<hxrt::bytes::Bytes> =
-                    crate::HxRef::new(bytes_2.borrow().sub(0, bytes_len - 1));
-                bytes_2 = trimmed;
-            }
-        }
-        return hxrt::string::HxString::from(bytes_2.borrow().to_string());
+        crate::haxe_io_input::InputTrait::read_line(self_)
     }
 }
 
@@ -136,12 +82,6 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<SocketInput> {
     }
     fn read_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> i32 {
         SocketInput::read_bytes(self, s, pos, len)
-    }
-    fn read_full_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> () {
-        SocketInput::read_full_bytes(self, s, pos, len)
-    }
-    fn read_line(&self) -> hxrt::string::HxString {
-        SocketInput::read_line(self)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_net_socket_input::__HX_TYPE_ID

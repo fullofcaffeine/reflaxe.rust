@@ -16,16 +16,13 @@ impl Dog {
     }
 
     pub fn speak(self_: &crate::HxRefCell<Dog>) -> hxrt::string::HxString {
-        hxrt::string::HxString::from(crate::dog::Dog::sound(self_))
+        crate::animal::AnimalTrait::speak(self_)
     }
 }
 
 impl crate::animal::AnimalTrait for crate::HxRefCell<Dog> {
     fn sound(&self) -> hxrt::string::HxString {
         Dog::sound(self)
-    }
-    fn speak(&self) -> hxrt::string::HxString {
-        Dog::speak(self)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::dog::__HX_TYPE_ID

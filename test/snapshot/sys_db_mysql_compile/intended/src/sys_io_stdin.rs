@@ -58,42 +58,7 @@ impl Stdin {
         self_: &crate::HxRefCell<Stdin>,
         bufsize: Option<i32>,
     ) -> crate::HxRef<hxrt::bytes::Bytes> {
-        let mut bs: Option<i32> = bufsize;
-        if bs.is_none() {
-            {
-                let __tmp = 16384;
-                bs = Some(__tmp);
-                __tmp
-            };
-        }
-        let bufsize_2: i32 = {
-            let __hx_opt = bs;
-            match __hx_opt {
-                Some(__v) => __v,
-                None => hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))),
-            }
-        };
-        let buf: crate::HxRef<hxrt::bytes::Bytes> =
-            crate::HxRef::new(hxrt::bytes::Bytes::alloc(bufsize_2 as usize));
-        let total: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> =
-            crate::haxe_io_bytes_buffer::BytesBuffer::new();
-        match hxrt::exception::catch_unwind(|| loop {
-            let len: i32 = crate::sys_io_stdin::Stdin::read_bytes(self_, buf.clone(), 0, bufsize_2);
-            if len == 0 {
-                hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                    hxrt::io::Error::Blocked,
-                    0x6666eea1u32,
-                ));
-            }
-            crate::haxe_io_bytes_buffer::BytesBuffer::add_bytes(&*total, buf.clone(), 0, len);
-        }) {
-            Ok(__hx_ok) => __hx_ok,
-            Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRef<crate::haxe_io_eof::Eof>>() {
-                Ok(_) => {}
-                Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-            },
-        };
-        crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*total)
+        crate::haxe_io_input::InputTrait::read_all(self_, bufsize)
     }
 
     pub fn read_full_bytes(
@@ -102,110 +67,23 @@ impl Stdin {
         pos: i32,
         len: i32,
     ) {
-        let mut p: i32 = pos;
-        let mut l: i32 = len;
-        while l > 0 {
-            let k: i32 = crate::sys_io_stdin::Stdin::read_bytes(self_, s.clone(), p, l);
-            if k == 0 {
-                hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                    hxrt::io::Error::Blocked,
-                    0x6666eea1u32,
-                ));
-            }
-            {
-                p = p + k;
-            };
-            {
-                l = l - k;
-            };
-        }
+        crate::haxe_io_input::InputTrait::read_full_bytes(self_, s, pos, len)
     }
 
     pub fn read(self_: &crate::HxRefCell<Stdin>, nbytes: i32) -> crate::HxRef<hxrt::bytes::Bytes> {
-        let mut remaining: i32 = nbytes;
-        let s: crate::HxRef<hxrt::bytes::Bytes> =
-            crate::HxRef::new(hxrt::bytes::Bytes::alloc(remaining as usize));
-        let mut p: i32 = 0;
-        while remaining > 0 {
-            let k: i32 = crate::sys_io_stdin::Stdin::read_bytes(self_, s.clone(), p, remaining);
-            if k == 0 {
-                hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                    hxrt::io::Error::Blocked,
-                    0x6666eea1u32,
-                ));
-            }
-            {
-                p = p + k;
-            };
-            {
-                remaining = remaining - k;
-            };
-        }
-        s
+        crate::haxe_io_input::InputTrait::read(self_, nbytes)
     }
 
     pub fn read_until(self_: &crate::HxRefCell<Stdin>, end: i32) -> hxrt::string::HxString {
-        let buf: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> =
-            crate::haxe_io_bytes_buffer::BytesBuffer::new();
-        loop {
-            let last: i32 = crate::sys_io_stdin::Stdin::read_byte(self_);
-            if last == end {
-                break;
-            }
-            crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*buf, last);
-        }
-        return hxrt::string::HxString::from(
-            crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*buf)
-                .borrow()
-                .to_string(),
-        );
+        crate::haxe_io_input::InputTrait::read_until(self_, end)
     }
 
     pub fn read_line(self_: &crate::HxRefCell<Stdin>) -> hxrt::string::HxString {
-        let buf: crate::HxRef<crate::haxe_io_bytes_buffer::BytesBuffer> =
-            crate::haxe_io_bytes_buffer::BytesBuffer::new();
-        match hxrt::exception::catch_unwind(|| loop {
-            let last: i32 = crate::sys_io_stdin::Stdin::read_byte(self_);
-            if last == 10 {
-                break;
-            }
-            crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*buf, last);
-        }) {
-            Ok(__hx_ok) => __hx_ok,
-            Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRef<crate::haxe_io_eof::Eof>>() {
-                Ok(__hx_box) => {
-                    let e: crate::HxRef<crate::haxe_io_eof::Eof> = *__hx_box;
-                    let bytes: crate::HxRef<hxrt::bytes::Bytes> =
-                        crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*buf);
-                    if bytes.borrow().length() == 0 {
-                        hxrt::exception::throw(hxrt::dynamic::from_ref_with_type_id(
-                            e,
-                            0xaa32ee11u32,
-                        ));
-                    }
-                    return hxrt::string::HxString::from(bytes.borrow().to_string());
-                }
-                Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-            },
-        };
-        let mut bytes_2: crate::HxRef<hxrt::bytes::Bytes> =
-            crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*buf);
-        let bytes_len: i32 = bytes_2.borrow().length();
-        if bytes_len > 0 {
-            let last_byte: i32 = bytes_2.borrow().get(bytes_len - 1);
-            if last_byte == 13 {
-                let trimmed: crate::HxRef<hxrt::bytes::Bytes> =
-                    crate::HxRef::new(bytes_2.borrow().sub(0, bytes_len - 1));
-                bytes_2 = trimmed;
-            }
-        }
-        return hxrt::string::HxString::from(bytes_2.borrow().to_string());
+        crate::haxe_io_input::InputTrait::read_line(self_)
     }
 
     pub fn read_float(self_: &crate::HxRefCell<Stdin>) -> f64 {
-        crate::haxe_io_fp_helper::FPHelper::i32_to_float(crate::sys_io_stdin::Stdin::read_int32(
-            self_,
-        ))
+        crate::haxe_io_input::InputTrait::read_float(self_)
     }
 
     pub fn read_double(self_: &crate::HxRefCell<Stdin>) -> f64 {
@@ -222,11 +100,7 @@ impl Stdin {
     }
 
     pub fn read_int8(self_: &crate::HxRefCell<Stdin>) -> i32 {
-        let n: i32 = crate::sys_io_stdin::Stdin::read_byte(self_);
-        if n >= 128 {
-            return n - 256;
-        }
-        n
+        crate::haxe_io_input::InputTrait::read_int8(self_)
     }
 
     pub fn read_int16(self_: &crate::HxRefCell<Stdin>) -> i32 {
@@ -311,13 +185,7 @@ impl Stdin {
         len: i32,
         encoding: Option<crate::haxe_io_encoding::Encoding>,
     ) -> hxrt::string::HxString {
-        let b: crate::HxRef<hxrt::bytes::Bytes> =
-            crate::HxRef::new(hxrt::bytes::Bytes::alloc(len as usize));
-        crate::sys_io_stdin::Stdin::read_full_bytes(self_, b.clone(), 0, len);
-        return hxrt::string::HxString::from({
-            let _ = encoding;
-            hxrt::string::HxString::from(b.borrow().get_string(0, len))
-        });
+        crate::haxe_io_input::InputTrait::read_string(self_, len, encoding)
     }
 }
 
@@ -331,12 +199,6 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<Stdin> {
     fn close(&self) -> () {
         Stdin::close(self)
     }
-    fn read(&self, nbytes: i32) -> crate::HxRef<hxrt::bytes::Bytes> {
-        Stdin::read(self, nbytes)
-    }
-    fn read_all(&self, bufsize: Option<i32>) -> crate::HxRef<hxrt::bytes::Bytes> {
-        Stdin::read_all(self, bufsize)
-    }
     fn read_byte(&self) -> i32 {
         Stdin::read_byte(self)
     }
@@ -345,12 +207,6 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<Stdin> {
     }
     fn read_double(&self) -> f64 {
         Stdin::read_double(self)
-    }
-    fn read_float(&self) -> f64 {
-        Stdin::read_float(self)
-    }
-    fn read_full_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> () {
-        Stdin::read_full_bytes(self, s, pos, len)
     }
     fn read_int16(&self) -> i32 {
         Stdin::read_int16(self)
@@ -361,27 +217,11 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<Stdin> {
     fn read_int32(&self) -> i32 {
         Stdin::read_int32(self)
     }
-    fn read_int8(&self) -> i32 {
-        Stdin::read_int8(self)
-    }
-    fn read_line(&self) -> hxrt::string::HxString {
-        Stdin::read_line(self)
-    }
-    fn read_string(
-        &self,
-        len: i32,
-        encoding: Option<crate::haxe_io_encoding::Encoding>,
-    ) -> hxrt::string::HxString {
-        Stdin::read_string(self, len, encoding)
-    }
     fn read_u_int16(&self) -> i32 {
         Stdin::read_u_int16(self)
     }
     fn read_u_int24(&self) -> i32 {
         Stdin::read_u_int24(self)
-    }
-    fn read_until(&self, end: i32) -> hxrt::string::HxString {
-        Stdin::read_until(self, end)
     }
     fn set_big_endian(&self, b: bool) -> bool {
         Stdin::set_big_endian(self, b)

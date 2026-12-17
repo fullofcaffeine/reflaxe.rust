@@ -23,20 +23,7 @@ impl Output {
         pos: i32,
         len: i32,
     ) -> i32 {
-        if pos < 0 || len < 0 || pos + len > s.borrow().length() {
-            hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                hxrt::io::Error::OutsideBounds,
-                0x6666eea1u32,
-            ));
-        }
-        let mut p: i32 = pos;
-        let mut k: i32 = len;
-        while k > 0 {
-            crate::haxe_io_output::Output::write_byte(self_, s.borrow().get(p));
-            p = p + 1;
-            k = k - 1;
-        }
-        len
+        crate::haxe_io_output::OutputTrait::write_bytes(self_, s, pos, len)
     }
 
     pub fn flush(_self_: &crate::HxRefCell<Output>) {}
@@ -53,23 +40,7 @@ impl Output {
     }
 
     pub fn write(self_: &crate::HxRefCell<Output>, s: crate::HxRef<hxrt::bytes::Bytes>) {
-        let mut l: i32 = s.borrow().length();
-        let mut p: i32 = 0;
-        while l > 0 {
-            let k: i32 = crate::haxe_io_output::Output::write_bytes(self_, s.clone(), p, l);
-            if k == 0 {
-                hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                    hxrt::io::Error::Blocked,
-                    0x6666eea1u32,
-                ));
-            }
-            {
-                p = p + k;
-            };
-            {
-                l = l - k;
-            };
-        }
+        crate::haxe_io_output::OutputTrait::write(self_, s)
     }
 
     pub fn write_full_bytes(
@@ -78,24 +49,11 @@ impl Output {
         pos: i32,
         len: i32,
     ) {
-        let mut p: i32 = pos;
-        let mut l: i32 = len;
-        while l > 0 {
-            let k: i32 = crate::haxe_io_output::Output::write_bytes(self_, s.clone(), p, l);
-            {
-                p = p + k;
-            };
-            {
-                l = l - k;
-            };
-        }
+        crate::haxe_io_output::OutputTrait::write_full_bytes(self_, s, pos, len)
     }
 
     pub fn write_float(self_: &crate::HxRefCell<Output>, x: f64) {
-        crate::haxe_io_output::Output::write_int32(
-            self_,
-            crate::haxe_io_fp_helper::FPHelper::float_to_i32(x),
-        );
+        crate::haxe_io_output::OutputTrait::write_float(self_, x)
     }
 
     pub fn write_double(self_: &crate::HxRefCell<Output>, x: f64) {
@@ -125,23 +83,11 @@ impl Output {
     }
 
     pub fn write_int8(self_: &crate::HxRefCell<Output>, x: i32) {
-        if x < -128 || x >= 128 {
-            hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                hxrt::io::Error::Overflow,
-                0x6666eea1u32,
-            ));
-        }
-        crate::haxe_io_output::Output::write_byte(self_, x & 255);
+        crate::haxe_io_output::OutputTrait::write_int8(self_, x)
     }
 
     pub fn write_int16(self_: &crate::HxRefCell<Output>, x: i32) {
-        if x < -32768 || x >= 32768 {
-            hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                hxrt::io::Error::Overflow,
-                0x6666eea1u32,
-            ));
-        }
-        crate::haxe_io_output::Output::write_u_int16(self_, x & 65535);
+        crate::haxe_io_output::OutputTrait::write_int16(self_, x)
     }
 
     pub fn write_u_int16(self_: &crate::HxRefCell<Output>, x: i32) {
@@ -164,13 +110,7 @@ impl Output {
     }
 
     pub fn write_int24(self_: &crate::HxRefCell<Output>, x: i32) {
-        if x < -8388608 || x >= 8388608 {
-            hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                hxrt::io::Error::Overflow,
-                0x6666eea1u32,
-            ));
-        }
-        crate::haxe_io_output::Output::write_u_int24(self_, x & 16777215);
+        crate::haxe_io_output::OutputTrait::write_int24(self_, x)
     }
 
     pub fn write_u_int24(self_: &crate::HxRefCell<Output>, x: i32) {
@@ -218,6 +158,113 @@ impl Output {
         i: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
         bufsize: Option<i32>,
     ) {
+        crate::haxe_io_output::OutputTrait::write_input(self_, i, bufsize)
+    }
+
+    pub fn write_string(
+        self_: &crate::HxRefCell<Output>,
+        s: hxrt::string::HxString,
+        encoding: Option<crate::haxe_io_encoding::Encoding>,
+    ) {
+        crate::haxe_io_output::OutputTrait::write_string(self_, s, encoding)
+    }
+}
+
+pub trait OutputTrait: Send + Sync + hxrt::dynamic::HxToString {
+    fn __hx_get_big_endian(&self) -> bool;
+    fn __hx_set_big_endian(&self, v: bool);
+    fn write_byte(&self, _c: i32) -> ();
+    fn write_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> i32 {
+        if pos < 0 || len < 0 || pos + len > s.borrow().length() {
+            hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
+                hxrt::io::Error::OutsideBounds,
+                0x6666eea1u32,
+            ));
+        }
+        let mut p: i32 = pos;
+        let mut k: i32 = len;
+        while k > 0 {
+            self.write_byte(s.borrow().get(p));
+            p = p + 1;
+            k = k - 1;
+        }
+        len
+    }
+    fn flush(&self) -> ();
+    fn close(&self) -> ();
+    fn set_big_endian(&self, b: bool) -> bool;
+    fn write(&self, s: crate::HxRef<hxrt::bytes::Bytes>) -> () {
+        let mut l: i32 = s.borrow().length();
+        let mut p: i32 = 0;
+        while l > 0 {
+            let k: i32 = self.write_bytes(s.clone(), p, l);
+            if k == 0 {
+                hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
+                    hxrt::io::Error::Blocked,
+                    0x6666eea1u32,
+                ));
+            }
+            {
+                p = p + k;
+            };
+            {
+                l = l - k;
+            };
+        }
+    }
+    fn write_full_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> () {
+        let mut p: i32 = pos;
+        let mut l: i32 = len;
+        while l > 0 {
+            let k: i32 = self.write_bytes(s.clone(), p, l);
+            {
+                p = p + k;
+            };
+            {
+                l = l - k;
+            };
+        }
+    }
+    fn write_float(&self, x: f64) -> () {
+        self.write_int32(crate::haxe_io_fp_helper::FPHelper::float_to_i32(x));
+    }
+    fn write_double(&self, x: f64) -> ();
+    fn write_int8(&self, x: i32) -> () {
+        if x < -128 || x >= 128 {
+            hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
+                hxrt::io::Error::Overflow,
+                0x6666eea1u32,
+            ));
+        }
+        self.write_byte(x & 255);
+    }
+    fn write_int16(&self, x: i32) -> () {
+        if x < -32768 || x >= 32768 {
+            hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
+                hxrt::io::Error::Overflow,
+                0x6666eea1u32,
+            ));
+        }
+        self.write_u_int16(x & 65535);
+    }
+    fn write_u_int16(&self, x: i32) -> ();
+    fn write_int24(&self, x: i32) -> () {
+        if x < -8388608 || x >= 8388608 {
+            hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
+                hxrt::io::Error::Overflow,
+                0x6666eea1u32,
+            ));
+        }
+        self.write_u_int24(x & 16777215);
+    }
+    fn write_u_int24(&self, x: i32) -> ();
+    fn write_int32(&self, x: i32) -> ();
+    fn prepare(&self, _nbytes: i32) -> ();
+    fn write_input(
+        &self,
+        i: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+        bufsize: Option<i32>,
+    ) -> () {
         let mut bs: Option<i32> = bufsize;
         if bs.is_none() {
             {
@@ -245,7 +292,7 @@ impl Output {
             }
             let mut p: i32 = 0;
             while len > 0 {
-                let k: i32 = crate::haxe_io_output::Output::write_bytes(self_, buf.clone(), p, len);
+                let k: i32 = self.write_bytes(buf.clone(), p, len);
                 if k == 0 {
                     hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
                         hxrt::io::Error::Blocked,
@@ -267,49 +314,17 @@ impl Output {
             },
         };
     }
-
-    pub fn write_string(
-        self_: &crate::HxRefCell<Output>,
-        s: hxrt::string::HxString,
-        encoding: Option<crate::haxe_io_encoding::Encoding>,
-    ) {
-        let b: crate::HxRef<hxrt::bytes::Bytes> = {
-            let _ = encoding;
-            crate::HxRef::new(hxrt::bytes::Bytes::of_string(s.as_str()))
-        };
-        crate::haxe_io_output::Output::write_full_bytes(self_, b.clone(), 0, b.borrow().length());
-    }
-}
-
-pub trait OutputTrait: Send + Sync + hxrt::dynamic::HxToString {
-    fn __hx_get_big_endian(&self) -> bool;
-    fn __hx_set_big_endian(&self, v: bool);
-    fn write_byte(&self, _c: i32) -> ();
-    fn write_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> i32;
-    fn flush(&self) -> ();
-    fn close(&self) -> ();
-    fn set_big_endian(&self, b: bool) -> bool;
-    fn write(&self, s: crate::HxRef<hxrt::bytes::Bytes>) -> ();
-    fn write_full_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> ();
-    fn write_float(&self, x: f64) -> ();
-    fn write_double(&self, x: f64) -> ();
-    fn write_int8(&self, x: i32) -> ();
-    fn write_int16(&self, x: i32) -> ();
-    fn write_u_int16(&self, x: i32) -> ();
-    fn write_int24(&self, x: i32) -> ();
-    fn write_u_int24(&self, x: i32) -> ();
-    fn write_int32(&self, x: i32) -> ();
-    fn prepare(&self, _nbytes: i32) -> ();
-    fn write_input(
-        &self,
-        i: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
-        bufsize: Option<i32>,
-    ) -> ();
     fn write_string(
         &self,
         s: hxrt::string::HxString,
         encoding: Option<crate::haxe_io_encoding::Encoding>,
-    ) -> ();
+    ) -> () {
+        let b: crate::HxRef<hxrt::bytes::Bytes> = {
+            let _ = encoding;
+            crate::HxRef::new(hxrt::bytes::Bytes::of_string(s.as_str()))
+        };
+        self.write_full_bytes(b.clone(), 0, b.borrow().length());
+    }
     fn __hx_type_id(&self) -> u32;
 }
 
@@ -323,9 +338,6 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Output> {
     fn write_byte(&self, _c: i32) -> () {
         Output::write_byte(self, _c)
     }
-    fn write_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> i32 {
-        Output::write_bytes(self, s, pos, len)
-    }
     fn flush(&self) -> () {
         Output::flush(self)
     }
@@ -335,29 +347,11 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Output> {
     fn set_big_endian(&self, b: bool) -> bool {
         Output::set_big_endian(self, b)
     }
-    fn write(&self, s: crate::HxRef<hxrt::bytes::Bytes>) -> () {
-        Output::write(self, s)
-    }
-    fn write_full_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> () {
-        Output::write_full_bytes(self, s, pos, len)
-    }
-    fn write_float(&self, x: f64) -> () {
-        Output::write_float(self, x)
-    }
     fn write_double(&self, x: f64) -> () {
         Output::write_double(self, x)
     }
-    fn write_int8(&self, x: i32) -> () {
-        Output::write_int8(self, x)
-    }
-    fn write_int16(&self, x: i32) -> () {
-        Output::write_int16(self, x)
-    }
     fn write_u_int16(&self, x: i32) -> () {
         Output::write_u_int16(self, x)
-    }
-    fn write_int24(&self, x: i32) -> () {
-        Output::write_int24(self, x)
     }
     fn write_u_int24(&self, x: i32) -> () {
         Output::write_u_int24(self, x)
@@ -367,20 +361,6 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Output> {
     }
     fn prepare(&self, _nbytes: i32) -> () {
         Output::prepare(self, _nbytes)
-    }
-    fn write_input(
-        &self,
-        i: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
-        bufsize: Option<i32>,
-    ) -> () {
-        Output::write_input(self, i, bufsize)
-    }
-    fn write_string(
-        &self,
-        s: hxrt::string::HxString,
-        encoding: Option<crate::haxe_io_encoding::Encoding>,
-    ) -> () {
-        Output::write_string(self, s, encoding)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::haxe_io_output::__HX_TYPE_ID

@@ -68,24 +68,7 @@ impl SocketInput {
         pos: i32,
         len: i32,
     ) {
-        let mut p: i32 = pos;
-        let mut l: i32 = len;
-        while l > 0 {
-            let k: i32 =
-                crate::sys_net_socket_input::SocketInput::read_bytes(self_, s.clone(), p, l);
-            if k == 0 {
-                hxrt::exception::throw(hxrt::dynamic::from_with_type_id(
-                    hxrt::io::Error::Blocked,
-                    0x6666eea1u32,
-                ));
-            }
-            {
-                p = p + k;
-            };
-            {
-                l = l - k;
-            };
-        }
+        crate::haxe_io_input::InputTrait::read_full_bytes(self_, s, pos, len)
     }
 
     pub fn read_string(
@@ -93,13 +76,7 @@ impl SocketInput {
         len: i32,
         encoding: Option<crate::haxe_io_encoding::Encoding>,
     ) -> hxrt::string::HxString {
-        let b: crate::HxRef<hxrt::bytes::Bytes> =
-            crate::HxRef::new(hxrt::bytes::Bytes::alloc(len as usize));
-        crate::sys_net_socket_input::SocketInput::read_full_bytes(self_, b.clone(), 0, len);
-        return hxrt::string::HxString::from({
-            let _ = encoding;
-            hxrt::string::HxString::from(b.borrow().get_string(0, len))
-        });
+        crate::haxe_io_input::InputTrait::read_string(self_, len, encoding)
     }
 }
 
@@ -109,16 +86,6 @@ impl crate::haxe_io_input::InputTrait for crate::HxRefCell<SocketInput> {
     }
     fn read_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> i32 {
         SocketInput::read_bytes(self, s, pos, len)
-    }
-    fn read_full_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> () {
-        SocketInput::read_full_bytes(self, s, pos, len)
-    }
-    fn read_string(
-        &self,
-        len: i32,
-        encoding: Option<crate::haxe_io_encoding::Encoding>,
-    ) -> hxrt::string::HxString {
-        SocketInput::read_string(self, len, encoding)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_net_socket_input::__HX_TYPE_ID

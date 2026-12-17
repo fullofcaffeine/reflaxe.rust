@@ -16569,6 +16569,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:callsThroughTrait",
+          "kind": "function",
+          "name": "callsThroughTrait",
+          "signature": "public static function callsThroughTrait (body : TypedExpr, hasSlot : (ClassType, ClassField) -> Bool) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:sharedReadGuardFieldCount",
           "kind": "function",
           "name": "sharedReadGuardFieldCount",

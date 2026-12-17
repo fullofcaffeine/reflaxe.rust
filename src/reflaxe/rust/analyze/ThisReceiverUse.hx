@@ -25,11 +25,12 @@ import haxe.macro.TypedExprTools;
 	  `HxRef<T>`: as a value (returned, stored, passed, compared, cast, boxed into `Dynamic`), captured by
 	  a function literal, as a bound method value (including a `dynamic` method read or assigned as a
 	  value), or through an extern member.
+	- `callsThroughTrait(body, hasSlot)`: whether a default method can use just the class trait.
 	- `sharedReadGuardFieldCount(e, ...)`: the number of `this` field reads in `e` when `e` is an
 	  expression that one read lock can cover, or `-1` when it is not.
 
 	How
-	- Both answers come from the typed Haxe AST before lowering.
+	- Each decision comes from the typed Haxe AST before lowering.
 	- `needsOwnedReference` accepts `this` only as the direct receiver of a field access or of a method
 	  call on a generated class. Lowering emits those through the borrowed cell
 	  (`self_.borrow()`, `self_.borrow_mut()`, `C::m(self_, ..)`). Every other occurrence answers true,
@@ -75,6 +76,40 @@ class ThisReceiverUse {
 
 		scan(body);
 		return owned;
+	}
+
+	/**
+		Whether a method can use the declaring class trait as its receiver.
+
+		Why / What / How
+		- A shared body must call the most derived implementation, even on a concrete child.
+		- Admit direct calls on `this` that the class trait can dispatch. A field, captured
+		  receiver, `super`, or an owned value still needs the concrete cell.
+		- Keep receiver-independent methods on their existing path. This rule only shares
+		  bodies that call through the receiver, where fixing the base type would be wrong.
+	**/
+	public static function callsThroughTrait(body:TypedExpr, hasSlot:(ClassType, ClassField) -> Bool):Bool {
+		var valid = true;
+		var callsReceiver = false;
+		function scan(e:TypedExpr):Void {
+			if (!valid)
+				return;
+			switch (e.expr) {
+				case TCall({expr: TField(obj, FInstance(cls, _, method))}, args) if (isThis(obj)):
+					valid = hasSlot(cls.get(), method.get());
+					callsReceiver = true;
+					for (arg in args)
+						scan(arg);
+				case TConst(TThis | TSuper):
+					valid = false;
+				case TFunction(fn):
+					valid = !usesReceiver(fn.expr);
+				case _:
+					TypedExprTools.iter(e, scan);
+			}
+		}
+		scan(body);
+		return valid && callsReceiver;
 	}
 
 	/**
