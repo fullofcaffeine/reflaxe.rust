@@ -32,6 +32,10 @@ impl GenericChild {
         hxrt::string::HxString::from("base")
     }
 
+    pub fn decorated_label<'ctx>(self_: &crate::HxRefCell<GenericChild>) -> hxrt::string::HxString {
+        hxrt::string::HxString::from(crate::generic_child::GenericChild::label(self_))
+    }
+
     pub fn identity<T>(_self_: &crate::HxRefCell<GenericChild>, value: T) -> T {
         value
     }
@@ -40,6 +44,9 @@ impl GenericChild {
 impl crate::generic_base::GenericBaseTrait for crate::HxRefCell<GenericChild> {
     fn child_comparison<T: PartialEq>(&self, _expected: T, _actual: T) -> bool {
         GenericChild::child_comparison(self, _expected, _actual)
+    }
+    fn decorated_label<'ctx>(&self) -> hxrt::string::HxString {
+        GenericChild::decorated_label(self)
     }
     fn differs<T: PartialEq>(&self, expected: T, actual: T) -> bool {
         GenericChild::differs(self, expected, actual)

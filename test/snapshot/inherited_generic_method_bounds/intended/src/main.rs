@@ -51,6 +51,14 @@ fn main() {
             hxrt::dynamic::from(__hx_box_string)
         }
     });
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::generic_child::GenericChild::decorated_label(&*child);
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(
         crate::generic_child::GenericChild::child_comparison(&*child, 4, 4),
     ));

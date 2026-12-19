@@ -43,17 +43,7 @@ impl Stdout {
         pos: i32,
         len: i32,
     ) {
-        let mut p: i32 = pos;
-        let mut l: i32 = len;
-        while l > 0 {
-            let k: i32 = crate::sys_io_stdout::Stdout::write_bytes(self_, s.clone(), p, l);
-            {
-                p = p + k;
-            };
-            {
-                l = l - k;
-            };
-        }
+        crate::haxe_io_output::OutputTrait::write_full_bytes(self_, s, pos, len)
     }
 
     pub fn write_string(
@@ -61,11 +51,7 @@ impl Stdout {
         s: hxrt::string::HxString,
         encoding: Option<crate::haxe_io_encoding::Encoding>,
     ) {
-        let b: crate::HxRef<hxrt::bytes::Bytes> = {
-            let _ = encoding;
-            crate::HxRef::new(hxrt::bytes::Bytes::of_string(s.as_str()))
-        };
-        crate::sys_io_stdout::Stdout::write_full_bytes(self_, b.clone(), 0, b.borrow().length());
+        crate::haxe_io_output::OutputTrait::write_string(self_, s, encoding)
     }
 }
 
@@ -78,16 +64,6 @@ impl crate::haxe_io_output::OutputTrait for crate::HxRefCell<Stdout> {
     }
     fn write_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> i32 {
         Stdout::write_bytes(self, s, pos, len)
-    }
-    fn write_full_bytes(&self, s: crate::HxRef<hxrt::bytes::Bytes>, pos: i32, len: i32) -> () {
-        Stdout::write_full_bytes(self, s, pos, len)
-    }
-    fn write_string(
-        &self,
-        s: hxrt::string::HxString,
-        encoding: Option<crate::haxe_io_encoding::Encoding>,
-    ) -> () {
-        Stdout::write_string(self, s, encoding)
     }
     fn __hx_type_id(&self) -> u32 {
         crate::sys_io_stdout::__HX_TYPE_ID

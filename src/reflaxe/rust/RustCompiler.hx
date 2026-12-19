@@ -40,6 +40,8 @@ import reflaxe.rust.ast.RustAST.RustComment;
 import reflaxe.rust.ast.RustAST.RustConstantDeclaration;
 import reflaxe.rust.ast.RustAST.RustExpr;
 import reflaxe.rust.ast.RustAST.RustFile;
+import reflaxe.rust.ast.RustAST.RustFnArg;
+import reflaxe.rust.ast.RustAST.RustFunction;
 import reflaxe.rust.ast.RustAST.RustFunctionParameter;
 import reflaxe.rust.ast.RustAST.RustGenericArgument;
 import reflaxe.rust.ast.RustAST.RustGenericBound;
@@ -307,6 +309,12 @@ private typedef ClassTraitMethodSlot = {
 	var owner:ClassType;
 	var field:ClassField;
 	var name:String;
+};
+
+/** A class trait provides this implementation. Only its declaring module emits the body. **/
+private typedef SharedClassMethod = {
+	final owner:ClassType;
+	final ?declaration:RustAssociatedItem;
 };
 
 /** What the after-typing hook keeps of one module type (`RustCompiler.captureTypedModule`). **/
@@ -5493,6 +5501,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 
 			// Instance methods
+			var hasClassTrait = classHasSubclasses(classType);
+			var shared:Map<String, SharedClassMethod> = [];
 			for (f in effectiveFuncFields) {
 				if (f.isStatic)
 					continue;
@@ -5504,10 +5514,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					continue;
 				}
 				// Inherited shims need `super` resolution based on the class that defined the body.
-				var owner = inheritedOwnerById.exists(f.id) ? inheritedOwnerById.get(f.id) : classType;
+				var inheritedOwner = inheritedOwnerById.get(f.id);
+				var owner = inheritedOwner != null ? inheritedOwner : classType;
 				if (isDynamicMethodField(f.field)) {
 					implFunctions.push(compileDynamicInstanceMethodDefault(classType, f, owner));
 					implFunctions.push(compileDynamicInstanceMethodWrapper(classType, f));
+					continue;
+				}
+				var hasTrait = inheritedOwner == null ? hasClassTrait : classHasSubclasses(owner);
+				var slot = hasTrait ? sharedClassMethodSlot(owner, f.field) : null;
+				if (slot != null) {
+					if (inheritedOwner == null) {
+						var method = compileInstanceMethod(classType, f, owner, true);
+						var params = [for (arg in method.args.slice(1)) RustFunctionParameter.named(arg.name, arg.ty)];
+						shared.set(f.id, {owner: owner, declaration: borrowedAssociatedMethod(slot, params, method.ret, method.body)});
+					} else {
+						shared.set(f.id, {owner: owner});
+					}
+					implFunctions.push(classTraitForwarder(classType, f, owner, slot));
 				} else {
 					implFunctions.push(compileInstanceMethod(classType, f, owner));
 				}
@@ -5560,16 +5584,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 
 			// Base-class polymorphism: if this class has subclasses, emit a trait for it.
-			if (classHasSubclasses(classType)) {
-				items.push(RTrait(emitClassTrait(classType, effectiveFuncFields)));
-				items.push(RImpl(emitClassTraitImplForSelf(classType, effectiveFuncFields)));
+			if (hasClassTrait) {
+				items.push(RTrait(emitClassTrait(classType, effectiveFuncFields, shared)));
+				items.push(RImpl(emitClassTraitImplForSelf(classType, effectiveFuncFields, shared)));
 			}
 
 			// If this class has polymorphic base classes, implement their traits for this type.
 			var base = classType.superClass != null ? classType.superClass.t.get() : null;
 			while (base != null) {
 				if (classHasSubclasses(base)) {
-					items.push(RImpl(emitBaseTraitImplForSubclass(base, classType, effectiveFuncFields)));
+					items.push(RImpl(emitBaseTraitImplForSubclass(base, classType, effectiveFuncFields, shared)));
 				}
 				base = base.superClass != null ? base.superClass.t.get() : null;
 			}
@@ -10183,7 +10207,59 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return RLet("__hx_this", false, rustHxRefClassInstType(classType), ECall(rustField(rustSingleExpr(selfName), "self_ref"), []));
 	}
 
-	function compileInstanceMethod(classType:ClassType, f:ClassFuncData, methodOwner:ClassType):reflaxe.rust.ast.RustAST.RustFunction {
+	/** Rust signature metadata can introduce a lifetime even when Haxe has no type parameters. **/
+	function hasPlainTraitSignature(field:ClassField):Bool {
+		return switch (field.kind) {
+			case FMethod(MethNormal):
+				field.params.length == 0 && !hasAsyncFunctionMeta(field.meta) && !field.meta.has(":rustGeneric") && !field.meta.has(":rustReturn");
+			case _: false;
+		};
+	}
+
+	/**
+		Share a body only where its declaring class supplies the trait slot.
+
+		Why / What / How
+		- Each subclass has a different cell type. Calling the base's concrete method
+		  would bypass overrides and require a cell of the wrong type.
+		- Use the original typed field for both the declaration and all inherited copies.
+		  Methods that need a specialized signature, owned future or concrete receiver
+		  retain their existing lowering.
+	**/
+	function sharedClassMethodSlot(owner:ClassType, field:ClassField):Null<String> {
+		if (owner.isExtern || owner.params.length != 0 || owner.meta.has(":rustGeneric") || !field.isPublic || !hasPlainTraitSignature(field))
+			return null;
+		var source = TypedFieldBodies.read(owner, field);
+		if (source == null)
+			return null;
+		var ownerKey = classKey(owner);
+		var share = ThisReceiverUse.callsThroughTrait(unwrapFieldFunctionBody(source), (target, called) ->
+			classKey(target) == ownerKey && hasPlainTraitSignature(called) && classTraitOwnMethodName(owner, called) != null
+				&& TypedFieldBodies.read(owner, called) != null);
+		return share ? classTraitOwnMethodName(owner, field) : null;
+	}
+
+	/**
+		Keep the concrete method available to existing callers. The trait default is
+		selected statically for this cell type, without allocating a trait object.
+	**/
+	function classTraitForwarder(cls:ClassType, f:ClassFuncData, owner:ClassType, slot:String):RustFunction {
+		var arguments = structuralClassMethodArguments(f, "self_");
+		var args:Array<RustFnArg> = [{name: "self_", ty: rustBorrowedRefCellClassInstType(cls)}];
+		for (parameter in arguments.parameters)
+			args.push({name: parameter.name.name, ty: parameter.type});
+		var path = classTraitPath(owner, []).append(RustPathSegment.plain(slot));
+		return {
+			name: rustMethodName(cls, f.field),
+			isPub: true,
+			generics: RustGenericParameters.empty(),
+			args: args,
+			ret: rustReturnTypeForField(f.field, f.ret, f.field.pos),
+			body: {stmts: [], tail: ECall(EPath(path), arguments.callArguments)}
+		};
+	}
+
+	function compileInstanceMethod(classType:ClassType, f:ClassFuncData, methodOwner:ClassType, traitDefault:Bool = false):RustFunction {
 		var isAsyncMethod = hasAsyncFunctionMeta(f.field.meta);
 		var asyncInnerRet:Null<Type> = null;
 		if (isAsyncMethod) {
@@ -10199,7 +10275,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var args:Array<reflaxe.rust.ast.RustAST.RustFnArg> = [];
 		var generics = rustGenericParamsForFunction(f);
-		var selfName = exprUsesThis(f.expr) ? "self_" : "_self_";
+		// The trait eligibility scan already proved a direct, borrowed use of this receiver.
+		var selfName = traitDefault || exprUsesThis(f.expr) ? "self_" : "_self_";
 		args.push({
 			name: selfName,
 			ty: rustBorrowedRefCellClassInstType(classType)
@@ -10209,14 +10286,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentMethodOwnerType = methodOwner;
 		var prevField = currentMethodField;
 		currentMethodField = f.field;
-		// The same body is emitted in its own class, in each subclass that inherits it, and as a super thunk;
-		// each copy replays the decisions saved for the body (haxe_rust-tqub).
+		// A shared body can still have a separate super thunk. Each emitted copy replays
+		// the decisions saved for the declaring method (haxe_rust-tqub).
 		withInstanceMethodReplay(methodOwner, f.field, "instance-method-output:" + classKey(classType) + ":" + f.field.name,
 			() -> withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
 			var prevThisIdent = currentThisIdent;
 			var prevThisBorrowed = currentThisBorrowedCell;
-			var ownsThis = instanceBodyOwnsThis(selfName, f.expr, isAsyncMethod);
+			var ownsThis = !traitDefault && instanceBodyOwnsThis(selfName, f.expr, isAsyncMethod);
 			enterInstanceBodyReceiver(selfName, ownsThis);
+			if (traitDefault)
+				currentThisIdent = "self";
 			for (a in f.args) {
 				args.push({
 					name: rustArgIdent(a.getName()),
@@ -20306,8 +20385,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 								// `this` inside concrete methods is always `&RefCell<Concrete>`; keep static dispatch. A `new C()`
 								// receiver is a concrete `HxRef<C>` too, not a trait object, so it also calls `C::method`.
-								if (!isThisExpr(obj) && !isNewExpr(obj) && (isInterfaceType(obj.t) || isPolymorphicClassType(obj.t))) {
-									// Interface/base-typed receiver: dynamic dispatch via trait method call.
+								var throughTrait = isThisExpr(obj) ? currentThisBorrowedCell && currentThisIdent == "self"
+									: !isNewExpr(obj) && (isInterfaceType(obj.t) || isPolymorphicClassType(obj.t));
+								if (throughTrait) {
+									// A default method also calls through its trait, so overrides stay visible.
 									var recv = compileExpr(obj);
 									var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (TypeTools.follow(cf.type)) {
 										case TFun(params, _): params;
@@ -23125,12 +23206,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Why / What / How
 		- Name collision handling must happen once or a generated signature can disagree with its body.
 		  Each Haxe argument becomes a typed associated parameter and a matching local-read expression;
-		  the returned call list starts with structural `ESelf`.
+		  the call starts with `ESelf` in a trait impl or the concrete forwarder's reserved receiver.
 	**/
-	function structuralClassMethodArguments(f:ClassFuncData):{parameters:Array<RustFunctionParameter>, callArguments:Array<RustExpr>} {
+	function structuralClassMethodArguments(f:ClassFuncData, ?receiver:String):{parameters:Array<RustFunctionParameter>, callArguments:Array<RustExpr>} {
 		var parameters:Array<RustFunctionParameter> = [];
-		var callArguments:Array<RustExpr> = [ESelf];
+		var callArguments:Array<RustExpr> = [receiver == null ? ESelf : rustSingleExpr(receiver)];
 		var usedArgNames:Map<String, Bool> = [];
+		if (receiver != null)
+			usedArgNames.set(receiver, true);
 		for (argument in f.args) {
 			var baseName = argument.getName();
 			if (baseName == null || baseName.length == 0)
@@ -23770,8 +23853,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		Why
 		- Generated field accessors, callable methods, and type identity must remain one exact surface for
-		  self, subclass, and base-trait implementations. This builder emits typed signatures only; bodies
-		  are supplied by the corresponding impl builders.
+		  self, subclass, and base-trait implementations. A method that uses only trait calls on its
+		  receiver can supply one default body here. Other methods get their bodies from the impls.
 
 		What
 		- A root-most class trait declares every accessor and method of the class, inherited ones
@@ -23785,7 +23868,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Inherited members stay implemented by the per-ancestor impls (`emitBaseTraitImplForSubclass`).
 		  Repeating them here would make every call through a Mid value ambiguous (E0034).
 	**/
-	function emitClassTrait(classType:ClassType, funcFields:Array<ClassFuncData>):RustTraitDeclaration {
+	function emitClassTrait(classType:ClassType, funcFields:Array<ClassFuncData>,
+			shared:Map<String, SharedClassMethod>):RustTraitDeclaration {
 		var parent = classTraitParent(classType);
 		var associated:Array<RustAssociatedItem> = [];
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
@@ -23804,6 +23888,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var traitMethodName = classTraitOwnMethodName(classType, f.field);
 			if (traitMethodName == null)
 				continue;
+			var implementation = shared.get(f.id);
+			if (implementation != null && implementation.declaration != null) {
+				associated.push(implementation.declaration);
+				continue;
+			}
 			var arguments = structuralClassMethodArguments(f);
 			associated.push(borrowedAssociatedMethod(traitMethodName, arguments.parameters, toRustType(f.ret, f.field.pos), null,
 				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr), true));
@@ -23854,7 +23943,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- It implements exactly the members `emitClassTrait` declares. When the trait has a parent class
 		  trait, inherited members and `__hx_type_id` come from the ancestor impls instead.
 	**/
-	function emitClassTraitImplForSelf(classType:ClassType, funcFields:Array<ClassFuncData>):RustImpl {
+	function emitClassTraitImplForSelf(classType:ClassType, funcFields:Array<ClassFuncData>,
+			shared:Map<String, SharedClassMethod>):RustImpl {
 		var generics = rustGenericDeclsForClass(classType);
 		var genericArguments = rustGenericArgumentsFromDecls(generics);
 		var parent = classTraitParent(classType);
@@ -23874,7 +23964,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
 				continue;
 			var traitMethodName = classTraitOwnMethodName(classType, f.field);
-			if (traitMethodName == null)
+			if (traitMethodName == null || shared.exists(f.id))
 				continue;
 			var arguments = structuralClassMethodArguments(f);
 			var rustName = rustMethodName(classType, f.field);
@@ -24062,7 +24152,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  a parent class trait, only the base's own accessors and `classTraitOwnMethodName` methods, and
 		  no `__hx_type_id`. The subclass gets one such impl per ancestor class trait.
 	**/
-	function emitBaseTraitImplForSubclass(baseType:ClassType, subType:ClassType, subFuncFields:Array<ClassFuncData>):RustImpl {
+	function emitBaseTraitImplForSubclass(baseType:ClassType, subType:ClassType, subFuncFields:Array<ClassFuncData>,
+			shared:Map<String, SharedClassMethod>):RustImpl {
 		var baseTraitParent = classTraitParent(baseType);
 		var subGenerics = rustGenericDeclsForClass(subType);
 		var subGenericArguments = rustGenericArgumentsFromDecls(subGenerics);
@@ -24189,6 +24280,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								+ "`. This path must never emit runtime `todo!()` stubs.",
 								cf.pos);
 						}
+						var implementation = shared.get(implFunc.id);
+						if (implementation != null && classKey(implementation.owner) == classKey(baseType))
+							continue;
 						var overrideFunc = implFunc;
 						var call = ECall(rustRelativeMemberExpr([rustTypeNameForClass(subType)], subGenericArguments,
 							rustMethodName(subType, overrideFunc.field)), callArguments);

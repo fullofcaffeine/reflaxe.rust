@@ -112,17 +112,22 @@ wherever a `Box<Int>` is expected (`test/semantic_diff/class_ancestor_upcast`).
 
 ### Inherited method shims
 
-Rust does not inherit methods the way Haxe classes do. To preserve Haxe dispatch semantics,
-`reflaxe.rust` synthesizes concrete inherited-method shims on subclasses when a base method has a
-body and the subclass does not override it.
+A concrete child still has a Rust method for each method it inherits. For example, if
+`Animal.speak()` calls `this.sound()` and `Dog` overrides `sound()`, calling `Dog.speak()`
+must produce the dog's sound. The compiler puts the body of `speak` on `AnimalTrait`.
+Both concrete methods call that default body. Its call to `self.sound()` selects the
+implementation for the actual animal. This also works through a base or interface reference.
 
-That means:
+A public method can share its body when it calls ordinary methods on `this` through the
+same class trait and has no other receiver use. The compiler keeps concrete bodies that
+access fields, capture or pass on `this`, or need a specialized signature. This includes
+explicit Rust lifetime parameters from `@:rustGeneric`, even on a method with no Haxe type
+parameters. A call to `super.method()` still runs the named ancestor's body on the current
+receiver, so calls inside that body can reach child overrides.
 
-- concrete calls on a subclass can resolve inherited methods,
-- base-trait impls for subclasses delegate to real methods rather than `todo!()` stubs,
-- `super.method(...)` calls compile through per-base super thunks on the current class,
-- inherited bodies can call private base static helpers through crate-private Rust access, and
-- `this` is upcast when an inherited body passes it to an interface-typed parameter.
+A body emitted in the child module can still call private base helpers through crate-private
+Rust access. When the body passes `this` to an interface parameter, the compiler converts
+the receiver to that interface.
 
 Generic method parameters and bounds are part of this inherited contract. The generated class trait,
 its base implementation, and each subclass implementation use the same required bounds. The compiler
@@ -136,6 +141,7 @@ available through a value typed as the base class.
 Evidence:
 
 - `test/snapshot/inheritance_inherited_method`
+- `test/semantic_diff/inherited_shared_body`
 - `test/snapshot/inherited_generic_method_bounds`
 - `test/snapshot/super_method_call`
 - `test/semantic_diff/inherited_interface_self_coercion`

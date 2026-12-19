@@ -9,6 +9,12 @@ class GenericBase {
 		return "base";
 	}
 
+	// A Rust lifetime can exist even when the Haxe method has no type parameters.
+	@:rustGeneric("'ctx")
+	public function decoratedLabel():String {
+		return label();
+	}
+
 	public function identity<T>(value:T):T {
 		return value;
 	}

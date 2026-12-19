@@ -24,6 +24,10 @@ impl GenericBase {
         hxrt::string::HxString::from("base")
     }
 
+    pub fn decorated_label<'ctx>(self_: &crate::HxRefCell<GenericBase>) -> hxrt::string::HxString {
+        hxrt::string::HxString::from(crate::generic_base::GenericBase::label(self_))
+    }
+
     pub fn identity<T>(_self_: &crate::HxRefCell<GenericBase>, value: T) -> T {
         value
     }
@@ -42,6 +46,9 @@ pub trait GenericBaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     where
         Self: Sized;
     fn label(&self) -> hxrt::string::HxString;
+    fn decorated_label<'ctx>(&self) -> hxrt::string::HxString
+    where
+        Self: Sized;
     fn identity<T>(&self, value: T) -> T
     where
         Self: Sized;
@@ -57,6 +64,9 @@ impl crate::generic_base::GenericBaseTrait for crate::HxRefCell<GenericBase> {
     }
     fn label(&self) -> hxrt::string::HxString {
         GenericBase::label(self)
+    }
+    fn decorated_label<'ctx>(&self) -> hxrt::string::HxString {
+        GenericBase::decorated_label(self)
     }
     fn identity<T>(&self, value: T) -> T {
         GenericBase::identity(self, value)
