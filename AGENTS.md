@@ -164,6 +164,10 @@ A change that makes compilation or generated programs slower needs a measured re
 
 ## Core Guardrails (compiler)
 
+- After Haxe applies `@:native`, an extern and a concrete class or enum can have the same module,
+  package and name. Keep their emission decisions separate. Exercise both traversal orders in
+  `test/scripts/multi-classpath-emission.test.js` when changing these keys.
+
 - Keep the pipeline **AST-first**: Builder → Transformer passes → Printer (avoid string-gen except at the printer).
 - Prefer typed analysis + passes over regex/string heuristics.
 - Framework-first rule: before adding local helpers for concepts a framework already models (module identity, source ownership, build layout, type usage,

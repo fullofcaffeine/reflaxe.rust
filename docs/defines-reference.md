@@ -23,6 +23,7 @@ control live in the [public compatibility manifest](public-compatibility-manifes
     The class and enum emission rows count rule evaluations. Their sum should match the number
     of distinct decisions, including queries about types that were present before elimination.
     Checking a class as the entry point is separate from checking it as an ordinary class.
+    An extern and a concrete type sharing a native name also count separately.
     Through a compile server, the first row also includes the CPU time of the server's earlier requests.
     A compile-server request does not show the server's stderr, so `-D reflaxe_rust_phase_times=<file>`
     writes the table to that file instead, replacing it. The table's second line names the garbage

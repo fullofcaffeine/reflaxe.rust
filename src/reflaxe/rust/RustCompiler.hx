@@ -5858,6 +5858,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Why: Haxe can rewrite an extern's name to that of a concrete sibling via `@:native`.
+		What: Keep their opposite emission decisions separate in either visit order.
+		How: Qualify only the request cache key. Both types still name the same Rust path.
+	**/
+	static inline function emissionKey(type:BaseType, unit:String):String {
+		return type.isExtern ? "extern:" + unit : unit;
+	}
+
+	/**
 		Why: The output plan, inherited bodies and lowering ask about the same declaration.
 		What: Reuse the result, including exclusions, without making an absent declaration live.
 		How: Key on the full declaration and whether the caller wants the main-class override.
@@ -5865,7 +5874,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		adding them to the kept list. A new request always has a new inventory.
 	**/
 	function shouldEmitClass(classType:ClassType, isMain:Bool):Bool {
-		var key = StartupCache.classUnitKey(classType);
+		var key = emissionKey(classType, StartupCache.classUnitKey(classType));
 		if (isMain)
 			key = "main:" + key;
 		var known = program.emission.get(key);
@@ -5910,7 +5919,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Share enum decisions across the crate root, planned files and actual lowering. **/
 	function shouldEmitEnum(enumType:EnumType):Bool {
-		var key = "enum:" + enumType.module + "|" + enumKey(enumType);
+		var key = emissionKey(enumType, "enum:" + enumType.module + "|" + enumKey(enumType));
 		var known = program.emission.get(key);
 		if (known != null)
 			return known;

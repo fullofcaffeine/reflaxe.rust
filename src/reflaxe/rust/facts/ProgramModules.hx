@@ -64,8 +64,8 @@ private typedef KeptClass = {
 class ProgramModules {
 	public final kept:Array<ModuleType>;
 	public final sourceRoots:Map<String, ModuleSourceRoot> = [];
-	// Keep both positive and negative decisions for this request. The module distinguishes
-	// secondary declarations with the same package and name. Reflaxe applies its own filters.
+	// Cache inclusions and exclusions by module, target name, extern status and main role.
+	// Reflaxe applies its own filters after the inventory is built.
 	public final emission:Map<String, Bool> = [];
 	public final enums:Array<EnumType> = [];
 	// Rust tests need original diagnostic order, before key sorting or duplicate suppression.
