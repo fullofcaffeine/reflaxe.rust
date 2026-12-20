@@ -5857,7 +5857,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/**
+		Why: The output plan, inherited bodies and lowering ask about the same declaration.
+		What: Reuse the result, including exclusions, without making an absent declaration live.
+		How: Key on the full declaration and whether the caller wants the main-class override.
+		Earlier typed snapshots may include removed classes. Decide those on demand without
+		adding them to the kept list. A new request always has a new inventory.
+	**/
 	function shouldEmitClass(classType:ClassType, isMain:Bool):Bool {
+		var key = StartupCache.classUnitKey(classType);
+		if (isMain)
+			key = "main:" + key;
+		var known = program.emission.get(key);
+		if (known != null)
+			return known;
+		var started = CompilePhaseTimes.start();
+		var emit = decideClassEmission(classType, isMain);
+		CompilePhaseTimes.add("class emission decision", started);
+		program.emission.set(key, emit);
+		return emit;
+	}
+
+	function decideClassEmission(classType:ClassType, isMain:Bool):Bool {
 		if (isMain)
 			return true;
 		if (classType.isExtern)
@@ -5887,7 +5908,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return isApplicationSourceFile(sourceFileForPosition(classType.pos)) || frameworkStd;
 	}
 
+	/** Share enum decisions across the crate root, planned files and actual lowering. **/
 	function shouldEmitEnum(enumType:EnumType):Bool {
+		var key = "enum:" + enumType.module + "|" + enumKey(enumType);
+		var known = program.emission.get(key);
+		if (known != null)
+			return known;
+		var started = CompilePhaseTimes.start();
+		var emit = decideEnumEmission(enumType);
+		CompilePhaseTimes.add("enum emission decision", started);
+		program.emission.set(key, emit);
+		return emit;
+	}
+
+	function decideEnumEmission(enumType:EnumType):Bool {
 		if (enumType.isExtern)
 			return false;
 		if (isBuiltinEnum(enumType))
@@ -8542,6 +8576,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		emitMetalFallbackSummary();
 		analyzeMetalViability();
 		enforceMetalIslandContracts();
+		// Earlier typed checks can ask about declarations removed from the output plan.
+		if (Context.defined("reflaxe_rust_phase_times")) {
+			// Typing Lambda.count here adds work to cold builds even when reporting is off.
+			var count = 0;
+			for (_ in program.emission.keys())
+				count++;
+			CompilePhaseTimes.mark('  emission decisions ($count distinct keys)');
+		}
 		CompilePhaseTimes.report("metal analyses done");
 
 		if (!didEmitMain())

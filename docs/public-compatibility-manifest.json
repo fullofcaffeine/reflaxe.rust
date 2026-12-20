@@ -26973,6 +26973,17 @@
           ]
         },
         {
+          "id": "field:emission",
+          "kind": "field",
+          "name": "emission",
+          "signature": "public final emission : Map < String, Bool > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "field:enums",
           "kind": "field",
           "name": "enums",

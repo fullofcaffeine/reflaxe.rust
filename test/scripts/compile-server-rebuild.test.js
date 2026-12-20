@@ -88,6 +88,14 @@ function compile(label, source, output, connect) {
   const reads = /Haxe module list \((\d+) calls\)/.exec(times);
   assert.ok(reads, `${label} must report the number of module list reads`);
   assert.equal(Number(reads[1]), 1, `${label} must read the post-elimination module list once`);
+  // The typed snapshot can include classes eliminated before generation.
+  // Count distinct questions from both phases, including negative decisions.
+  const unique = /emission decisions \((\d+) distinct keys\)/.exec(times);
+  const classes = /class emission decision \((\d+) calls\)/.exec(times);
+  const enums = /enum emission decision \((\d+) calls\)/.exec(times);
+  assert.ok(unique && classes && enums, label + " must report class and enum decisions\n" + times);
+  assert.equal(Number(classes[1]) + Number(enums[1]), Number(unique[1]),
+    label + " must decide emission once per key\n" + unique[0] + "\n" + classes[0] + "\n" + enums[0]);
   return outputTree(output);
 }
 
@@ -203,7 +211,8 @@ async function main() {
   const output = path.join(scratch, "out");
   fs.mkdirSync(source);
   const mainFile = path.join(source, "Main.hx");
-  fs.writeFileSync(mainFile, 'class Main {\n\tstatic function main() {\n\t\ttrace("hi");\n\t\tSys.println("there");\n\t}\n}\n');
+  fs.writeFileSync(path.join(source, "Choice.hx"), "enum Choice { Left; Right; }\n");
+  fs.writeFileSync(mainFile, 'class Main {\n\tstatic function main() {\n\t\ttrace(Choice.Left);\n\t\tSys.println("there");\n\t}\n}\n');
   // The lix `haxe` shim serves `--wait <port>` itself and only accepts a bare port.
   const port = await freePort();
   const server = spawn(haxe, ["--wait", String(port)], { cwd: root, stdio: "ignore" });
@@ -223,7 +232,7 @@ async function main() {
     assert.deepEqual(third, first, "a repeated request must write the same crate");
     assert.deepEqual(compile("cold compile", source, path.join(scratch, "cold-1"), []), first, "a server request must write what a cold compile writes");
 
-    fs.writeFileSync(mainFile, 'class Main {\n\tstatic function main() {\n\t\ttrace("hi");\n\t\tvar counts = new haxe.ds.StringMap<Int>();\n'
+    fs.writeFileSync(mainFile, 'class Main {\n\tstatic function main() {\n\t\ttrace(Choice.Left);\n\t\tvar counts = new haxe.ds.StringMap<Int>();\n'
       + '\t\tcounts.set("a", 1);\n\t\tSys.println(counts.get("a"));\n\t}\n}\n');
     const edited = compile("request after an edit that needs a new framework module", source, output, connect);
     assert.match(edited["src/main.rs"], /\bmod haxe_ds_string_map;/, "the crate root must declare the module the edit started using");
