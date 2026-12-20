@@ -76,10 +76,18 @@ function outputTree(dir) {
 }
 
 function compile(label, source, output, connect) {
-  const args = [...connect, "-cp", source, "-lib", "reflaxe.rust", "-D", "rust_no_build", "-D", `rust_output=${output}`, "-main", "Main"];
+  // Keep the define stable for the warm server. A stale report must never satisfy a new request.
+  const report = path.join(path.dirname(output), "phase-times.txt");
+  fs.writeFileSync(report, "");
+  const args = [...connect, "-cp", source, "-lib", "reflaxe.rust", "-D", "rust_no_build",
+    "-D", `rust_output=${output}`, "-D", `reflaxe_rust_phase_times=${report}`, "-main", "Main"];
   const result = spawnSync(haxe, args, { cwd: root, encoding: "utf8", timeout: compileTimeoutMs });
   assert.ifError(result.error);
   assert.equal(result.status, 0, `${label} failed:\n${result.stdout}${result.stderr}`);
+  const times = fs.readFileSync(report, "utf8");
+  const reads = /Haxe module list \((\d+) calls\)/.exec(times);
+  assert.ok(reads, `${label} must report the number of module list reads`);
+  assert.equal(Number(reads[1]), 1, `${label} must read the post-elimination module list once`);
   return outputTree(output);
 }
 

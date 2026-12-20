@@ -168,6 +168,7 @@ import reflaxe.rust.incremental.StartupCache.StartupCaches;
 import reflaxe.rust.facts.RetypedLog;
 import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.facts.ProgramModules;
+import reflaxe.rust.facts.ProgramModules.ModuleSourceRoot;
 import reflaxe.rust.lower.StringLowering;
 
 using reflaxe.helpers.BaseTypeHelper;
@@ -366,11 +367,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var currentNeededSuperThunks:Null<Map<String, {owner:ClassType, field:ClassField}>> = null;
 	var extraRustSrcDir:Null<String> = null;
 	var extraRustSrcFiles:Array<{module:String, fileName:String, fullPath:String}> = [];
-	// One request-local module plan feeds both namespace validation and crate-root emission.
-	// Keeping the typed declarations here prevents validation from describing a different set of
-	// root owners than the later `mod` and compatibility-alias declarations actually publish.
-	var plannedUserClasses:Array<ClassType> = [];
-	var plannedUserEnums:Array<EnumType> = [];
+	// Replaced in filterTypes on every request. The separate after-typing snapshot includes
+	// declarations that Haxe eliminates before this inventory is built.
+	var program = new ProgramModules([]);
 	var classHasSubclass:Null<Map<String, Bool>> = null;
 	// Per-compilation memo for `classTraitMethodSlot`, keyed by class key, Haxe method name, and arity.
 	var classTraitMethodSlots:Map<String, Null<ClassTraitMethodSlot>> = [];
@@ -382,7 +381,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var upstreamStdDirs:Array<String> = [];
 	var frameworkRuntimeDir:Null<String> = null;
 	/** Haxe std and Reflaxe source roots, with trailing slashes; see `isApplicationSourceFile`. */
-	var toolchainSourceRoots:Array<String> = [];
+	var toolchainSourceRoots:Array<{root:String, owner:ModuleSourceRoot}> = [];
 	var sourceModuleByCanonicalFile:Map<String, String> = [];
 	var frameworkStdSourceFiles:Map<String, Bool> = [];
 	var profile:RustProfile = Portable;
@@ -1927,9 +1926,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function userProjectModuleTypes(?sourceTypes:Array<ModuleType>):Array<ModuleType> {
+		if (sourceTypes == null)
+			return [for (entry in program.application) entry.type];
+		// The typed snapshot still contains declarations Haxe later eliminated.
 		var out:Array<ModuleType> = [];
-		var moduleTypes = sourceTypes == null ? ProgramModules.all() : sourceTypes;
-		for (moduleType in moduleTypes) {
+		for (moduleType in sourceTypes) {
 			var sourceFile = moduleSourceFile(moduleType);
 			if (sourceFile != null && sourceFile.length > 0 && isApplicationSourceFile(sourceFile))
 				out.push(moduleType);
@@ -2019,24 +2020,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function profileContractModulePosIndex():Map<String, haxe.macro.Expr.Position> {
 		var out:Map<String, haxe.macro.Expr.Position> = [];
 
-		inline function add(module:String, pos:haxe.macro.Expr.Position, sourceFile:String):Void {
-			if (module == null || module.length == 0 || pos == null)
-				return;
-			if (sourceFile == null || sourceFile.length == 0)
-				return;
-			// Contract diagnostics should point to user-authored source whenever possible.
-			// Non-project modules (framework std overrides, upstream std, external libs) produce
-			// confusing anchors that hide the real caller site in application code.
-			if (!isApplicationSourceFile(sourceFile))
-				return;
-			if (!out.exists(module))
-				out.set(module, pos);
-		}
-
-		for (moduleType in ProgramModules.all()) {
-			var sourceFile = moduleSourceFile(moduleType);
-			add(modulePathForModuleType(moduleType), moduleType.getPos(), sourceFile);
-		}
+		// Preserve the first application declaration as the diagnostic anchor.
+		for (entry in program.application)
+			if (entry.path != null && entry.path.length > 0 && entry.pos != null && !out.exists(entry.path))
+				out.set(entry.path, entry.pos);
 		return out;
 	}
 
@@ -2117,7 +2104,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  user-facing portability warnings.
 
 		How
-		- Scans non-framework source files discovered in `Context.getAllModuleTypes()`.
+		- Reads only application files in the post-elimination inventory.
 		- Parses only explicit `import` / `using` statements.
 		- Returns deterministic module-path hits (sorted + unique).
 	**/
@@ -2125,15 +2112,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var out:Array<String> = [];
 		var seen:Map<String, Bool> = [];
 		var scannedFiles:Map<String, Bool> = [];
-		for (mt in ProgramModules.all()) {
-			var file = moduleSourceFile(mt);
-			if (file == null || file.length == 0)
-				continue;
+		for (entry in program.application) {
+			var file = entry.file;
 			if (scannedFiles.exists(file))
 				continue;
 			scannedFiles.set(file, true);
-			if (!isApplicationSourceFile(file))
-				continue;
 			if (!FileSystem.exists(file))
 				continue;
 			var source = File.getContent(file);
@@ -2172,16 +2155,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var seenFiles:Map<String, Bool> = [];
 		var seenPaths:Map<String, Bool> = [];
 
-		for (moduleType in ProgramModules.all()) {
-			var file = moduleSourceFile(moduleType);
-			if (file == null || file.length == 0 || seenFiles.exists(file) || !isApplicationSourceFile(file) || !FileSystem.exists(file))
+		for (entry in program.application) {
+			var file = entry.file;
+			if (seenFiles.exists(file) || !FileSystem.exists(file))
 				continue;
 			seenFiles.set(file, true);
 			for (modulePath in InternalHelperBoundary.collectDirectReferences(File.getContent(file))) {
 				if (seenPaths.exists(modulePath))
 					continue;
 				seenPaths.set(modulePath, true);
-				hits.push({modulePath: modulePath, pos: moduleType.getPos()});
+				hits.push({modulePath: modulePath, pos: entry.pos});
 			}
 		}
 
@@ -2545,26 +2528,33 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		toRustTypeUncacheableCount = 0;
 		frameworkStdSourceFiles = [];
 
-		for (moduleType in ProgramModules.all()) {
-			var sourceFile = moduleSourceFile(moduleType);
+		for (moduleType in program.kept) {
+			var data:BaseType = switch (moduleType) {
+				case TClassDecl(ref):
+					var cls = ref.get();
+					program.addClass(cls, classKey(cls));
+					cls;
+				case TEnumDecl(ref):
+					var en = ref.get();
+					program.enums.push(en);
+					en;
+				case _:
+					moduleType.getCommonData();
+			}
+			var sourceFile = sourceFileForPosition(data.pos);
 			if (sourceFile == null || sourceFile.length == 0)
 				continue;
 
 			var full = canonicalizePosFile(sourceFile);
-			var modulePath = modulePathForModuleType(moduleType);
+			var modulePath = data.module != null && data.module.length > 0 ? data.module : moduleType.getPath();
+			if (sourceRoot(full) == Application)
+				program.application.push({type: moduleType, file: sourceFile, path: modulePath, pos: data.pos});
 			if (modulePath != null && modulePath.length > 0 && !sourceModuleByCanonicalFile.exists(full))
 				sourceModuleByCanonicalFile.set(full, modulePath);
 
 			if (isFrameworkStdModuleSource(full, modulePath))
 				frameworkStdSourceFiles.set(full, true);
 		}
-	}
-
-	function modulePathForModuleType(moduleType:ModuleType):String {
-		var modulePath = moduleType.getModule();
-		if (modulePath != null && modulePath.length > 0)
-			return modulePath;
-		return moduleType.getPath();
 	}
 
 	/**
@@ -2590,31 +2580,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function enforceSendSyncContracts():Void {
 		var strict = Context.defined("rust_send_sync_strict");
 		var found:Array<SendSyncDiagnostic> = [];
-		for (moduleType in ProgramModules.all()) {
-			switch (moduleType) {
-				case TClassDecl(classRef):
-					var classType = classRef.get();
-					var unitKey = StartupCache.classUnitKey(classType);
-					var unit = sendSyncCache.unitName(unitKey);
-					var neverReuse = classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || !isKeptClass(classType);
-					var saved = sendSyncCache.lookup(unit, classType, neverReuse);
-					FactReadLog.beginUnit(sendSyncCache.name, unitKey);
-					var classFindings:Array<SendSyncDiagnostic>;
-					if (saved != null) {
-						FactReadLog.adopt(saved.reads);
-						classFindings = saved.summary;
-						sendSyncCache.stage(unit, classType, saved.summary, saved.reads, false);
-					} else {
-						// The scan reads the class's own member list after dead-code elimination.
-						if (!neverReuse)
-							ClassShape.recordOwn(classType);
-						classFindings = SendSyncAnalyzer.analyzeClass(classType);
-						sendSyncCache.stage(unit, classType, classFindings, FactReadLog.unitReadsCopy(unit), false);
-					}
-					FactReadLog.endUnit();
-					found = found.concat(classFindings);
-				case _:
+		for (entry in program.classes) {
+			var classType = entry.type;
+			var unitKey = entry.unitKey;
+			var unit = sendSyncCache.unitName(unitKey);
+			var neverReuse = classType.kind.match(KGenericInstance(_, _) | KAbstractImpl(_)) || classByKey(entry.key) == null;
+			var saved = sendSyncCache.lookup(unit, classType, neverReuse);
+			FactReadLog.beginUnit(sendSyncCache.name, unitKey);
+			var classFindings:Array<SendSyncDiagnostic>;
+			if (saved != null) {
+				FactReadLog.adopt(saved.reads);
+				classFindings = saved.summary;
+				sendSyncCache.stage(unit, classType, saved.summary, saved.reads, false);
+			} else {
+				// The scan reads the class's own member list after dead-code elimination.
+				if (!neverReuse)
+					ClassShape.recordOwn(classType);
+				classFindings = SendSyncAnalyzer.analyzeClass(classType);
+				sendSyncCache.stage(unit, classType, classFindings, FactReadLog.unitReadsCopy(unit), false);
 			}
+			FactReadLog.endUnit();
+			found = found.concat(classFindings);
 		}
 		var diagnostics = SendSyncAnalyzer.classify(found, strict);
 		#if eval
@@ -2963,41 +2949,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		].join("|");
 	}
 
-	/** Every class declaration of the program by `classKey`, built once per compilation for `answerFact`. **/
-	var classesByKey:Null<Map<String, Array<ClassType>>> = null;
-
 	/** Set when `classByKey` met a key that two declarations share; see `checkFactAnswers`. **/
 	var ambiguousClassKeyAsked:Bool = false;
 
-	/** The one class declared under `key`; null when there is none, or more than one. **/
 	/**
 		Whether dead-code elimination kept the class: it is found by its key in the module list. Start-up
 		passes never reuse a saved result for a removed class (step 9b).
 	**/
 	function isKeptClass(classType:ClassType):Bool {
-		return classByKey(classType.pack.join(".") + "." + classType.name) != null;
+		return classByKey(classKey(classType)) != null;
 	}
 
 	function classByKey(key:String):Null<ClassType> {
-		if (classesByKey == null) {
-			classesByKey = [];
-			var seen:Map<String, Bool> = [];
-			for (moduleType in ProgramModules.all())
-				switch (moduleType) {
-					case TClassDecl(classRef):
-						var cls = classRef.get();
-						var declaration = cls.module + "\n" + cls.name + "\n" + cls.pack.join(".");
-						if (seen.exists(declaration))
-							continue;
-						seen.set(declaration, true);
-						var clsKey = classKey(cls);
-						if (!classesByKey.exists(clsKey))
-							classesByKey.set(clsKey, []);
-						classesByKey.get(clsKey).push(cls);
-					case _:
-				}
-		}
-		var found = classesByKey.get(key);
+		var found = program.classesByKey.get(key);
 		if (found == null)
 			return null;
 		if (found.length > 1) {
@@ -3176,15 +3140,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		toRustTypeUncacheableCount = 0;
 		frameworkStdSourceFiles = [];
 		rustTestSpecs = [];
-		plannedUserClasses = [];
-		plannedUserEnums = [];
 		typedRepresentationDecisions = [];
 		typedRepresentationCrossings = [];
 		typedRepresentationCoverage = [];
 		savedCrossingTracker = RustSavedCrossingTracker.empty();
 		savedOwnedLocalArrays = [];
 		representationDigests = null;
-		classesByKey = null;
 		membersByClassKey = [];
 		currentOwnedArrayLocals = null;
 		currentTextAccumulators = null;
@@ -3214,15 +3175,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// The namespace plan must be complete before any support helper can execute.
 		initializeSourceOwnership();
 		CompilePhaseTimes.mark("  onCompileStart: source ownership");
+		// Dynamic-use analysis also needs the emitted classes, including main.
+		planGeneratedRootModules();
+		CompilePhaseTimes.mark("  onCompileStart: plan root modules");
 		haxeCrateVisibleFieldKeys = collectHaxeCrateVisibleFieldKeys(completeTypedModules);
 		CompilePhaseTimes.mark("  onCompileStart: crate-visible field keys");
 		// Its per-class read-log units (step 9b) must not open inside a lowered class's unit, so the scan
 		// runs here rather than at its first use. Its classes do not change after dead-code elimination.
 		dynamicFieldAccessNames();
 		CompilePhaseTimes.mark("  onCompileStart: dynamic field-name scan");
-		planGeneratedRootModules();
-		CompilePhaseTimes.mark("  onCompileStart: plan root modules");
-		RustExtraSrcRegistry.collectFromContext();
+		RustExtraSrcRegistry.collectKept(program.kept);
 		collectExtraRustSources();
 		CompilePhaseTimes.mark("  onCompileStart: extra Rust sources");
 
@@ -3243,7 +3205,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// Collect typed Cargo names before the native support-source boundary. The compiler can reject
 		// a malformed dependency namespace without locating or executing the admission helper.
-		CargoMetaRegistry.collectFromContext();
+		CargoMetaRegistry.collectKept(program.kept);
 		validateCargoDependencyNamespaces(parsedSupportCrates);
 		reportGeneratedModulePathConflict();
 		var outputFiles = plannedOutputFiles();
@@ -3289,7 +3251,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// Collect optional metal-lane declarations (`@:rustMetal` canonical, `@:haxeMetal` alias)
 		// for strict island checks in portable mode.
-		metalIslandSnapshot = MetalIslandAnalyzer.collect(ProgramModules.all());
+		metalIslandSnapshot = MetalIslandAnalyzer.collect(program.kept);
 		CompilePhaseTimes.mark("  onCompileStart: metal island snapshot");
 
 		prepareSupportCratePublication();
@@ -3298,7 +3260,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Capture representation-bearing expressions before Reflaxe extracts/consumes ClassField
 		// bodies. Later report and no-hxrt stages must reuse this exact typed snapshot.
 		if (completeTypedModules.length == 0)
-			completeTypedModules = ProgramModules.all();
+			completeTypedModules = program.kept;
 		// Borrow-only aliases must be rejected from the complete typed Haxe tree before Rust
 		// construction starts. Waiting until onCompileEnd lets an invalid escaped token reach an
 		// unrelated conversion (for example Slice<T> -> Dynamic) and replace the useful source error
@@ -3423,9 +3385,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				owners.push({name: flatName, owner: "generated compatibility alias for `" + declaration + "`"});
 		}
 
-		for (classType in plannedUserClasses)
+		for (classType in program.rootClasses)
 			addGenerated(rustModuleNameForClass(classType), rustModuleSegmentsForClass(classType), classKey(classType));
-		for (enumType in plannedUserEnums)
+		for (enumType in program.rootEnums)
 			addGenerated(rustModuleNameForEnum(enumType), rustModuleSegmentsForEnum(enumType), enumKey(enumType));
 		for (source in extraRustSrcFiles)
 			owners.push({name: source.module, owner: "extra Rust module `" + source.module + "`"});
@@ -3453,11 +3415,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!nestedModuleOutputEnabled())
 			return;
 		var entries:Array<{path:String, key:String, owner:String, pos:Position}> = [];
-		for (classType in plannedUserClasses) {
+		for (classType in program.rootClasses) {
 			var key = RustStructPolicy.classKey(classType);
 			entries.push({path: rustModuleSegmentsForClass(classType).join("::"), key: key, owner: "class `" + key + "`", pos: classType.pos});
 		}
-		for (enumType in plannedUserEnums) {
+		for (enumType in program.rootEnums) {
 			var key = enumType.pack.length == 0 ? enumType.name : enumType.pack.join(".") + "." + enumType.name;
 			entries.push({path: rustModuleSegmentsForEnum(enumType).join("::"), key: key, owner: "enum `" + key + "`", pos: enumType.pos});
 		}
@@ -3819,7 +3781,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return;
 
 		var analyzeAsMetalProfile = profile == Metal;
-		var snapshot = MetalViabilityAnalyzer.analyze(ProgramModules.all(), ctx.metalRawExprByModuleSnapshot(), {
+		var snapshot = MetalViabilityAnalyzer.analyze(program.kept, ctx.metalRawExprByModuleSnapshot(), {
 			allowFallback: analyzeAsMetalProfile && Context.defined("rust_metal_allow_fallback"),
 			allowUnresolvedMonomorphDynamic: analyzeAsMetalProfile && Context.defined("rust_allow_unresolved_monomorph_dynamic"),
 			allowUnmappedCoreTypeDynamic: analyzeAsMetalProfile && Context.defined("rust_allow_unmapped_coretype_dynamic"),
@@ -6030,7 +5992,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		@:privateAccess reflaxe.ReflectCompiler.rebuiltClasses = null;
 		#end
 		// `keptInCompileOrder` also applies the test-only `-D reflaxe_rust_reverse_module_order`.
-		compileOrderTypes = DceLiveness.keptInCompileOrder(moduleTypes);
+		program = new ProgramModules(ProgramModules.all());
+		compileOrderTypes = DceLiveness.keptInCompileOrder(moduleTypes, program.kept);
 		return compileOrderTypes;
 	}
 
@@ -6111,8 +6074,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Namespace validation and every later root/module-tree emitter consume these copied arrays.
 	**/
 	function planGeneratedRootModules():Void {
-		plannedUserClasses = discoverUserClassesForModules();
-		plannedUserEnums = discoverUserEnumsForModules();
+		program.planClasses(isMainClass, shouldEmitClass);
+		var seen:Map<String, Bool> = [];
+		for (en in program.enums) {
+			if (!shouldEmitEnum(en))
+				continue;
+			var key = enumKey(en);
+			if (!seen.exists(key)) {
+				seen.set(key, true);
+				program.rootEnums.push(en);
+			}
+		}
+		program.rootEnums.sort((a, b) -> compareStrings(enumKey(a), enumKey(b)));
 	}
 
 	/**
@@ -6122,14 +6095,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function initializeToolchainSourceRoots():Void {
 		toolchainSourceRoots = [];
-		for (marker in [{file: "StdTypes.hx", levels: 1}, {file: "reflaxe/ReflectCompiler.hx", levels: 2}]) {
+		for (marker in [
+			{file: "StdTypes.hx", levels: 1, owner: UpstreamStd},
+			{file: "reflaxe/ReflectCompiler.hx", levels: 2, owner: Toolchain}
+		]) {
 			try {
 				var dir = Context.resolvePath(marker.file);
 				for (_ in 0...marker.levels)
 					dir = Path.directory(dir);
 				var root = canonicalizePath(dir);
 				if (root != null && root.length > 0)
-					toolchainSourceRoots.push(ensureTrailingSlash(root));
+					toolchainSourceRoots.push({root: ensureTrailingSlash(root), owner: marker.owner});
 			} catch (_:haxe.Exception) {}
 		}
 	}
@@ -6158,13 +6134,37 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function isApplicationSourceFile(file:String):Bool {
 		if (file == null || file.length == 0)
 			return false;
-		var full = canonicalizePosFile(file);
-		if (isFrameworkOwnedFile(full) || isUnderUpstreamStdRoot(full))
-			return false;
-		for (root in toolchainSourceRoots)
-			if (StringTools.startsWith(full, root))
-				return false;
-		return true;
+		return sourceRoot(canonicalizePosFile(file)) == Application;
+	}
+
+	/**
+		Why: Source checks and emission consult the same files across many passes and positions.
+		What: Classify each canonical path once per request, including pure Haxe libraries outside the project.
+		How: Apply the same classpath exclusions to late positions as to the inventory. Defer the typed
+		module test for installed overrides because compiler and std sources can share one directory.
+	**/
+	function sourceRoot(full:String):ModuleSourceRoot {
+		var known = program.sourceRoots.get(full);
+		if (known != null)
+			return known;
+		var owner = resolveSourceRoot(full);
+		program.sourceRoots.set(full, owner);
+		return owner;
+	}
+
+	function resolveSourceRoot(full:String):ModuleSourceRoot {
+		if (isUnderFrameworkStdSourceRoot(full))
+			return FrameworkStd;
+		if (isUnderUpstreamStdRoot(full))
+			return SelectedUpstreamStd;
+		if (frameworkClassPathDir != null && StringTools.startsWith(full, ensureTrailingSlash(normalizePath(frameworkClassPathDir))))
+			return FrameworkClassPath;
+		if (frameworkRuntimeDir != null && StringTools.startsWith(full, ensureTrailingSlash(normalizePath(frameworkRuntimeDir))))
+			return Toolchain;
+		for (entry in toolchainSourceRoots)
+			if (StringTools.startsWith(full, entry.root))
+				return entry.owner;
+		return Application;
 	}
 
 	function isFrameworkStdFile(file:String):Bool {
@@ -6177,10 +6177,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (modulePath != null && isFrameworkStdModuleSource(full, modulePath))
 			return true;
 
-		if (isUnderUpstreamStdRoot(full))
-			return true;
-
-		return false;
+		return sourceRoot(full) == SelectedUpstreamStd;
 	}
 
 	function isFrameworkStdClass(classType:ClassType):Bool {
@@ -6196,43 +6193,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (sourceFile == null || sourceFile.length == 0)
 			return false;
 		var full = canonicalizePosFile(sourceFile);
-		if (isFrameworkStdModuleSource(full, modulePath))
-			return true;
-		return isUnderUpstreamStdRoot(full);
-	}
-
-	/**
-		Returns whether an absolute path belongs to framework-owned source in this backend checkout.
-
-		Why
-		- When compiling examples/tests from the repository root, framework code also lives under
-		  the current working directory.
-		- Policy checks that are supposed to report user-authored behavior (for example portable
-		  native imports) must not treat backend internals under `src/`, `std/`, or `runtime/hxrt/`
-		  as application code.
-
-		How
-		- Checks the explicit framework std root for source-checkout std/support modules.
-		- Separately checks the framework classpath root for compiler/framework implementation files
-		  and `runtime/hxrt/` for bundled runtime sources.
-	**/
-	function isFrameworkOwnedFile(full:String):Bool {
-		if (isUnderFrameworkStdSourceRoot(full))
-			return true;
-
-		if (frameworkClassPathDir != null) {
-			var classPathRoot = ensureTrailingSlash(normalizePath(frameworkClassPathDir));
-			if (StringTools.startsWith(full, classPathRoot))
-				return true;
-		}
-
-		if (frameworkRuntimeDir != null) {
-			var runtimeRoot = ensureTrailingSlash(normalizePath(frameworkRuntimeDir));
-			if (StringTools.startsWith(full, runtimeRoot))
-				return true;
-		}
-
-		return false;
+		return isFrameworkStdModuleSource(full, modulePath) || sourceRoot(full) == SelectedUpstreamStd;
 	}
 
 	/**
@@ -6271,19 +6232,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  std/support module (`haxe.*`, `sys.*`, `rust.*`, `hxrt.*`, or known top-level std modules).
 	**/
 	function isFrameworkStdModuleSource(full:String, modulePath:String):Bool {
-		if (isUnderFrameworkStdSourceRoot(full))
-			return true;
-
-		if (modulePath == null || modulePath.length == 0)
-			return false;
-
-		if (frameworkClassPathDir != null) {
-			var classPathRoot = ensureTrailingSlash(normalizePath(frameworkClassPathDir));
-			if (StringTools.startsWith(full, classPathRoot))
-				return isFrameworkStdModulePath(modulePath);
+		return switch (sourceRoot(full)) {
+			case FrameworkStd: true;
+			case FrameworkClassPath: isFrameworkStdModulePath(modulePath);
+			case Application | SelectedUpstreamStd | UpstreamStd | Toolchain: false;
 		}
-
-		return false;
 	}
 
 	function isFrameworkStdModulePath(modulePath:String):Bool {
@@ -7228,13 +7181,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Emits an actionable diagnostic that names the current supported boundary and design document.
 
 		How
-		- Walks typed module metadata from `Context.getAllModuleTypes()`.
+		- Walks all kept declarations, including externs and library metadata.
 		- Uses the same metadata-name normalization as other Rust metadata readers.
 		- Support-crate placement and parsing belong to `SupportCrateRequestPlanner`.
 		- A class whose saved check still holds is not scanned again (step 9b, `reservedMetadataCache`).
 	**/
 	function rejectReservedRustMetadata():Void {
-		for (moduleType in ProgramModules.all()) {
+		for (moduleType in program.kept) {
 			switch (moduleType) {
 				case TClassDecl(clsRef):
 					var cls = clsRef.get();
@@ -7468,92 +7421,75 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return cfg;
 		}
 
-		for (moduleType in ProgramModules.all()) {
-			switch (moduleType) {
-				case TClassDecl(clsRef):
-					var cls = clsRef.get();
-					if (cls == null || cls.isExtern)
+		for (owner in program.testOwners) {
+			var cls = owner.type;
+			var isMain = owner.isMain;
+			for (cf in cls.statics.get()) {
+				switch (cf.kind) {
+					case FMethod(_):
+					case _:
 						continue;
-
-					var isMain = isMainClass(cls);
-					if (!shouldEmitClass(cls, isMain))
-						continue;
-
-					for (cf in cls.statics.get()) {
-						switch (cf.kind) {
-							case FMethod(_):
-							case _:
-								continue;
-						}
-
-						var cfg = readRustTestConfig(cf);
-						if (cfg == null)
-							continue;
-
-						if (isMain) {
+				}
+				var cfg = readRustTestConfig(cf);
+				if (cfg == null)
+					continue;
+				if (isMain) {
+					#if eval
+					RustDiagnostic.error(RustDiagnosticId.MetadataPlacement,
+						"`@:rustTest` methods must live in non-main classes so wrappers can call `crate::<module>::Type::method`.", cf.pos);
+					#end
+					continue;
+				}
+				if (!cf.isPublic) {
+					#if eval
+					RustDiagnostic.error(RustDiagnosticId.MetadataPlacement,
+						"`@:rustTest` methods must be `public static` so generated wrappers can call them.", cf.pos);
+					#end
+					continue;
+				}
+				var returnKind:Null<RustTestReturnKind> = null;
+				switch (followType(cf.type)) {
+					case TFun(params, ret):
+						if (params.length != 0) {
 							#if eval
 							RustDiagnostic.error(RustDiagnosticId.MetadataPlacement,
-								"`@:rustTest` methods must live in non-main classes so wrappers can call `crate::<module>::Type::method`.", cf.pos);
+								"`@:rustTest` methods must have zero parameters.", cf.pos);
 							#end
 							continue;
 						}
-
-						if (!cf.isPublic) {
+						if (TypeHelper.isVoid(ret)) {
+							returnKind = TestVoid;
+						} else if (TypeHelper.isBool(ret)) {
+							returnKind = TestBool;
+						} else {
 							#if eval
 							RustDiagnostic.error(RustDiagnosticId.MetadataPlacement,
-								"`@:rustTest` methods must be `public static` so generated wrappers can call them.", cf.pos);
+								"`@:rustTest` methods must return `Void` or `Bool` (got `" + TypeTools.toString(ret) + "`).", cf.pos);
 							#end
 							continue;
 						}
-
-						var returnKind:Null<RustTestReturnKind> = null;
-						switch (followType(cf.type)) {
-							case TFun(params, ret):
-								if (params.length != 0) {
-									#if eval
-									RustDiagnostic.error(RustDiagnosticId.MetadataPlacement,
-										"`@:rustTest` methods must have zero parameters.", cf.pos);
-									#end
-									continue;
-								}
-
-								if (TypeHelper.isVoid(ret)) {
-									returnKind = TestVoid;
-								} else if (TypeHelper.isBool(ret)) {
-									returnKind = TestBool;
-								} else {
-									#if eval
-									RustDiagnostic.error(RustDiagnosticId.MetadataPlacement,
-										"`@:rustTest` methods must return `Void` or `Bool` (got `" + TypeTools.toString(ret) + "`).", cf.pos);
-									#end
-									continue;
-								}
-							case _:
-								#if eval
-								RustDiagnostic.error(RustDiagnosticId.MetadataPlacement, "`@:rustTest` can only be used on methods.", cf.pos);
-								#end
-								continue;
-						}
-
-						var baseName = cfg.nameOverride;
-						if (baseName == null || baseName.length == 0) {
-							var prefix = cls.pack.length > 0 ? (cls.pack.join("_") + "_") : "";
-							baseName = prefix + cls.name + "_" + cf.getHaxeName();
-						}
-						baseName = RustNaming.snakeIdent(baseName);
-						if (baseName == null || baseName.length == 0)
-							baseName = "hx_test";
-
-						pending.push({
-							classType: cls,
-							field: cf,
-							wrapperBase: baseName,
-							serial: cfg.serial,
-							returnKind: returnKind,
-							pos: cf.pos
-						});
-					}
-				case _:
+					case _:
+						#if eval
+						RustDiagnostic.error(RustDiagnosticId.MetadataPlacement, "`@:rustTest` can only be used on methods.", cf.pos);
+						#end
+						continue;
+				}
+				var baseName = cfg.nameOverride;
+				if (baseName == null || baseName.length == 0) {
+					var prefix = cls.pack.length > 0 ? (cls.pack.join("_") + "_") : "";
+					baseName = prefix + cls.name + "_" + cf.getHaxeName();
+				}
+				baseName = RustNaming.snakeIdent(baseName);
+				if (baseName == null || baseName.length == 0)
+					baseName = "hx_test";
+				pending.push({
+					classType: cls,
+					field: cf,
+					wrapperBase: baseName,
+					serial: cfg.serial,
+					returnKind: returnKind,
+					pos: cf.pos
+				});
 			}
 		}
 
@@ -8074,85 +8010,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function getUserClassesForModules():Array<ClassType> {
-		return plannedUserClasses.copy();
+		return program.rootClasses.copy();
 	}
 
-	function discoverUserClassesForModules():Array<ClassType> {
-		var out:Array<ClassType> = [];
-		var seen = new Map<String, Bool>();
-
-		for (mt in ProgramModules.all()) {
-			switch (mt) {
-				case TClassDecl(clsRef):
-					{
-						var cls = clsRef.get();
-						if (cls == null)
-							continue;
-						if (isMainClass(cls))
-							continue;
-						if (!shouldEmitClass(cls, false))
-							continue;
-
-						var key = classKey(cls);
-						if (seen.exists(key))
-							continue;
-						seen.set(key, true);
-						out.push(cls);
-					}
-				case _:
-			}
-		}
-
-		out.sort((a, b) -> {
-			var ka = classKey(a);
-			var kb = classKey(b);
-			return ka < kb ? -1 : (ka > kb ? 1 : 0);
-		});
-		return out;
-	}
-
-	/**
-		Builds the set of emitted classes that participate in runtime subtype-id checks.
-
-		Why
-		- `Std.isOfType(value:Dynamic, SomeClass)` needs a crate-level subtype helper for values that
-		  crossed the `Dynamic` boundary with only runtime type-id metadata.
-		- The helper must include the main class too, because `getUserClassesForModules()` excludes it.
-
-		What
-		- Returns all classes that this compile emits as Rust modules (user + framework std overrides),
-		  including the main class.
-
-		How
-		- Scans `Context.getAllModuleTypes()`, reuses `shouldEmitClass(...)`, and deduplicates by class key.
-	**/
+	/** The registry shares the root emission decisions and also needs the main class. **/
 	function getEmittedClassesForTypeIdRegistry():Array<ClassType> {
-		var out:Array<ClassType> = [];
-		var seen = new Map<String, Bool>();
-
-		for (mt in ProgramModules.all()) {
-			switch (mt) {
-				case TClassDecl(clsRef):
-					{
-						var cls = clsRef.get();
-						if (cls == null)
-							continue;
-						var isMain = isMainClass(cls);
-						if (!shouldEmitClass(cls, isMain))
-							continue;
-
-						var key = classKey(cls);
-						if (seen.exists(key))
-							continue;
-						seen.set(key, true);
-						out.push(cls);
-					}
-				case _:
-			}
-		}
-
-		out.sort((a, b) -> compareStrings(classKey(a), classKey(b)));
-		return out;
+		return program.emittedClasses;
 	}
 
 	/**
@@ -8352,7 +8215,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function getReflectionRegistryPlan():ReflectionRegistryPlanData {
 		if (cachedReflectionRegistryPlan == null) {
-			cachedReflectionRegistryPlan = ReflectionRegistryPlan.build(ProgramModules.all(), fnv1a32);
+			cachedReflectionRegistryPlan = ReflectionRegistryPlan.build(program.kept, fnv1a32);
 			if (cachedReflectionRegistryPlan.issues.length > 0) {
 				var issue = cachedReflectionRegistryPlan.issues[0];
 				RustDiagnostic.error(RustDiagnosticId.ReflectionRegistryCollision, issue.message, issue.pos);
@@ -8666,35 +8529,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function getUserEnumsForModules():Array<EnumType> {
-		return plannedUserEnums.copy();
-	}
-
-	function discoverUserEnumsForModules():Array<EnumType> {
-		var out:Array<EnumType> = [];
-		var seen = new Map<String, Bool>();
-
-		for (mt in ProgramModules.all()) {
-			switch (mt) {
-				case TEnumDecl(enumRef):
-					{
-						var en = enumRef.get();
-						if (en == null)
-							continue;
-						if (!shouldEmitEnum(en))
-							continue;
-
-						var key = en.pack.join(".") + "." + en.name;
-						if (seen.exists(key))
-							continue;
-						seen.set(key, true);
-						out.push(en);
-					}
-				case _:
-			}
-		}
-
-		out.sort((a, b) -> compareStrings(enumKey(a), enumKey(b)));
-		return out;
+		return program.rootEnums.copy();
 	}
 
 	override public function onOutputComplete() {
