@@ -8212,7 +8212,7 @@
           "id": "function:keptModuleTypes",
           "kind": "function",
           "name": "keptModuleTypes",
-          "signature": "public static function keptModuleTypes () : Map < String, Bool >",
+          "signature": "public static function keptModuleTypes (survivors : Array < ModuleType >) : Map < String, Bool >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -8223,7 +8223,7 @@
           "id": "function:keptInCompileOrder",
           "kind": "function",
           "name": "keptInCompileOrder",
-          "signature": "public static function keptInCompileOrder (moduleTypes : Array < ModuleType >) : Array < ModuleType >",
+          "signature": "public static function keptInCompileOrder (moduleTypes : Array < ModuleType >, survivors : Array < ModuleType >) : Array < ModuleType >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26941,9 +26941,169 @@
       "evidenceIds": [
         "test:public-compatibility"
       ],
-      "directTypeReferences": [],
-      "transitiveTypeReferences": [],
+      "directTypeReferences": [
+        "reflaxe.rust.facts.ProgramModules.ModuleSourceRoot"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.facts.ProgramModules.ModuleSourceRoot"
+      ],
       "operations": [
+        {
+          "id": "field:kept",
+          "kind": "field",
+          "name": "kept",
+          "signature": "public final kept : Array < ModuleType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:sourceRoots",
+          "kind": "field",
+          "name": "sourceRoots",
+          "signature": "public final sourceRoots : Map < String, ModuleSourceRoot > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.facts.ProgramModules.ModuleSourceRoot"
+          ]
+        },
+        {
+          "id": "field:emission",
+          "kind": "field",
+          "name": "emission",
+          "signature": "public final emission : Map < String, Bool > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:enums",
+          "kind": "field",
+          "name": "enums",
+          "signature": "public final enums : Array < EnumType > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:testOwners",
+          "kind": "field",
+          "name": "testOwners",
+          "signature": "public final testOwners : Array < {final type : ClassType; final isMain : Bool;} > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:application",
+          "kind": "field",
+          "name": "application",
+          "signature": "public final application : Array < ApplicationModule > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:classes",
+          "kind": "field",
+          "name": "classes",
+          "signature": "public final classes : Array < KeptClass > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:classesByKey",
+          "kind": "field",
+          "name": "classesByKey",
+          "signature": "public final classesByKey : Map < String, Array < ClassType >> = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:emittedClasses",
+          "kind": "field",
+          "name": "emittedClasses",
+          "signature": "public final emittedClasses : Array < ClassType > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:rootClasses",
+          "kind": "field",
+          "name": "rootClasses",
+          "signature": "public final rootClasses : Array < ClassType > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:rootEnums",
+          "kind": "field",
+          "name": "rootEnums",
+          "signature": "public final rootEnums : Array < EnumType > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (kept : Array < ModuleType >)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:addClass",
+          "kind": "function",
+          "name": "addClass",
+          "signature": "public function addClass (cls : ClassType, key : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:planClasses",
+          "kind": "function",
+          "name": "planClasses",
+          "signature": "public function planClasses (isMain : ClassType -> Bool, shouldEmit : (ClassType, Bool) -> Bool) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
         {
           "id": "function:all",
           "kind": "function",
@@ -26960,6 +27120,86 @@
           "kind": "function",
           "name": "reversed",
           "signature": "public static inline function reversed () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.facts.ProgramModules.ModuleSourceRoot",
+      "source": "src/reflaxe/rust/facts/ProgramModules.hx",
+      "kind": "enum",
+      "signature": "enum ModuleSourceRoot",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-constructor:Application",
+          "kind": "enum-constructor",
+          "name": "Application",
+          "signature": "Application",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:FrameworkStd",
+          "kind": "enum-constructor",
+          "name": "FrameworkStd",
+          "signature": "FrameworkStd",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:FrameworkClassPath",
+          "kind": "enum-constructor",
+          "name": "FrameworkClassPath",
+          "signature": "FrameworkClassPath",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:SelectedUpstreamStd",
+          "kind": "enum-constructor",
+          "name": "SelectedUpstreamStd",
+          "signature": "SelectedUpstreamStd",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:UpstreamStd",
+          "kind": "enum-constructor",
+          "name": "UpstreamStd",
+          "signature": "UpstreamStd",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:Toolchain",
+          "kind": "enum-constructor",
+          "name": "Toolchain",
+          "signature": "Toolchain",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -27926,10 +28166,10 @@
           "typeReferences": []
         },
         {
-          "id": "function:collectFromContext",
+          "id": "function:collectKept",
           "kind": "function",
-          "name": "collectFromContext",
-          "signature": "public static function collectFromContext () : Void",
+          "name": "collectKept",
+          "signature": "public static function collectKept (types : Array < ModuleType >) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -28145,10 +28385,10 @@
           "typeReferences": []
         },
         {
-          "id": "function:collectFromContext",
+          "id": "function:collectKept",
           "kind": "function",
-          "name": "collectFromContext",
-          "signature": "public static function collectFromContext () : Void",
+          "name": "collectKept",
+          "signature": "public static function collectKept (types : Array < ModuleType >) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

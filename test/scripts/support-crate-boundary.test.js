@@ -785,7 +785,7 @@ test('Cargo namespace validation runs before the native admission helper', () =>
     path.join(repoRoot, 'src', 'reflaxe', 'rust', 'RustCompiler.hx'),
     'utf8'
   )
-  const collection = source.indexOf('CargoMetaRegistry.collectFromContext();')
+  const collection = source.indexOf('CargoMetaRegistry.collectKept(program.kept);')
   const validation = source.indexOf('validateCargoDependencyNamespaces(parsedSupportCrates);')
   const helper = source.indexOf('SupportCrateAdmissionHelperLocator.locate(supportCrateAdmissionPackageRoot)')
   assert.notEqual(collection, -1)

@@ -51,9 +51,9 @@ class DceLiveness {
 	}
 
 	/** Unique identities of the module types Haxe kept after dead-code elimination. **/
-	public static function keptModuleTypes():Map<String, Bool> {
+	public static function keptModuleTypes(survivors:Array<ModuleType>):Map<String, Bool> {
 		var kept:Map<String, Bool> = [];
-		for (moduleType in ProgramModules.all())
+		for (moduleType in survivors)
 			kept.set(moduleType.getUniqueId(), true);
 		return kept;
 	}
@@ -71,8 +71,8 @@ class DceLiveness {
 		`ProgramModules.all()` reverses the list every whole-program scan reads under the same define. Incremental
 		generation under the compile server relies on that: it will lower only re-typed modules.
 	**/
-	public static function keptInCompileOrder(moduleTypes:Array<ModuleType>):Array<ModuleType> {
-		var kept = keptModuleTypes();
+	public static function keptInCompileOrder(moduleTypes:Array<ModuleType>, survivors:Array<ModuleType>):Array<ModuleType> {
+		var kept = keptModuleTypes(survivors);
 		var keyed:Array<{id:String, moduleType:ModuleType}> = [];
 		for (moduleType in moduleTypes) {
 			var id = moduleType.getUniqueId();

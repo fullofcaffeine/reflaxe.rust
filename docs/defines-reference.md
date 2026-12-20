@@ -18,6 +18,12 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   - Print the compiler's CPU time per phase to stderr at the end of generation: Haxe startup and
     typing, Reflaxe's preparation, representation analysis, compiling each class and enum, the end
     checks, and writing output. Use it to find where compile time goes; it does not change output.
+    The accumulated `Haxe module list` row counts reads of the declarations left after dead-code
+    elimination. Expect one read per request, including on a warm server.
+    The class and enum emission rows count rule evaluations. Their sum should match the number
+    of distinct decisions, including queries about types that were present before elimination.
+    Checking a class as the entry point is separate from checking it as an ordinary class.
+    An extern and a concrete type sharing a native name also count separately.
     Through a compile server, the first row also includes the CPU time of the server's earlier requests.
     A compile-server request does not show the server's stderr, so `-D reflaxe_rust_phase_times=<file>`
     writes the table to that file instead, replacing it. The table's second line names the garbage

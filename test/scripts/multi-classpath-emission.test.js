@@ -320,6 +320,65 @@ function reportsGeneratedFileConflicts() {
   }
 }
 
+// Haxe rewrites each extern to the path of a concrete type in the same module.
+// Visiting the extern first must not suppress the concrete Rust file or its declaration.
+function emitsConcreteTypesBesideNativeExterns() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'haxe-rust-native-extern-'))
+  try {
+    const cwd = path.join(root, 'cwd')
+    writeRepositoryHaxeScope(cwd, {})
+    writeFiles(root, {
+      'src/Main.hx': `@:native("Foo")
+extern class OtherFoo {}
+
+class Foo {
+\tpublic static function value():Int {
+\t\treturn 41;
+\t}
+}
+
+@:native("Choice")
+extern enum OtherChoice {
+\tSkip;
+}
+
+enum Choice {
+\tAdd(n:Int);
+\tEmpty;
+}
+
+class Main {
+\tstatic function delta(choice:Choice):Int {
+\t\treturn switch choice {
+\t\t\tcase Add(n): n;
+\t\t\tcase Empty: 0;
+\t\t};
+\t}
+
+\tstatic function main() {
+\t\tSys.println(Foo.value() + delta(Choice.Add(1)));
+\t}
+}
+`
+    })
+    for (const order of ['normal', 'reverse']) {
+      const out = path.join(root, order)
+      const flags = order === 'reverse' ? ['-D', 'reflaxe_rust_reverse_module_order'] : []
+      const result = compile(cwd, ['-cp', path.join(root, 'src'), '-lib', 'reflaxe.rust', '-D', 'rust_no_build',
+        ...flags, '-D', `rust_output=${out}`, '-main', 'Main'])
+      assert.equal(result.status, 0, output(result))
+      const main = fs.readFileSync(path.join(out, 'src', 'main.rs'), 'utf8')
+      for (const name of ['foo', 'choice']) {
+        assert.ok(fs.existsSync(path.join(out, 'src', name + '.rs')), `${order}: missing concrete ${name}.rs beside its extern alias`)
+        assert.ok(main.includes(`mod ${name};`), `${order}: missing crate-root declaration for ${name}`)
+      }
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
+emitsConcreteTypesBesideNativeExterns()
 emitsEveryClassPath()
 reportsModuleNameCollision()
 reportsNestedModulePathCollision()

@@ -8,7 +8,6 @@ import haxe.macro.Type;
 import sys.FileSystem;
 import reflaxe.rust.RustDiagnostic;
 import reflaxe.rust.RustDiagnostic.RustDiagnosticId;
-import reflaxe.rust.facts.ProgramModules;
 
 typedef RustExtraSrcFile = {
 	var module:String;
@@ -40,9 +39,10 @@ class RustExtraSrcRegistry {
 		files = [];
 	}
 
-	public static function collectFromContext():Void {
+	/** Start a new request from the compiler's post-elimination module list. **/
+	public static function collectKept(types:Array<ModuleType>):Void {
 		reset();
-		collect(ProgramModules.all());
+		collect(types);
 	}
 
 	/**

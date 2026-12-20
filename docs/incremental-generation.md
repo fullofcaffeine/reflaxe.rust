@@ -80,8 +80,12 @@ What 8c added:
 
 Where 8a differs from section 2:
 
-- `ProgramModules.all()` does not cache the list. Some scans run before dead-code elimination and
-  some after, and each must see the list of its own phase; a call costs almost nothing.
+- Each compilation reads Haxe’s list of surviving declarations once in `filterTypes`. The compiler
+  uses that inventory for source ownership, class lookup, metadata, diagnostics and emission.
+  The type registry includes the main class. The crate root declares only the other classes.
+  The earlier after-typing snapshot stays separate so checks can still see removed declarations.
+  A new server request builds a new inventory, even when it reuses typed modules. The compile-server
+  test checks the read count before and after adding a module and compares the result to a cold build.
 - There is no `ProgramFacts` class yet. The five questions are recorded where `RustCompiler` already
   answers them (`classHasSubclasses`, `needsCrateVisibility`, `dynamicFieldTable`,
   `rustNestedChildModuleDeclItemsForSegments`), so 8a moves no index. Moving the indexes into one
