@@ -7,3 +7,15 @@ pub enum RefCommand {
     Use(crate::HxRef<crate::payload::Payload>),
     Skip,
 }
+
+impl hxrt::dynamic::HxToString for RefCommand {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            RefCommand::Use(__hx_arg_0) => format!(
+                "Use({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            RefCommand::Skip => String::from("Skip"),
+        }
+    }
+}

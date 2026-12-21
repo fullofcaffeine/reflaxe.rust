@@ -7,3 +7,12 @@ pub enum LayoutDir {
     Horizontal,
     Vertical,
 }
+
+impl hxrt::dynamic::HxToString for LayoutDir {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            LayoutDir::Horizontal => String::from("Horizontal"),
+            LayoutDir::Vertical => String::from("Vertical"),
+        }
+    }
+}

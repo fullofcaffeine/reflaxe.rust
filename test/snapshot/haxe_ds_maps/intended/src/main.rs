@@ -310,7 +310,7 @@ fn main() {
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "k=",
-                hxrt::dynamic::from_with_type_id(k_4.clone(), 0x78d4635cu32).to_haxe_string()
+                hxrt::dynamic::from_value_with_type_id(k_4.clone(), 0x78d4635cu32).to_haxe_string()
             )))
         );
     }
@@ -329,7 +329,7 @@ fn main() {
             "{}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
-                hxrt::dynamic::from_with_type_id(
+                hxrt::dynamic::from_value_with_type_id(
                     {
                         let __hx_value = kv_4.borrow().get::<crate::e::E>("key");
                         __hx_value

@@ -10,3 +10,26 @@ pub enum Event {
     Resize(i32, i32),
     Tick(i32),
 }
+
+impl hxrt::dynamic::HxToString for Event {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Event::None => String::from("None"),
+            Event::Quit => String::from("Quit"),
+            Event::Key(__hx_arg_0, __hx_arg_1) => format!(
+                "Key({},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1)
+            ),
+            Event::Resize(__hx_arg_0, __hx_arg_1) => format!(
+                "Resize({},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1)
+            ),
+            Event::Tick(__hx_arg_0) => format!(
+                "Tick({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+        }
+    }
+}

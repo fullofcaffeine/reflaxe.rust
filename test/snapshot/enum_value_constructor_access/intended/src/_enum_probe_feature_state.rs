@@ -7,3 +7,12 @@ pub enum FeatureState {
     Disabled,
     Enabled,
 }
+
+impl hxrt::dynamic::HxToString for FeatureState {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            FeatureState::Disabled => String::from("Disabled"),
+            FeatureState::Enabled => String::from("Enabled"),
+        }
+    }
+}

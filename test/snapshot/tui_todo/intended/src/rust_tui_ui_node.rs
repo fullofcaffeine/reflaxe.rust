@@ -52,3 +52,68 @@ pub enum UiNode {
         crate::rust_tui_style_token::StyleToken,
     ),
 }
+
+impl hxrt::dynamic::HxToString for UiNode {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            UiNode::Empty => String::from("Empty"),
+            UiNode::Layout(__hx_arg_0, __hx_arg_1, __hx_arg_2) => format!(
+                "Layout({},{},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_2)
+            ),
+            UiNode::Overlay(__hx_arg_0) => format!(
+                "Overlay({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            UiNode::Block(__hx_arg_0, __hx_arg_1, __hx_arg_2) => format!(
+                "Block({},{},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_2)
+            ),
+            UiNode::Paragraph(__hx_arg_0, __hx_arg_1, __hx_arg_2) => format!(
+                "Paragraph({},{},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_2)
+            ),
+            UiNode::Tabs(__hx_arg_0, __hx_arg_1, __hx_arg_2) => format!(
+                "Tabs({},{},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_2)
+            ),
+            UiNode::Gauge(__hx_arg_0, __hx_arg_1, __hx_arg_2) => format!(
+                "Gauge({},{},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_2)
+            ),
+            UiNode::List(__hx_arg_0, __hx_arg_1, __hx_arg_2, __hx_arg_3) => format!(
+                "List({},{},{},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_2),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_3)
+            ),
+            UiNode::Modal(__hx_arg_0, __hx_arg_1, __hx_arg_2, __hx_arg_3, __hx_arg_4) => format!(
+                "Modal({},{},{},{},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_2),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_3),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_4)
+            ),
+            UiNode::FxText(__hx_arg_0, __hx_arg_1, __hx_arg_2, __hx_arg_3, __hx_arg_4) => format!(
+                "FxText({},{},{},{},{})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_1),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_2),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_3),
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_4)
+            ),
+        }
+    }
+}

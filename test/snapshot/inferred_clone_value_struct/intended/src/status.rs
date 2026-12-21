@@ -7,3 +7,15 @@ pub enum Status {
     Open,
     Blocked(i32),
 }
+
+impl hxrt::dynamic::HxToString for Status {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Status::Open => String::from("Open"),
+            Status::Blocked(__hx_arg_0) => format!(
+                "Blocked({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+        }
+    }
+}

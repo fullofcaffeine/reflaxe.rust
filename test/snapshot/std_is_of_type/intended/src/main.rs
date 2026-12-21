@@ -207,7 +207,7 @@ fn main() {
         })
     );
     let dyn_enum: hxrt::dynamic::Dynamic =
-        hxrt::dynamic::from_with_type_id(crate::mood::Mood::Caffeinated, 0x6a966acau32);
+        hxrt::dynamic::from_value_with_type_id(crate::mood::Mood::Caffeinated, 0x6a966acau32);
     println!(
         "{}",
         hxrt::dynamic::from({
