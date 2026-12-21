@@ -9685,6 +9685,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 																			return true;
 																		if (nullOptionInnerType(source.t, source.pos) != null)
 																			return true;
+																		// `new C()` is a concrete `HxRef<C>` even when `C` has subclasses, while a
+																		// field of type `C` holds the trait object.
+																		if (isNewExpr(unwrapStructuralSourceExpr(source))
+																			&& (isPolymorphicClassType(haxeFieldType) || isInterfaceType(haxeFieldType)))
+																			return true;
 																				var expectedRust = toRustType(haxeFieldType, source.pos);
 																				var actualRust = toRustType(source.t, source.pos);
 																				return !rustTypesEqual(expectedRust, actualRust);
@@ -9841,6 +9846,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 				var fieldInits:Array<RustStructLitField> = [];
 				var ctorAssignedFields:Map<String, Bool> = collectThisAssignedFields(f.expr);
+				var superSeeds:Null<Map<String, TypedExpr>> = null;
 				for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
 					var cf = spec.field;
 					var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
@@ -9857,6 +9863,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							nullFillExprForType(fieldType, cf.pos);
 						} else {
 							defaultValueExprForType(fieldType, cf.pos);
+						}
+						// A field with no placeholder value (a bare type parameter) takes the argument that a
+						// parent constructor assigns to it (haxe_rust-krd8).
+						if (rustExprAlwaysDiverges(defExpr)) {
+							if (superSeeds == null)
+								superSeeds = superChainFieldSeeds(classType, f);
+							var seed = superSeeds.get(haxeName);
+							if (seed != null) {
+								// The seed is an extra read the Haxe code does not have: keep the arguments' remaining
+								// read counts, so their real reads still clone before the last one moves.
+								var savedRemainingReads = currentLocalRemainingReads == null ? null : copyIntMap(currentLocalRemainingReads);
+								var compiledSeed = compileExpr(seed);
+								currentLocalRemainingReads = savedRemainingReads;
+								if (!isCopyType(seed.t))
+									compiledSeed = ECall(rustField(compiledSeed, "clone"), []);
+								defExpr = coerceExprToExpected(compiledSeed, seed, fieldType);
+							}
 						}
 						fieldInits.push({
 							name: rustFieldName(classType, cf),
@@ -10183,6 +10206,152 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ret: selfRefTy,
 			body: {stmts: stmts, tail: null}
 		};
+	}
+
+	/**
+		The constructor arguments that the parent constructor chain assigns to fields, by Haxe field name
+		(haxe_rust-krd8).
+
+		Why
+		- A subclass constructor allocates its struct before the inlined parent constructors run, so each
+		  field needs a value first. A field of a bare type parameter `T` has none (`T` has no default),
+		  and its placeholder threw Null Access, so `new Wrap(5)` for `class Wrap<T> extends Box<T>` threw.
+
+		What
+		- For a constructor that starts with `super(...)` (after its field initializers, which Haxe puts
+		  first): each parent constructor's leading field
+		  assignments (`this.value = v`, before any other statement) whose value is one of its parameters,
+		  traced back through arguments passed on unchanged (`super(v)`) to an argument of this
+		  constructor. The deepest assignment wins, as it is the first to run. Then this constructor's
+		  own leading assignments of an argument after the `super(...)` call, for fields still unseeded.
+		- Only plain argument reads are used, so reading one again has no side effects. The assignment in
+		  the inlined parent body still runs; the seed is only the struct's first value.
+	**/
+	function superChainFieldSeeds(classType:ClassType, ctor:ClassFuncData):Map<String, TypedExpr> {
+		var seeds:Map<String, TypedExpr> = [];
+		// Arguments by local id, or by name when reflaxe has no local for one (as the field lifting does).
+		var ctorArgIds:Map<Int, Bool> = [];
+		var ctorArgNames:Map<String, Bool> = [];
+		for (arg in ctor.args) {
+			if (arg.tvar != null)
+				ctorArgIds.set(arg.tvar.id, true);
+			var name = arg.getName();
+			if (name != null && name.length > 0)
+				ctorArgNames.set(name, true);
+		}
+		function isCtorArg(local:TVar):Bool {
+			return ctorArgIds.exists(local.id) || ctorArgNames.exists(local.name);
+		}
+		function plainLocal(e:TypedExpr):Null<TVar> {
+			var cur = unwrapMetaParen(e);
+			while (true) {
+				switch (cur.expr) {
+					case TCast(inner, null):
+						cur = unwrapMetaParen(inner);
+						continue;
+					case _:
+				}
+				break;
+			}
+			return switch (cur.expr) {
+				case TLocal(v): v;
+				case _: null;
+			}
+		}
+		// The index of the `super(...)` call when only field-initializer assignments come before it (Haxe
+		// puts a class's `var count = 3` initializers ahead of the super call), or -1.
+		function superCallIndex(exprs:Array<TypedExpr>):Int {
+			if (exprs == null)
+				return -1;
+			for (index in 0...exprs.length) {
+				switch (unwrapMetaParen(exprs[index]).expr) {
+					case TCall(target, _) if (unwrapMetaParen(target).expr.match(TConst(TSuper))):
+						return index;
+					case TBinop(OpAssign, {expr: TField({expr: TConst(TThis)}, FInstance(_, _, _))}, _):
+						continue;
+					case _:
+						return -1;
+				}
+			}
+			return -1;
+		}
+		function leadingSuperArgs(exprs:Array<TypedExpr>):Null<Array<TypedExpr>> {
+			var index = superCallIndex(exprs);
+			return index < 0 ? null : switch (unwrapMetaParen(exprs[index]).expr) {
+				case TCall(_, args): args;
+				case _: null;
+			}
+		}
+		function bodyExprs(body:Null<TypedExpr>):Null<Array<TypedExpr>> {
+			if (body == null)
+				return null;
+			return switch (unwrapMetaParen(body).expr) {
+				case TBlock(exprs): exprs;
+				case _: [body];
+			}
+		}
+
+		var ownExprs = bodyExprs(ctor.expr);
+		var superArgs = leadingSuperArgs(ownExprs);
+		if (superArgs == null)
+			return seeds;
+		// For each parameter of the parent constructor being read, the argument of this constructor it carries.
+		var carried:Array<Null<TypedExpr>> = [
+			for (arg in superArgs) {
+				var local = plainLocal(arg);
+				local != null && isCtorArg(local) ? arg : null;
+			}
+		];
+		var parent = classType.superClass != null ? classType.superClass.t.get() : null;
+		while (parent != null && parent.constructor != null) {
+			var parentFunction = switch (parent.constructor.get().expr()) {
+				case null: null;
+				case {expr: TFunction(fn)}: fn;
+				case _: null;
+			};
+			if (parentFunction == null)
+				break;
+			var paramIndex:Map<Int, Int> = [];
+			for (index in 0...parentFunction.args.length)
+				paramIndex.set(parentFunction.args[index].v.id, index);
+			function carriedArgument(e:TypedExpr):Null<TypedExpr> {
+				var local = plainLocal(e);
+				return local != null && paramIndex.exists(local.id) ? carried[paramIndex.get(local.id)] : null;
+			}
+			var exprs = bodyExprs(parentFunction.expr);
+			var nextSuperArgs = leadingSuperArgs(exprs);
+			var index = nextSuperArgs != null ? superCallIndex(exprs) + 1 : 0;
+			while (exprs != null && index < exprs.length) {
+				switch (unwrapMetaParen(exprs[index]).expr) {
+					case TBinop(OpAssign, {expr: TField({expr: TConst(TThis)}, FInstance(_, _, fieldRef))}, value):
+						var seed = carriedArgument(value);
+						if (seed != null)
+							seeds.set(fieldRef.get().getHaxeName(), seed);
+						index++;
+					case _:
+						break;
+				}
+			}
+			if (nextSuperArgs == null)
+				break;
+			carried = [for (arg in nextSuperArgs) carriedArgument(arg)];
+			parent = parent.superClass != null ? parent.superClass.t.get() : null;
+		}
+		// This constructor's own leading assignments after `super(...)` run after every parent's.
+		var index = superCallIndex(ownExprs) + 1;
+		while (index < ownExprs.length) {
+			switch (unwrapMetaParen(ownExprs[index]).expr) {
+				case TBinop(OpAssign, {expr: TField({expr: TConst(TThis)}, FInstance(_, _, fieldRef))}, value):
+					var local = plainLocal(value);
+					var name = fieldRef.get().getHaxeName();
+					if (local != null && isCtorArg(local) && !seeds.exists(name))
+						seeds.set(name, value);
+					index++;
+				case _:
+					break;
+			}
+		}
+		return seeds;
 	}
 
 	/**
@@ -17032,7 +17201,53 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// - general anonymous objects map to `crate::HxRef<hxrt::anon::Anon>`.
 		// - function values lower to shared `HxDynRef<dyn Fn...>` handles and must remain reusable.
 		return isArrayType(t) || isHaxeArrayBackedIteratorType(t) || isHxRefValueType(t) || isRustHxRefType(t) || isStringType(t) || isIteratorStructType(t) || isAnonObjectType(t)
-			|| isDynamicType(t) || isFunctionValueType(t) || isEnumValueType(t) || RustStructPolicy.isCloneStructType(t);
+			|| isDynamicType(t) || isFunctionValueType(t) || isEnumValueType(t) || RustStructPolicy.isCloneStructType(t) || isCloneableClassTypeParameter(t);
+	}
+
+	/**
+		Whether `t` is a type parameter of the class being compiled whose Rust declaration has `Clone`
+		(haxe_rust-ybdn).
+
+		Why
+		- A Haxe value of type `T` stays usable after it is assigned or passed on, so a reused `T` value
+		  must be cloned in Rust or the first use moves it (`value = v; history.push(v);` failed E0382).
+		- Class type parameters get `Clone + Send + Sync` (`rustGenericDeclsForClass`) unless
+		  `@:rustGeneric` declares other bounds, so cloning such a value needs no new bound. A method's
+		  own type parameters have no `Clone` bound, so they are left alone.
+	**/
+	function isCloneableClassTypeParameter(t:Type):Bool {
+		var parameter = switch (followType(t)) {
+			case TInst(classRef, _) if (classRef.get().kind.match(KTypeParameter(_))): classRef.get();
+			case _: null;
+		};
+		if (parameter == null)
+			return false;
+		for (owner in [currentClassType, currentMethodOwnerType]) {
+			if (owner == null || owner.params == null)
+				continue;
+			for (classParameter in owner.params) {
+				var isThisParameter = switch (followType(classParameter.t)) {
+					case TInst(paramRef, _): paramRef.get().name == parameter.name && paramRef.get().pack.join(".") == parameter.pack.join(".");
+					case _: false;
+				};
+				if (!isThisParameter)
+					continue;
+				for (decl in rustGenericDeclsForClass(owner)) {
+					switch (decl) {
+						case GenericTypeParam(name, bounds, _) if (name.name == classParameter.name):
+							for (bound in bounds)
+								switch (bound) {
+									case GenericTraitBound(path) if (rustPathIsRelative(path, ["Clone"])):
+										return true;
+									case _:
+								}
+						case _:
+					}
+				}
+				return false;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -21138,6 +21353,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				|| isEnumValueType(argExpr.t)
 				|| isRcBackedType(argExpr.t)
 				|| mapsToRustDynamic(argExpr.t, argExpr.pos));
+			// A class type parameter's value is cloned only when it is read again later (haxe_rust-ybdn).
+			if (!isByRef && argRepresentationDecision == null && isCloneableClassTypeParameter(argExpr.t))
+				compiled = maybeCloneForReuseValue(compiled, argExpr);
 			if (!isByRef && reusableByValueArg && !isCloneExpr(compiled) && !isObviousTemporaryExpr(argExpr)) {
 				if (isLocalExpr(argExpr)) {
 					// Preserve the established conservative policy for direct source locals.
