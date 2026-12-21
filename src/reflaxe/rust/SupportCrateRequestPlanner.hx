@@ -482,7 +482,7 @@ class SupportCrateRequestPlanner {
 		rejectMetadataPlacement(field.meta, "a field");
 		rejectTypeParameterPlacements(field.params, placement);
 		rejectTypeFieldPlacement(field.type, placement);
-		var expression = field.expr();
+		var expression = TypedFieldBodies.readDirect(field);
 		if (expression != null)
 			rejectExpressionPlacement(expression, placement);
 		var overloads = field.overloads.get();
