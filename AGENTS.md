@@ -282,6 +282,12 @@ A change that makes compilation or generated programs slower needs a measured re
 
 ## Important Lessons (POC)
 
+- Representation cache keys must keep subjects and source paths separate. Both accept `|`, so
+  joining the fields can return another value's type and location. Classify first to preserve
+  saved reads. Check explicit nullability even for references that are always nullable, and
+  compare the complete origin with `RustDecisionOrigin.sameLocation`. Keep both lookup orders
+  in `RustRepresentationTypeContractMacro`.
+
 - CI timing-wrapper gotcha: a shell function that runs a command and then prints elapsed time will
   otherwise return the print command's success status. Always capture and explicitly return the
   wrapped command's exact status, including when the wrapper is called from `if` / `if !` contexts

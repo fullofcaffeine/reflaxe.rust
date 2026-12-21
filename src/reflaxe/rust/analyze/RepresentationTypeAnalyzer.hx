@@ -227,15 +227,13 @@ class RepresentationTypeAnalyzer {
 		var sourceKind = sourceKind(normalized.type, nullableStringCompat, classHasSubclasses);
 		if (sourceKind == null)
 			return null;
-		// `decideSourceKind` is a pure function of these five inputs, so one decision serves every
-		// request for the same subject at the same source range (haxe_rust-sz3l). Decisions are immutable.
-		var key = subjectId + "|" + sourceKind + "|" + (normalized.nullable ? "n" : "v") + "|" + origin.sourceFile + ":" + origin.startByte + "-"
-			+ origin.endByte + "|" + origin.modulePath + "|" + boundary;
-		var cached = decisionsByInput.get(key);
-		if (cached != null)
+		// Classify first so even a hit records the declarations read by sourceKind.
+		var cache = normalized.nullable ? explicitlyNullableDecisions : decisionsByInput;
+		var cached = subjectId == null ? null : cache.get(subjectId);
+		if (cached != null && cached.sourceKind == sourceKind && cached.boundary == boundary && origin.sameLocation(cached.origin))
 			return cached;
 		var decision = decideSourceKind(subjectId, sourceKind, normalized.nullable, origin, boundary);
-		decisionsByInput.set(key, decision);
+		cache.set(subjectId, decision);
 		return decision;
 	}
 
@@ -916,8 +914,17 @@ class RepresentationTypeAnalyzer {
 	/** Cache marker for a declaration with no modeled kind; real kinds are non-empty strings. */
 	static inline final NO_KIND = "";
 
-	/** `tryDecide` results for one compilation, keyed by every input of `decideSourceKind`. */
+	/**
+		Why / What / How
+		- Joining inputs builds a long string on each lookup. A pipe in a subject or path can
+		  even make two different requests spell the same key.
+		- Keep the last immutable decision for each subject in each explicit nullability group.
+		  A reference can be nullable with or without a Null wrapper, so keep that input separate.
+		- Check the kind, boundary and exact location on the decision. A mismatch replaces the
+		  entry because the pure planner can always reproduce an earlier answer in full.
+	**/
 	static var decisionsByInput:Map<String, RustRepresentationDecision> = [];
+	static var explicitlyNullableDecisions:Map<String, RustRepresentationDecision> = [];
 
 	/** Clears per-compilation caches; the compiler calls it when it resets its subclass index. */
 	public static function resetCaches():Void {
@@ -925,6 +932,7 @@ class RepresentationTypeAnalyzer {
 		// lets `FactReadLog.dropUnits` forget the previous pass's `analysis:` rows without losing a read.
 		declarationKinds = [];
 		decisionsByInput = [];
+		explicitlyNullableDecisions = [];
 	}
 
 	static function declarationKindKey(type:Type, nullableStringCompat:Bool, classHasSubclasses:Null<ClassType->Bool>):Null<String> {

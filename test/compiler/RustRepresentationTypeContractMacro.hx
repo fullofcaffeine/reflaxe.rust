@@ -115,6 +115,7 @@ class RustRepresentationTypeContractMacro {
 		rows.push(row("runtimeString", runtimeString));
 
 		var scalarField = fields.get("scalar");
+		checkDecisionCache(scalarField, stringField, fields.get("nullableValue"));
 		var scalarInfo = Context.getPosInfos(scalarField.pos);
 		var scalarOrigin = RustDecisionOrigin.at("test/compiler/RustRepresentationTypeFixture.hx", scalarInfo.min, scalarInfo.max,
 			"RustRepresentationTypeFixture");
@@ -427,6 +428,83 @@ class RustRepresentationTypeContractMacro {
 				throw "repeating the no-hxrt merge must not duplicate or remove requirements";
 		});
 		return macro null;
+	}
+
+	/**
+		Why / What / How
+		- Both subject IDs and relative paths allow pipes. Moving part of a path into a subject
+		  used to let a scalar decision supply another field's String type and source location.
+		- Exercise both lookup orders, then change one input at a time and check reuse after a reset.
+	**/
+	static function checkDecisionCache(scalar:ClassField, text:ClassField, nullable:ClassField):Void {
+		var left = RustDecisionOrigin.at("part|string|v|Next.hx", 1, 4, "Main");
+		var right = RustDecisionOrigin.at("Next.hx", 1, 4, "Main");
+		var otherSubject = "value|scalar|v|part";
+		for (reverse in [false, true]) {
+			RepresentationTypeAnalyzer.resetCaches();
+			function scalarDecision() {
+				return RepresentationTypeAnalyzer.decide("value", scalar.type, scalar.pos, left, false);
+			}
+			function stringDecision() {
+				return RepresentationTypeAnalyzer.decide(otherSubject, text.type, text.pos, right, false);
+			}
+			if (reverse)
+				stringDecision();
+			var first = scalarDecision();
+			var second = stringDecision();
+			if (first.subjectId != "value" || first.sourceKind != SourceScalar || first.origin.sourceFile != left.sourceFile
+				|| second.subjectId != otherSubject || second.sourceKind != SourceString || second.origin.sourceFile != right.sourceFile)
+				throw "representation cache confused a source path with a subject ID";
+		}
+
+		function localScalar() {
+			return RepresentationTypeAnalyzer.decide("same", scalar.type, scalar.pos, right, false);
+		}
+		var original = localScalar();
+		var equal = RustDecisionOrigin.at("Next.hx", 1, 4, "Main");
+		if (RepresentationTypeAnalyzer.decide("same", scalar.type, scalar.pos, equal, false) != original)
+			throw "equal origins must reuse a decision within one request";
+		for (origin in [
+			RustDecisionOrigin.at("Other.hx", 1, 4, "Main"),
+			RustDecisionOrigin.at("Next.hx", 2, 4, "Main"),
+			RustDecisionOrigin.at("Next.hx", 1, 5, "Main"),
+			RustDecisionOrigin.at("Next.hx", 1, 4, "Other")
+		]) {
+			localScalar();
+			if (RepresentationTypeAnalyzer.decide("same", scalar.type, scalar.pos, origin, false).origin != origin)
+				throw "representation cache lost the exact source origin";
+		}
+		localScalar();
+		if (RepresentationTypeAnalyzer.decide("same", text.type, text.pos, right, false).sourceKind != SourceString)
+			throw "representation cache lost the source kind";
+		if (localScalar().nullability == RepresentationTypeAnalyzer.decide("same", nullable.type, nullable.pos, right, false).nullability)
+			throw "representation cache confused Int with Null<Int>";
+		localScalar();
+		if (RepresentationTypeAnalyzer.decide("same", scalar.type, scalar.pos, right, false, BoundaryDynamic).boundary != BoundaryDynamic)
+			throw "representation cache lost the boundary";
+
+		// Arrays are already nullable. The planner's result alone cannot recover the input flag.
+		var array = Context.resolveType(macro : Array<Int>, scalar.pos);
+		var wrapped = Context.resolveType(macro : Null<Array<Int>>, scalar.pos);
+		var plain = RepresentationTypeAnalyzer.decide("array", array, scalar.pos, right, false);
+		var explicit = RepresentationTypeAnalyzer.decide("array", wrapped, scalar.pos, right, false);
+		if (plain == explicit || plain.nullability != explicit.nullability)
+			throw "representation cache lost explicit nullability on a reference";
+
+		RepresentationTypeAnalyzer.decide("null", scalar.type, scalar.pos, right, false);
+		var rejected = false;
+		try {
+			RepresentationTypeAnalyzer.decide(null, scalar.type, scalar.pos, right, false);
+		} catch (message:String) {
+			rejected = StringTools.startsWith(message, "Representation subject id");
+		}
+		if (!rejected)
+			throw "a cached string must never bypass validation of a null subject";
+
+		var last = localScalar();
+		RepresentationTypeAnalyzer.resetCaches();
+		if (localScalar() == last || RepresentationTypeAnalyzer.decide("array", wrapped, scalar.pos, right, false) == explicit)
+			throw "a reset must discard the previous compilation's decision";
 	}
 
 	static function runtimeDecisionReasonIds(decision:reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision):String {

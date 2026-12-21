@@ -539,6 +539,12 @@ class RustDecisionOrigin {
 		this.modulePath = modulePath;
 	}
 
+	/** Separate visits can resolve the same exact location into different origin objects. **/
+	public inline function sameLocation(other:RustDecisionOrigin):Bool {
+		return other != null && startByte == other.startByte && endByte == other.endByte && modulePath == other.modulePath
+			&& sourceFile == other.sourceFile;
+	}
+
 	/** Module paths already validated by `at`; validity depends only on the string. **/
 	static final validModulePaths:Map<String, Bool> = [];
 
