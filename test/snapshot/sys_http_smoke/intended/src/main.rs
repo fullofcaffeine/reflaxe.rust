@@ -161,7 +161,7 @@ fn run_request(
         let __hx_obj = ({
             let __hx_value = built
                 .borrow()
-                .get::<crate::HxRef<crate::sys_http::Http>>("http");
+                .get_ref::<crate::HxRef<crate::sys_http::Http>>("http");
             __hx_value
         })
         .clone();
@@ -184,7 +184,7 @@ fn run_request(
         let __hx_obj = ({
             let __hx_value = built
                 .borrow()
-                .get::<crate::HxRef<crate::sys_http::Http>>("http");
+                .get_ref::<crate::HxRef<crate::sys_http::Http>>("http");
             __hx_value
         })
         .clone();
@@ -208,7 +208,7 @@ fn run_request(
     ({
         let __hx_value = built
             .borrow()
-            .get::<crate::HxDynRef<dyn Fn() + Send + Sync>>("run");
+            .get_ref::<crate::HxDynRef<dyn Fn() + Send + Sync>>("run");
         __hx_value
     })();
     crate::sys_thread_lock::Lock::wait(&*done, None);
@@ -222,7 +222,7 @@ fn run_request(
                     {
                         let __hx_value = built
                             .borrow()
-                            .get::<crate::HxRef<crate::sys_http::Http>>("http");
+                            .get_ref::<crate::HxRef<crate::sys_http::Http>>("http");
                         __hx_value
                     },
                     0x76d977f8u32,
@@ -436,7 +436,7 @@ fn main() {
             let __hx_value = ({
                 let __hx_value = form
                     .borrow()
-                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                    .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                 __hx_value
             })
             .borrow()
@@ -451,7 +451,7 @@ fn main() {
             let __hx_value = ({
                 let __hx_value = form
                     .borrow()
-                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                    .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                 __hx_value
             })
             .borrow()
@@ -466,7 +466,7 @@ fn main() {
             let __hx_value = ({
                 let __hx_value = form
                     .borrow()
-                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                    .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                 __hx_value
             })
             .borrow()
@@ -481,7 +481,7 @@ fn main() {
             &*({
                 let __hx_value = form
                     .borrow()
-                    .get::<crate::HxRef<crate::sys_http::Http>>("http");
+                    .get_ref::<crate::HxRef<crate::sys_http::Http>>("http");
                 __hx_value
             }),
             hxrt::string::HxString::from("Set-Cookie")
@@ -494,7 +494,7 @@ fn main() {
             &*({
                 let __hx_value = form
                     .borrow()
-                    .get::<crate::HxRef<crate::sys_http::Http>>("http");
+                    .get_ref::<crate::HxRef<crate::sys_http::Http>>("http");
                 __hx_value
             }),
             hxrt::string::HxString::from("X-Missing")
@@ -578,7 +578,7 @@ fn main() {
             let __hx_value = ({
                 let __hx_value = multipart
                     .borrow()
-                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                    .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                 __hx_value
             })
             .borrow()
@@ -592,7 +592,7 @@ fn main() {
             let __hx_value = ({
                 let __hx_value = multipart
                     .borrow()
-                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                    .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                 __hx_value
             })
             .borrow()
@@ -607,7 +607,7 @@ fn main() {
             let __hx_value = ({
                 let __hx_value = multipart
                     .borrow()
-                    .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                    .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                 __hx_value
             })
             .borrow()
@@ -623,7 +623,7 @@ fn main() {
                 let __hx_value = ({
                     let __hx_value = multipart
                         .borrow()
-                        .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                        .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                     __hx_value
                 })
                 .borrow()
@@ -639,7 +639,7 @@ fn main() {
                     let __hx_value = ({
                         let __hx_value = multipart
                             .borrow()
-                            .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                            .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                         __hx_value
                     })
                     .borrow()
@@ -660,7 +660,7 @@ fn main() {
                 let __hx_value = ({
                     let __hx_value = multipart
                         .borrow()
-                        .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                        .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                     __hx_value
                 })
                 .borrow()
@@ -676,7 +676,7 @@ fn main() {
                     let __hx_value = ({
                         let __hx_value = multipart
                             .borrow()
-                            .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                            .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                         __hx_value
                     })
                     .borrow()
@@ -698,7 +698,7 @@ fn main() {
                     let __hx_value = ({
                         let __hx_value = multipart
                             .borrow()
-                            .get::<crate::HxRef<hxrt::anon::Anon>>("capture");
+                            .get_ref::<crate::HxRef<hxrt::anon::Anon>>("capture");
                         __hx_value
                     })
                     .borrow()

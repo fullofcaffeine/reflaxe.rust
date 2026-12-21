@@ -48,6 +48,14 @@ fn decode_todo(row: hxrt::dynamic::Dynamic) -> crate::HxRef<hxrt::anon::Anon> {
     if !({
         let __dyn = id.clone();
         __dyn.downcast_ref::<i32>().is_some()
+            || (match __dyn.downcast_ref::<f64>() {
+                Some(__hx_float) => {
+                    (*__hx_float).fract() == 0.0
+                        && *__hx_float >= -2147483648.0
+                        && *__hx_float <= 2147483647.0
+                }
+                None => false,
+            })
     }) || !({
         let __dyn = name.clone();
         __dyn.downcast_ref::<String>().is_some()
@@ -55,6 +63,14 @@ fn decode_todo(row: hxrt::dynamic::Dynamic) -> crate::HxRef<hxrt::anon::Anon> {
     }) || !({
         let __dyn = done.clone();
         __dyn.downcast_ref::<i32>().is_some()
+            || (match __dyn.downcast_ref::<f64>() {
+                Some(__hx_float) => {
+                    (*__hx_float).fract() == 0.0
+                        && *__hx_float >= -2147483648.0
+                        && *__hx_float <= 2147483647.0
+                }
+                None => false,
+            })
     }) {
         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
             "invalid sqlite todo row",

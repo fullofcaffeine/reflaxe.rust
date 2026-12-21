@@ -2241,10 +2241,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// One resolution per range and class for this compilation (haxe_rust-sz3l): about 117,000 requests in
 		// a large program cover about 16,000 ranges. The class is part of the key because it is the module
 		// fallback for files outside the provenance index; the cache is cleared whenever that index changes.
-		var key = info.file + "|" + info.min + "|" + info.max + "|" + (currentClassType == null ? "" : currentClassType.module + "." + currentClassType.name);
+		var genericModule = representationGenericInstanceModule();
+		var key = info.file + "|" + info.min + "|" + info.max + "|" + (currentClassType == null ? "" : currentClassType.module + "." + currentClassType.name)
+			+ "|" + (genericModule == null ? "" : genericModule);
 		if (representationOriginsByRange.exists(key))
 			return representationOriginsByRange.get(key);
-		var origin = resolveRepresentationOrigin(info);
+		var origin = resolveRepresentationOrigin(info, genericModule);
 		representationOriginsByRange.set(key, origin);
 		return origin;
 	}
@@ -2254,9 +2256,29 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	static final MODULE_PATH_SHAPE = ~/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
-	function resolveRepresentationOrigin(info:{file:String, min:Int, max:Int}):Null<RustDecisionOrigin> {
+	/**
+		The module that the representation analysis named for the code being lowered when it belongs to a
+		`@:generic` class instance, else null (haxe_rust-2jbo).
+
+		Why / What / How
+		- The analysis records each class's decisions under the class's own module. An instance such as
+		  `GBox_Int` is its own module but shares its template's file and positions with every other instance,
+		  so the file's module cannot tell them apart.
+		- A replayed definition (a method or constructor body, a default, a read-only static) names its
+		  owner's module through its family, so an inherited copy in a subclass still finds the instance's
+		  decisions. Other code of an instance, such as its own `@:generic` method specializations (which have
+		  no replay family), uses the class being compiled; an inherited copy of such a specialization in a
+		  subclass does not find its decisions yet.
+	**/
+	function representationGenericInstanceModule():Null<String> {
+		if (currentSavedCrossingReplay != null)
+			return currentSavedCrossingReplay.family.genericInstanceModule;
+		return TypedExprReplayFamily.genericInstanceModuleOf(currentClassType);
+	}
+
+	function resolveRepresentationOrigin(info:{file:String, min:Int, max:Int}, genericModule:Null<String>):Null<RustDecisionOrigin> {
 		var full = canonicalizePosFile(info.file);
-		var modulePath = sourceModuleByCanonicalFile.get(full);
+		var modulePath = genericModule != null ? genericModule : sourceModuleByCanonicalFile.get(full);
 		if ((modulePath == null || modulePath.length == 0) && currentClassType != null)
 			modulePath = modulePathForClass(currentClassType);
 		if (modulePath == null || !MODULE_PATH_SHAPE.match(modulePath))
@@ -2549,6 +2571,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var modulePath = data.module != null && data.module.length > 0 ? data.module : moduleType.getPath();
 			if (sourceRoot(full) == Application)
 				program.application.push({type: moduleType, file: sourceFile, path: modulePath, pos: data.pos});
+			// A `@:generic` class instance is a module of its own in its template's file; the file belongs to
+			// the template's module (haxe_rust-2jbo). The instance is still part of the program above.
+			switch (moduleType) {
+				case TClassDecl(classRef) if (TypedExprReplayFamily.genericInstanceModuleOf(classRef.get()) != null):
+					continue;
+				case _:
+			}
 			if (modulePath != null && modulePath.length > 0 && !sourceModuleByCanonicalFile.exists(full))
 				sourceModuleByCanonicalFile.set(full, modulePath);
 
@@ -15328,6 +15357,233 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		`Array.join(separator)` and `Array.toString()` when the element type has no Rust `Display`, or null
+		when hxrt's own `join` and `toString` apply.
+
+		Why (haxe_rust-iy0q)
+		- hxrt formats elements with `Display`, which only `Int`, `Float`, `Bool` and strings have. Arrays of
+		  classes, enums, nullable values or arrays failed rustc with E0277, though joining them is ordinary
+		  Haxe.
+		What
+		- Each element is formatted with `compileStdStringValue`, the `Std.string` lowering, so it prints as
+		  Haxe prints it: a class through its `toString`, an enum as its constructor text, null as `null`, a
+		  nested array as `[...]`.
+		How
+		- As in hxrt's `join`, the receiver is read, then the separator, and then the elements are copied out,
+		  so a separator that adds elements is seen and an element's `toString` may change the array. A
+		  separator of another Rust type than the parameter's is converted as for any call. The loop variable
+		  is a compiler-made local that `compileStdStringValue` reads like any other.
+	**/
+	function compileArrayFormattingCall(array:TypedExpr, name:String, args:Array<TypedExpr>, fullExpr:TypedExpr,
+			separatorType:Null<Type>):Null<RustExpr> {
+		var isJoin = name == "join" && args.length == 1;
+		var isToString = name == "toString" && args.length == 0;
+		if (!isJoin && !isToString)
+			return null;
+		var element = RepresentationTypeAnalyzer.formattedArrayElementType(array.t);
+		// An element of a type parameter keeps hxrt's join: `Std.string` formats such a value with Rust's
+		// `Debug`, which differs from Haxe's text (haxe_rust-oala tracks formatting type parameters).
+		if (element == null || RepresentationTypeAnalyzer.containsTypeParameter(element) || elementFormatsWithDisplay(element, array.pos))
+			return null;
+		var receiver = compileExpr(array);
+		var result = if (isJoin) {
+			var separator = compileExpr(args[0]);
+			// Only a separator of another Rust type (metal `Option<String>`, Dynamic) is converted; a string is
+			// read in place, so a captured separator is not moved out of its closure.
+			if (separatorType != null && !rustTypesEqual(toRustType(args[0].t, args[0].pos), toRustType(separatorType, args[0].pos)))
+				separator = coerceArgForParam(separator, args[0], separatorType);
+			compileArrayElementsText(receiver, element, separator, fullExpr.pos, 0);
+		} else {
+			compileArrayValueText(receiver, element, fullExpr.pos, 0);
+		}
+		return useNullableStringRepresentation() && isStringType(fullExpr.t) ? wrapRustStringExpr(result) : result;
+	}
+
+	/** The Rust `String` that Haxe's `Std.string` gives for the array `items`, whose elements have type `element`. **/
+	function compileArrayValueText(items:RustExpr, element:Type, pos:Position, depth:Int):RustExpr {
+		if (elementFormatsWithDisplay(element, pos))
+			return ECall(rustField(items, "toString"), []);
+		return EMacroCall("format", [ELitString("[{}]"), compileArrayElementsText(items, element, null, pos, depth)]);
+	}
+
+	/**
+		The Rust `String` that joins the elements of the array `items` with `separator` (`","` when null), each
+		formatted as `Std.string` formats it: a null nested array as `null`. `depth` keeps the names of nested
+		arrays' loops apart.
+	**/
+	function compileArrayElementsText(items:RustExpr, element:Type, separator:Null<RustExpr>, pos:Position, depth:Int):RustExpr {
+		function name(base:String):String
+			return depth == 0 ? base : base + "_" + depth;
+		var arrayName = name("__hx_array");
+		var itemsName = name("__hx_items");
+		var textName = name("__hx_text");
+		var joinedName = name("__hx_joined");
+		var firstName = name("__hx_first");
+		var separatorName = name("__hx_separator");
+		var innerElement = RepresentationTypeAnalyzer.formattedArrayElementType(element);
+		var itemName:String;
+		var itemText:RustExpr;
+		if (innerElement != null) {
+			itemName = name("__hx_item");
+			var nullText = ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")]);
+			if (rustTypeIsOption(toRustType(element, pos))) {
+				var presentName = name("__hx_present");
+				itemText = EMatch(rustSingleExpr(itemName), [
+					{
+						pat: PTupleStruct(RustPath.single("Some"), [PBind(presentName)]),
+						expr: compileArrayValueText(rustSingleExpr(presentName), innerElement, pos, depth + 1)
+					},
+					{pat: PPath(RustPath.single("None")), expr: nullText}
+				]);
+			} else {
+				itemText = EIf(ECall(rustField(rustSingleExpr(itemName), "is_null"), []), EBlock({stmts: [], tail: nullText}),
+					EBlock({stmts: [], tail: compileArrayValueText(rustSingleExpr(itemName), innerElement, pos, depth + 1)}));
+			}
+		} else {
+			var item = compilerLocal("__hx_item", element);
+			itemName = rustLocalDeclIdent(item);
+			itemText = compileStdStringValue({expr: TLocal(item), t: element, pos: pos});
+		}
+		var stmts:Array<RustStmt> = [];
+		var separatorText:RustExpr = ELitString(",");
+		if (separator != null) {
+			// The array handle is read before the separator, and its elements after it.
+			stmts.push(RLet(arrayName, false, null, ECall(rustField(items, "clone"), [])));
+			stmts.push(RLet(separatorName, false, null, ECall(rustField(separator, "to_string"), [])));
+			stmts.push(RLet(itemsName, false, null, ECall(rustField(rustSingleExpr(arrayName), "to_vec"), [])));
+			separatorText = EUnary("&", rustSingleExpr(separatorName));
+		} else {
+			stmts.push(RLet(itemsName, false, null, ECall(rustField(items, "to_vec"), [])));
+		}
+		stmts.push(RLet(joinedName, true, null, ECall(rustRelativeExpr(["String", "new"]), [])));
+		stmts.push(RLet(firstName, true, null, ELitBool(true)));
+		stmts.push(RFor(itemName, rustSingleExpr(itemsName), {
+			stmts: [
+				RExpr(EIf(EUnary("!", rustSingleExpr(firstName)), EBlock({
+					stmts: [RSemi(ECall(rustField(rustSingleExpr(joinedName), "push_str"), [separatorText]))],
+					tail: null
+				}), null), false),
+				RSemi(EAssign(rustSingleExpr(firstName), ELitBool(false))),
+				RLet(textName, false, null, itemText),
+				RSemi(ECall(rustField(rustSingleExpr(joinedName), "push_str"), [ECall(rustField(rustSingleExpr(textName), "as_str"), [])]))
+			],
+			tail: null
+		}));
+		return EBlock({stmts: stmts, tail: rustSingleExpr(joinedName)});
+	}
+
+	/**
+		True when hxrt's `join` can format `element` itself: its Rust type has `Display`, which prints scalars,
+		strings and Dynamic as Haxe does, and `Std.string` would not box it. The representation analysis saves a
+		boxing decision for an element that `Std.string` boxes, so that element must reach `compileStdStringValue`.
+	**/
+	function elementFormatsWithDisplay(element:Type, pos:Position):Bool {
+		if (RepresentationTypeAnalyzer.stringFormattingBoxes(element, pos, useNullableStringRepresentation(), classHasSubclasses))
+			return false;
+		var rust = toRustType(element, pos);
+		return switch (rust) {
+			case RBool | RI32 | RF64 | RString: true;
+			case _:
+				rustTypeIsNullableStringCarrier(rust) || rustTypeIsDynamicCarrier(rust)
+				|| Lambda.exists(displayPrimitiveNames, name -> rustTypeIsRelativePath(rust, [name]));
+		};
+	}
+
+	/** Rust primitive types besides `bool`, `i32` and `f64` whose `Display` matches Haxe's text. **/
+	static final displayPrimitiveNames = ["i8", "i16", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "f32", "char"];
+
+	/** Ids for `compilerLocal`, below the range Haxe uses so they never meet a typed local. **/
+	static var nextCompilerLocalId = -1000000;
+
+	/**
+		A local that only the compiler declares, for lowering that reuses a typed-expression path on a value
+		it binds itself (for example a loop variable). It has no metadata and is not captured.
+	**/
+	function compilerLocal(name:String, type:Type):TVar {
+		var noMetadata:MetaAccess = {
+			get: () -> [],
+			extract: (_) -> [],
+			add: (_, _, _) -> {},
+			remove: (_) -> {},
+			has: (_) -> false
+		};
+		return {
+			id: nextCompilerLocalId--,
+			name: name,
+			t: type,
+			capture: false,
+			extra: null,
+			meta: noMetadata,
+			isStatic: false
+		};
+	}
+
+	/**
+		The Rust text of `Std.string(value)`: what `Std.string`, `Array.join` and `Array.toString` print for
+		one value (haxe_rust-iy0q shares it with the array formatting below).
+	**/
+	function compileStdStringValue(value:TypedExpr):RustExpr {
+		var ft = followType(value.t);
+		// A class or interface value formats with its own `toString`, past Haxe's implicit cast
+		// to Dynamic (haxe_rust-4uuz).
+		var formattedValue = RepresentationTypeAnalyzer.toStringFormattedValue(value);
+		if (formattedValue != null)
+			return wrapRustStringExpr(classToStringExpr(compileExpr(formattedValue), formattedValue));
+
+		if (isStringType(ft)) {
+			// Why: cloning HxString preserves its null sentinel, but Std.string
+			// must return the non-null text "null" for a null input.
+			// What/How: use the existing carrier formatter only for nullable
+			// Haxe strings; native non-null Rust strings retain their clone path.
+			var stringType = toRustType(value.t, value.pos);
+			if (rustTypeIsNullableStringCarrier(stringType)) {
+				return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
+			}
+			if (rustTypeIsOption(stringType)) {
+				// Metal's `Null<String>` is `Option<String>`: null formats as `null`, text as itself.
+				return EMatch(EUnary("&", compileExpr(value)), [
+					{
+						pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_text")]),
+						expr: ECall(rustField(rustSingleExpr("__hx_text"), "clone"), [])
+					},
+					{pat: PPath(RustPath.single("None")), expr: ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")])}
+				]);
+			}
+			return ECall(rustField(compileExpr(value), "clone"), []);
+		} else if (isDynamicType(ft)) {
+			return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
+		} else if (rustStructToStringMethod(value.t) != null) {
+			// A `@:rustStruct` value formats with its own `toString`, which already returns the
+			// target String representation.
+			var structToString = rustStructToStringMethod(value.t);
+			return ECall(rustGeneratedClassMemberExpr(structToString.owner,
+				rustMethodName(structToString.owner, structToString.field)),
+				[RustStructPolicy.isCloneStruct(structToString.owner) ? compileCloneStructBorrow(value) : compileExpr(value)]);
+		} else if (isCopyType(ft) && nullOptionInnerType(value.t, value.pos) != null) {
+			// A nullable scalar (`Null<Bool>`, an optional field) is an `Option`: null formats as
+			// `null`, a value as itself.
+			return wrapRustStringExpr(EMatch(compileExpr(value), [
+				{
+					pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_scalar")]),
+					expr: ECall(rustField(rustSingleExpr("__hx_scalar"), "to_string"), [])
+				},
+				{pat: PPath(RustPath.single("None")), expr: ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")])}
+			]));
+		} else if (isCopyType(ft)) {
+			return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_string"), []));
+		} else if (!RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(value.t, useNullableStringRepresentation(), classHasSubclasses)) {
+			// `hxrt::dynamic::from(...)` requires `T: Any + 'static`, which generic type parameters
+			// don't necessarily satisfy. Fall back to `Debug` formatting for generic types.
+			return wrapRustStringExpr(EMacroCall("format", [ELitString("{:?}"), compileExpr(value)]));
+		} else {
+			var compiled = coerceExprToExpected(compileExpr(value), value, haxeDynamicBoundaryType());
+			// Route through the runtime so `Std.string`, `trace`, and `Sys.println`
+			// converge on the same formatting rules.
+			return wrapRustStringExpr(ECall(rustField(compiled, "to_haxe_string"), []));
+		}
+	}
+
+	/**
 		Formats a class or interface value by calling its `toString`, as Haxe's string conversion does, or
 		returns `null` when the value has none (`RepresentationTypeAnalyzer.instanceToStringMethod`).
 
@@ -16318,6 +16574,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				pat: PWildcard,
 				expr: edef != null ? compileSwitchArmExpr(edef, expectedReturn) : defaultSwitchArmExpr(expectedReturn, enumExpr.pos)
 			});
+		} else if (scrutineeIsRustOption) {
+			// Every constructor is matched and there is no default: a null subject throws, as in Haxe
+			// (haxe_rust-8os3). Haxe routes `case null` to its own branch before this match.
+			arms.push({pat: PPath(RustPath.single("None")), expr: nullEnumAccessThrow()});
 		}
 		return EMatch(scrutinee, arms);
 	}
@@ -17070,8 +17330,39 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var carrier = dynamicAnonymousFieldCarrier(compiled, valueExpr, declaredType);
 		if (carrier != null)
 			return boxAnonymousFieldCarrier(carrier);
+		// A class value stored in a field typed as an interface or as a class with subclasses is stored as the
+		// field's trait-object carrier, which is what the field's typed read asks for (haxe_rust-kgfn).
+		var storageType = polymorphicAnonymousFieldStorageType(valueExpr, declaredType);
+		if (storageType != null) {
+			// A local that is used again stays usable: the operand is cloned before the conversion, and the
+			// converted value is boxed as it is.
+			if (cloneDynamicDirectValue)
+				compiled = maybeCloneForReuseValue(compiled, valueExpr);
+			compiled = coerceExprToExpected(compiled, valueExpr, storageType);
+			cloneDynamicDirectValue = false;
+		}
 		return coerceExprToExpected(compiled, valueExpr, haxeDynamicBoundaryType(), cloneDynamicDirectValue,
-			preserveAnonymousStorageCarrier(declaredType, valueExpr.pos));
+			preserveAnonymousStorageCarrier(declaredType, valueExpr.pos), storageType);
+	}
+
+	/**
+		The declared field type when a value must be converted to it before a record stores it, else null.
+
+		Why / What / How
+		- A record keeps its fields as Dynamic values and reads one back by downcasting to the field's Rust
+		  type. A field typed as an interface or as a class with subclasses reads a trait object
+		  (`HxDynRef<dyn Trait>`), while a concrete class value is an `HxRef<C>`, so storing the value as is
+		  made the read fail (haxe_rust-kgfn).
+		- Returns the declared type for such a field. The caller converts the value with
+		  `coerceExprToExpected`, which looks through Haxe's implicit casts (`{shape: new Sq(2)}` against a
+		  typedef is `cast(new Sq(2), Shape)`) and upcasts a concrete `HxRef<C>`, including `new C()` of a
+		  class with subclasses; a value that already is the trait object is left as it is.
+	**/
+	function polymorphicAnonymousFieldStorageType(valueExpr:TypedExpr, declaredType:Null<Type>):Null<Type> {
+		if (declaredType == null || isNullConstExpr(valueExpr) || mapsToRustDynamic(declaredType, valueExpr.pos)
+			|| mapsToRustDynamic(valueExpr.t, valueExpr.pos))
+			return null;
+		return isInterfaceType(declaredType) || isPolymorphicClassType(declaredType) ? declaredType : null;
 	}
 
 	/** The field-typed carrier of a Dynamic value bound for a convertible field, or `null` when no conversion applies. **/
@@ -17143,7 +17434,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  normal rule where `None` becomes Dynamic null.
 	**/
 	function coerceExprToExpected(compiled:RustExpr, valueExpr:TypedExpr, expected:Null<Type>, ?cloneDynamicDirectValue:Bool = true,
-			?preserveDynamicStorageCarrier:Bool = false):RustExpr {
+			?preserveDynamicStorageCarrier:Bool = false, ?dynamicStorageType:Type):RustExpr {
 		if (expected == null)
 			return compiled;
 		if (rustExprAlwaysDiverges(compiled))
@@ -17236,6 +17527,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var ancestorUpcast = descendantClassTraitObjectUpcast(compiled, valueExpr, expected);
 			if (ancestorUpcast != null)
 				return ancestorUpcast;
+			// A class trait object used as an interface the class implements (haxe_rust-yptp).
+			var interfaceUpcast = classTraitObjectInterfaceUpcast(compiled, valueExpr, expected, expectedRust);
+			if (interfaceUpcast != null)
+				return interfaceUpcast;
 		}
 
 		// Haxe often types a null-checked `Null<Interface>` value as still carrying the nullable
@@ -17713,7 +18008,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				});
 			}
 
-			var materialized = materializeDynamicBoundaryValue(compiled, valueExpr.t, cloneDynamicDirectValue);
+			// `dynamicStorageType`: the value was already converted to this type, so box it as such (haxe_rust-kgfn).
+			var materialized = materializeDynamicBoundaryValue(compiled, dynamicStorageType != null ? dynamicStorageType : valueExpr.t,
+				cloneDynamicDirectValue);
 			if (preserveDynamicStorageCarrier && isNullConstExpr(valueExpr)) {
 				var storageType = toRustType(materialized.valueType, valueExpr.pos);
 				return EBlock({
@@ -18213,21 +18510,48 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		var scrutinee = ECall(rustField(compileExpr(e1), "clone"), []);
+		var nullable = enumValueUsesRustOption(e1);
 		var arms:Array<RustMatchArm> = [];
 
 		for (name in en.constructs.keys()) {
 			var ef = en.constructs.get(name);
 			if (ef == null)
 				continue;
+			var pat = enumFieldToPattern(en, ef);
 			arms.push({
-				pat: enumFieldToPattern(en, ef),
+				pat: nullable ? PTupleStruct(RustPath.single("Some"), [pat]) : pat,
 				expr: ELitInt(ef.index)
 			});
 		}
+		// A null `Null<Enum>` has no index: Haxe throws its null-access error (haxe_rust-8os3).
+		if (nullable)
+			arms.push({pat: PPath(RustPath.single("None")), expr: nullEnumAccessThrow()});
 
 		// This match is exhaustive because we emit an arm for every enum constructor.
 		// A wildcard arm would be statically unreachable and triggers Rust `unreachable_patterns` warnings.
 		return EMatch(scrutinee, arms);
+	}
+
+	/**
+		Whether an enum value is a `Null<Enum>` held as Rust `Option<Enum>` (haxe_rust-8os3).
+
+		Why / What / How
+		- Haxe types the subject of an enum index or payload read as the enum even when the value is a
+		  `Null<Enum>` local, so the typed tree alone does not say whether the Rust value is an `Option`.
+		- Checks the expression's type, then the declared type of a local, as the enum switch does.
+	**/
+	function enumValueUsesRustOption(value:TypedExpr):Bool {
+		if (isNullOptionType(value.t, value.pos))
+			return true;
+		return switch (unwrapMetaParen(value).expr) {
+			case TLocal(v): isNullOptionType(v.t, value.pos);
+			case _: false;
+		};
+	}
+
+	/** Haxe's null-access error for reading the index or payload of a null enum value. */
+	function nullEnumAccessThrow():RustExpr {
+		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("enum-null-access", "Null Access")]);
 	}
 
 	function compileEnumParameter(e1:TypedExpr, ef:EnumField, index:Int, valueType:Type, pos:haxe.macro.Expr.Position):RustExpr {
@@ -18266,6 +18590,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		var scrutinee = ECall(rustField(compileExpr(e1), "clone"), []);
 		var pat = PTupleStruct(rustEnumVariantPath(en, ef.name), fields);
+		var nullable = enumValueUsesRustOption(e1);
+		if (nullable)
+			pat = PTupleStruct(RustPath.single("Some"), [pat]);
 
 		var arms:Array<RustMatchArm> = [{pat: pat, expr: rustSingleExpr(bindName)}];
 
@@ -18274,7 +18601,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var ctorCount = 0;
 		for (_ in en.constructs.keys())
 			ctorCount++;
-		if (ctorCount != 1) {
+		if (nullable) {
+			arms.push({pat: PPath(RustPath.single("None")), expr: nullEnumAccessThrow()});
+			if (ctorCount != 1)
+				arms.push({pat: PWildcard, expr: EMacroCall("unreachable", [])});
+		} else if (ctorCount != 1) {
 			arms.push({pat: PWildcard, expr: EMacroCall("unreachable", [])});
 		}
 
@@ -19194,11 +19525,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									case _: null;
 								};
 
+								// A value whose exact class is known answers at compile time, apart from null (haxe_rust-nys8).
+								var exactClass = expectedClass != null ? isOfTypeExactClass(valueExpr) : null;
+								if (exactClass != null)
+									return isClassSubtype(exactClass, expectedClass) ? isOfTypeStaticMatch(valueExpr) : isOfTypeStaticMiss(valueExpr);
+								// The static type already passes: only a null value can fail (haxe_rust-nys8).
 								if (expectedClass != null && actualClass != null && isClassSubtype(actualClass, expectedClass)) {
-									return ELitBool(true);
+									return isOfTypeStaticMatch(valueExpr);
 								}
 								if (expectedEnum != null && actualEnum != null && enumKey(expectedEnum) == enumKey(actualEnum)) {
-									return ELitBool(true);
+									return isOfTypeStaticMatch(valueExpr);
+								}
+								if (expectedPrimitive != null && primitiveTypeSatisfies(valueExpr.t, expectedPrimitive)) {
+									return isOfTypeStaticMatch(valueExpr);
+								}
+								if (expectedPrimitive == "Int" && primitiveTypeSatisfies(valueExpr.t, "Float")) {
+									return isOfTypeFloatHoldsInt(valueExpr);
 								}
 
 								// Dynamic values need runtime downcast checks.
@@ -19239,15 +19581,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 													return EBlock({stmts: stmts, tail: isBool});
 												}
 											case "Int": {
+												// A whole Float that fits in an Int is an Int, as in Haxe.
 												var isInt = ECall(rustField(ECall(rustGenericField(rustSingleExpr("__dyn"), "downcast_ref",
 													[GenericType(RI32)]), []), "is_some"), []);
-													return EBlock({stmts: stmts, tail: isInt});
-												}
+												var wholeFloat = EMatch(ECall(rustGenericField(rustSingleExpr("__dyn"), "downcast_ref", [GenericType(RF64)]), []), [
+													{
+														pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_float")]),
+														expr: floatHoldsIntExpr(EUnary("*", rustSingleExpr("__hx_float")))
+													},
+													{pat: PPath(RustPath.single("None")), expr: ELitBool(false)}
+												]);
+												return EBlock({stmts: stmts, tail: EBinary("||", isInt, wholeFloat)});
+											}
 											case "Float": {
+												// An Int is a Float, as in Haxe.
 												var isFloat = ECall(rustField(ECall(rustGenericField(rustSingleExpr("__dyn"), "downcast_ref",
 													[GenericType(RF64)]), []), "is_some"), []);
-													return EBlock({stmts: stmts, tail: isFloat});
-												}
+												var isInt = ECall(rustField(ECall(rustGenericField(rustSingleExpr("__dyn"), "downcast_ref",
+													[GenericType(RI32)]), []), "is_some"), []);
+												return EBlock({stmts: stmts, tail: EBinary("||", isFloat, isInt)});
+											}
 											case _:
 										}
 									}
@@ -19267,64 +19620,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// Trait-object values (`HxRc<dyn BaseTrait>` and `HxRc<dyn IFace>`) only expose runtime ids.
 								// Route class/interface checks through the same subtype helper used by Dynamic boundaries.
 								if (expectedClass != null && (isPolymorphicClassType(valueExpr.t) || isInterfaceType(valueExpr.t))) {
+									if (rustTypeIsDynRefCarrier(isOfTypeValueCarrier(valueExpr))) {
+										// A nullable trait object is null or holds the value whose type id is checked.
+										var heldId = ECall(rustField(rustSingleExpr("__hx_rc"), "__hx_type_id"), []);
+										return EMatch(ECall(rustField(compileExpr(valueExpr), "as_arc_opt"), []), [
+											{
+												pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_rc")]),
+												expr: ECall(rustCrateExpr(["__hx_is_subtype_type_id"]), [heldId, compileExpr(typeExpr)])
+											},
+											{pat: PPath(RustPath.single("None")), expr: ELitBool(false)}
+										]);
+									}
 									var actualId = ECall(rustField(compileExpr(valueExpr), "__hx_type_id"), []);
 									return ECall(rustCrateExpr(["__hx_is_subtype_type_id"]), [actualId, compileExpr(typeExpr)]);
 								}
 
-								return ELitBool(false);
+								return isOfTypeStaticMiss(valueExpr);
 							}
 
 						case "string": {
 								if (args.length != 1)
 									return unsupported(fullExpr, "Std.string args");
-								var value = args[0];
-								var ft = followType(value.t);
-								// A class or interface value formats with its own `toString`, past Haxe's implicit cast
-								// to Dynamic (haxe_rust-4uuz).
-								var formattedValue = RepresentationTypeAnalyzer.toStringFormattedValue(value);
-								if (formattedValue != null)
-									return wrapRustStringExpr(classToStringExpr(compileExpr(formattedValue), formattedValue));
-
-								if (isStringType(ft)) {
-									// Why: cloning HxString preserves its null sentinel, but Std.string
-									// must return the non-null text "null" for a null input.
-									// What/How: use the existing carrier formatter only for nullable
-									// Haxe strings; native non-null Rust strings retain their clone path.
-									if (rustTypeIsNullableStringCarrier(toRustType(value.t, value.pos))) {
-										return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
-									}
-									return ECall(rustField(compileExpr(value), "clone"), []);
-								} else if (isDynamicType(ft)) {
-									return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_haxe_string"), []));
-								} else if (rustStructToStringMethod(value.t) != null) {
-									// A `@:rustStruct` value formats with its own `toString`, which already returns the
-									// target String representation.
-									var structToString = rustStructToStringMethod(value.t);
-									return ECall(rustGeneratedClassMemberExpr(structToString.owner,
-										rustMethodName(structToString.owner, structToString.field)),
-										[RustStructPolicy.isCloneStruct(structToString.owner) ? compileCloneStructBorrow(value) : compileExpr(value)]);
-								} else if (isCopyType(ft) && nullOptionInnerType(value.t, value.pos) != null) {
-									// A nullable scalar (`Null<Bool>`, an optional field) is an `Option`: null formats as
-									// `null`, a value as itself.
-									return wrapRustStringExpr(EMatch(compileExpr(value), [
-										{
-											pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_scalar")]),
-											expr: ECall(rustField(rustSingleExpr("__hx_scalar"), "to_string"), [])
-										},
-										{pat: PPath(RustPath.single("None")), expr: ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")])}
-									]));
-								} else if (isCopyType(ft)) {
-									return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_string"), []));
-								} else if (!RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(value.t, useNullableStringRepresentation(), classHasSubclasses)) {
-									// `hxrt::dynamic::from(...)` requires `T: Any + 'static`, which generic type parameters
-									// don't necessarily satisfy. Fall back to `Debug` formatting for generic types.
-									return wrapRustStringExpr(EMacroCall("format", [ELitString("{:?}"), compileExpr(value)]));
-								} else {
-									var compiled = coerceExprToExpected(compileExpr(value), value, haxeDynamicBoundaryType());
-									// Route through the runtime so `Std.string`, `trace`, and `Sys.println`
-									// converge on the same formatting rules.
-									return wrapRustStringExpr(ECall(rustField(compiled, "to_haxe_string"), []));
-								}
+								return compileStdStringValue(args[0]);
 							}
 
 						case "parseFloat" | "parseInt": {
@@ -20241,6 +20558,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										fieldCall = coerceGenericNullReturnToExplicitNull(fieldCall, fieldReturn, owner, obj.t);
 										return coerceOptionDynamicReturn(fieldCall, fieldReturn, owner, obj.t);
 									}
+									if (isArrayType(obj.t)) {
+										var formatted = compileArrayFormattingCall(obj, cf.getHaxeName(), args, fullExpr,
+											paramDefs != null && paramDefs.length > 0 ? paramDefs[0].t : null);
+										if (formatted != null)
+											return formatted;
+									}
 									var recv = compileExpr(obj);
 									var rustMember = rustExternInstanceMember(cf);
 									// Haxe object arrays require identity-based search semantics.
@@ -20645,6 +20968,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var innerCoerced = coerceArgForParam(compiled, argExpr, nullInner);
 				return wrapBorrowIfNeeded(ECall(rustSingleExpr("Some"), [innerCoerced]), rustParamTy, argExpr);
 			}
+			// A local holding a non-Copy `Option`, such as a `Null<Enum>`, stays usable after the call, as a
+			// plain enum local does below (haxe_rust-8os3): a closure may run again, and Haxe may read it again.
+			// A type that mentions a type parameter is left alone: generic functions carry no `Clone` bound.
+			var innerDecision = representationDecisionForType(nullInner, argExpr.pos);
+			var reusableInner = innerDecision != null ? (innerDecision.reuse == RustReusePolicy.ReuseCloneWhenNeeded
+				&& innerDecision.sourceKind != RustSourceValueKind.SourceString
+				&& innerDecision.sourceKind != RustSourceValueKind.SourceNullableStringCompat) : isEnumValueType(nullInner);
+			var byRef = rustParamTy.match(RBorrow(_, _, _));
+			if (!byRef && reusableInner && !RepresentationTypeAnalyzer.containsTypeParameter(nullInner) && isLocalExpr(argExpr)
+				&& !isObviousTemporaryExpr(argExpr) && !isCloneExpr(compiled))
+				compiled = ECall(rustField(compiled, "clone"), []);
 			return wrapBorrowIfNeeded(compiled, rustParamTy, argExpr);
 		}
 
@@ -21503,8 +21837,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var fieldType = toRustType(cf.type, pos);
 		var fieldName = cf.getHaxeName();
 		var dynamicField = mapsToRustDynamic(cf.type, pos);
+		// A reference field reads through `get_ref`: a null reference is stored as the `Dynamic` null
+		// (haxe_rust-gs1p), which the plain `get` downcast would reject.
+		var typedRead = rustTypeIsHxRef(fieldType) || rustTypeIsArrayCarrier(fieldType) || rustTypeIsDynRefCarrier(fieldType) ? "get_ref" : "get";
 		var read = dynamicField ? ECall(rustField(rustSingleExpr("__b"), "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(rustSingleExpr("__b"),
-			"get", [GenericType(fieldType)]), [ELitString(fieldName)]);
+			typedRead, [GenericType(fieldType)]), [ELitString(fieldName)]);
 		var optional = isOptionalAnonField(cf);
 		var value = if (optional) {
 			var hasField = ECall(rustField(rustSingleExpr("__b"), "has_key"), [ELitString(fieldName)]);
@@ -21523,7 +21860,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			});
 		}
 		if (!functionValued) {
-			var plainRead = dynamicField ? ECall(rustField(borrowed, "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(borrowed, "get",
+			var plainRead = dynamicField ? ECall(rustField(borrowed, "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(borrowed, typedRead,
 				[GenericType(fieldType)]), [ELitString(fieldName)]);
 			return EBlock({
 				stmts: [RLet("__hx_value", false, null, plainRead)],
@@ -22361,6 +22698,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						coerceExpected = inner;
 				}
 				rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
+			} else {
+				rhsVal = nullableFieldValueUpcast(rhsVal, rhs, cf.type);
 			}
 			var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? rustSingleExpr("None") : ECall(rustSingleExpr("Some"),
 				[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
@@ -22386,6 +22725,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						coerceExpected = inner;
 				}
 				rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
+			} else {
+				rhsVal = nullableFieldValueUpcast(rhsVal, rhs, cf.type);
 			}
 			// Note: setters expose the *surface* type, not the storage type. Storage-level
 			// `Option<...>` wrapping (for trait objects) is handled inside the setter impl.
@@ -22415,6 +22756,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					coerceExpected = inner;
 			}
 			rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
+		} else {
+			rhsVal = nullableFieldValueUpcast(rhsVal, rhs, cf.type);
 		}
 		var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? rustSingleExpr("None") : ECall(rustSingleExpr("Some"),
 			[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
@@ -22424,6 +22767,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			stmts: stmts,
 			tail: rustSingleExpr("__tmp")
 		});
+	}
+
+	/**
+		Converts a nullable class value assigned to a nullable interface field (haxe_rust-yptp).
+
+		A `Null<Mid>` value skips the field assignment's usual conversion, because it may be null, but its
+		carrier `HxDynRef<dyn MidTrait>` still differs from the field's `HxDynRef<dyn Named>`.
+	**/
+	function nullableFieldValueUpcast(rhsVal:RustExpr, rhs:TypedExpr, fieldType:Type):RustExpr {
+		if (isNullConstExpr(rhs))
+			return rhsVal;
+		var upcast = classTraitObjectInterfaceUpcast(rhsVal, rhs, fieldType, toRustType(fieldType, rhs.pos));
+		return upcast != null ? upcast : rhsVal;
 	}
 
 	function compileArrayIndexAssign(arr:TypedExpr, index:TypedExpr, rhs:TypedExpr):RustExpr {
@@ -23302,11 +23658,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return out;
 	}
 
-	/** Whether a field slot of this Rust type holds a reference that can be null (`HxRef`, `Array`, `HxDynRef`). **/
-	function rustSlotIsNullableReference(slotType:RustType):Bool {
-		return rustTypeIsHxRef(slotType) || rustTypeIsArrayCarrier(slotType) || rustTypeIsDynRefCarrier(slotType);
-	}
-
 	/** Whether `t` mentions a type parameter anywhere. **/
 	function typeMentionsTypeParameter(t:Type):Bool {
 		var found = false;
@@ -23350,11 +23701,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					},
 					{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
 				]);
-			} else if (rustSlotIsNullableReference(toRustType(entry.type, entry.field.pos))) {
-				// `from_ref` boxes a null reference as a non-null `Dynamic`; Haxe reads null.
-				EIf(ECall(rustField(rustSingleExpr("__hx_field"), "is_null"), []), rustDynamicNullExpr(),
-					dynamicFieldTableBox(classType, entry.field, entry.type, rustSingleExpr("__hx_field")));
 			} else {
+				// A null reference boxes as the `Dynamic` null (`from_ref`, haxe_rust-gs1p).
 				dynamicFieldTableBox(classType, entry.field, entry.type, rustSingleExpr("__hx_field"));
 			};
 			arms.push({
@@ -23528,9 +23876,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (f.isStatic || f.expr != null)
 				continue;
 			var arguments = structuralClassMethodArguments(f);
-			associated.push(borrowedAssociatedMethod(rustMethodName(classType, f.field), arguments.parameters,
+			associated.push(borrowedAssociatedMethod(traitMethodIdent(rustMethodName(classType, f.field)), arguments.parameters,
 				rustReturnTypeForField(f.field, f.ret, f.field.pos), null));
 		}
+		// A child interface declares the methods it inherits and its conversions to its parents (haxe_rust-uqt7).
+		for (method in interfaceInheritedMethods(classType)) {
+			var signature = interfaceMethodSignature(method.owner, method.field, method.toChild, (type:Type) -> type);
+			associated.push(borrowedAssociatedMethod(traitMethodIdent(rustMethodName(method.owner, method.field)), signature.parameters,
+				signature.returnType, null));
+		}
+		for (parent in interfaceUpcastableAncestors(classType))
+			associated.push(classTraitInterfaceUpcastMethod(parent, false));
 		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
 		return RustTraitDeclaration.named(VPub, rustTypeNameForClass(classType), generics, generatedTraitSupertraits(), RustWhereClause.empty(),
 			associated);
@@ -23661,13 +24017,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				current = current.superClass != null ? current.superClass.t.get() : null;
 			}
 			if (declaration != null)
-				slot = {owner: declarationOwner, field: declaration, name: rustMethodName(cls, declaration)};
+				slot = {owner: declarationOwner, field: declaration, name: traitMethodIdent(rustMethodName(cls, declaration))};
 		} else {
 			var inherited = classTraitMethodSlot(parent, name, arity);
 			if (own == null) {
 				slot = inherited;
 			} else if (inherited == null) {
-				slot = {owner: cls, field: own, name: rustMethodName(cls, own)};
+				slot = {owner: cls, field: own, name: traitMethodIdent(rustMethodName(cls, own))};
 			} else {
 				var ownReturn = toRustType(methodSignatureReturnType(own.type), own.pos);
 				var inheritedReturn = toRustType(methodSignatureReturnType(specializeAncestorType(cls, inherited.owner, inherited.field.type)), own.pos);
@@ -23694,7 +24050,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function classTraitOwnMethodName(traitOwner:ClassType, field:ClassField):Null<String> {
 		var slot = classTraitMethodSlot(traitOwner, field.getHaxeName(), methodFieldArity(field));
 		if (classTraitParent(traitOwner) == null)
-			return slot != null ? slot.name : rustMethodName(traitOwner, field);
+			return slot != null ? slot.name : traitMethodIdent(rustMethodName(traitOwner, field));
 		return slot != null && classKey(slot.owner) == classKey(traitOwner) ? slot.name : null;
 	}
 
@@ -23707,10 +24063,42 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  receiver's narrower type. A wrong name here is a Rust compile error, not a silent change.
 	**/
 	function classTraitMethodName(receiverClass:ClassType, field:ClassField):String {
-		if (receiverClass == null || receiverClass.isInterface || receiverClass.isExtern || !classHasSubclasses(receiverClass))
+		if (receiverClass == null || receiverClass.isExtern)
+			return rustMethodName(receiverClass, field);
+		if (receiverClass.isInterface)
+			return traitMethodIdent(rustMethodName(receiverClass, field));
+		if (!classHasSubclasses(receiverClass))
 			return rustMethodName(receiverClass, field);
 		var slot = classTraitMethodSlot(receiverClass, field.getHaxeName(), methodFieldArity(field));
-		return slot != null ? slot.name : rustMethodName(receiverClass, field);
+		return slot != null ? slot.name : traitMethodIdent(rustMethodName(receiverClass, field));
+	}
+
+	/**
+		Rust methods that method-call syntax on a trait object finds before the trait's own methods: methods
+		of traits that `Arc<dyn Trait>` (`HxRc`) implements, inherent methods of hxrt's nullable
+		`HxDynRef<dyn Trait>`, and the comparison and formatting traits a generic bound may add.
+	**/
+	static final traitObjectCarrierMethods = [
+		"as_arc_opt", "as_mut", "as_ref", "borrow", "borrow_mut", "clone", "clone_from", "clone_into", "cmp", "deref", "deref_mut", "drop", "eq",
+		"fmt", "ge", "gt", "hash", "into", "is_null", "is_some", "le", "lt", "ne", "partial_cmp", "ptr_eq", "to_owned", "try_into", "type_id"
+	];
+
+	/**
+		The name a generated class or interface trait gives a method whose Rust name is `rustName`.
+
+		Why (haxe_rust-h1s7)
+		- `shape.clone()` on an `Arc<dyn ShapeTrait>` calls `Arc::clone`, because Rust looks for methods on the
+		  receiver type before it dereferences to the trait object. The Haxe `clone` silently did not run, and
+		  names such as `into` or `ptr_eq` did not compile.
+		What
+		- A carrier method name gets the `__hx_m_` prefix in the trait declaration, every impl and every call
+		  through a trait object. No compiler-generated trait method uses that prefix (they use `__hx_` names
+		  such as `__hx_type_id`, which a Haxe `typeId` must not meet). The class's own associated function
+		  keeps its name, so concrete calls and the Rust API of a class are unchanged. Extern traits keep their
+		  Rust names.
+	**/
+	function traitMethodIdent(rustName:String):String {
+		return traitObjectCarrierMethods.contains(rustName) ? "__hx_m_" + rustName : rustName;
 	}
 
 	/**
@@ -23725,6 +24113,259 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			case _: fallback;
 		};
+	}
+
+	/**
+		The interfaces whose conversion method a class trait declares (haxe_rust-yptp).
+
+		Why
+		- A value typed as a class with subclasses is a class trait object (`HxRc<dyn MidTrait>`). Rust
+		  cannot convert it to an interface's trait object: the interface is not a supertrait, because
+		  both traits declare the interface methods and `__hx_type_id`, which would make calls ambiguous.
+
+		What
+		- A class trait declares one conversion method per interface the class implements (directly,
+		  through an ancestor, or as an interface's parent) that its parent class trait does not already
+		  declare. A subclass trait reaches the rest through its parent trait, which is a supertrait.
+		- Generic interfaces and interfaces that are not emitted are left out.
+
+		How
+		- `classTraitInterfaceUpcastMethod` builds the declaration and the `self` body that every impl of
+		  the trait uses; `classTraitObjectInterfaceUpcast` calls the method.
+	**/
+	function classTraitDeclaredInterfaceUpcasts(traitClass:ClassType):Array<ClassType> {
+		var parent = classTraitParent(traitClass);
+		var inherited:Map<String, Bool> = [];
+		if (parent != null)
+			for (iface in classTraitUpcastableInterfaces(parent))
+				inherited.set(classKey(iface), true);
+		return [for (iface in classTraitUpcastableInterfaces(traitClass)) if (!inherited.exists(classKey(iface))) iface];
+	}
+
+	/** Every interface a class implements that a class trait object can be converted to. **/
+	function classTraitUpcastableInterfaces(cls:ClassType):Array<ClassType> {
+		return [
+			for (target in resolvedImplementedInterfaceTargets(cls))
+				if (!target.ifaceType.isExtern && target.ifaceType.params.length == 0 && shouldEmitClass(target.ifaceType, false))
+					target.ifaceType
+		];
+	}
+
+	/** The parent interfaces, direct and indirect, that a child interface's trait object converts to (haxe_rust-uqt7). **/
+	function interfaceUpcastableAncestors(iface:ClassType):Array<ClassType> {
+		return [
+			for (target in resolvedImplementedInterfaceTargets(iface))
+				if (classKey(target.ifaceType) != classKey(iface) && !target.ifaceType.isExtern && target.ifaceType.params.length == 0
+					&& shouldEmitClass(target.ifaceType, false))
+					target.ifaceType
+		];
+	}
+
+	/**
+		The methods a child interface inherits from its parent interfaces (haxe_rust-uqt7).
+
+		Why
+		- A child interface's trait has no supertraits: two parents both declare `__hx_type_id`, and a
+		  method two parents share, so calls through `dyn Child` would be ambiguous. The child trait
+		  therefore declares the inherited methods itself, and every implementing cell implements them.
+
+		What / How
+		- Each parent's methods once, with the parent's type arguments as the child sees them (`toChild`).
+		  A method the child, or an earlier parent, already declares with the same name and arity is
+		  left out.
+		- So is an inherited method whose Rust name another method of the child trait already has (a
+		  parent's `getValue` and the child's `get_value`): one trait cannot declare the name twice, so
+		  that method stays callable only through the parent (haxe_rust-uqt7 review).
+	**/
+	function interfaceInheritedMethods(iface:ClassType):Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> {
+		var seen:Map<String, Bool> = [];
+		function methodKey(field:ClassField):String {
+			var arity = switch (followType(field.type)) {
+				case TFun(arguments, _): arguments.length;
+				case _: 0;
+			};
+			return field.getHaxeName() + "/" + arity;
+		}
+		var rustNames:Map<String, Bool> = [];
+		for (field in iface.fields.get()) {
+			seen.set(methodKey(field), true);
+			switch (field.kind) {
+				case FMethod(_):
+					rustNames.set(rustMethodName(iface, field), true);
+				case _:
+			}
+		}
+		var out:Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> = [];
+		for (target in resolvedImplementedInterfaceTargets(iface)) {
+			var parent = target.ifaceType;
+			if (classKey(parent) == classKey(iface) || parent.isExtern)
+				continue;
+			var parentParams = parent.params;
+			var resolved = target.params;
+			var toChild = parentParams == null || parentParams.length == 0 || resolved.length != parentParams.length ? (type:Type) -> type : (type:Type) -> TypeTools.applyTypeParameters(type,
+				parentParams, resolved);
+			for (field in parent.fields.get()) {
+				switch (field.kind) {
+					case FMethod(_):
+					case _:
+						continue;
+				}
+				var key = methodKey(field);
+				var rustName = rustMethodName(parent, field);
+				if (seen.exists(key) || rustNames.exists(rustName))
+					continue;
+				seen.set(key, true);
+				rustNames.set(rustName, true);
+				out.push({owner: parent, field: field, toChild: toChild});
+			}
+		}
+		return out;
+	}
+
+	/** The Rust parameters and return type of an interface method, after its type arguments are applied. **/
+	function interfaceMethodSignature(owner:ClassType, field:ClassField, toChild:Type->Type,
+			toTarget:Type->Type):{parameters:Array<RustFunctionParameter>, returnType:RustType} {
+		var methodParams:Array<{name:String, t:Type, opt:Bool}> = [];
+		var methodReturn:Type = field.type;
+		switch (followType(toChild(field.type))) {
+			case TFun(parameters, returnType):
+				methodParams = parameters;
+				methodReturn = returnType;
+			case _:
+		}
+		var parameters:Array<RustFunctionParameter> = [];
+		var usedArgNames:Map<String, Bool> = [];
+		for (index in 0...methodParams.length) {
+			var parameter = methodParams[index];
+			var baseName = parameter.name != null && parameter.name.length > 0 ? parameter.name : ("a" + index);
+			var argumentName = RustNaming.stableUnique(RustNaming.snakeIdent(baseName), usedArgNames);
+			parameters.push(RustFunctionParameter.named(argumentName, toRustType(toTarget(parameter.t), field.pos)));
+		}
+		return {parameters: parameters, returnType: rustReturnTypeForField(field, toTarget(methodReturn), field.pos)};
+	}
+
+	/** The name of a class trait's conversion method to an interface, `__hx_upcast_<interface module>`. **/
+	function classTraitInterfaceUpcastName(iface:ClassType):String {
+		// Each module segment loses its leading and trailing underscores, so the name has no doubled
+		// underscore that the `non_snake_case` lint rejects.
+		var segments = [
+			for (segment in rustModuleSegmentsForClass(iface)) {
+				var start = 0;
+				var end = segment.length;
+				while (start < end && segment.charCodeAt(start) == "_".code)
+					start++;
+				while (end > start && segment.charCodeAt(end - 1) == "_".code)
+					end--;
+				end > start ? segment.substring(start, end) : "m";
+			}
+		];
+		return "__hx_upcast_" + segments.join("_");
+	}
+
+	/** The trait object of a non-generic interface, `dyn crate::<module>::<Interface> + Send + Sync`. **/
+	function interfaceTraitObjectRustType(iface:ClassType):RustType {
+		var names = rustModuleSegmentsForClass(iface);
+		names.push(rustTypeNameForClass(iface));
+		return rustTraitObjectType(rustCratePath(names, []));
+	}
+
+	/**
+		`fn __hx_upcast_<interface>(self: HxRc<Self>) -> HxRc<dyn Interface + Send + Sync>`, with the body
+		`self` in an impl: the cell implements the interface, so Rust converts the reference itself.
+	**/
+	function classTraitInterfaceUpcastMethod(iface:ClassType, withBody:Bool):RustAssociatedItem {
+		var selfType = RNamed(RustPath.typeSelf([]));
+		var receiver = ReceiverTyped(rustRcType(selfType), false);
+		// The interface trait object is `'static`, so a generic class converts only when its arguments are
+		// `'static`; the bound keeps the method callable through the class trait object.
+		var whereClause = RustWhereClause.of([
+			RustWherePredicate.typeBounds(selfType, [GenericLifetimeBound(RustLifetime.staticLifetime())])
+		]);
+		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, classTraitInterfaceUpcastName(iface), false,
+			RustGenericParameters.empty(), receiver, [], rustRcType(interfaceTraitObjectRustType(iface)), whereClause,
+			withBody ? {stmts: [], tail: ESelf} : null));
+	}
+
+	/**
+		Converts a class trait object to the trait object of an interface the class implements
+		(haxe_rust-yptp), or a child interface's trait object to a parent interface's (haxe_rust-uqt7).
+		Returns null when the value is not such a conversion.
+
+		What
+		- `HxRc` to `HxRc` calls the class trait's conversion method; `HxRc` to `HxDynRef` wraps the result.
+		- `HxDynRef` matches `as_arc_opt()`: null stays null for a nullable destination and throws the
+		  catchable Null Access for a required one.
+		- A `new C()` or `this` value is a concrete `HxRef<C>` and keeps its existing conversion.
+	**/
+	function classTraitObjectInterfaceUpcast(compiled:RustExpr, valueExpr:TypedExpr, expected:Type, expectedRust:RustType):Null<RustExpr> {
+		if (!isInterfaceType(expected))
+			return null;
+		var iface = switch (followType(expected)) {
+			case TInst(classRef, _): classRef.get();
+			case _: null;
+		};
+		if (iface == null || iface.isExtern || iface.params.length > 0)
+			return null;
+		var source = unwrapMetaParen(valueExpr);
+		while (true) {
+			switch (source.expr) {
+				// A cast from Dynamic (`(d : Mid)`) converts the value to the class, so the cast is the source.
+				case TCast(inner, null) if (!isDynamicType(inner.t)):
+					source = unwrapMetaParen(inner);
+					continue;
+				case _:
+			}
+			break;
+		}
+		if (isNewExpr(source) || isThisExpr(source))
+			return null;
+		var sourceType = switch (source.expr) {
+			case TLocal(variable): variable.t;
+			case _: source.t;
+		};
+		// A class trait object converts to the interfaces its class implements; a child interface's trait
+		// object to its parent interfaces (haxe_rust-uqt7).
+		var upcastable:Array<ClassType> = if (isPolymorphicClassType(sourceType)) {
+			var actualClass = traitObjectReceiverClass(sourceType, null);
+			actualClass == null ? [] : classTraitUpcastableInterfaces(actualClass);
+		} else if (isInterfaceType(sourceType)) {
+			switch (followType(sourceType)) {
+				case TInst(classRef, _) if (classKey(classRef.get()) != classKey(iface)): interfaceUpcastableAncestors(classRef.get());
+				case _: [];
+			}
+		} else {
+			[];
+		};
+		var implemented = false;
+		for (candidate in upcastable)
+			if (classKey(candidate) == classKey(iface))
+				implemented = true;
+		if (!implemented)
+			return null;
+		var actualRust = toRustType(sourceType, valueExpr.pos);
+		var actualIsRc = rustTypeIsRcTraitObject(actualRust);
+		var actualIsDynRef = rustTypeIsDynRefCarrier(actualRust) && rustTypeContainsTraitObject(actualRust);
+		var expectedIsRc = rustTypeIsRcTraitObject(expectedRust);
+		var expectedIsDynRef = rustTypeIsDynRefCarrier(expectedRust) && rustTypeContainsTraitObject(expectedRust);
+		if (!(actualIsRc || actualIsDynRef) || !(expectedIsRc || expectedIsDynRef))
+			return null;
+		var method = classTraitInterfaceUpcastName(iface);
+		var stmts:Array<RustStmt> = [RLet("__tmp", false, null, compiled)];
+		var converted:RustExpr = if (actualIsRc) {
+			var call = ECall(rustField(rustSingleExpr("__tmp"), method), []);
+			expectedIsDynRef ? ECall(rustDynRefMemberExpr("new"), [call]) : call;
+		} else {
+			var call = ECall(rustField(ECall(rustField(rustSingleExpr("__rc"), "clone"), []), method), []);
+			var someExpr = expectedIsDynRef ? ECall(rustDynRefMemberExpr("new"), [call]) : call;
+			var noneExpr = expectedIsDynRef ? ECall(rustDynRefMemberExpr("null", [interfaceTraitObjectRustType(iface)]),
+				[]) : structuralNullAccessThrow();
+			EMatch(ECall(rustField(rustSingleExpr("__tmp"), "as_arc_opt"), []), [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__rc")]), expr: someExpr},
+				{pat: PPath(RustPath.single("None")), expr: noneExpr}
+			]);
+		};
+		stmts.push(RLet("__up", false, expectedRust, converted));
+		return EBlock({stmts: stmts, tail: rustSingleExpr("__up")});
 	}
 
 	/** Builds the structural path of a class's generated trait, `crate::<module>::<Class>Trait<args>`. **/
@@ -23783,6 +24424,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			associated.push(borrowedAssociatedMethod(traitMethodName, arguments.parameters, toRustType(f.ret, f.field.pos), null,
 				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr), true));
 		}
+		for (iface in classTraitDeclaredInterfaceUpcasts(classType))
+			associated.push(classTraitInterfaceUpcastMethod(iface, false));
 		var supertraits = generatedTraitSupertraits();
 		if (parent == null) {
 			associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
@@ -23858,6 +24501,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			associated.push(borrowedAssociatedMethod(traitMethodName, arguments.parameters, toRustType(f.ret, f.field.pos), {stmts: [], tail: call},
 				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr)));
 		}
+		for (iface in classTraitDeclaredInterfaceUpcasts(classType))
+			associated.push(classTraitInterfaceUpcastMethod(iface, true));
 		if (parent == null) {
 			var typeIdPath = rustModuleSegmentsForClass(classType);
 			typeIdPath.push("__HX_TYPE_ID");
@@ -23971,7 +24616,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		var associated:Array<RustAssociatedItem> = [];
 		var classGenericArguments = rustGenericArgumentsFromDecls(classGenerics);
-		for (ifaceField in ifaceType.fields.get()) {
+		// The interface's own methods, then the ones it inherits from parent interfaces (haxe_rust-uqt7).
+		var surface:Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> = [
+			for (field in ifaceType.fields.get()) {owner: ifaceType, field: field, toChild: (type:Type) -> type}
+		];
+		for (method in interfaceInheritedMethods(ifaceType))
+			surface.push(method);
+		for (entry in surface) {
+			var ifaceField = entry.field;
 			switch (ifaceField.kind) {
 				case FMethod(_):
 				case _:
@@ -23980,7 +24632,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			var ifaceMethodParams:Array<{name:String, t:Type, opt:Bool}> = [];
 			var ifaceReturn:Type = ifaceField.type;
-			switch (followType(ifaceField.type)) {
+			switch (followType(entry.toChild(ifaceField.type))) {
 				case TFun(parameters, returnType):
 					ifaceMethodParams = parameters;
 					ifaceReturn = returnType;
@@ -24012,8 +24664,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				&& isHxRefValueType(implementation.ret)
 				&& !isPolymorphicClassType(implementation.ret);
 			var body = needsTraitUpcast ? structuralCovariantUpcast(call, rustReturnType) : {stmts: [], tail: call};
-			associated.push(borrowedAssociatedMethod(rustMethodName(ifaceType, ifaceField), parameters, rustReturnType, body));
+			var traitName = rustMethodName(entry.owner, ifaceField);
+			associated.push(borrowedAssociatedMethod(ifaceType.isExtern ? traitName : traitMethodIdent(traitName), parameters, rustReturnType,
+				body));
 		}
+		for (parent in interfaceUpcastableAncestors(ifaceType))
+			associated.push(classTraitInterfaceUpcastMethod(parent, true));
 
 		var typeIdPath = rustModuleSegmentsForClass(classType);
 		typeIdPath.push("__HX_TYPE_ID");
@@ -24207,6 +24863,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
+		for (iface in classTraitDeclaredInterfaceUpcasts(baseType))
+			associated.push(classTraitInterfaceUpcastMethod(iface, true));
 		if (baseTraitParent == null) {
 			var typeIdPath = rustModuleSegmentsForClass(subType);
 			typeIdPath.push("__HX_TYPE_ID");
@@ -26347,6 +27005,166 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case OpNegBits: EUnary("!", compileExpr(expr));
 			default: unsupported(fullExpr, "unop" + Std.string(op));
 		}
+	}
+
+	/**
+		The result of `Std.isOfType` for a value whose static type already passes the check (haxe_rust-nys8).
+
+		Why
+		- Haxe answers false for a null value, so the compiler can answer true at compile time only when the
+		  value's Rust carrier cannot hold null.
+
+		What / How
+		- A carrier with a null value (`HxRef`, `HxDynRef`, `Array`, the nullable `HxString`) is checked with
+		  `!value.is_null()`, an `Option` (a nullable enum or number) with `value.is_some()`.
+		- `this`, a `new` expression and any other carrier answer true.
+		- The operand is evaluated once (`isOfTypeOperand`).
+	**/
+	function isOfTypeStaticMatch(valueExpr:TypedExpr):RustExpr {
+		var operand = isOfTypeOperand(valueExpr);
+		var neverNull = switch (isOfTypeValueSource(operand.carrierSource).expr) {
+			case TConst(TThis) | TNew(_, _, _): true;
+			case _: false;
+		};
+		var carrier = neverNull ? null : isOfTypeValueCarrier(operand.carrierSource);
+		var checksNull = carrier != null
+			&& (rustTypeIsHxRef(carrier) || rustTypeIsDynRefCarrier(carrier) || rustTypeIsArrayCarrier(carrier)
+				|| rustTypeIsNullableStringCarrier(carrier));
+		var checksSome = carrier != null && rustTypeIsOption(carrier);
+		var result = if (checksSome) {
+			ECall(rustField(operand.value, "is_some"), []);
+		} else if (checksNull) {
+			EUnary("!", ECall(rustField(operand.value, "is_null"), []));
+		} else {
+			ELitBool(true);
+		};
+		return isOfTypeOperandResult(operand, result);
+	}
+
+	/** The result of `Std.isOfType` for a value whose type cannot pass: false, after evaluating the operand. **/
+	function isOfTypeStaticMiss(valueExpr:TypedExpr):RustExpr {
+		return isOfTypeOperandResult(isOfTypeOperand(valueExpr), ELitBool(false));
+	}
+
+	/**
+		`Std.isOfType(value, Int)` for a value typed `Float` or `Null<Float>`: Haxe answers true when the
+		number is whole and fits in an Int (`Std.isOfType(2.0, Int)`), and false for null.
+	**/
+	function isOfTypeFloatHoldsInt(valueExpr:TypedExpr):RustExpr {
+		var operand = isOfTypeOperand(valueExpr);
+		var carrier = isOfTypeValueCarrier(operand.carrierSource);
+		var result = if (carrier != null && rustTypeIsOption(carrier)) {
+			EMatch(operand.value, [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_float")]), expr: floatHoldsIntExpr(rustSingleExpr("__hx_float"))},
+				{pat: PPath(RustPath.single("None")), expr: ELitBool(false)}
+			]);
+		} else {
+			floatHoldsIntExpr(operand.value);
+		};
+		return isOfTypeOperandResult(operand, result);
+	}
+
+	/** `value.fract() == 0.0 && value >= -2147483648.0 && value <= 2147483647.0` for an `f64` value. **/
+	function floatHoldsIntExpr(value:RustExpr):RustExpr {
+		var whole = EBinary("==", ECall(rustField(value, "fract"), []), ELitFloat(0.0));
+		var aboveMin = EBinary(">=", value, ELitFloat(-2147483648.0));
+		var belowMax = EBinary("<=", value, ELitFloat(2147483647.0));
+		return EBinary("&&", EBinary("&&", whole, aboveMin), belowMax);
+	}
+
+	/**
+		Evaluates a `Std.isOfType` operand once.
+
+		- A local or constant is read in place.
+		- An assignment (`Std.isOfType(x = make(), C)`) runs as a statement, then the assigned local is read:
+		  the assignment's own Rust value is not the local's carrier.
+		- Anything else is bound to `__hx_value`.
+	**/
+	function isOfTypeOperand(valueExpr:TypedExpr):{stmts:Array<RustStmt>, value:RustExpr, carrierSource:TypedExpr} {
+		var source = isOfTypeValueSource(valueExpr);
+		return switch (source.expr) {
+			case TLocal(_) | TConst(_):
+				{stmts: [], value: compileExpr(source), carrierSource: source};
+			case TBinop(OpAssign | OpAssignOp(_), target, _) if (isOfTypeValueSource(target).expr.match(TLocal(_))):
+				{stmts: [RSemi(compileExpr(source))], value: compileExpr(isOfTypeValueSource(target)), carrierSource: target};
+			case _:
+				{stmts: [RLet("__hx_value", false, null, compileExpr(source))], value: rustSingleExpr("__hx_value"), carrierSource: source};
+		};
+	}
+
+	function isOfTypeOperandResult(operand:{stmts:Array<RustStmt>, value:RustExpr, carrierSource:TypedExpr}, result:RustExpr):RustExpr {
+		return operand.stmts.length == 0 ? result : EBlock({stmts: operand.stmts, tail: result});
+	}
+
+	/**
+		The exact class of a `Std.isOfType` operand when the compiler knows it: `this` (each emitted method
+		belongs to one concrete class), a `new` expression, and a concrete `HxRef` reference, which holds
+		only its own class because classes with subclasses use trait objects.
+	**/
+	function isOfTypeExactClass(valueExpr:TypedExpr):Null<ClassType> {
+		var source = isOfTypeValueSource(valueExpr);
+		switch (source.expr) {
+			case TConst(TThis) if (currentClassType != null):
+				return currentClassType;
+			case TNew(classRef, _, _):
+				return classRef.get();
+			case _:
+		}
+		var carrier = isOfTypeValueCarrier(valueExpr);
+		if (carrier == null || !rustTypeIsHxRef(carrier))
+			return null;
+		var sourceType = switch (source.expr) {
+			case TLocal(variable): variable.t;
+			case _: source.t;
+		};
+		return switch (followType(sourceType)) {
+			case TInst(classRef, _) if (!classRef.get().isInterface): classRef.get();
+			case _: null;
+		};
+	}
+
+	/** The `Std.isOfType` operand without its parentheses, metadata and implicit casts. **/
+	function isOfTypeValueSource(valueExpr:TypedExpr):TypedExpr {
+		var source = unwrapMetaParen(valueExpr);
+		while (true) {
+			switch (source.expr) {
+				case TCast(inner, null):
+					source = unwrapMetaParen(inner);
+					continue;
+				case _:
+			}
+			break;
+		}
+		return source;
+	}
+
+	/** The Rust carrier of a `Std.isOfType` operand, or null for a local held as a plain `Vec`, which is never null. **/
+	function isOfTypeValueCarrier(valueExpr:TypedExpr):Null<RustType> {
+		var source = isOfTypeValueSource(valueExpr);
+		return switch (source.expr) {
+			case TLocal(variable) if (currentOwnedArrayLocals != null && currentOwnedArrayLocals.exists(variable.id)): null;
+			case TLocal(variable): toRustType(variable.t, source.pos);
+			case _: toRustType(source.t, source.pos);
+		};
+	}
+
+	/**
+		Whether a value of the static type `actual` always passes `Std.isOfType(value, <primitive>)` when it is
+		not null: `Bool` for `Bool`, `Int` for `Int`, and `Int` or `Float` for `Float`.
+	**/
+	function primitiveTypeSatisfies(actual:Type, primitive:String):Bool {
+		var actualName = switch (followType(actual)) {
+			case TAbstract(abstractRef, []):
+				var actualAbstract = abstractRef.get();
+				actualAbstract.module == "StdTypes" ? actualAbstract.name : null;
+			case _: null;
+		};
+		return switch (primitive) {
+			case "Bool": actualName == "Bool";
+			case "Int": actualName == "Int";
+			case "Float": actualName == "Int" || actualName == "Float";
+			case _: false;
+		};
 	}
 
 	function followType(t:Type):Type {

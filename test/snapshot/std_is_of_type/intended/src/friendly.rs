@@ -3,5 +3,8 @@
 // Haxe interface -> Rust trait
 
 pub trait Friendly: Send + Sync + hxrt::dynamic::HxToString {
+    fn __hx_upcast_pet(self: crate::HxRc<Self>) -> crate::HxRc<dyn crate::pet::Pet + Send + Sync>
+    where
+        Self: 'static;
     fn __hx_type_id(&self) -> u32;
 }
