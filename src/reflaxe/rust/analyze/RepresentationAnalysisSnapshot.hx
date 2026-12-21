@@ -232,7 +232,7 @@ class RustSavedRepresentationCrossing {
 			throw "A saved Dynamic action must sit inside its complete source boundary";
 		if (decision.boundary != RustBoundaryKind.BoundaryDynamic)
 			throw "Saved representation crossings currently admit only Dynamic boundaries";
-		if (!sameOrigin(origin, decision.origin))
+		if (!origin.sameLocation(decision.origin))
 			throw "A saved Dynamic action and its representation decision must name the same exact source location";
 		if (decision.sourceKind != typeCheck.valueKind)
 			throw "A saved Dynamic decision must describe the owned value family in its source type check";
@@ -250,11 +250,6 @@ class RustSavedRepresentationCrossing {
 
 	inline function get_materialization():RustDynamicValueMaterialization
 		return typeCheck.materialization;
-
-	static function sameOrigin(left:RustDecisionOrigin, right:RustDecisionOrigin):Bool {
-		return left != null && right != null && left.modulePath == right.modulePath && left.sourceFile == right.sourceFile
-			&& left.startByte == right.startByte && left.endByte == right.endByte;
-	}
 }
 
 /** One saved action whose lowering count is not exactly one. */

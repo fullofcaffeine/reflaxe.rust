@@ -11567,6 +11567,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:sameLocation",
+          "kind": "function",
+          "name": "sameLocation",
+          "signature": "public inline function sameLocation (other : RustDecisionOrigin) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:at",
           "kind": "function",
           "name": "at",

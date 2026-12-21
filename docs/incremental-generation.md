@@ -791,9 +791,13 @@ empties the cache before an entry made by other compiler code could be read. No 
      summary would keep `helper`'s actions. The scan records `ClassShape.record(owner)` for its own unit
      before walking its fields, and at every read of another class's member list: the constant-name
      `Reflect.field`/`setField`/`hasField` lookups (`reflectedVariableField`).
-   - The other caches the scan fills are safe: `decisionsByInput` in `RepresentationTypeAnalyzer` is
-     looked up after `sourceKind` has run and logged its reads; `RustStructPolicy`'s explicit-struct
-     paths mirror the class's own metadata; `nullableStringCompat` comes from the defines.
+   - `RepresentationTypeAnalyzer` runs `sourceKind` and logs its reads before looking up a decision.
+     The subject selects the last decision in either `decisionsByInput` or `explicitlyNullableDecisions`
+     based on the input's `Null` wrapper. Reuse also requires the same kind, boundary, module, file and
+     byte range. Comparing these separately keeps a pipe in a subject or path from changing the key's
+     meaning. A mismatch runs the planner again. Both maps reset with the subclass index.
+   - `RustStructPolicy`'s explicit-struct paths mirror the class's own metadata. `nullableStringCompat`
+     comes from the defines.
 3. The scan raised no late struct rejection (`onInferredStructCrossing`) in this pass. That callback is a
    side effect a saved summary cannot repeat.
 
