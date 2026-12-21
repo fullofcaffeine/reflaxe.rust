@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 105,
+    "portableSemanticDiffCases": 107,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -134,6 +134,8 @@
       "polymorphic_field_updates",
       "portable_option_result_basics",
       "record_polymorphic_fields",
+      "recursive_enum_values",
+      "recursive_enum_values_metal",
       "reflect_dynamic_receivers",
       "rust_struct_mutable",
       "rust_struct_value",

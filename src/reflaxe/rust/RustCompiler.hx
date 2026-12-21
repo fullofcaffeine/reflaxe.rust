@@ -210,6 +210,13 @@ private enum HaxeArrayIteratorKind {
 	ArrayIteratorKeyValues;
 }
 
+/** How a constructor argument of an enum is stored in Rust (haxe_rust-ldbv, `recursiveEnumArgStorage`). **/
+private enum RecursiveEnumArgStorage {
+	RecursiveEnumArgPlain;
+	RecursiveEnumArgShared;
+	RecursiveEnumArgNullableShared;
+}
+
 private typedef RustTestSpec = {
 	var classType:ClassType;
 	var field:ClassField;
@@ -945,10 +952,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	inline function rustOptionType(inner:RustType):RustType {
 		return rustRelativeType(["Option"], [inner]);
-	}
-
-	inline function rustBoxType(inner:RustType):RustType {
-		return rustRelativeType(["Box"], [inner]);
 	}
 
 	inline function rustHxRefType(inner:RustType):RustType {
@@ -5721,23 +5724,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var enumTypeName = rustTypeNameForEnum(enumType);
 		var enumArguments = rustGenericArgumentsFromDecls(enumGenerics);
 		var enumTypeInstType:RustType = RNamed(rustRelativePath([enumTypeName], enumArguments));
-		var enumTypePathInstType:RustType = RNamed(rustCratePath(rustModuleSegmentsForEnum(enumType).concat([enumTypeName]), enumArguments));
-		function boxRecursiveEnumArg(rt:reflaxe.rust.ast.RustAST.RustType):reflaxe.rust.ast.RustAST.RustType {
-			if (rustTypesEqual(rt, enumTypeInstType) || rustTypesEqual(rt, enumTypePathInstType))
-				return rustBoxType(enumTypeInstType);
-			var optionInner = rustTypeSingleGenericArgument(rt);
-			if (rustTypeIsRelativePath(rt, ["Option"])
-				&& optionInner != null
-				&& (rustTypesEqual(optionInner, enumTypeInstType) || rustTypesEqual(optionInner, enumTypePathInstType)))
-				return rustOptionType(rustBoxType(enumTypeInstType));
-			return rt;
-		}
-
 		for (opt in options) {
 			var argTypes:Array<reflaxe.rust.ast.RustAST.RustType> = [];
 			for (a in opt.args) {
 				var rt = toRustType(a.type, opt.field.pos);
-				argTypes.push(boxRecursiveEnumArg(rt));
+				argTypes.push(switch (recursiveEnumArgStorage(enumType, a.type, opt.field.pos)) {
+					case RecursiveEnumArgShared: rustRcType(rt);
+					case RecursiveEnumArgNullableShared: rustOptionType(rustRcType(rustTypeSingleGenericArgument(rt)));
+					case RecursiveEnumArgPlain: rt;
+				});
 			}
 			variants.push({name: opt.name, args: argTypes});
 		}
@@ -5766,6 +5761,98 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		return {items: attachTopLevelOrigins(items, enumType.pos)};
+	}
+
+	/**
+		How one constructor argument of `enumType` is stored, given its declared type (haxe_rust-ldbv).
+
+		Why
+		- A Rust enum cannot contain itself by value, so an argument of the enum's own type (a tree's
+		  children, an expression's operands) needs a pointer. It was declared as `Box<E>`, but construction
+		  never boxed and reads never unboxed, so no recursive enum built.
+
+		What
+		- `RecursiveEnumArgShared` for an argument of exactly the enum's own type (with its own type
+		  parameters), stored as `HxRc<E>`; `RecursiveEnumArgNullableShared` for `Null<E>` when it lowers to
+		  `Option<E>`, stored as `Option<HxRc<E>>`; `RecursiveEnumArgPlain` otherwise. The same enum with
+		  other type arguments (`tail:Odd<Int>` inside `Odd<T>`) is recursive too.
+
+		How
+		- `HxRc` rather than `Box`: Haxe enum values are immutable and shared, and generated code clones an
+		  enum value to match on it, so a `Box` would copy the whole subtree at every step of a traversal.
+		  Cloning an `HxRc` copies one pointer.
+		- The decision follows typedefs and abstracts to the enum itself, so `Array<E>` and other heap
+		  carriers stay plain. Construction (`compileCall`, and a constructor used as a function value),
+		  reads (`compileEnumParameter`) and the declaration ask with the declared argument type, not the
+		  type specialized at the use site.
+	**/
+	function recursiveEnumArgStorage(enumType:EnumType, declaredArgType:Type, pos:Position):RecursiveEnumArgStorage {
+		var key = enumKey(enumType);
+		function isSameEnum(t:Type):Bool {
+			return switch (followType(t)) {
+				case TEnum(enumRef, _): enumKey(enumRef.get()) == key;
+				case _: false;
+			};
+		}
+		// `followType` also strips `Null<...>`, so the Rust type tells a nullable argument (`Option<E>`) apart.
+		if (!isSameEnum(declaredArgType))
+			return RecursiveEnumArgPlain;
+		return rustTypeIsOption(toRustType(declaredArgType, pos)) ? RecursiveEnumArgNullableShared : RecursiveEnumArgShared;
+	}
+
+	/** The declared argument types of one enum constructor, or an empty array for a constructor without arguments. **/
+	function enumConstructorDeclaredArgTypes(ef:EnumField):Array<Type> {
+		return switch (followType(ef.type)) {
+			case TFun(args, _): [for (arg in args) arg.t];
+			case _: [];
+		};
+	}
+
+	/**
+		An enum constructor used as a function value (`var f = Node`, `items.map(Wrap)`), as a closure that
+		stores its recursive arguments behind `HxRc` (haxe_rust-ldbv). A constructor without recursive
+		arguments stays the variant path, which Rust accepts as a function. A direct call never comes here:
+		`compileCall` uses the variant path and stores the arguments itself.
+	**/
+	function enumConstructorFunctionValue(en:EnumType, ef:EnumField, variant:RustExpr, fullExpr:TypedExpr):RustExpr {
+		if (!shouldEmitEnum(en))
+			return variant;
+		var declared = enumConstructorDeclaredArgTypes(ef);
+		var storages = [for (t in declared) recursiveEnumArgStorage(en, t, fullExpr.pos)];
+		if (!Lambda.exists(storages, storage -> storage != RecursiveEnumArgPlain))
+			return variant;
+		var specialized = switch (followType(fullExpr.t)) {
+			case TFun(args, _): args;
+			case _: null;
+		};
+		if (specialized == null || specialized.length != declared.length)
+			return variant;
+		var parameters:Array<RustClosureParameter> = [];
+		var stored:Array<RustExpr> = [];
+		for (index in 0...declared.length) {
+			var name = "__hx_ctor_arg_" + index;
+			parameters.push(RustClosureParameter.typedBinding(name, toRustType(specialized[index].t, fullExpr.pos)));
+			stored.push(storeRecursiveEnumArg(rustSingleExpr(name), storages[index]));
+		}
+		return EClosure(parameters, {stmts: [], tail: ECall(variant, stored)}, false);
+	}
+
+	/** Stores a compiled constructor argument as `recursiveEnumArgStorage` declared it. **/
+	function storeRecursiveEnumArg(value:RustExpr, storage:RecursiveEnumArgStorage):RustExpr {
+		return switch (storage) {
+			case RecursiveEnumArgShared: ECall(rustRcMemberExpr("new"), [value]);
+			case RecursiveEnumArgNullableShared: ECall(rustField(value, "map"), [rustRcMemberExpr("new")]);
+			case RecursiveEnumArgPlain: value;
+		};
+	}
+
+	/** Reads an owned stored constructor argument back as the enum value (or `Option` of it). **/
+	function loadRecursiveEnumArg(stored:RustExpr, storage:RecursiveEnumArgStorage):RustExpr {
+		return switch (storage) {
+			case RecursiveEnumArgShared: ECall(rustField(ECall(rustField(stored, "as_ref"), []), "clone"), []);
+			case RecursiveEnumArgNullableShared: ECall(rustField(ECall(rustField(stored, "as_deref"), []), "cloned"), []);
+			case RecursiveEnumArgPlain: stored;
+		};
 	}
 
 	override public function compileTypedefImpl(typedefType:DefType):Null<RustFile> {
@@ -18557,18 +18644,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileEnumParameter(e1:TypedExpr, ef:EnumField, index:Int, valueType:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		var en = enumTypeFromType(e1.t);
+		var declared = enumConstructorDeclaredArgTypes(ef);
+		// A recursive argument is stored behind `HxRc` and read back as the enum value (haxe_rust-ldbv).
+		var storage = en != null && shouldEmitEnum(en) && index >= 0 && index < declared.length
+			? recursiveEnumArgStorage(en, declared[index], pos) : RecursiveEnumArgPlain;
 		switch (unwrapMetaParen(e1).expr) {
 			case TLocal(v) if (currentEnumParamBinds != null):
 				{
 					var key = v.id + ":" + ef.name + ":" + index;
 					if (currentEnumParamBinds.exists(key)) {
-						return rustSingleExpr(currentEnumParamBinds.get(key));
+						return loadRecursiveEnumArg(rustSingleExpr(currentEnumParamBinds.get(key)), storage);
 					}
 				}
 			case _:
 		}
 
-		var en = enumTypeFromType(e1.t);
 		if (en == null) {
 			#if eval
 			Context.error("TEnumParameter on non-enum type: " + Std.string(e1.t), pos);
@@ -18596,7 +18687,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (nullable)
 			pat = PTupleStruct(RustPath.single("Some"), [pat]);
 
-		var arms:Array<RustMatchArm> = [{pat: pat, expr: rustSingleExpr(bindName)}];
+		var arms:Array<RustMatchArm> = [{pat: pat, expr: loadRecursiveEnumArg(rustSingleExpr(bindName), storage)}];
 
 		// If the enum only has a single constructor, this match is exhaustive and we should not emit a
 		// wildcard arm (it becomes statically unreachable and triggers `unreachable_patterns` warnings).
@@ -20727,7 +20818,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 		}
 
-		var f = overrideArrayFn != null ? overrideArrayFn : compileExpr(callExpr);
+		var f = overrideArrayFn != null ? overrideArrayFn : switch (unwrapMetaParen(callExpr).expr) {
+			// A direct constructor call names the variant; the arguments are stored below (haxe_rust-ldbv).
+			case TField(_, FEnum(enumRef, ef)): EPath(rustEnumVariantPath(enumRef.get(), ef.name));
+			case _: compileExpr(callExpr);
+		};
 
 		// Haxe has already specialized generic call expressions. Preserve those type arguments explicitly
 		// only when at least one function generic disappeared from every lowered Rust argument type; in
@@ -20878,6 +20973,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 
 			a.push(compiled);
+		}
+
+		// A recursive enum constructor argument is stored behind `HxRc` (haxe_rust-ldbv).
+		switch (unwrapMetaParen(callExpr).expr) {
+			case TField(_, FEnum(enumRef, ef)) if (shouldEmitEnum(enumRef.get())):
+				var declared = enumConstructorDeclaredArgTypes(ef);
+				for (i in 0...a.length)
+					if (i < declared.length)
+						a[i] = storeRecursiveEnumArg(a[i], recursiveEnumArgStorage(enumRef.get(), declared[i], fullExpr.pos));
+			case _:
 		}
 
 		// Fill omitted optional arguments:
@@ -22020,7 +22125,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case FEnum(enumRef, efRef): {
 					var en = enumRef.get();
 					var ef = efRef;
-					EPath(rustEnumVariantPath(en, ef.name));
+					enumConstructorFunctionValue(en, ef, EPath(rustEnumVariantPath(en, ef.name)), fullExpr);
 				}
 			case FClosure(_, cfRef): {
 					var cf = cfRef.get();
