@@ -6,3 +6,15 @@ pub trait IThing: Send + Sync + hxrt::dynamic::HxToString {
     fn say(&self) -> hxrt::string::HxString;
     fn __hx_type_id(&self) -> u32;
 }
+
+impl PartialEq for dyn IThing + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn IThing + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("IThing")
+    }
+}

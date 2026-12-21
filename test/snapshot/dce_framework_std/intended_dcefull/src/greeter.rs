@@ -6,3 +6,15 @@ pub trait Greeter: Send + Sync + hxrt::dynamic::HxToString {
     fn greet(&self) -> hxrt::string::HxString;
     fn __hx_type_id(&self) -> u32;
 }
+
+impl PartialEq for dyn Greeter + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn Greeter + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Greeter")
+    }
+}

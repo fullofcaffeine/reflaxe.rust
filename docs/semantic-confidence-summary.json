@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 116,
+    "portableSemanticDiffCases": 118,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -94,6 +94,8 @@
       "dynamic_numeric_operators",
       "dynamic_string_members",
       "dynamic_to_string",
+      "enum_object_and_function_args",
+      "enum_object_and_function_args_metal",
       "exception_catch_values",
       "exception_dynamic_payload",
       "exceptions_typed_dynamic",

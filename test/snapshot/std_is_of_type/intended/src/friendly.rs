@@ -8,3 +8,15 @@ pub trait Friendly: Send + Sync + hxrt::dynamic::HxToString {
         Self: 'static;
     fn __hx_type_id(&self) -> u32;
 }
+
+impl PartialEq for dyn Friendly + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn Friendly + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Friendly")
+    }
+}

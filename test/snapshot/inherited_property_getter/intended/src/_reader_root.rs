@@ -16,6 +16,18 @@ pub trait RootTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn RootTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn RootTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("_Reader.Root")
+    }
+}
+
 impl crate::_reader_root::RootTrait for crate::HxRefCell<Root> {
     fn __hx_type_id(&self) -> u32 {
         crate::_reader_root::__HX_TYPE_ID

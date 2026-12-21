@@ -25,6 +25,18 @@ pub trait BaseTrait<T: Clone + Send + Sync>: Send + Sync + hxrt::dynamic::HxToSt
     fn __hx_type_id(&self) -> u32;
 }
 
+impl<T: Clone + Send + Sync> PartialEq for dyn BaseTrait<T> + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl<T: Clone + Send + Sync> std::fmt::Debug for dyn BaseTrait<T> + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Base")
+    }
+}
+
 impl<T: Clone + Send + Sync> crate::base::BaseTrait<T> for crate::HxRefCell<Base<T>> {
     fn id(&self, x: T) -> T {
         Base::<T>::id(self, x)

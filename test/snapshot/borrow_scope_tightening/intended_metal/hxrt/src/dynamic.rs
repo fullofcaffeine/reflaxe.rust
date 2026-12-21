@@ -1391,6 +1391,15 @@ pub fn ge(order: Option<std::cmp::Ordering>) -> bool {
     )
 }
 
+/// `==` on two `Dynamic` values is Haxe's equality (`eq`). A generated enum whose argument is
+/// Dynamic derives `PartialEq` through this (haxe_rust-t5jx).
+impl PartialEq for Dynamic {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        eq(self, other)
+    }
+}
+
 /// Haxe-style equality for `Dynamic`.
 ///
 /// Why

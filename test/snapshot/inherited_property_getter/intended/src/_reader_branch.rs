@@ -27,6 +27,18 @@ pub trait BranchTrait:
     fn __hx_set_value(&self, v: i32);
 }
 
+impl PartialEq for dyn BranchTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn BranchTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("_Reader.Branch")
+    }
+}
+
 impl crate::_reader_branch::BranchTrait for crate::HxRefCell<Branch> {
     fn __hx_get_value(&self) -> i32 {
         self.borrow().value
