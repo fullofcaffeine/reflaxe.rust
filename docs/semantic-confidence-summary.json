@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 122,
+    "portableSemanticDiffCases": 124,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -154,6 +154,8 @@
       "reflect_dynamic_receivers",
       "rust_struct_mutable",
       "rust_struct_value",
+      "shared_methods_with_renamed_carriers",
+      "shared_methods_with_renamed_carriers_metal",
       "static_field_updates",
       "static_property_updates",
       "std_parse_numbers",

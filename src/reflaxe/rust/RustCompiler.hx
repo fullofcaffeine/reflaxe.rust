@@ -24891,26 +24891,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Lowers the polymorphic surface of one Haxe class to a structural Rust trait.
-
-		Why
-		- Generated field accessors, callable methods, and type identity must remain one exact surface for
-		  self, subclass, and base-trait implementations. A method that uses only trait calls on its
-		  receiver can supply one default body here. Other methods get their bodies from the impls.
-
-		What
-		- A root-most class trait declares every accessor and method of the class, inherited ones
-		  included, plus `__hx_type_id`.
-		- A class trait whose parent class has a trait takes that trait as its first supertrait, with the
-		  parent's type arguments as seen from this class (`WrapTrait<T>: BoxTrait<T>`). It declares only
-		  accessors for its own fields and the methods `classTraitOwnMethodName` gives it. Rust then
-		  upcasts `dyn MidTrait` to `dyn RootTrait` by itself (haxe_rust-1gkw).
-
-		How
-		- Inherited members stay implemented by the per-ancestor impls (`emitBaseTraitImplForSubclass`).
-		  Repeating them here would make every call through a Mid value ambiguous (E0034).
-	**/
-	/**
 		`PartialEq` and `Debug` for the trait object of one generated class or interface trait
 		(haxe_rust-t5jx).
 
@@ -24946,6 +24926,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		];
 	}
 
+	/**
+		Lowers the polymorphic surface of one Haxe class to a structural Rust trait.
+
+		Why
+		- Generated field accessors, callable methods, and type identity must remain one exact surface for
+		  self, subclass, and base-trait implementations. A method that uses only trait calls on its
+		  receiver can supply one default body here. Other methods get their bodies from the impls.
+
+		What
+		- A root-most class trait declares every accessor and method of the class, inherited ones
+		  included, plus `__hx_type_id`.
+		- A class trait whose parent class has a trait takes that trait as its first supertrait, with the
+		  parent's type arguments as seen from this class (`WrapTrait<T>: BoxTrait<T>`). It declares only
+		  accessors for its own fields and the methods `classTraitOwnMethodName` gives it. Rust then
+		  upcasts `dyn MidTrait` to `dyn RootTrait` by itself (haxe_rust-1gkw).
+
+		How
+		- Inherited members stay implemented by the per-ancestor impls (`emitBaseTraitImplForSubclass`).
+		  Repeating them here would make every call through a Mid value ambiguous (E0034).
+	**/
 	function emitClassTrait(classType:ClassType, funcFields:Array<ClassFuncData>,
 			shared:Map<String, SharedClassMethod>):RustTraitDeclaration {
 		var parent = classTraitParent(classType);
