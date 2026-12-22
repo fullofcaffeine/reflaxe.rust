@@ -38,6 +38,12 @@ typedef GenericNeedSeed = {
 
 	/** `file:line` of the conversion, for messages. **/
 	var place:String;
+
+	/**
+		Whether the value is only turned into text. A parameter whose explicit `@:rustGeneric` bounds do not
+		allow boxing keeps its `Debug` text instead of getting an error.
+	**/
+	var textOnly:Bool;
 }
 
 #if (macro || reflaxe_runtime)
@@ -138,6 +144,17 @@ class GenericNeeds {
 		return found == null ? 0 : found;
 	}
 
+	/** Whether `type` mentions a type parameter and every one it mentions has the needs of boxing it. **/
+	public function canBox(type:Type, pos:Position):Bool {
+		if (owners.length == 0)
+			return false;
+		var seeds = GenericNeedAnalyzer.seedsOf(type, pos);
+		return seeds.length > 0 && !Lambda.exists(seeds, seed -> {
+			var found = needs.get(seed.parameter);
+			return found == null || found & seed.needs != seed.needs;
+		});
+	}
+
 	/** The conversion that gave the parameter its needs (`file:line`). **/
 	public function placeOf(parameter:ClassType):String {
 		var found = places.get(GenericNeedAnalyzer.parameterId(parameter));
@@ -229,7 +246,7 @@ class GenericNeedAnalyzer {
 	}
 
 	/** The seeds of one value of `type` that is converted to Dynamic at `pos`. **/
-	public static function seedsOf(type:Type, pos:Position):Array<GenericNeedSeed> {
+	public static function seedsOf(type:Type, pos:Position, textOnly:Bool = false):Array<GenericNeedSeed> {
 		var byParameter:Map<String, Int> = [];
 		var order:Array<String> = [];
 		spread(type, GenericNeed.Box, (parameter, needs) -> {
@@ -244,7 +261,7 @@ class GenericNeedAnalyzer {
 			return [];
 		var info = Context.getPosInfos(pos);
 		var place = haxe.io.Path.withoutDirectory(info.file) + ":" + haxe.macro.PositionTools.toLocation(pos).range.start.line;
-		return [for (id in order) {parameter: id, needs: byParameter.get(id), place: place}];
+		return [for (id in order) {parameter: id, needs: byParameter.get(id), place: place, textOnly: textOnly}];
 	}
 
 	/** The type parameters inside a value of `type` that its Rust payload holds. **/
@@ -635,6 +652,8 @@ class GenericNeedAnalyzer {
 			// as it did before the compiler could ask for them. Its other needs stay required.
 			var owner = owners.get(seed.parameter);
 			var declared = owner == null ? null : declaredNeeds(owner);
+			if (seed.textOnly && declared != null && declared & needed != needed)
+				continue;
 			var enumNeeds = (GenericNeed.Text : Int) | GenericNeed.Eq;
 			if (declared != null && declared & enumNeeds != enumNeeds)
 				needed &= ~enumNeeds;

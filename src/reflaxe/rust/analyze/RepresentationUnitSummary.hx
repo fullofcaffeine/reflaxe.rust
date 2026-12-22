@@ -302,7 +302,7 @@ class RepresentationUnitSummary {
 	}
 
 	static function describeSeed(seed:GenericNeedSeed):String
-		return "generic-need " + seed.parameter + " " + seed.needs + " " + seed.place;
+		return "generic-need " + seed.parameter + " " + seed.needs + " " + seed.place + (seed.textOnly ? " text" : "");
 
 	/**
 		Everything this summary holds as text, its definitions included, for comparing a saved summary with a

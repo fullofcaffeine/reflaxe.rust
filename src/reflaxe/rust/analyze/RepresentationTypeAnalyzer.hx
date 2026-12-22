@@ -608,7 +608,8 @@ class RepresentationTypeAnalyzer {
 
 		Why / What / How
 		- `Std.string` is declared with a Dynamic parameter, but the Rust backend directly formats strings,
-		  numbers, booleans, and open generic values without creating a Dynamic box.
+		  numbers, and booleans without creating a Dynamic box. The answer is also false for a type that
+		  mentions a type parameter: `addGenericTextNeeds` decides those from the parameter's Rust bounds.
 		- Saving a Dynamic action for those direct conversions would make no-hxrt reject code that emits no
 		  Dynamic runtime call, and the saved action could never be consumed by lowering.
 		- Keep this one typed rule shared by early call analysis and lowering. All other modeled concrete
@@ -658,10 +659,13 @@ class RepresentationTypeAnalyzer {
 	**/
 	public static function stringFormattingBoxes(type:Type, pos:Position, nullableStringCompat:Bool,
 			?classHasSubclasses:ClassType->Bool):Bool {
-		if (type == null)
-			return false;
+		return type != null && !formatsElementWithToString(type, pos) && stringFormattingNeedsDynamic(type, nullableStringCompat, classHasSubclasses);
+	}
+
+	/** Whether `Std.string` formats a value of `type`, such as an array element, by calling its own `toString`. **/
+	public static function formatsElementWithToString(type:Type, pos:Position):Bool {
 		var value:TypedExpr = {expr: TIdent("__hx_formatted_value"), t: type, pos: pos};
-		return toStringFormattedValue(value) == null && stringFormattingNeedsDynamic(type, nullableStringCompat, classHasSubclasses);
+		return toStringFormattedValue(value) != null;
 	}
 
 	/**

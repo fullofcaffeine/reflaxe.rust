@@ -15859,10 +15859,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!isJoin && !isToString)
 			return null;
 		var element = RepresentationTypeAnalyzer.formattedArrayElementType(array.t);
-		// An element of a type parameter keeps hxrt's join: `Std.string` formats such a value with Rust's
-		// `Debug`, which differs from Haxe's text (haxe_rust-oala tracks formatting type parameters).
-		if (element == null || RepresentationTypeAnalyzer.containsTypeParameter(element) || elementFormatsWithDisplay(element, array.pos))
+		if (element == null || elementFormatsWithDisplay(element, array.pos))
 			return null;
+		// An element of a type parameter formats through the parameter's `HxBox` bound (haxe_rust-oala). Without
+		// that bound (framework code or explicit Rust bounds) hxrt's join stays, because `Std.string` would use
+		// Rust's `Debug`, which differs from Haxe's text.
+		if (RepresentationTypeAnalyzer.containsTypeParameter(element)) {
+			var leaf = RepresentationTypeAnalyzer.formattedArrayLeafElementType(array.t);
+			if (!RepresentationTypeAnalyzer.formatsElementWithToString(leaf, array.pos) && !canBoxOpenType(leaf, array.pos)) {
+				consumeRepresentationCrossing({expr: TIdent("__hx_item"), t: leaf, pos: fullExpr.pos}, haxeDynamicBoundaryType());
+				return null;
+			}
+		}
 		var receiver = compileExpr(array);
 		var result = if (isJoin) {
 			var separator = compileExpr(args[0]);
@@ -15956,7 +15964,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		boxing decision for an element that `Std.string` boxes, so that element must reach `compileStdStringValue`.
 	**/
 	function elementFormatsWithDisplay(element:Type, pos:Position):Bool {
-		if (RepresentationTypeAnalyzer.stringFormattingBoxes(element, pos, useNullableStringRepresentation(), classHasSubclasses))
+		if (canBoxOpenType(element, pos)
+			|| RepresentationTypeAnalyzer.stringFormattingBoxes(element, pos, useNullableStringRepresentation(), classHasSubclasses))
 			return false;
 		var rust = toRustType(element, pos);
 		return switch (rust) {
@@ -16037,7 +16046,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustGeneratedClassMemberExpr(structToString.owner,
 				rustMethodName(structToString.owner, structToString.field)),
 				[RustStructPolicy.isCloneStruct(structToString.owner) ? compileCloneStructBorrow(value) : compileExpr(value)]);
-		} else if (isCopyType(ft) && nullOptionInnerType(value.t, value.pos) != null) {
+		} else if (isCopyType(ft) && nullOptionInnerType(specializeCurrentMethodType(value.t), value.pos) != null) {
 			// A nullable scalar (`Null<Bool>`, an optional field) is an `Option`: null formats as
 			// `null`, a value as itself.
 			return wrapRustStringExpr(EMatch(compileExpr(value), [
@@ -16049,9 +16058,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			]));
 		} else if (isCopyType(ft)) {
 			return wrapRustStringExpr(ECall(rustField(compileExpr(value), "to_string"), []));
-		} else if (!RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(value.t, useNullableStringRepresentation(), classHasSubclasses)) {
-			// `hxrt::dynamic::from(...)` requires `T: Any + 'static`, which generic type parameters
-			// don't necessarily satisfy. Fall back to `Debug` formatting for generic types.
+		} else if (!canBoxOpenType(value.t, value.pos)
+			&& !RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(value.t, useNullableStringRepresentation(), classHasSubclasses)) {
+			// A type parameter without the `Box` need belongs to framework code or has explicit
+			// `@:rustGeneric` bounds, which may not allow boxing. Its `Debug` text is used, so a saved
+			// boxing decision is retired.
+			if (RepresentationTypeAnalyzer.containsTypeParameter(value.t))
+				consumeRepresentationCrossing(value, haxeDynamicBoundaryType());
 			return wrapRustStringExpr(EMacroCall("format", [ELitString("{:?}"), compileExpr(value)]));
 		} else {
 			var compiled = coerceExprToExpected(compileExpr(value), value, haxeDynamicBoundaryType());
@@ -18219,6 +18232,37 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Whether `parameter` belongs to a class that the class being emitted extends. A child repeats its
+		parent constructor's `super(...)` arguments, where the parent's `T` is the child's concrete type.
+	**/
+	function isAncestorTypeParameter(parameter:ClassType):Bool {
+		if (currentClassType == null)
+			return false;
+		var id = GenericNeedAnalyzer.parameterId(parameter);
+		var ancestor = currentClassType.superClass;
+		while (ancestor != null) {
+			var ancestorType = ancestor.t.get();
+			for (candidate in ancestorType.params) {
+				var declared = GenericNeedAnalyzer.openParameter(candidate.t);
+				if (declared != null && GenericNeedAnalyzer.parameterId(declared) == id)
+					return true;
+			}
+			ancestor = ancestorType.superClass;
+		}
+		return false;
+	}
+
+	/** Whether a value whose type mentions type parameters can be boxed under their Rust bounds. **/
+	function canBoxOpenType(type:Type, pos:Position):Bool {
+		if (genericNeeds.isEmpty())
+			return false;
+		// Each read is logged, so a changed answer lowers the caller again.
+		for (parameter in GenericNeedAnalyzer.openParameters(type))
+			genericNeedsOf(parameter);
+		return genericNeeds.canBox(type, pos);
+	}
+
+	/**
 		Boxes a value whose type is a type parameter with the `Box` need, or returns null for other types.
 
 		Why / What / How
@@ -18241,8 +18285,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return null;
 		}
 		var method = context.preserveCarrier ? "hx_store" : "hx_box";
-		return GenericNeedAnalyzer.openParameter(specializeCurrentMethodType(valueType)) != null ? ECall(rustField(value,
-			method), []) : ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", method]), [value]);
+		return GenericNeedAnalyzer.openParameter(specializeCurrentMethodType(valueType)) != null
+			&& !isAncestorTypeParameter(parameter) ? ECall(rustField(value, method), []) : ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", method]), [value]);
 	}
 
 	/** The type parameters inside `type` whose values print Haxe text, by name. **/

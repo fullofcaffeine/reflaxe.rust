@@ -8309,7 +8309,7 @@
           "id": "function:seedsOf",
           "kind": "function",
           "name": "seedsOf",
-          "signature": "public static function seedsOf (type : Type, pos : Position) : Array < GenericNeedSeed >",
+          "signature": "public static function seedsOf (type : Type, pos : Position, textOnly : Bool = false) : Array < GenericNeedSeed >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -8631,6 +8631,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:canBox",
+          "kind": "function",
+          "name": "canBox",
+          "signature": "public function canBox (type : Type, pos : Position) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:placeOf",
           "kind": "function",
           "name": "placeOf",
@@ -8693,6 +8704,17 @@
           "kind": "field",
           "name": "place",
           "signature": "var place : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:textOnly",
+          "kind": "field",
+          "name": "textOnly",
+          "signature": "var textOnly : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -14417,6 +14439,17 @@
           "kind": "function",
           "name": "stringFormattingBoxes",
           "signature": "public static function stringFormattingBoxes (type : Type, pos : Position, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:formatsElementWithToString",
+          "kind": "function",
+          "name": "formatsElementWithToString",
+          "signature": "public static function formatsElementWithToString (type : Type, pos : Position) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

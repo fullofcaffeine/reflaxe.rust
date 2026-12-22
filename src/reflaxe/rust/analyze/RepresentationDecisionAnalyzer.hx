@@ -378,8 +378,7 @@ class RepresentationDecisionAnalyzer {
 		/**
 			Saves what a value of an open type needs from its type parameters when it becomes Dynamic.
 
-			String concatenation formats such a value with `Debug` instead of converting it
-			(`RepresentationTypeAnalyzer.stringFormattingNeedsDynamic`), so it needs nothing.
+			Text formatting saves its own needs (`addGenericTextNeeds`), which explicit Rust bounds may decline.
 		**/
 		function addGenericNeeds(label:String, actualType:Type, expected:Type, pos:haxe.macro.Expr.Position):Void {
 			if (StringTools.startsWith(label, "string-")
@@ -393,6 +392,25 @@ class RepresentationDecisionAnalyzer {
 			for (seed in seeds)
 				current.genericNeedSeeds.push(seed);
 			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));
+		}
+
+		var noHxrt = Context.defined("rust_no_hxrt");
+
+		/**
+			Saves that a value whose type mentions a type parameter is turned into text (haxe_rust-oala).
+
+			Only the concrete type knows its Haxe text, so `Std.string(v)`, and the concatenation that Haxe
+			rewrites to it, converts `v` to Dynamic as an assignment would and formats the result.
+			`rust_no_hxrt` has no runtime to do that, so such a value keeps Rust's `Debug` text there.
+		**/
+		function addGenericTextNeeds(type:Type, pos:haxe.macro.Expr.Position):Bool {
+			var seeds = noHxrt ? [] : GenericNeedAnalyzer.seedsOf(type, pos, true);
+			if (seeds.length == 0)
+				return false;
+			for (seed in seeds)
+				current.genericNeedSeeds.push(seed);
+			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));
+			return true;
 		}
 
 		function addCrossing(modulePath:String, label:String, actual:TypedExpr, expected:Type, ?relatedModulePath:String):Void {
@@ -745,7 +763,11 @@ class RepresentationDecisionAnalyzer {
 							switch (callableTarget.expr) {
 								case TField(arrayValue, FInstance(_, _, _)):
 									var elementType = RepresentationTypeAnalyzer.formattedArrayLeafElementType(arrayValue.t);
-									if (elementType != null
+									if (elementType != null && !RepresentationTypeAnalyzer.formatsElementWithToString(elementType, current.pos)
+										&& addGenericTextNeeds(elementType, current.pos))
+										addCrossing(modulePath, "string-format-element-boundary", {expr: TIdent("__hx_item"), t: elementType, pos: current.pos},
+											Context.getType("Dynamic"), relatedModulePath); // dynamic-usage-guard: allow the boundary type of a generic array element formatted through Dynamic
+									else if (elementType != null
 										&& RepresentationTypeAnalyzer.stringFormattingBoxes(elementType, current.pos, nullableStringCompat, classHasSubclasses))
 										addCrossing(modulePath, "array-format-element-boundary", {expr: TIdent("__hx_item"), t: elementType, pos: current.pos},
 											Context.getType("Dynamic"), relatedModulePath); // dynamic-usage-guard: allow the boundary type of an array element formatted through Dynamic
@@ -895,6 +917,9 @@ class RepresentationDecisionAnalyzer {
 								visit(formattedValue, false, false, true, expectedReturn);
 								continue;
 							}
+							// The text of a type parameter's value comes from the Dynamic form of its concrete type.
+							if (stdStringCall && index == 0 && addGenericTextNeeds(argument.t, argument.pos))
+								addCrossing(modulePath, "string-format-boundary", argument, expectedArguments[index], relatedModulePath);
 							if (index < expectedArguments.length && needsSavedCrossing)
 								addCrossing(modulePath, "call-argument-" + index + "-boundary", argument, expectedArguments[index], relatedModulePath);
 							// A direct argument is a materialized value even when its syntax is a control

@@ -50,6 +50,17 @@ Notes:
 - The compiler infers a small set of operation-specific bounds from typed method bodies:
   - Copy-like array operations add `Clone` when they reuse an open method parameter.
   - Direct `==` and `!=` operations add `PartialEq` when they compare an open method parameter.
+- Storing a value of `T` in `Dynamic` or an anonymous record, or turning it into text, needs the bound
+  `T: crate::hx_box::HxBox`. The compiler finds these uses, follows them through generic calls and
+  classes, and writes the trait to `src/hx_box.rs` with one implementation for each type the program
+  passes. A program without such a use has no `hx_box` module.
+  - `static function show<T>(v:T):String return "v=" + v;` prints what Haxe prints for the concrete type.
+  - A type that cannot be boxed, such as `rust.Ref<T>`, is rejected at the Haxe call with
+    `HXRS-GENERIC-DYNAMIC-VALUE`.
+  - Explicit `@:rustGeneric` bounds stay in charge. If they do not allow boxing, text uses Rust's
+    `Debug`, and storing the value in `Dynamic` is an error that names the missing bounds. If they allow
+    boxing but not text and equality, a boxed generic enum prints an opaque `<Dynamic:...>` text.
+  - `-D rust_no_hxrt` has no runtime to box with, so text always uses `Debug` there.
 - Use `@:rustGeneric` to declare other Rust-only bounds explicitly:
   - `@:rustGeneric("T: Clone") static function f<T>(x:T):T return x;`
 - Haxe may fully resolve a generic call even when the corresponding Rust argument shape intentionally
@@ -65,6 +76,9 @@ Notes:
 Evidence:
 
 - `test/snapshot/generic_function_type_params` keeps unconstrained `Option<T>` helpers bare.
+- `test/semantic_diff/generic_value_into_dynamic`, `generic_nullable_argument` and
+  `generic_value_to_string` compare boxed generic values and their text with Haxe's interpreter, in
+  portable and metal.
 - `test/snapshot/generic_helper_payload_bounds` proves helper methods returning/reading a generated
   class payload propagate the payload bounds into the Rust helper signature.
 - `test/snapshot/inherited_generic_method_bounds` proves inherited and overridden methods preserve

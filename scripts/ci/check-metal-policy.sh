@@ -3734,6 +3734,8 @@ run_optional_fallback_group "examples/chat_loopback" "compile.metal.hxml" 'Metal
 	'metal fallback top-modules keeps profile.RemoteRuntime raw fallback below 21 after typed catch/downcast lowering'
 run_no_hxrt_success_case "test/positive/metal_no_hxrt_minimal" "compile.hxml" \
 	'rust_no_hxrt emits runtime-free minimal crate'
+run_no_hxrt_success_case "test/positive/metal_no_hxrt_generic_text" "compile.hxml" \
+	'text of a generic value with explicit Debug bounds needs no runtime crate'
 run_no_hxrt_success_case "test/positive/metal_no_hxrt_scaffolding_minimal" "compile.hxml" \
 	'fully compiler-owned minimal crate prunes unused scaffolding' 1
 run_main_scaffolding_retention_case "test/positive/metal_scaffolding_main_use" \

@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 130,
+    "portableSemanticDiffCases": 132,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -118,6 +118,8 @@
       "generic_value_into_dynamic_metal",
       "generic_value_reuse",
       "generic_value_reuse_metal",
+      "generic_value_to_string",
+      "generic_value_to_string_metal",
       "import_alias_private_typedef",
       "inferred_clone_value_struct",
       "inferred_string_value_struct",
