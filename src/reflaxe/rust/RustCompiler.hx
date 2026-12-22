@@ -15304,6 +15304,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return currentLocalRemainingReads.get(localId);
 	}
 
+	/** The arms of the switches being compiled that are not compiled yet, per switch. **/
+	var pendingSwitchArms:Array<Array<TypedExpr>> = [];
+
+	/**
+		The reads of a local that can still happen after the current switch arm. Only one arm of a switch
+		runs, so reads in its other arms do not count (haxe_rust-s9gc).
+	**/
+	function readsAfterSwitchArm(localId:Int):Null<Int> {
+		var remaining = remainingLocalReads(localId);
+		if (remaining == null)
+			return null;
+		for (arms in pendingSwitchArms)
+			for (arm in arms) {
+				if (remaining <= 0)
+					return 0;
+				var reads = collectLocalReadCounts(arm).get(localId);
+				if (reads != null)
+					remaining -= reads;
+			}
+		return remaining;
+	}
+
 	inline function remainingThisReads():Null<Int> {
 		return currentThisRemainingReads;
 	}
@@ -15671,16 +15693,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				// How: compare the typed Rust shapes plus the Dynamic boundary before selecting the existing
 				// tail-coercion path. Statements and evaluation order remain unchanged, while equal HxString
 				// (and other already-materialized) tails avoid redundant identity wrappers.
-				var expectedTail:Null<Type> = null;
-				if (exprs.length > 0) {
-					var sourceTail = exprs[exprs.length - 1];
-					var blockRust = toRustType(e.t, e.pos);
-					var tailRust = toRustType(sourceTail.t, sourceTail.pos);
-					var dynamicBoundaryDiffers = mapsToRustDynamic(e.t, e.pos) != mapsToRustDynamic(sourceTail.t, sourceTail.pos);
-					if (!rustTypesEqual(blockRust, tailRust) || dynamicBoundaryDiffers)
-						expectedTail = e.t;
-				}
-				EBlock(compileBlock(exprs, true, expectedTail));
+				EBlock(compileBlock(exprs, true, blockTailType(e, exprs)));
 
 			case TCall(callExpr, args):
 				compileCall(callExpr, args, e);
@@ -16131,12 +16144,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Haxe may lower enum switches to `switch (@:enumIndex e)` with int case values.
 		// When detected, re-expand to a Rust `match` on the enum itself.
 		var underlying = unwrapMetaParen(switchExpr);
-		return switch (underlying.expr) {
+		var arms = [for (c in cases) c.expr];
+		if (edef != null)
+			arms.push(edef);
+		pendingSwitchArms.push(arms);
+		var compiled = switch (underlying.expr) {
 			case TEnumIndex(enumExpr):
 				compileEnumIndexSwitch(enumExpr, cases, edef, expectedReturn);
 			case _:
 				compileGenericSwitch(switchExpr, cases, edef, expectedReturn);
 		}
+		pendingSwitchArms.pop();
+		return compiled;
 	}
 
 	function compileExprToBlock(e:TypedExpr, expectedReturn:Type):RustBlock {
@@ -17509,6 +17528,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Ordinary values remain available for the switch alias and move analysis.
 	**/
 	function compileSwitchArmExpr(expr:TypedExpr, expectedReturn:Type):RustExpr {
+		if (pendingSwitchArms.length > 0)
+			pendingSwitchArms[pendingSwitchArms.length - 1].remove(expr);
 		if (TypeHelper.isVoid(expectedReturn)) {
 			return EBlock(compileVoidBody(expr));
 		}
@@ -17521,7 +17542,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TReturn(_) | TBreak | TContinue:
 				EBlock(compileVoidBody(expr));
 			case _:
-				coerceExprToExpected(maybeCloneCapturedReturnValue(compileExpr(expr), expr), expr, expectedReturn);
+				// A local that Haxe reads again after the switch must survive the arm (haxe_rust-s9gc).
+				coerceExprToExpected(maybeCloneForBranchReuseValue(compileExpr(expr), expr), expr, expectedReturn);
 		}
 	}
 
@@ -18096,7 +18118,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			}
 			var localId = unwrapToLocalId(valueExpr);
-			var remaining = localId == null ? null : remainingLocalReads(localId);
+			var remaining = localId == null ? null : readsAfterSwitchArm(localId);
 			if (localId != null && isClosureCapturedReusableLocalId(localId))
 				return ECall(rustField(expr, "clone"), []);
 			if (remaining != null && remaining > 0)
@@ -19973,10 +19995,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return EMatch(scrutinee, arms);
 	}
 
+	/** The type that a block's last value is converted to, or null when it already has the block's Rust form. **/
+	function blockTailType(block:TypedExpr, expressions:Array<TypedExpr>):Null<Type> {
+		if (expressions.length == 0)
+			return null;
+		var tail = expressions[expressions.length - 1];
+		var sameForm = rustTypesEqual(toRustType(block.t, block.pos), toRustType(tail.t, tail.pos))
+			&& mapsToRustDynamic(block.t, block.pos) == mapsToRustDynamic(tail.t, tail.pos);
+		return sameForm ? null : block.t;
+	}
+
 	function compileBranchExpr(e:TypedExpr):RustExpr {
 		return switch (e.expr) {
-			case TBlock(_):
-				EBlock(compileFunctionBody(e));
+			case TBlock(expressions):
+				// `if (c) { map[key] = text; }` as an untyped value is a block whose last value is text (haxe_rust-571p).
+				EBlock(compileFunctionBody(e, blockTailType(e, expressions)));
 			case TReturn(_) | TBreak | TContinue | TThrow(_):
 				EBlock(compileVoidBody(e));
 			case _:
