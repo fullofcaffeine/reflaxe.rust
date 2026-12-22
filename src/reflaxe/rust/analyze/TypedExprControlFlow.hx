@@ -30,6 +30,55 @@ typedef BodyExits = {
 	  miss an optimization, but they must never discard reachable source or move a value on a guess.
 **/
 class TypedExprControlFlow {
+	/**
+		The reads of locals that end a function body: a returned local, or one that the last expression gives.
+
+		Nothing in the function reads such a local afterwards, so its value can move out (haxe_rust-yyvm). A read
+		inside a `try` body is left out: that body is a Rust closure, and a `catch` can still read the local.
+		Nested functions are separate bodies.
+	**/
+	public static function finalLocalReads(body:TypedExpr):haxe.ds.ObjectMap<{}, Bool> {
+		var reads:haxe.ds.ObjectMap<{}, Bool> = new haxe.ds.ObjectMap();
+		function give(expression:TypedExpr):Void {
+			switch (expression.expr) {
+				case TLocal(_):
+					reads.set(expression, true);
+				case TParenthesis(inner) | TMeta(_, inner) | TCast(inner, _):
+					give(inner);
+				case TBlock(expressions) if (expressions.length > 0):
+					give(expressions[expressions.length - 1]);
+				case TIf(_, thenExpression, elseExpression) if (elseExpression != null):
+					give(thenExpression);
+					give(elseExpression);
+				case TSwitch(_, cases, defaultExpression):
+					for (entry in cases)
+						give(entry.expr);
+					if (defaultExpression != null)
+						give(defaultExpression);
+				case TTry(_, catches):
+					for (entry in catches)
+						give(entry.expr);
+				case _:
+			}
+		}
+		function findReturns(expression:TypedExpr):Void {
+			switch (expression.expr) {
+				case TFunction(_):
+				case TTry(_, catches):
+					for (entry in catches)
+						findReturns(entry.expr);
+				case TReturn(value) if (value != null):
+					give(value);
+					findReturns(value);
+				case _:
+					TypedExprTools.iter(expression, findReturns);
+			}
+		}
+		give(body);
+		findReturns(body);
+		return reads;
+	}
+
 	public static function stopsFollowingStatements(expression:TypedExpr):Bool {
 		if (expression == null)
 			return false;

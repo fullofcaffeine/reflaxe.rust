@@ -12270,7 +12270,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 
 			if (allowTail && isLast && canUseAsTailExpr(e, expectedTail)) {
-				tail = RustOriginTools.sourceExpression(coerceExprToExpected(maybeCloneCapturedReturnValue(compileExprWithExpectedFunction(e, expectedTail), e), e, expectedTail), e.pos);
+				tail = RustOriginTools.sourceExpression(coerceExprToExpected(blockResult(compileExprWithExpectedFunction(e, expectedTail), e, exprs), e, expectedTail), e.pos);
 				break;
 			}
 
@@ -13417,6 +13417,29 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return withFunctionContextFor(bodyExpr, argNames, null, expectedReturn, fn, isAsync);
 	}
 
+	/** The body of the function being compiled. **/
+	var currentFunctionBody:Null<TypedExpr> = null;
+
+	/** `TypedExprControlFlow.finalLocalReads` of that body, found when first needed. **/
+	var currentFinalLocalReads:Null<ObjectMap<{}, Bool>> = null;
+
+	/** Whether nothing in the current function can read the local that `value` reads after it. **/
+	function isFinalLocalRead(value:TypedExpr):Bool {
+		if (currentFunctionBody == null || constructorReturnValue != null)
+			return false;
+		if (currentFinalLocalReads == null)
+			currentFinalLocalReads = TypedExprControlFlow.finalLocalReads(currentFunctionBody);
+		var current = value;
+		while (true) {
+			switch (current.expr) {
+				case TParenthesis(inner) | TMeta(_, inner) | TCast(inner, _):
+					current = inner;
+				case _:
+					return currentFinalLocalReads.exists(current);
+			}
+		}
+	}
+
 	/**
 		`withFunctionContext` with the function's parameter variables (`argVars[i]` for `argNames[i]`), so
 		parameters that a closure captures and something reassigns get a shared cell (haxe_rust-oq8a).
@@ -13443,6 +13466,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var prevIsAsync = currentFunctionIsAsync;
 		var prevFunctionContext = currentFunctionContext;
 		var prevRuntimeLoopDepth = currentRuntimeLoopDepth;
+
+		var prevFinalLocalReads = currentFinalLocalReads;
+		var prevFunctionBody = currentFunctionBody;
+		currentFinalLocalReads = null;
+		currentFunctionBody = bodyExpr;
 
 		currentMutatedLocals = collectMutatedLocals(bodyExpr);
 		currentLocalReadCounts = collectLocalReadCounts(bodyExpr);
@@ -13541,6 +13569,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentFunctionReturn = prevReturn;
 		constructorReturnValue = prevConstructorReturn;
 		currentTryExits = prevTryExits;
+		currentFinalLocalReads = prevFinalLocalReads;
+		currentFunctionBody = prevFunctionBody;
 		currentFinalTry = prevFinalTry;
 		currentMutatedArgs = prevMutatedArgs;
 		currentCapturedCellArgs = prevCapturedCellArgs;
@@ -16162,7 +16192,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				compileBlock(exprs, allowTail);
 			case _:
 				if (allowTail && !isStmtOnlyExpr(e)) {
-					{stmts: [], tail: RustOriginTools.sourceExpression(compileExpr(e), e.pos)};
+					// `try text catch (..) ..` must not move a local that is read again later (haxe_rust-yyvm).
+					{stmts: [], tail: RustOriginTools.sourceExpression(maybeCloneForBranchReuseValue(compileExpr(e), e), e.pos)};
 				} else {
 					{stmts: [compileStmt(e)], tail: null};
 				}
@@ -18087,6 +18118,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return captured ? maybeCloneForReuseValue(expr, valueExpr) : expr;
 	}
 
+	/**
+		The value that a block gives. A local that is read again after the block is copied (haxe_rust-yyvm). One
+		that the block itself declares cannot be read after it, so it moves out.
+	**/
+	function blockResult(compiled:RustExpr, value:TypedExpr, statements:Array<TypedExpr>):RustExpr {
+		var declaredHere = switch (unwrapStructuralSourceExpr(value).expr) {
+			case TLocal(local): Lambda.exists(statements, statement -> switch (unwrapMetaParen(statement).expr) {
+					case TVar(declared, _): declared.id == local.id;
+					case _: false;
+				});
+			case _: false;
+		};
+		return declaredHere ? maybeCloneCapturedReturnValue(compiled, value) : maybeCloneForBranchReuseValue(compiled, value);
+	}
+
 	function maybeCloneForBranchReuseValue(expr:RustExpr, valueExpr:TypedExpr):RustExpr {
 		if (inCodeInjectionArg)
 			return expr;
@@ -18118,6 +18164,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var remaining = localId == null ? null : readsAfterSwitchArm(localId);
 			if (localId != null && isClosureCapturedReusableLocalId(localId))
 				return ECall(rustField(expr, "clone"), []);
+			if (localId != null && isFinalLocalRead(valueExpr))
+				return expr;
 			if (remaining != null && remaining > 0)
 				return ECall(rustField(expr, "clone"), []);
 			if (remaining == null && localId != null && currentLocalReadCounts != null && currentLocalReadCounts.exists(localId)) {

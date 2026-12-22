@@ -17419,12 +17419,31 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "haxe.ds.ObjectMap",
         "reflaxe.rust.analyze.TypedExprControlFlow.BodyExits"
       ],
       "transitiveTypeReferences": [
-        "reflaxe.rust.analyze.TypedExprControlFlow.BodyExits"
+        "haxe.Constraints.IMap",
+        "haxe.ds.ObjectMap",
+        "reflaxe.rust.analyze.TypedExprControlFlow.BodyExits",
+        "rust.HashMap",
+        "rust.Option",
+        "rust.Ref"
       ],
       "operations": [
+        {
+          "id": "function:finalLocalReads",
+          "kind": "function",
+          "name": "finalLocalReads",
+          "signature": "public static function finalLocalReads (body : TypedExpr) : haxe.ds.ObjectMap < {}, Bool >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.ds.ObjectMap"
+          ]
+        },
         {
           "id": "function:stopsFollowingStatements",
           "kind": "function",
