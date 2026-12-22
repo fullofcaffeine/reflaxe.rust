@@ -1,6 +1,7 @@
 use crate::array::Array;
 use crate::cell::HxRef;
 use crate::dynamic::Dynamic;
+use crate::string::HxString;
 use std::any::Any;
 use std::collections::BTreeMap;
 
@@ -67,9 +68,10 @@ impl Anon {
         if let Some(payload) = (v as &dyn Any).downcast_ref::<T>() {
             return payload.clone();
         }
-        v.downcast_ref::<T>()
-            .unwrap_or_else(|| panic!("anon field has wrong type: {}", key))
-            .clone()
+        match v.downcast_ref::<T>() {
+            Some(value) => value.clone(),
+            None => converted(v).unwrap_or_else(|| panic!("anon field has wrong type: {}", key)),
+        }
     }
 
     /// Reads a field that holds a reference: a class, interface, array, record or function value.
@@ -92,6 +94,43 @@ impl Anon {
             return value.clone();
         }
         T::hx_from_required(v).unwrap_or_else(|| panic!("anon field has wrong type: {}", key))
+    }
+
+    /// Reads a field that may be null and whose Rust type is an `Option`, such as `?color:Color`.
+    ///
+    /// Haxe lets one object be `{color:Color}` in one place and `{?color:Color}` in another, so a value is
+    /// stored bare and null as the `Dynamic` null, whichever type wrote it (haxe_rust-y8as). A missing field
+    /// is null. Runtime code that stores a generic value may have stored the `Option` itself.
+    #[inline]
+    pub fn get_option<T>(&self, key: &str) -> Option<T>
+    where
+        T: Any + Clone + Send + Sync + 'static,
+    {
+        let v = self.fields.get(key)?;
+        if v.is_null() {
+            return None;
+        }
+        if let Some(value) = v.downcast_ref::<T>() {
+            return Some(value.clone());
+        }
+        match v.downcast_ref::<Option<T>>() {
+            Some(value) => value.clone(),
+            None => {
+                Some(converted(v).unwrap_or_else(|| panic!("anon field has wrong type: {}", key)))
+            }
+        }
+    }
+
+    /// Stores a value that may be null in the form that `get_option` describes.
+    #[inline]
+    pub fn set_option<T>(&mut self, key: &str, value: Option<T>)
+    where
+        T: Any + Clone + Send + Sync + 'static,
+    {
+        match value {
+            Some(value) => self.set(key, value),
+            None => self.set_dyn(key, Dynamic::null()),
+        }
     }
 
     #[inline]
@@ -208,6 +247,21 @@ pub fn anon_entries(obj: &HxRef<Anon>) -> Vec<(String, Dynamic)> {
         .collect()
 }
 
+/// The two cases in which untyped code may store another Rust type than the field's own: an `Int` in a
+/// `Float` field, and null in a text field (haxe_rust-y8as).
+#[cold]
+fn converted<T: Any + Clone>(stored: &Dynamic) -> Option<T> {
+    if let Some(number) = stored.downcast_ref::<i32>() {
+        return (&f64::from(*number) as &dyn Any)
+            .downcast_ref::<T>()
+            .cloned();
+    }
+    if stored.is_null() {
+        return (&HxString::null() as &dyn Any).downcast_ref::<T>().cloned();
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +277,24 @@ mod tests {
         assert!(record.get_ref::<Array<i32>>("items").is_null());
         assert!(record.get_ref::<HxRef<i32>>("other").is_null());
         assert_eq!(record.get_ref::<Array<i32>>("present").len(), 2);
+    }
+
+    #[test]
+    fn a_nullable_value_field_reads_back_in_either_form() {
+        let mut record = Anon::new();
+        record.set("bare", 3_i32);
+        record.set("option", Some(4_i32));
+        record.set_option("some", Some(5_i32));
+        record.set_option("none", None::<i32>);
+        assert_eq!(record.get_option::<i32>("bare"), Some(3));
+        assert_eq!(record.get_option::<i32>("option"), Some(4));
+        assert_eq!(record.get::<i32>("some"), 5);
+        assert!(record.get_dyn("none").is_null());
+        assert_eq!(record.get_option::<i32>("none"), None);
+        assert_eq!(record.get_option::<i32>("missing"), None);
+        assert_eq!(record.get_option::<f64>("bare"), Some(3.0));
+        assert_eq!(record.get::<f64>("bare"), 3.0);
+        assert!(record.get::<HxString>("none").is_null());
     }
 
     #[test]

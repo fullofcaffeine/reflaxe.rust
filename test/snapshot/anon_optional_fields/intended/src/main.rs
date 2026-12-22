@@ -49,7 +49,7 @@ fn make_present() -> crate::HxRef<hxrt::anon::Anon> {
                 "nickname",
                 hxrt::dynamic::from(hxrt::string::HxString::from("Amazing")),
             );
-            __b.set_dyn("enabled", hxrt::dynamic::from(Some(true)));
+            __b.set_dyn("enabled", hxrt::dynamic::from(true));
         };
         __o
     }
@@ -68,10 +68,7 @@ fn make_explicit_null() -> crate::HxRef<hxrt::anon::Anon> {
                 let __hx_storage_value: hxrt::string::HxString = hxrt::string::HxString::null();
                 hxrt::dynamic::from(__hx_storage_value)
             });
-            __b.set_dyn("enabled", {
-                let __hx_storage_value: Option<bool> = None;
-                hxrt::dynamic::from(__hx_storage_value)
-            });
+            __b.set_dyn("enabled", hxrt::dynamic::Dynamic::null());
         };
         __o
     }
@@ -103,12 +100,8 @@ fn describe(p: crate::HxRef<hxrt::anon::Anon>) -> hxrt::string::HxString {
     );
     let active: hxrt::string::HxString = hxrt::string::HxString::from(
         if ({
-            let __b = p.borrow();
-            if __b.has_key("enabled") {
-                __b.get::<Option<bool>>("enabled")
-            } else {
-                None
-            }
+            let __hx_value = p.borrow().get_option::<bool>("enabled");
+            __hx_value
         }) == Some(true)
         {
             hxrt::string::HxString::from("enabled")
@@ -155,12 +148,8 @@ fn main() {
     ));
     crate::sys::Sys::println(hxrt::dynamic::from(
         ({
-            let __b = missing.borrow();
-            if __b.has_key("enabled") {
-                __b.get::<Option<bool>>("enabled")
-            } else {
-                None
-            }
+            let __hx_value = missing.borrow().get_option::<bool>("enabled");
+            __hx_value
         })
         .is_none(),
     ));
@@ -197,12 +186,8 @@ fn main() {
     ));
     crate::sys::Sys::println(hxrt::dynamic::from(
         ({
-            let __b = present.borrow();
-            if __b.has_key("enabled") {
-                __b.get::<Option<bool>>("enabled")
-            } else {
-                None
-            }
+            let __hx_value = present.borrow().get_option::<bool>("enabled");
+            __hx_value
         })
         .is_none(),
     ));
@@ -239,12 +224,8 @@ fn main() {
     ));
     crate::sys::Sys::println(hxrt::dynamic::from(
         ({
-            let __b = explicit_null.borrow();
-            if __b.has_key("enabled") {
-                __b.get::<Option<bool>>("enabled")
-            } else {
-                None
-            }
+            let __hx_value = explicit_null.borrow().get_option::<bool>("enabled");
+            __hx_value
         })
         .is_none(),
     ));

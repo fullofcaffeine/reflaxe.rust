@@ -16,24 +16,16 @@ impl MysqlConnection {
                 handle: Default::default(),
             });
         let port: i32 = if ({
-            let __b = params.borrow();
-            if __b.has_key("port") {
-                __b.get::<Option<i32>>("port")
-            } else {
-                None
-            }
+            let __hx_value = params.borrow().get_option::<i32>("port");
+            __hx_value
         })
         .is_none()
         {
             3306
         } else {
             ({
-                let __b = params.borrow();
-                if __b.has_key("port") {
-                    __b.get::<Option<i32>>("port")
-                } else {
-                    None
-                }
+                let __hx_value = params.borrow().get_option::<i32>("port");
+                __hx_value
             })
             .unwrap()
         };

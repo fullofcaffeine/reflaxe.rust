@@ -18320,7 +18320,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function anonymousFieldStorageValue(compiled:RustExpr, valueExpr:TypedExpr, declaredType:Null<Type>, cloneDynamicDirectValue:Bool):RustExpr {
 		var carrier = dynamicAnonymousFieldCarrier(compiled, valueExpr, declaredType);
 		if (carrier != null)
-			return boxAnonymousFieldCarrier(carrier);
+			return boxAnonymousFieldCarrier(carrier, declaredType, valueExpr.pos);
 		// A class value stored in a field typed as an interface or as a class with subclasses is stored as the
 		// field's trait-object carrier, which is what the field's typed read asks for (haxe_rust-kgfn).
 		var storageType = polymorphicAnonymousFieldStorageType(valueExpr, declaredType);
@@ -18358,15 +18358,32 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** The field-typed carrier of a Dynamic value bound for a convertible field, or `null` when no conversion applies. **/
 	function dynamicAnonymousFieldCarrier(compiled:RustExpr, valueExpr:TypedExpr, declaredType:Null<Type>):Null<RustExpr> {
-		if (!preserveAnonymousStorageCarrier(declaredType, valueExpr.pos) || !mapsToRustDynamic(valueExpr.t, valueExpr.pos)
+		if (declaredType == null || mapsToRustDynamic(declaredType, valueExpr.pos) || !mapsToRustDynamic(valueExpr.t, valueExpr.pos)
 			|| !isDynamicConvertibleFieldType(declaredType, valueExpr.pos))
 			return null;
 		return coerceExprToExpected(compiled, valueExpr, declaredType);
 	}
 
-	/** Boxes a converted field carrier; no Haxe expression owns this box, so it is a labeled compiler box. **/
-	function boxAnonymousFieldCarrier(carrier:RustExpr):RustExpr {
-		return compilerGeneratedDynamicBox("compiler-anon-field|dynamic-to-field-type", carrier);
+	/**
+		Boxes a converted field carrier; no Haxe expression owns this box, so it is a labeled compiler box. An
+		`Option` is stored as its value or as Dynamic null, as `Anon::get_option` reads it.
+	**/
+	function boxAnonymousFieldCarrier(carrier:RustExpr, fieldType:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		function box(value:RustExpr):RustExpr
+			return compilerGeneratedDynamicBox("compiler-anon-field|dynamic-to-field-type", value);
+		if (nullOptionInnerType(fieldType, pos) == null)
+			return box(carrier);
+		return EMatch(carrier, [
+			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__v")]), expr: box(rustSingleExpr("__v"))},
+			{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
+		]);
+	}
+
+	/** Reads a record field's value in its Rust type. A field held as an `Option` accepts a bare value and null. **/
+	function anonymousFieldValue(borrowed:RustExpr, field:ClassField, pos:haxe.macro.Expr.Position):RustExpr {
+		var inner = nullOptionInnerType(field.type, pos);
+		var read = inner != null ? "get_option" : "get";
+		return ECall(rustGenericField(borrowed, read, [GenericType(toRustType(inner != null ? inner : field.type, pos))]), [ELitString(field.getHaxeName())]);
 	}
 
 	/** Whether a field of `type` (or `Null<type>`) is Int, Float, Bool, or String, which a Dynamic converts to directly. **/
@@ -18387,14 +18404,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Reports whether anonymous-object storage must retain the declared Rust carrier itself.
 
 		Why / What / How
-		- A concrete optional field is read back as `Option<T>`, so storage must box that exact carrier.
+		- A field is read back as its own Rust type, so storage must box that exact carrier.
+		- A field held as an `Option` stores the value itself, or Dynamic null. The same object may also be
+		  used through a type whose field is not nullable (haxe_rust-y8as).
 		- A field declared `Dynamic` follows Haxe's ordinary rule instead: `None` becomes Dynamic null rather
 		  than a boxed `Option<T>` that later Dynamic reads would treat as a non-null value.
 		- Decide from the field's typed declaration at the compiler boundary; the runtime receives only the
 		  already-converted payload and never guesses from its Rust shape.
 	**/
 	function preserveAnonymousStorageCarrier(declaredType:Null<Type>, pos:haxe.macro.Expr.Position):Bool {
-		return declaredType != null && !mapsToRustDynamic(declaredType, pos);
+		return declaredType != null && !mapsToRustDynamic(declaredType, pos) && nullOptionInnerType(declaredType, pos) == null;
 	}
 
 	/**
@@ -19364,19 +19383,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 
 			var valueNullInner = nullOptionInnerType(valueExpr.t, valueExpr.pos);
-			if (valueNullInner != null && !preserveDynamicStorageCarrier) {
+			if (valueNullInner != null) {
 				// `Option<T>` -> `Dynamic`: `None` becomes `Dynamic::null()`.
 				var innerType:Type = valueNullInner;
 
 				var optExpr = maybeCloneForReuseValue(compiled, valueExpr, savedDynamicCrossing == null && currentRuntimeLoopDepth > 0,
 					dynamicBoundaryDecision == null ? null : dynamicBoundaryDecision.reuse);
+				var present:Null<RustExpr> = switch (optExpr) {
+					case ECall(EPath(path), [value]) if (rustPathIsRelative(path, ["Some"])): value;
+					case _: null;
+				};
+				var inner = present != null ? present : rustSingleExpr("__v");
 				var someExpr:RustExpr;
 					if (mapsToRustDynamic(innerType, valueExpr.pos)) {
-						someExpr = rustSingleExpr("__v");
+						someExpr = inner;
 					} else {
-						var materialized = materializeDynamicBoundaryValue(rustSingleExpr("__v"), innerType, false);
+						var materialized = materializeDynamicBoundaryValue(inner, innerType, false);
 						someExpr = boxDynamicBoundaryValue(materialized.value, materialized.valueType, boxContext);
 				}
+
+				// A value that was only wrapped for its nullable type is boxed directly.
+				if (present != null)
+					return someExpr;
 
 				return EBlock({
 					stmts: [RLet("__hx_opt", false, null, optExpr)],
@@ -23384,7 +23412,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		What
 		- Required fields read through `Anon::get::<T>` and still panic if missing.
-		- Optional fields emit a `has_key(...)` branch and use the compiler's null-fill value for the
+		- A field held as a Rust `Option` reads through `get_option`, which also covers a missing field.
+		- Other optional fields emit a `has_key(...)` branch and use the compiler's null-fill value for the
 		  declared Haxe type when absent.
 		- Function-valued fields leave the borrow scope before surrounding user code can call them.
 
@@ -23403,6 +23432,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var fieldType = toRustType(cf.type, pos);
 		var fieldName = cf.getHaxeName();
 		var dynamicField = mapsToRustDynamic(cf.type, pos);
+		if (!dynamicField && nullOptionInnerType(cf.type, pos) != null) {
+			// `get_option` gives `None` for a null or missing field.
+			return EBlock({
+				stmts: [RLet("__hx_value", false, null, anonymousFieldValue(borrowed, cf, pos))],
+				tail: rustSingleExpr("__hx_value")
+			});
+		}
 		// A reference field reads through `get_ref`: a null reference is stored as the `Dynamic` null
 		// (haxe_rust-gs1p), which the plain `get` downcast would reject.
 		var typedRead = rustTypeIsHxRef(fieldType) || rustTypeIsArrayCarrier(fieldType) || rustTypeIsDynRefCarrier(fieldType) ? "get_ref" : "get";
@@ -27381,25 +27417,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 							// Evaluate RHS before taking a mutable borrow.
 							var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(rightOperand, cf.type), rightOperand);
-							stmts.push(RLet("__tmp", false, null, rhsExpr));
+							// Nothing else tells Rust the type of a `None`.
+							var storesNone = isNullConstExpr(rightOperand) && nullOptionInnerType(cf.type, rightOperand.pos) != null;
+							stmts.push(RLet("__tmp", false, storesNone ? toRustType(cf.type, rightOperand.pos) : null, rhsExpr));
 
 							var rhsVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
-							// An optional field is stored and read back as its `Option<T>` carrier, so a non-null value
-							// is stored as `Some(value)`; stored bare, the next read panicked (haxe_rust-4mxz).
-							var optionalInner = isOptionalAnonField(cf) ? nullOptionInnerType(cf.type, rightOperand.pos) : null;
-							if (optionalInner != null && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)
+							// `o.ratio = 2` stores a Float in `?ratio:Float` (haxe_rust-4mxz).
+							var fieldInner = nullOptionInnerType(cf.type, rightOperand.pos);
+							if (fieldInner != null && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)
 								&& !mapsToRustDynamic(rightOperand.t, rightOperand.pos))
-								rhsVal = ECall(rustSingleExpr("Some"), [coerceExprToExpected(rhsVal, rightOperand, optionalInner)]);
+								rhsVal = coerceExprToExpected(rhsVal, rightOperand, fieldInner);
 							var borrowed = ECall(rustField(rustSingleExpr("__obj"), "borrow_mut"), []);
 							// A converted Dynamic value is also the assignment's result, typed as the field.
 							var carrier = dynamicAnonymousFieldCarrier(rhsVal, rightOperand, cf.type);
 							if (carrier != null) {
 								stmts.push(RLet("__hx_field_value", false, null, carrier));
 								var stored = rustSingleExpr("__hx_field_value");
-								var fieldCore = nullOptionInnerType(cf.type, rightOperand.pos);
-								if (isStringType(followType(fieldCore != null ? fieldCore : cf.type)))
+								if (isStringType(followType(fieldInner != null ? fieldInner : cf.type)))
 									stored = ECall(rustField(stored, "clone"), []);
-								stmts.push(RSemi(ECall(rustField(borrowed, "set_dyn"), [ELitString(cf.getHaxeName()), boxAnonymousFieldCarrier(stored)])));
+								stmts.push(RSemi(ECall(rustField(borrowed, "set_dyn"), [ELitString(cf.getHaxeName()), boxAnonymousFieldCarrier(stored, cf.type, rightOperand.pos)])));
 								return EBlock({stmts: stmts, tail: rustSingleExpr("__hx_field_value")});
 							}
 							var assigned = anonymousFieldStorageValue(rhsVal, rightOperand, cf.type, false);
@@ -28396,7 +28432,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								if (!isAnonObjectType(obj.t)) {
 									return unsupported(fullExpr, "assignop anon field lvalue (non-anon)");
 								}
-								if (!isCopyType(leftOperand.t)) {
+								var appends = inner == OpAdd && isStringType(followType(leftOperand.t));
+								if (!isCopyType(leftOperand.t) && !appends) {
 									return unsupported(fullExpr, "assignop anon field lvalue (non-copy)");
 								}
 
@@ -28412,15 +28449,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var stmts:Array<RustStmt> = [];
 								stmts.push(RLet(recvName, false, null, maybeCloneForReuseValue(compileExpr(obj), obj)));
 
-								var fieldType = toRustType(cf.type, fullExpr.pos);
 								var borrowRead = ECall(rustField(rustSingleExpr(recvName), "borrow"), []);
-								var read = ECall(rustGenericField(borrowRead, "get", [GenericType(fieldType)]), [ELitString(fieldName)]);
+								// A missing text field is null text, which the general read covers.
+								var read = appends ? compileAnonObjectBorrowedFieldRead(borrowRead, cf, fullExpr.pos) : anonymousFieldValue(borrowRead, cf, fullExpr.pos);
 								stmts.push(RLet("__current", false, null, read));
-								stmts.push(RLet(rhsName, false, null, compileCompoundAssignRhs(leftOperand, rightOperand)));
-								stmts.push(RLet(tmpName, false, null, updatedNumber(leftOperand, inner, opStr, rustSingleExpr("__current"), rustSingleExpr(rhsName))));
+								var right = compileCompoundAssignRhs(leftOperand, rightOperand);
+								stmts.push(RLet(rhsName, false, null, appends ? maybeCloneForReuseValue(right, rightOperand) : right));
+								stmts.push(RLet(tmpName, false, null, appends
+									? appendedText(leftOperand, rustSingleExpr("__current"), rightOperand, rustSingleExpr(rhsName))
+									: updatedNumber(leftOperand, inner, opStr, rustSingleExpr("__current"), rustSingleExpr(rhsName))));
 
 								var borrowWrite = ECall(rustField(rustSingleExpr(recvName), "borrow_mut"), []);
-								var setCall = ECall(rustField(borrowWrite, "set"), [ELitString(fieldName), rustSingleExpr(tmpName)]);
+								var setCall = ECall(rustField(borrowWrite, nullOptionInnerType(cf.type, fullExpr.pos) != null ? "set_option" : "set"), [ELitString(fieldName), appends ? ECall(rustField(rustSingleExpr(tmpName), "clone"), []) : rustSingleExpr(tmpName)]);
 								stmts.push(RSemi(setCall));
 
 								EBlock({stmts: stmts, tail: rustSingleExpr(tmpName)});
@@ -28745,12 +28785,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 						function readField():RustExpr {
 							var borrowRead = ECall(rustField(rustSingleExpr(recvName), "borrow"), []);
-							return ECall(rustGenericField(borrowRead, "get", [GenericType(fieldType)]), [ELitString(fieldName)]);
+							return anonymousFieldValue(borrowRead, cf, fullExpr.pos);
 						}
 
 						function writeField(value:RustExpr):RustStmt {
 							var borrowWrite = ECall(rustField(rustSingleExpr(recvName), "borrow_mut"), []);
-							return RSemi(ECall(rustField(borrowWrite, "set"), [ELitString(fieldName), value]));
+							return RSemi(ECall(rustField(borrowWrite, nullOptionInnerType(cf.type, fullExpr.pos) != null ? "set_option" : "set"), [ELitString(fieldName), value]));
 						}
 
 						if (postFix) {
