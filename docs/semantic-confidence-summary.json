@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 142,
+    "portableSemanticDiffCases": 144,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -160,6 +160,8 @@
       "nullable_value_into_required_field",
       "nullable_value_into_required_field_metal",
       "optional_anon_field_writes",
+      "parent_constructor_parameters",
+      "parent_constructor_parameters_metal",
       "polymorphic_field_updates",
       "portable_option_result_basics",
       "record_polymorphic_fields",
