@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 174,
+    "portableSemanticDiffCases": 176,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -117,6 +117,8 @@
       "exceptions_typed_dynamic",
       "field_compound_rhs_mutation",
       "float_compound_int",
+      "function_value_branches",
+      "function_value_branches_metal",
       "function_value_mutable_callbacks",
       "generic_base_specialization",
       "generic_class_instances",

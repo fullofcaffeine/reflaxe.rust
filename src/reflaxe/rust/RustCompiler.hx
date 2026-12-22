@@ -10045,11 +10045,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 																			if (isNullConstExpr(source))
 																				return rustSingleExpr("None");
 																			var inner = shouldCoerceLiftedFieldRhs(source) ? coerceExprToExpected(compiled,
-																				source, haxeFieldType) : compiled;
+																				source, haxeFieldType) : functionItemValue(compiled, source);
 																			return ECall(rustSingleExpr("Some"), [inner]);
 																		}
 																		return shouldCoerceLiftedFieldRhs(source) ? coerceExprToExpected(compiled, source,
-																			haxeFieldType) : compiled;
+																			haxeFieldType) : functionItemValue(compiled, source);
 																	}
 																	function rhsUsesOnlyCtorArgsAndConsts(e:TypedExpr, allowNonArgLocal:Bool = false):Bool {
 																		var u = unwrapMetaParen(e);
@@ -13089,11 +13089,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						// below when needed.
 
 						switch (followType(v.t)) {
-							// Function values require coercion into our function representation.
-							// One read from Dynamic is converted once, by `coerceExprToExpected` below (haxe_rust-sxgs).
+							// Converted once, by `coerceExprToExpected` below (haxe_rust-sxgs).
 							case TFun(_, _):
-								if (!mapsToRustDynamic(init.t, init.pos))
-									initExpr = coerceArgForParam(initExpr, init, v.t);
 							case _:
 								initExpr = wrapBorrowIfNeeded(initExpr, rustTy, init);
 						}
@@ -18949,6 +18946,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return compiled;
 		if (rustExprAlwaysDiverges(compiled))
 			return compiled;
+		compiled = functionItemValue(compiled, valueExpr);
 		// `map[key]++` expands to a sum typed `Null<Int>`; the sum itself is a plain number (haxe_rust-y8b9).
 		if (isArithmetic(valueExpr)) {
 			var number = nullOptionInnerType(valueExpr.t, valueExpr.pos);
@@ -22497,6 +22495,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return call;
 	}
 
+	/**
+		Turns a direct reference to a static method or an enum constructor into a function value.
+
+		Why
+		- Such a reference is a Rust function item. Every other function-typed expression (a closure, a
+		  variable, a call result, or a branch that gives one) already is an `HxDynRef<dyn Fn(...)>`.
+		- Wrapping one of those again gives a wrapper that calls an `HxDynRef` like a function, which Rust
+		  rejects (haxe_rust-og2h, haxe_rust-e4gu).
+
+		How
+		- `HxDynRef<T>` has no unsized coercion, so the inner `HxRc<dyn Fn...>` is annotated and then wrapped.
+	**/
+	function functionItemValue(compiled:RustExpr, valueExpr:TypedExpr):RustExpr {
+		var core = unwrapMetaParen(valueExpr);
+		while (true) {
+			switch (core.expr) {
+				case TCast(inner, _):
+					core = unwrapMetaParen(inner);
+					continue;
+				case _:
+			}
+			break;
+		}
+		var isItem = switch (core.expr) {
+			case TField(_, FEnum(_, _)): true;
+			// A `dynamic` static method is emitted as an ordinary function too.
+			case TField(_, FStatic(_, fieldRef)): fieldRef.get().kind.match(FMethod(_));
+			case _: false;
+		};
+		// A converted item (wrapped, or boxed as Dynamic) is a call. An assignment keeps the item in a
+		// temporary first and passes a clone of it.
+		var isBare = switch (structuralTailCore(compiled)) {
+			case EPath(_): true;
+			case ECall(EField(EPath(_), member), []): RustPathAnalysis.matchesPlainMember(member, "clone");
+			case _: false;
+		};
+
+		return switch (followType(core.t)) {
+			case TFun(params, result) if (isItem && isBare):
+				var fnTraitType = rustFunctionTraitObjectType([for (p in params) toRustType(p.t, valueExpr.pos)],
+					TypeHelper.isVoid(result) ? null : toRustType(result, valueExpr.pos));
+				EBlock({
+					stmts: [RLet("__rc", false, rustRcType(fnTraitType), ECall(rustRcMemberExpr("new"), [compiled]))],
+					tail: ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__rc")])
+				});
+			case _: compiled;
+		};
+	}
+
 	function coerceArgForParam(compiled:RustExpr, argExpr:TypedExpr, paramType:Type):RustExpr {
 		var rustParamTy = toRustType(paramType, argExpr.pos);
 		var argRepresentationDecision = representationDecisionForType(argExpr.t, argExpr.pos);
@@ -22637,82 +22684,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						compiled = ECall(rustField(compiled, "clone"), []);
 				}
 			}
-		}
-
-		// Function values: coerce function items/paths into our function representation.
-		// Baseline representation is `HxDynRef<dyn Fn(...) -> ...>` (nullable trait object).
-		switch (followType(paramType)) {
-			case TFun(params, ret):
-				{
-					function unwrapToCore(e:TypedExpr):TypedExpr {
-						var u = unwrapMetaParen(e);
-						while (true) {
-							switch (u.expr) {
-								case TCast(inner, _):
-									u = unwrapMetaParen(inner);
-									continue;
-								case _:
-							}
-							break;
-						}
-						return u;
-					}
-
-					function isDynRefNew(e:RustExpr):Bool {
-						return switch (structuralTailCore(e)) {
-							case ECall(EPath(path), _)
-								if (rustPathIsCrate(path, ["HxDynRef", "new"]) || rustPathIsRelative(path, ["hxrt", "cell", "HxDynRef", "new"])): true;
-							case _: false;
-						};
-					}
-
-					// If the argument is already a function value (lambda, local, method closure), it should
-					// already be in `HxDynRef<dyn Fn...>` form. Avoid double-wrapping, which would turn it
-					// into a higher-order wrapper that tries to call `HxDynRef` like a function.
-					var core = unwrapToCore(argExpr);
-					var isAlreadyFnValue = switch (core.expr) {
-						case TFunction(_): true;
-						case TLocal(_): true;
-						case TCall(_, _): true;
-						// A function stored in an enum argument or an array element is already a function value
-						// (haxe_rust-t5jx).
-						case TEnumParameter(_, _, _) | TArray(_, _): true;
-						case TField(_, FClosure(_, _)): true;
-						case TField(_, FInstance(_, _, _)) | TField(_, FAnon(_)) | TField(_, FDynamic(_)): true;
-						case TConst(TNull): true;
-						case _: false;
-					};
-					if (isAlreadyFnValue || isDynRefNew(compiled)) {
-						// no-op
-					} else {
-						// Wrap a function item/path into our runtime function representation.
-						//
-						// Important: `HxDynRef<T>` does not support unsized coercion directly, so we type-annotate
-						// the inner `HxRc<dyn Fn...>` and then wrap it into `HxDynRef`.
-						var sig = switch (followType(core.t)) {
-							case TFun(fnParams, fnRet): {params: fnParams, ret: fnRet};
-							case _: {params: params, ret: ret};
-						};
-
-						var argParts:Array<RustClosureParameter> = [];
-						for (i in 0...sig.params.length) {
-							var p = sig.params[i];
-							var name = "a" + i;
-							argParts.push(typedClosureParameter(name, toRustType(p.t, argExpr.pos)));
-						}
-
-						var fnTraitType = rustFunctionTraitObjectType([for (p in sig.params) toRustType(p.t, argExpr.pos)],
-							TypeHelper.isVoid(sig.ret) ? null : toRustType(sig.ret, argExpr.pos));
-
-						var rcTy:RustType = rustRcType(fnTraitType);
-						var rcExpr:RustExpr = ECall(rustRcMemberExpr("new"), [compiled]);
-						compiled = EBlock({
-							stmts: [RLet("__rc", false, rcTy, rcExpr)],
-							tail: ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__rc")])
-						});
-					}
-				}
-			case _:
 		}
 
 		var refInnerType = rustRefBorrowedValueType(paramType);
