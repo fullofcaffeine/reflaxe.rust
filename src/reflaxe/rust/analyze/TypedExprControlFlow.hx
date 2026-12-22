@@ -2,6 +2,7 @@ package reflaxe.rust.analyze;
 
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
+import haxe.macro.TypedExprTools;
 import reflaxe.helpers.TypeHelper;
 
 private typedef TypedSwitchCase = {
@@ -57,6 +58,82 @@ class TypedExprControlFlow {
 			case _:
 				false;
 		};
+	}
+
+	/**
+		Whether `body` assigns `this.field` on every path that can end normally.
+
+		Rust needs a value for every field before the constructor body runs. For a type with no null, the
+		value used until then is visible to the program unless this answers true. A `return` before the
+		assignment, a loop body, a function literal and the right side of `&&`, `||` or `??` prove nothing.
+	**/
+	public static function alwaysAssignsThisField(body:TypedExpr, field:String):Bool {
+		var returnsEarly = false;
+		function assignsField(target:TypedExpr):Bool {
+			return switch (unwrap(target).expr) {
+				case TField(receiver, FInstance(_, _, fieldRef)): unwrap(receiver).expr.match(TConst(TThis)) && fieldRef.get().name == field;
+				case _: false;
+			};
+		}
+		// Answers whether the field is assigned after `expression`, given whether it was before.
+		function walk(expression:Null<TypedExpr>, assigned:Bool):Bool {
+			if (expression == null)
+				return assigned;
+			var current = unwrap(expression);
+			switch (current.expr) {
+				case TBinop(OpAssign, target, value):
+					var after = walk(value, walk(target, assigned));
+					return after || assignsField(target);
+				case TBinop(OpBoolAnd | OpBoolOr | OpNullCoal, left, right):
+					var after = walk(left, assigned);
+					walk(right, after);
+					return after;
+				case TIf(condition, thenExpression, elseExpression):
+					var before = walk(condition, assigned);
+					var afterThen = walk(thenExpression, before);
+					return walk(elseExpression, before) && afterThen;
+				case TSwitch(subject, cases, defaultExpression):
+					var before = walk(subject, assigned);
+					var every = true;
+					for (entry in cases)
+						every = walk(entry.expr, before) && every;
+					if (defaultExpression != null)
+						every = walk(defaultExpression, before) && every;
+					return before || every && switchIsExhaustive(subject, cases, defaultExpression);
+				case TWhile(condition, loopBody, _):
+					var after = walk(condition, assigned);
+					walk(loopBody, after);
+					return after;
+				case TFor(_, iterated, loopBody):
+					var after = walk(iterated, assigned);
+					walk(loopBody, after);
+					return after;
+				case TTry(tryBody, catches):
+					var every = walk(tryBody, assigned);
+					for (handler in catches)
+						every = walk(handler.expr, assigned) && every;
+					return every;
+				case TFunction(_):
+					return assigned;
+				case TReturn(value):
+					if (!walk(value, assigned))
+						returnsEarly = true;
+					return true;
+				case TThrow(value):
+					walk(value, assigned);
+					return true;
+				case _:
+					var after = assigned;
+					TypedExprTools.iter(current, child -> after = walk(child, after));
+					return after;
+			}
+		}
+		var root = switch (body.expr) {
+			case TFunction(fn): fn.expr;
+			case _: body;
+		};
+		var assigned = walk(root, false);
+		return assigned && !returnsEarly;
 	}
 
 	/** Returns true only when every possible typed Bool/enum value has an unguarded case. */

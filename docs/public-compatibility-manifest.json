@@ -17290,6 +17290,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:alwaysAssignsThisField",
+          "kind": "function",
+          "name": "alwaysAssignsThisField",
+          "signature": "public static function alwaysAssignsThisField (body : TypedExpr, field : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:switchIsExhaustive",
           "kind": "function",
           "name": "switchIsExhaustive",
@@ -31542,6 +31553,17 @@
           "kind": "enum-value",
           "name": "GenericDynamicValue",
           "signature": "var GenericDynamicValue = \"HXRS-GENERIC-DYNAMIC-VALUE\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:EnumFieldUnassigned",
+          "kind": "enum-value",
+          "name": "EnumFieldUnassigned",
+          "signature": "var EnumFieldUnassigned = \"HXRS-ENUM-FIELD-UNASSIGNED\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
