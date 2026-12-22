@@ -11529,7 +11529,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return repeated;
 	}
 
-	function inferFunctionGenericBoundsFromType(t:Type, methodParams:Map<String, Bool>, bounds:Map<String, Array<RustGenericBound>>):Void {
+	function inferFunctionGenericBoundsFromType(t:Type, methodParams:Map<String, Bool>, bounds:Map<String, Array<RustGenericBound>>, ?opened:Map<String, Bool>):Void {
+		// A recursive record type reaches itself again through its fields (haxe_rust-nxq2).
+		var open = opened != null ? opened : new Map<String, Bool>();
 		var ft = followType(t);
 		switch (ft) {
 			case TInst(clsRef, params):
@@ -11562,32 +11564,38 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					}
 					for (p in params)
-						inferFunctionGenericBoundsFromType(p, methodParams, bounds);
+						inferFunctionGenericBoundsFromType(p, methodParams, bounds, open);
 				}
 			case TEnum(_, params) | TAbstract(_, params):
 				{
 					for (p in params)
-						inferFunctionGenericBoundsFromType(p, methodParams, bounds);
+						inferFunctionGenericBoundsFromType(p, methodParams, bounds, open);
 				}
 			case TFun(params, ret):
 				{
 					for (p in params)
-						inferFunctionGenericBoundsFromType(p.t, methodParams, bounds);
-					inferFunctionGenericBoundsFromType(ret, methodParams, bounds);
+						inferFunctionGenericBoundsFromType(p.t, methodParams, bounds, open);
+					inferFunctionGenericBoundsFromType(ret, methodParams, bounds, open);
 				}
 			case TAnonymous(anonRef):
 				{
+					var identity = TypeTools.toString(t);
+					if (open.exists(identity))
+						return;
+					open.set(identity, true);
 					var anon = anonRef.get();
 					if (anon != null && anon.fields != null) {
 						for (cf in anon.fields)
-							inferFunctionGenericBoundsFromType(cf.type, methodParams, bounds);
+							inferFunctionGenericBoundsFromType(cf.type, methodParams, bounds, open);
 					}
 				}
 			case _:
 		}
 	}
 
-	function collectMethodTypeParamsInType(t:Type, methodParams:Map<String, Bool>, out:Map<String, Bool>):Void {
+	function collectMethodTypeParamsInType(t:Type, methodParams:Map<String, Bool>, out:Map<String, Bool>, ?opened:Map<String, Bool>):Void {
+		// A recursive record type reaches itself again through its fields (haxe_rust-nxq2).
+		var open = opened != null ? opened : new Map<String, Bool>();
 		var ft = followType(t);
 		switch (ft) {
 			case TInst(clsRef, params):
@@ -11601,25 +11609,29 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					}
 					for (p in params)
-						collectMethodTypeParamsInType(p, methodParams, out);
+						collectMethodTypeParamsInType(p, methodParams, out, open);
 				}
 			case TEnum(_, params) | TAbstract(_, params):
 				{
 					for (p in params)
-						collectMethodTypeParamsInType(p, methodParams, out);
+						collectMethodTypeParamsInType(p, methodParams, out, open);
 				}
 			case TFun(params, ret):
 				{
 					for (p in params)
-						collectMethodTypeParamsInType(p.t, methodParams, out);
-					collectMethodTypeParamsInType(ret, methodParams, out);
+						collectMethodTypeParamsInType(p.t, methodParams, out, open);
+					collectMethodTypeParamsInType(ret, methodParams, out, open);
 				}
 			case TAnonymous(anonRef):
 				{
+					var identity = TypeTools.toString(t);
+					if (open.exists(identity))
+						return;
+					open.set(identity, true);
 					var anon = anonRef.get();
 					if (anon != null && anon.fields != null) {
 						for (cf in anon.fields)
-							collectMethodTypeParamsInType(cf.type, methodParams, out);
+							collectMethodTypeParamsInType(cf.type, methodParams, out, open);
 					}
 				}
 			case _:
@@ -11869,7 +11881,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null);
 	}
 
-	function haxeTypeContainsClassTypeParam(t:Type, typeParamNames:Map<String, Bool>):Bool {
+	function haxeTypeContainsClassTypeParam(t:Type, typeParamNames:Map<String, Bool>, ?opened:Map<String, Bool>):Bool {
+		// A recursive record type reaches itself again through its fields (haxe_rust-nxq2).
+		var open = opened != null ? opened : new Map<String, Bool>();
 		var ft = followType(t);
 		return switch (ft) {
 			case TInst(clsRef, params): {
@@ -11882,33 +11896,37 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					}
 					for (p in params)
-						if (haxeTypeContainsClassTypeParam(p, typeParamNames))
+						if (haxeTypeContainsClassTypeParam(p, typeParamNames, open))
 							return true;
 					false;
 				}
 			case TAbstract(_, params): {
 					for (p in params)
-						if (haxeTypeContainsClassTypeParam(p, typeParamNames))
+						if (haxeTypeContainsClassTypeParam(p, typeParamNames, open))
 							return true;
 					false;
 				}
 			case TEnum(_, params): {
 					for (p in params)
-						if (haxeTypeContainsClassTypeParam(p, typeParamNames))
+						if (haxeTypeContainsClassTypeParam(p, typeParamNames, open))
 							return true;
 					false;
 				}
 			case TFun(params, ret): {
 					for (p in params)
-						if (haxeTypeContainsClassTypeParam(p.t, typeParamNames))
+						if (haxeTypeContainsClassTypeParam(p.t, typeParamNames, open))
 							return true;
-					haxeTypeContainsClassTypeParam(ret, typeParamNames);
+					haxeTypeContainsClassTypeParam(ret, typeParamNames, open);
 				}
 			case TAnonymous(anonRef): {
+					var identity = TypeTools.toString(t);
+					if (open.exists(identity))
+						return false;
+					open.set(identity, true);
 					var anon = anonRef.get();
 					if (anon != null && anon.fields != null) {
 						for (cf in anon.fields)
-							if (haxeTypeContainsClassTypeParam(cf.type, typeParamNames))
+							if (haxeTypeContainsClassTypeParam(cf.type, typeParamNames, open))
 								return true;
 					}
 					false;
@@ -13058,8 +13076,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 						switch (followType(v.t)) {
 							// Function values require coercion into our function representation.
+							// One read from Dynamic is converted once, by `coerceExprToExpected` below (haxe_rust-sxgs).
 							case TFun(_, _):
-								initExpr = coerceArgForParam(initExpr, init, v.t);
+								if (!mapsToRustDynamic(init.t, init.pos))
+									initExpr = coerceArgForParam(initExpr, init, v.t);
 							case _:
 								initExpr = wrapBorrowIfNeeded(initExpr, rustTy, init);
 						}
