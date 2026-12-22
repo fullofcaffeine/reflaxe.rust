@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 164,
+    "portableSemanticDiffCases": 166,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -178,6 +178,8 @@
       "optional_anon_field_writes",
       "optional_text",
       "optional_text_metal",
+      "parent_constructor_closures",
+      "parent_constructor_closures_metal",
       "parent_constructor_parameters",
       "parent_constructor_parameters_metal",
       "polymorphic_field_updates",

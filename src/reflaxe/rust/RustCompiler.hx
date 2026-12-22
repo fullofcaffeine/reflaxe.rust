@@ -438,6 +438,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		The Rust local that a closure copies when it captures `local`. A parameter of an inlined parent
+		constructor lives in a temporary (haxe_rust-2txr). Null when `local` stands for another expression,
+		which the closure's body repeats.
+	**/
+	function capturedLocalName(local:TVar):Null<String> {
+		var substituted = inlineLocalSubstitution(local);
+		return switch (substituted) {
+			case null: rustLocalRefIdent(local);
+			case EPath(path) | ECall(EField(EPath(path), _), []): RustPathAnalysis.localIdentifierName(path);
+			case _: null;
+		};
+	}
+
+	/**
 		Lowers a `super(...)` call met while a constructor body compiles, or is `null` outside one.
 
 		Haxe places a class's field initializers before its `super(...)` call, so the call is often not the
@@ -15893,10 +15907,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var needsReusableClone = !isCopyType(v.t) && isHaxeReusableValueType(v.t, e.pos);
 						if (!isCapturedCellLocal(v) && !needsReusableClone)
 							continue;
+						var capturedName = capturedLocalName(v);
+						if (capturedName == null)
+							continue;
 						capturedReusableLocals.set(v.id, true);
-						capturedCloneLocals.push({
-							name: rustLocalRefIdent(v)
-						});
+						capturedCloneLocals.push({name: capturedName});
 					}
 
 					var argParts:Array<RustClosureParameter> = [];
