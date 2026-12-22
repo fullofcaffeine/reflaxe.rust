@@ -13259,8 +13259,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case TLocal(v): {
 								var name = rustLocalRefIdent(v);
 								var cellBackedLocal = isCapturedCellLocal(v) || isCapturedCellLocalName(name);
-								var delta:RustExpr = TypeHelper.isFloat(inner.t) ? ELitFloat(1.0) : ELitInt(1);
-								var binop = (op == OpIncrement) ? "+" : "-";
+								var delta:RustExpr = stepOf(inner);
 								if (cellBackedLocal) {
 									// Captured+mutated locals are represented as `HxRef<T>`. Even statement-position
 									// postfix increments must mutate through the shared cell so closure and outer-scope
@@ -13268,16 +13267,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									RExpr(EBlock({
 										stmts: [
 											RLet("__b", true, null, ECall(rustField(rustSingleExpr(name), "borrow_mut"), [])),
-											RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), EBinary(binop, EUnary("*", rustSingleExpr("__b")), delta)))
+											RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), steppedNumber(op, inner, EUnary("*", rustSingleExpr("__b")), delta)))
 										],
 										tail: null
 									}), false);
 								} else {
-									RSemi(EAssign(rustSingleExpr(name), EBinary(binop, rustSingleExpr(name), delta)));
+									RSemi(EAssign(rustSingleExpr(name), steppedNumber(op, inner, rustSingleExpr(name), delta)));
 								}
 							}
 						case _:
-							RSemi(compileExpr(e));
+							RSemi(compileUnopStorage(op, postFix, inner, e));
 					}
 				}
 			case TCall(callee, _) if (isMathStaticCallee(callee)):
@@ -13297,8 +13296,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				// A discarded compound assignment needs only the write; a cell-backed local's update block ends with
 				// the new value (`*__b`), which Rust would report as unused (haxe_rust-42go).
 				RSemi(withoutUnusedValueTail(compileExpr(e)));
-			case TUnop(OpIncrement | OpDecrement, _, _):
-				RSemi(withoutUnusedValueTail(compileExpr(e)));
+			case TUnop(op = OpIncrement | OpDecrement, postFix, target):
+				RSemi(withoutUnusedValueTail(compileUnopStorage(op, postFix, target, e)));
 			case TCall(callee, [value]) if (isOwnedArrayPushCall(callee)):
 				// A discarded `push` on an owned local array (haxe_rust-wmo1) needs no new-length value.
 				var owner = ownedArrayPushOwner(callee);
@@ -18882,6 +18881,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return compiled;
 		if (rustExprAlwaysDiverges(compiled))
 			return compiled;
+		// `map[key]++` expands to a sum typed `Null<Int>`; the sum itself is a plain number (haxe_rust-y8b9).
+		if (isArithmetic(valueExpr)) {
+			var number = nullOptionInnerType(valueExpr.t, valueExpr.pos);
+			if (number != null && isPlainNumericType(number) && !mapsToRustDynamic(expected, valueExpr.pos))
+				valueExpr = {expr: valueExpr.expr, pos: valueExpr.pos, t: number};
+		}
 
 		function nullAccessThrow():RustExpr {
 			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
@@ -26765,10 +26770,62 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		`Int` or `Float` when `value` is stored as an `Option` of it. An arithmetic operation is never null,
+		although Haxe gives `map[key] + 1` the type `Null<Int>` when it expands `map[key]++`.
+	**/
+	function nullableNumberType(value:TypedExpr):Null<Type> {
+		var inner = nullOptionInnerType(value.t, value.pos);
+		if (inner == null || !isPlainNumericType(inner) || isArithmetic(value))
+			return null;
+		return inner;
+	}
+
+	/** Whether `value` is an operation on numbers, whose result Rust holds as a plain number. **/
+	function isArithmetic(value:TypedExpr):Bool {
+		return switch (unwrapMetaParen(value).expr) {
+			case TBinop(OpAdd | OpSub | OpMult | OpDiv | OpMod | OpAnd | OpOr | OpXor | OpShl | OpShr | OpUShr, _, _)
+				| TUnop(OpNeg | OpNegBits, _, _): true;
+			case _: false;
+		};
+	}
+
+	/** The number in an `Option`; null throws, as an operation on null does in Haxe. **/
+	function presentNumber(value:RustExpr):RustExpr {
+		return EMatch(value, [
+			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__v")]), expr: rustSingleExpr("__v")},
+			{
+				pat: PPath(RustPath.single("None")),
+				expr: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("coercion-null-access", "Null Access")])
+			}
+		]);
+	}
+
+	/**
+		The value that `target op= right` stores (haxe_rust-qjy8, haxe_rust-y8b9). A `Null<Int>` or
+		`Null<Float>` target is an `Option`: its number is read, and the result is stored as present.
+	**/
+	function updatedNumber(target:TypedExpr, op:Binop, opToken:String, current:RustExpr, right:RustExpr):RustExpr {
+		if (nullableNumberType(target) == null)
+			return numericBinaryValue(op, opToken, current, right);
+		return ECall(rustSingleExpr("Some"), [numericBinaryValue(op, opToken, presentNumber(current), right)]);
+	}
+
+	/** The value that `target++` or `target--` stores. **/
+	function steppedNumber(op:Unop, target:TypedExpr, current:RustExpr, step:RustExpr):RustExpr {
+		return op == OpIncrement ? updatedNumber(target, OpAdd, "+", current, step) : updatedNumber(target, OpSub, "-", current, step);
+	}
+
+	/** The `1` that `target++` adds, in the target's number type. **/
+	function stepOf(target:TypedExpr):RustExpr {
+		var number = nullableNumberType(target);
+		return TypeHelper.isFloat(number != null ? followType(number) : target.t) ? ELitFloat(1.0) : ELitInt(1);
+	}
+
+	/**
 		Compiles the right side of a compound assignment `target op= value`. Haxe widens an `Int` value when
 		the target is a `Float` (`f *= 2`), so it is cast to `f64`; Rust has no implicit numeric conversion
 		(haxe_rust-5k9e). A Dynamic value is converted to the target's numeric type (haxe_rust-d61q). A
-		nullable `Null<Int>` value is an `Option` and is left to its own conversion.
+		`Null<Int>` or `Null<Float>` value is unwrapped; null throws (haxe_rust-qjy8).
 	**/
 	function compileCompoundAssignRhs(target:TypedExpr, value:TypedExpr):RustExpr {
 		// A Dynamic value (`total += item` over parsed JSON) is read as the numeric target's type; an Int
@@ -26776,7 +26833,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (mapsToRustDynamic(value.t, value.pos) && isPlainNumericType(target.t))
 			return compileDynamicNumber(value, TypeHelper.isInt(followType(target.t)));
 		var compiled = compileExpr(value);
-		var widens = TypeHelper.isFloat(followType(target.t)) && TypeHelper.isInt(followType(value.t)) && !isNullType(value.t);
+		var present = nullableNumberType(value);
+		if (present != null && nullableNumberType(target) == null && !isPlainNumericType(target.t))
+			return compiled;
+		if (present != null)
+			compiled = presentNumber(compiled);
+		var valueType = followType(present != null ? present : value.t);
+		var targetNumber = nullableNumberType(target);
+		var widens = TypeHelper.isFloat(followType(targetNumber != null ? targetNumber : target.t)) && TypeHelper.isInt(valueType);
 		return widens ? ECast(compiled, RF64) : compiled;
 	}
 
@@ -26828,7 +26892,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var rhsString:RustExpr = rhsIsString ? rustSingleExpr(rhsName) : stringifyThroughDynamic(rustSingleExpr(rhsName), rhsExpr);
 			updated = wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), rustSingleExpr(currentName), rhsString]));
 		} else {
-			updated = numericBinaryValue(inner, opStr, rustSingleExpr(currentName), rustSingleExpr(rhsName));
+			updated = updatedNumber(element, inner, opStr, rustSingleExpr(currentName), rustSingleExpr(rhsName));
 		}
 		stmts.push(RLet(updatedName, false, null, updated));
 
@@ -27944,7 +28008,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											RLet("__current", false, null, EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow"), []))),
 											RLet("__rhs", false, null, rhs),
 											RLet("__b", true, null, ECall(rustField(rustSingleExpr(localName), "borrow_mut"), [])),
-											RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), numericBinaryValue(inner, opStr, rustSingleExpr("__current"), rustSingleExpr("__rhs"))))
+											RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), updatedNumber(leftOperand, inner, opStr, rustSingleExpr("__current"), rustSingleExpr("__rhs"))))
 										],
 										tail: isCopyType(leftOperand.t) ? EUnary("*", rustSingleExpr("__b")) : ECall(rustField(EUnary("*", rustSingleExpr("__b")), "clone"), [])
 									});
@@ -27963,7 +28027,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								} else {
 									var rhs = compileCompoundAssignRhs(leftOperand, rightOperand);
 									EBlock({
-										stmts: [RSemi(EAssign(lhs, numericBinaryValue(inner, opStr, lhs, rhs)))],
+										stmts: [RSemi(EAssign(lhs, updatedNumber(leftOperand, inner, opStr, lhs, rhs)))],
 										tail: lhs
 									});
 								}
@@ -28006,7 +28070,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__rhs") : stringifyThroughDynamic(rustSingleExpr("__rhs"), rightOperand);
 									updated = wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), rustSingleExpr("__current"), rhsStr]));
 								} else {
-									updated = numericBinaryValue(inner, opStr, rustSingleExpr("__current"), rustSingleExpr("__rhs"));
+									updated = updatedNumber(leftOperand, inner, opStr, rustSingleExpr("__current"), rustSingleExpr("__rhs"));
 								}
 								stmts.push(RLet("__tmp", false, null, updated));
 								var setterValue:RustExpr = stringy ? ECall(rustField(rustSingleExpr("__tmp"), "clone"), []) : rustSingleExpr("__tmp");
@@ -28178,7 +28242,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												}
 												stmts.push(RLet(currentName, false, null, currentValue));
 												stmts.push(RLet(rhsName, false, null, rhsExpr));
-												var tmpExpr:RustExpr = stringy ? stringAssignOpValue(rustSingleExpr(currentName)) : numericBinaryValue(inner, opStr, rustSingleExpr(currentName), rustSingleExpr(rhsName));
+												var tmpExpr:RustExpr = stringy ? stringAssignOpValue(rustSingleExpr(currentName)) : updatedNumber(leftOperand, inner, opStr, rustSingleExpr(currentName), rustSingleExpr(rhsName));
 												stmts.push(RLet(tmpName, false, null, tmpExpr));
 											}
 
@@ -28236,7 +28300,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var read = ECall(rustGenericField(borrowRead, "get", [GenericType(fieldType)]), [ELitString(fieldName)]);
 								stmts.push(RLet("__current", false, null, read));
 								stmts.push(RLet(rhsName, false, null, compileCompoundAssignRhs(leftOperand, rightOperand)));
-								stmts.push(RLet(tmpName, false, null, numericBinaryValue(inner, opStr, rustSingleExpr("__current"), rustSingleExpr(rhsName))));
+								stmts.push(RLet(tmpName, false, null, updatedNumber(leftOperand, inner, opStr, rustSingleExpr("__current"), rustSingleExpr(rhsName))));
 
 								var borrowWrite = ECall(rustField(rustSingleExpr(recvName), "borrow_mut"), []);
 								var setCall = ECall(rustField(borrowWrite, "set"), [ELitString(fieldName), rustSingleExpr(tmpName)]);
@@ -28255,6 +28319,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileUnop(op:Unop, postFix:Bool, expr:TypedExpr, fullExpr:TypedExpr):RustExpr {
+		var value = compileUnopStorage(op, postFix, expr, fullExpr);
+		// Haxe gives `count++` the type `Int` also when `count` is a `Null<Int>`.
+		var isStep = op == OpIncrement || op == OpDecrement;
+		return isStep && nullableNumberType(expr) != null && !isNullOptionType(fullExpr.t, fullExpr.pos) ? presentNumber(value) : value;
+	}
+
+	/** `compileUnop`, with the value of a `++` or `--` still in the form that its target stores. **/
+	function compileUnopStorage(op:Unop, postFix:Bool, expr:TypedExpr, fullExpr:TypedExpr):RustExpr {
 		if ((op == OpIncrement || op == OpDecrement) && isStructFieldPlaceWrite(expr))
 			return compileStructFieldIncrement(op, postFix, expr, fullExpr, true);
 		if ((op == OpIncrement || op == OpDecrement) && isDynamicUpdateTarget(expr)) {
@@ -28267,8 +28339,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return switch (expr.expr) {
 				case TLocal(v): {
 						var name = rustLocalRefIdent(v);
-						var delta:RustExpr = TypeHelper.isFloat(expr.t) ? ELitFloat(1.0) : ELitInt(1);
-						var binop = (op == OpIncrement) ? "+" : "-";
+						var delta:RustExpr = stepOf(expr);
 						var cellBackedLocal = isCapturedCellLocal(v) || isCapturedCellLocalName(name);
 						if (cellBackedLocal) {
 							// Captured+mutated locals are stored in `HxRef<T>`. ++/-- must mutate through the
@@ -28278,7 +28349,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									stmts: [
 										RLet("__b", true, null, ECall(rustField(rustSingleExpr(name), "borrow_mut"), [])),
 										RLet("__old", false, null, EUnary("*", rustSingleExpr("__b"))),
-										RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), EBinary(binop, rustSingleExpr("__old"), delta)))
+										RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), steppedNumber(op, expr, rustSingleExpr("__old"), delta)))
 									],
 									tail: rustSingleExpr("__old")
 								});
@@ -28286,21 +28357,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							return EBlock({
 								stmts: [
 									RLet("__b", true, null, ECall(rustField(rustSingleExpr(name), "borrow_mut"), [])),
-									RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), EBinary(binop, EUnary("*", rustSingleExpr("__b")), delta)))
+									RSemi(EAssign(EUnary("*", rustSingleExpr("__b")), steppedNumber(op, expr, EUnary("*", rustSingleExpr("__b")), delta)))
 								],
 								tail: EUnary("*", rustSingleExpr("__b"))
 							});
 						}
 						if (postFix) {
 							EBlock({
-								stmts: [RLet("__next", false, null, EBinary(binop, rustSingleExpr(name), delta))],
+								stmts: [RLet("__next", false, null, steppedNumber(op, expr, rustSingleExpr(name), delta))],
 								// Use `std::mem::replace` for postfix locals to avoid Rust
 								// `unused_assignments` warnings when the incremented value is not read later.
 								tail: ECall(rustRelativeExpr(["std", "mem", "replace"]), [EUnary("&mut ", rustSingleExpr(name)), rustSingleExpr("__next")])
 							});
 						} else {
 							EBlock({
-								stmts: [RSemi(EAssign(rustSingleExpr(name), EBinary(binop, rustSingleExpr(name), delta)))],
+								stmts: [RSemi(EAssign(rustSingleExpr(name), steppedNumber(op, expr, rustSingleExpr(name), delta)))],
 								tail: rustSingleExpr(name)
 							});
 						}
@@ -28323,16 +28394,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var rustName = rustMethodName(owner, cf);
 						var getter = staticVarHelperExpr(owner, rustStaticVarHelperName("__hx_static_get", rustName));
 						var setter = staticVarHelperExpr(owner, rustStaticVarHelperName("__hx_static_set", rustName));
-						var delta:RustExpr = TypeHelper.isFloat(expr.t) ? ELitFloat(1.0) : ELitInt(1);
-						var binop = (op == OpIncrement) ? "+" : "-";
+						var delta:RustExpr = stepOf(expr);
 						var stmts:Array<RustStmt> = [];
 						if (postFix) {
 							stmts.push(RLet("__old", false, null, ECall(getter, [])));
-							stmts.push(RLet("__new", false, null, EBinary(binop, rustSingleExpr("__old"), delta)));
+							stmts.push(RLet("__new", false, null, steppedNumber(op, expr, rustSingleExpr("__old"), delta)));
 							stmts.push(RSemi(ECall(setter, [rustSingleExpr("__new")])));
 							return EBlock({stmts: stmts, tail: rustSingleExpr("__old")});
 						}
-						stmts.push(RLet("__new", false, null, EBinary(binop, ECall(getter, []), delta)));
+						stmts.push(RLet("__new", false, null, steppedNumber(op, expr, ECall(getter, []), delta)));
 						stmts.push(RSemi(ECall(setter, [rustSingleExpr("__new")])));
 						return EBlock({stmts: stmts, tail: rustSingleExpr("__new")});
 					}
@@ -28346,8 +28416,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						// How: bind array then index once, read through the existing typed array API, and write once.
 						var arrName = "__hx_arr";
 						var idxName = "__hx_idx";
-						var delta:RustExpr = TypeHelper.isFloat(expr.t) ? ELitFloat(1.0) : ELitInt(1);
-						var binop = (op == OpIncrement) ? "+" : "-";
+						var delta:RustExpr = stepOf(expr);
 						var stmts:Array<RustStmt> = [
 							RLet(arrName, false, null, maybeCloneForReuseValue(compileExpr(arr), arr)),
 							RLet(idxName, false, null, ECast(compileExpr(index), rustNamedType("usize")))
@@ -28355,11 +28424,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var read = ECall(rustField(rustSingleExpr(arrName), "get_unchecked"), [rustSingleExpr(idxName)]);
 						if (postFix) {
 							stmts.push(RLet("__old", false, null, read));
-							stmts.push(RLet("__new", false, null, EBinary(binop, rustSingleExpr("__old"), delta)));
+							stmts.push(RLet("__new", false, null, steppedNumber(op, expr, rustSingleExpr("__old"), delta)));
 							stmts.push(RSemi(ECall(rustField(rustSingleExpr(arrName), "set"), [rustSingleExpr(idxName), rustSingleExpr("__new")])));
 							return EBlock({stmts: stmts, tail: rustSingleExpr("__old")});
 						}
-						stmts.push(RLet("__new", false, null, EBinary(binop, read, delta)));
+						stmts.push(RLet("__new", false, null, steppedNumber(op, expr, read, delta)));
 						stmts.push(RSemi(ECall(rustField(rustSingleExpr(arrName), "set"), [rustSingleExpr(idxName), rustSingleExpr("__new")])));
 						return EBlock({stmts: stmts, tail: rustSingleExpr("__new")});
 					}
@@ -28467,8 +28536,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										var recvCls = receiverClassForField(obj, owner);
 										var recvName = "__hx_obj";
 										var recvExpr:RustExpr = isThisExpr(obj) ? currentThisPathExpr() : rustSingleExpr(recvName);
-										var delta:RustExpr = TypeHelper.isFloat(expr.t) ? ELitFloat(1.0) : ELitInt(1);
-										var binop = (op == OpIncrement) ? "+" : "-";
+										var delta:RustExpr = stepOf(expr);
 
 										var stmts:Array<RustStmt> = [];
 										if (!isThisExpr(obj)) {
@@ -28478,11 +28546,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 										if (postFix) {
 											stmts.push(RLet("__tmp", false, null, readValue(recvCls, recvExpr)));
-											stmts.push(RLet("__new", false, null, EBinary(binop, rustSingleExpr("__tmp"), delta)));
+											stmts.push(RLet("__new", false, null, steppedNumber(op, expr, rustSingleExpr("__tmp"), delta)));
 											stmts.push(RLet("_", false, null, writeValue(recvCls, recvExpr, rustSingleExpr("__new"))));
 											return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 										} else {
-											stmts.push(RLet("__new", false, null, EBinary(binop, readValue(recvCls, recvExpr), delta)));
+											stmts.push(RLet("__new", false, null, steppedNumber(op, expr, readValue(recvCls, recvExpr), delta)));
 											stmts.push(RLet("__tmp", false, null, writeValue(recvCls, recvExpr, rustSingleExpr("__new"))));
 											return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 										}
@@ -28503,8 +28571,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									}
 
 									var fieldName = rustFieldName(owner, cf);
-									var delta:RustExpr = TypeHelper.isFloat(expr.t) ? ELitFloat(1.0) : ELitInt(1);
-									var binop = (op == OpIncrement) ? "+" : "-";
+									var delta:RustExpr = stepOf(expr);
 
 									var borrowRead = ECall(rustField(recvExpr, "borrow"), []);
 									var readField = rustField(borrowRead, fieldName);
@@ -28520,10 +28587,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										stmts.push(RLet("__tmp", false, null, readField));
 										var borrowWrite = ECall(rustField(recvExpr, "borrow_mut"), []);
 										var writeField = rustField(borrowWrite, fieldName);
-										stmts.push(RSemi(EAssign(writeField, EBinary(binop, rustSingleExpr("__tmp"), delta))));
+										stmts.push(RSemi(EAssign(writeField, steppedNumber(op, expr, rustSingleExpr("__tmp"), delta))));
 										return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 									} else {
-										stmts.push(RLet("__tmp", false, null, EBinary(binop, readField, delta)));
+										stmts.push(RLet("__tmp", false, null, steppedNumber(op, expr, readField, delta)));
 										var borrowWrite = ECall(rustField(recvExpr, "borrow_mut"), []);
 										var writeField = rustField(borrowWrite, fieldName);
 										stmts.push(RSemi(EAssign(writeField, rustSingleExpr("__tmp"))));
@@ -28554,8 +28621,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var recvName = "__hx_obj";
 						var fieldType = toRustType(cf.type, fullExpr.pos);
 
-						var delta:RustExpr = TypeHelper.isFloat(expr.t) ? ELitFloat(1.0) : ELitInt(1);
-						var binop = (op == OpIncrement) ? "+" : "-";
+						var delta:RustExpr = stepOf(expr);
 
 						var stmts:Array<RustStmt> = [];
 						stmts.push(RLet(recvName, false, null, maybeCloneForReuseValue(compileExpr(obj), obj)));
@@ -28572,11 +28638,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 						if (postFix) {
 							stmts.push(RLet("__tmp", false, null, readField()));
-							stmts.push(RLet("__new", false, null, EBinary(binop, rustSingleExpr("__tmp"), delta)));
+							stmts.push(RLet("__new", false, null, steppedNumber(op, expr, rustSingleExpr("__tmp"), delta)));
 							stmts.push(writeField(rustSingleExpr("__new")));
 							return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 						} else {
-							stmts.push(RLet("__tmp", false, null, EBinary(binop, readField(), delta)));
+							stmts.push(RLet("__tmp", false, null, steppedNumber(op, expr, readField(), delta)));
 							stmts.push(writeField(rustSingleExpr("__tmp")));
 							return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 						}

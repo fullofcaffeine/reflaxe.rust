@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 154,
+    "portableSemanticDiffCases": 156,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -166,6 +166,8 @@
       "nullable_array_literals",
       "nullable_enum_switch",
       "nullable_enum_switch_metal",
+      "nullable_number_updates",
+      "nullable_number_updates_metal",
       "nullable_subclass_into_interface_field",
       "nullable_value_into_required_field",
       "nullable_value_into_required_field_metal",
