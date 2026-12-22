@@ -13319,9 +13319,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case TLocal(localVar): {
 								var lhsExpr = compileExpr(lhs);
 								var rhsIsString = isStringType(followType(rhs.t));
-								var rhsExpr = rhsIsString ? maybeCloneForReuseValue(compileExpr(rhs), rhs) : compileExpr(rhs);
-								var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), rhs);
-								var appended = wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), lhsExpr, rhsStr]));
+								var rhsExpr = rhsIsString ? maybeCloneForReuseValue(compileCompoundAssignRhs(lhs, rhs), rhs) : compileExpr(rhs);
 								var localName = rustLocalRefIdent(localVar);
 
 								// A local shared with a closure lives in a cell: its read is `x.borrow().clone()`, which is
@@ -13333,11 +13331,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									stmts.push(RLet("__current", false, null, lhsExpr));
 									stmts.push(RLet("__tmp", false, null, rhsExpr));
 									stmts.push(RLet("__hx_appended", false, null,
-										wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), EUnary("&", rustSingleExpr("__current")), rhsStr]))));
+										appendedText(lhs, EUnary("&", rustSingleExpr("__current")), rhs, rustSingleExpr("__tmp"))));
 									stmts.push(RSemi(EAssign(EUnary("*", ECall(rustField(rustSingleExpr(localName), "borrow_mut"), [])), rustSingleExpr("__hx_appended"))));
 								} else {
 									stmts.push(RLet("__tmp", false, null, rhsExpr));
-									stmts.push(RSemi(EAssign(lhsExpr, appended)));
+									stmts.push(RSemi(EAssign(lhsExpr, appendedText(lhs, lhsExpr, rhs, rustSingleExpr("__tmp")))));
 								}
 								RExpr(EBlock({stmts: stmts, tail: null}), false);
 							}
@@ -21111,7 +21109,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					var name = cf.getHaxeName();
 					var recv = compileExpr(obj);
-					var asStr = ECall(rustField(recv, "as_str"), []);
+					var asStr = textOf(obj, recv);
 					var params = funParamDefsForCall(cf.type);
 					var compiledArgs = compilePositionalArgsFor(params);
 
@@ -21132,7 +21130,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 
 						var stmts:Array<RustStmt> = [];
-						var recvForBlock = isLocalExpr(obj) ? ECall(rustField(recv, "clone"), []) : maybeCloneForReuseValue(recv, obj);
+						var recvForBlock = isOptionalText(obj) ? ECall(rustField(asStr, "to_string"),
+							[]) : isLocalExpr(obj) ? ECall(rustField(recv, "clone"), []) : maybeCloneForReuseValue(recv, obj);
 						stmts.push(RLet("__hx_s", false, null, recvForBlock));
 						stmts.push(RLet("__hx_total", false, RI32, ECall(rustRelativeExpr(["hxrt", "string", "len"]), [sAsStr()])));
 						stmts.push(RLet("__hx_start", true, RI32, compiledArgs[0]));
@@ -23603,9 +23602,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 					// Haxe String length: `s.length` -> `hxrt::string::len(s.as_str())`
 					if (isStringType(obj.t) && cf.getHaxeName() == "length") {
-						var recv = compileExpr(obj);
-						var asStr = ECall(rustField(recv, "as_str"), []);
-						return ECall(rustRelativeExpr(["hxrt", "string", "len"]), [asStr]);
+						return ECall(rustRelativeExpr(["hxrt", "string", "len"]), [textOf(obj, compileExpr(obj))]);
 					}
 
 					switch (cf.kind) {
@@ -26822,12 +26819,58 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Whether `value` is text that Rust holds as `Option<String>`: a `Null<String>` in metal
+		(haxe_rust-u1vg). Portable strings carry their own null. Joined text is never null, although Haxe
+		gives `map[key] + "x"` the type `Null<String>` when it expands `map[key] += "x"`.
+	**/
+	function isOptionalText(value:TypedExpr):Bool {
+		if (useNullableStringRepresentation() || !isStringType(followType(value.t)) || unwrapMetaParen(value).expr.match(TBinop(OpAdd, _, _)))
+			return false;
+		return rustTypeIsOption(toRustType(value.t, value.pos));
+	}
+
+	/** Optional text as Haxe prints it: null is `null`. The text is borrowed, not copied. **/
+	function textOrNull(optional:RustExpr):RustExpr {
+		var place = switch (optional) {
+			case EUnary("&", inner): inner;
+			case _: optional;
+		};
+		return ECall(rustField(ECall(rustField(place, "as_deref"), []), "unwrap_or"), [ELitString("null")]);
+	}
+
+	/** The `&str` that a String method reads. Null text throws, as a method of null does in Haxe. **/
+	function textOf(value:TypedExpr, compiled:RustExpr):RustExpr {
+		if (!isOptionalText(value))
+			return ECall(rustField(compiled, "as_str"), []);
+		return ECall(rustField(ECall(rustField(compiled, "as_deref"), []), "unwrap_or_else"), [
+			EClosure([], {
+				stmts: [],
+				tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("coercion-null-access", "Null Access")])
+			}, false)
+		]);
+	}
+
+	/**
+		The text that `target += value` stores, from the current text and the already evaluated `right`. An
+		optional target (metal `Null<String>`) stores it as present.
+	**/
+	function appendedText(target:TypedExpr, current:RustExpr, value:TypedExpr, right:RustExpr):RustExpr {
+		var optional = isOptionalText(target);
+		var rightText = isOptionalText(value) ? textOrNull(right) : isStringType(followType(value.t)) ? right : stringifyThroughDynamic(right, value);
+		var joined = wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), optional ? textOrNull(current) : current, rightText]));
+		return optional ? ECall(rustSingleExpr("Some"), [joined]) : joined;
+	}
+
+	/**
 		Compiles the right side of a compound assignment `target op= value`. Haxe widens an `Int` value when
 		the target is a `Float` (`f *= 2`), so it is cast to `f64`; Rust has no implicit numeric conversion
 		(haxe_rust-5k9e). A Dynamic value is converted to the target's numeric type (haxe_rust-d61q). A
 		`Null<Int>` or `Null<Float>` value is unwrapped; null throws (haxe_rust-qjy8).
 	**/
 	function compileCompoundAssignRhs(target:TypedExpr, value:TypedExpr):RustExpr {
+		// `text += null`: nothing else tells Rust the type of this `None`.
+		if (isNullConstExpr(value) && isOptionalText(value))
+			return rustRelativeExpr(["None"], [GenericType(rustNamedType("String"))]);
 		// A Dynamic value (`total += item` over parsed JSON) is read as the numeric target's type; an Int
 		// target truncates a Float value (haxe_rust-d61q).
 		if (mapsToRustDynamic(value.t, value.pos) && isPlainNumericType(target.t))
@@ -26884,13 +26927,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		];
 
 		var rhsIsString = isStringType(followType(rhsExpr.t));
-		var compiledRhs = stringy && rhsIsString ? maybeCloneForReuseValue(compileExpr(rhsExpr), rhsExpr) : compileCompoundAssignRhs(element, rhsExpr);
+		var compiledRhs = stringy && rhsIsString ? maybeCloneForReuseValue(compileCompoundAssignRhs(element, rhsExpr), rhsExpr) : compileCompoundAssignRhs(element, rhsExpr);
 		stmts.push(RLet(rhsName, false, null, compiledRhs));
 
 		var updated:RustExpr;
 		if (stringy) {
-			var rhsString:RustExpr = rhsIsString ? rustSingleExpr(rhsName) : stringifyThroughDynamic(rustSingleExpr(rhsName), rhsExpr);
-			updated = wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), rustSingleExpr(currentName), rhsString]));
+			updated = appendedText(element, rustSingleExpr(currentName), rhsExpr, rustSingleExpr(rhsName));
 		} else {
 			updated = updatedNumber(element, inner, opStr, rustSingleExpr(currentName), rustSingleExpr(rhsName));
 		}
@@ -27452,6 +27494,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 						}
 
+						if (isOptionalText(p))
+							return textOrNull(compileExpr(p));
 						var u = unwrapMetaParen(p);
 						switch (u.expr) {
 							case TConst(TString(s)):
@@ -27580,7 +27624,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var arg = formatArg(p);
 							var value = switch (arg) {
 								case EUnary("&", inner): ECall(rustField(inner, "clone"), []);
-								case _: arg;
+								case _: isOptionalText(p) ? ECall(rustField(arg, "to_string"), []) : arg;
 							};
 							stmts.push(RLet(name, false, null, value));
 							args.push(EUnary("&", rustSingleExpr(name)));
@@ -27885,6 +27929,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (mapsToRustDynamic(leftOperand.t, leftOperand.pos) || mapsToRustDynamic(rightOperand.t, rightOperand.pos))
 						return compileDynamicComparison(op, leftOperand, rightOperand);
 
+					// Metal: compare optional text with plain text as two optional texts (haxe_rust-u1vg).
+					if (isOptionalText(leftOperand) != isOptionalText(rightOperand) && isStringType(leftFollowedType) && isStringType(rightFollowedType)) {
+						function optionalText(operand:TypedExpr):RustExpr {
+							return isOptionalText(operand) ? ECall(rustField(compileExpr(operand), "as_deref"),
+								[]) : ECall(rustSingleExpr("Some"), [ECall(rustField(compileExpr(operand), "as_str"), [])]);
+						}
+						return EBinary(opStr, optionalText(leftOperand), optionalText(rightOperand));
+					}
+
 					function nullableOrderedComparison(optExpr:TypedExpr, plainExpr:TypedExpr, optionOnLeft:Bool):Null<RustExpr> {
 						var inner = nullOptionInnerType(optExpr.t, optExpr.pos);
 						if (inner == null)
@@ -27986,7 +28039,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								if (cellBackedLocal) {
 									if (stringy) {
 										var rhsExpr = !rhsIsString ? compileCompoundAssignRhs(leftOperand, rightOperand) : maybeCloneForReuseValue(compileCompoundAssignRhs(leftOperand, rightOperand), rightOperand);
-										var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), rightOperand);
 										// Read the current value before the right side runs: it may append to the same
 										// local (haxe_rust-42go).
 										var currentRead = ECall(rustField(ECall(rustField(rustSingleExpr(localName), "borrow"), []), "clone"), []);
@@ -27996,7 +28048,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												RLet("__tmp", false, null, rhsExpr),
 												RLet("__b", true, null, ECall(rustField(rustSingleExpr(localName), "borrow_mut"), [])),
 												RSemi(EAssign(EUnary("*", rustSingleExpr("__b")),
-													wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), EUnary("&", rustSingleExpr("__current")), rhsStr]))))
+													appendedText(leftOperand, EUnary("&", rustSingleExpr("__current")), rightOperand, rustSingleExpr("__tmp"))))
 											],
 											tail: ECall(rustField(EUnary("*", rustSingleExpr("__b")), "clone"), [])
 										});
@@ -28016,11 +28068,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var lhs = compileExpr(leftOperand);
 								if (stringy) {
 									var rhsExpr = !rhsIsString ? compileCompoundAssignRhs(leftOperand, rightOperand) : maybeCloneForReuseValue(compileCompoundAssignRhs(leftOperand, rightOperand), rightOperand);
-									var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__tmp") : stringifyThroughDynamic(rustSingleExpr("__tmp"), rightOperand);
 									EBlock({
 										stmts: [
 											RLet("__tmp", false, null, rhsExpr),
-											RSemi(EAssign(lhs, wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), lhs, rhsStr]))))
+											RSemi(EAssign(lhs, appendedText(leftOperand, lhs, rightOperand, rustSingleExpr("__tmp"))))
 										],
 										tail: ECall(rustField(lhs, "clone"), [])
 									});
@@ -28067,8 +28118,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								];
 								var updated:RustExpr;
 								if (stringy) {
-									var rhsStr:RustExpr = rhsIsString ? rustSingleExpr("__rhs") : stringifyThroughDynamic(rustSingleExpr("__rhs"), rightOperand);
-									updated = wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), rustSingleExpr("__current"), rhsStr]));
+									updated = appendedText(leftOperand, rustSingleExpr("__current"), rightOperand, rustSingleExpr("__rhs"));
 								} else {
 									updated = updatedNumber(leftOperand, inner, opStr, rustSingleExpr("__current"), rustSingleExpr("__rhs"));
 								}
@@ -28179,8 +28229,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											}
 
 											function stringAssignOpValue(currentValue:RustExpr):RustExpr {
-												var rhsStr:RustExpr = isStringType(followType(rightOperand.t)) ? rustSingleExpr(rhsName) : stringifyThroughDynamic(rustSingleExpr(rhsName), rightOperand);
-												return wrapRustStringExpr(EMacroCall("format", [ELitString("{}{}"), currentValue, rhsStr]));
+												return appendedText(leftOperand, currentValue, rightOperand, rustSingleExpr(rhsName));
 											}
 
 											// Why: a base-typed trait object does not expose the concrete child's physical fields.
