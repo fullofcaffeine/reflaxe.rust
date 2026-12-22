@@ -17275,8 +17275,12 @@
       "evidenceIds": [
         "test:public-compatibility"
       ],
-      "directTypeReferences": [],
-      "transitiveTypeReferences": [],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.TypedExprControlFlow.BodyExits"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.TypedExprControlFlow.BodyExits"
+      ],
       "operations": [
         {
           "id": "function:stopsFollowingStatements",
@@ -17301,10 +17305,81 @@
           "typeReferences": []
         },
         {
+          "id": "function:neverReachesEnd",
+          "kind": "function",
+          "name": "neverReachesEnd",
+          "signature": "public static function neverReachesEnd (body : Null < TypedExpr >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:exitsOf",
+          "kind": "function",
+          "name": "exitsOf",
+          "signature": "public static function exitsOf (body : TypedExpr) : BodyExits",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.TypedExprControlFlow.BodyExits"
+          ]
+        },
+        {
           "id": "function:switchIsExhaustive",
           "kind": "function",
           "name": "switchIsExhaustive",
           "signature": "public static function switchIsExhaustive (subject : TypedExpr, cases : Array < TypedSwitchCase >, defaultExpression : Null < TypedExpr >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.TypedExprControlFlow.BodyExits",
+      "source": "src/reflaxe/rust/analyze/TypedExprControlFlow.hx",
+      "kind": "typedef",
+      "signature": "typedef BodyExits =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:returns",
+          "kind": "field",
+          "name": "returns",
+          "signature": "var returns : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:breaks",
+          "kind": "field",
+          "name": "breaks",
+          "signature": "var breaks : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:continues",
+          "kind": "field",
+          "name": "continues",
+          "signature": "var continues : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

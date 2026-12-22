@@ -10,6 +10,13 @@ private typedef TypedSwitchCase = {
 	var expr:TypedExpr;
 }
 
+/** The ways control can leave a body before its end, apart from exceptions. **/
+typedef BodyExits = {
+	var returns:Bool;
+	var breaks:Bool;
+	var continues:Bool;
+}
+
 /**
 	Shares the conservative typed-Haxe control-flow facts used before and during Rust construction.
 
@@ -70,6 +77,55 @@ class TypedExprControlFlow {
 				TypedExprTools.iter(body, child -> found = found || returnsFromItself(child));
 				found;
 		};
+	}
+
+	/**
+		Whether control never passes the end of `body`: like `stopsFollowingStatements`, and also for an
+		endless loop and for a `try` whose body and every handler leave.
+	**/
+	public static function neverReachesEnd(body:Null<TypedExpr>):Bool {
+		if (body == null)
+			return false;
+		if (stopsFollowingStatements(body))
+			return true;
+		var current = unwrap(body);
+		return switch (current.expr) {
+			case TBlock(statements): Lambda.exists(statements, neverReachesEnd);
+			case TIf(_, thenExpression, elseExpression): neverReachesEnd(thenExpression) && neverReachesEnd(elseExpression);
+			case TSwitch(subject, cases, defaultExpression):
+				switchIsExhaustive(subject, cases, defaultExpression)
+				&& !Lambda.exists(cases, entry -> !neverReachesEnd(entry.expr))
+				&& (defaultExpression == null || neverReachesEnd(defaultExpression));
+			case TTry(tryBody, catches): neverReachesEnd(tryBody) && !Lambda.exists(catches, handler -> !neverReachesEnd(handler.expr));
+			case TWhile(condition, loopBody, true): unwrap(condition).expr.match(TConst(TBool(true))) && !exitsOf(loopBody).breaks;
+			case _: false;
+		};
+	}
+
+	/** How `body` can leave itself: by `return`, or by `break`/`continue` of a loop around it. Nested functions do not count. **/
+	public static function exitsOf(body:TypedExpr):BodyExits {
+		var exits:BodyExits = {returns: false, breaks: false, continues: false};
+		function walk(expression:TypedExpr, inLoop:Bool):Void {
+			switch (expression.expr) {
+				case TReturn(value):
+					exits.returns = true;
+					if (value != null)
+						walk(value, inLoop);
+				case TBreak:
+					if (!inLoop)
+						exits.breaks = true;
+				case TContinue:
+					if (!inLoop)
+						exits.continues = true;
+				case TWhile(_, _, _) | TFor(_, _, _):
+					TypedExprTools.iter(expression, child -> walk(child, true));
+				case TFunction(_):
+				case _:
+					TypedExprTools.iter(expression, child -> walk(child, inLoop));
+			}
+		}
+		walk(body, false);
+		return exits;
 	}
 
 	/** Returns true only when every possible typed Bool/enum value has an unguarded case. */
