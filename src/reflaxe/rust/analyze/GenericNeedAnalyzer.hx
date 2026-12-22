@@ -26,6 +26,9 @@ enum abstract GenericNeed(Int) to Int {
 	/** `Clone`: a value of the parameter is taken more than once (`GenericReuseAnalyzer`). **/
 	var Clone = 16;
 
+	/** `HxBox` with its `hx_read` function: a record field of the parameter's own type is read (haxe_rust-f94f). **/
+	var Read = 32;
+
 	public static inline var None = 0;
 }
 
@@ -138,6 +141,10 @@ class GenericNeeds {
 	/** Whether any parameter needs `HxBox`, so the crate gets its `hx_box` module. **/
 	public function needsBoxModule():Bool
 		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Box != 0);
+
+	/** Whether any parameter needs `HxBox.hx_read`. **/
+	public function needsRecordReads():Bool
+		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Read != 0);
 
 	/** The `GenericNeed` flags of a type parameter (its `KTypeParameter` class). **/
 	public function needsOf(parameter:ClassType):Int {
@@ -271,6 +278,18 @@ class GenericNeedAnalyzer {
 		return [for (id in order) {parameter: id, needs: byParameter.get(id), place: place, textOnly: textOnly}];
 	}
 
+	/**
+		The seeds of reading a record field of `type` at `pos` (haxe_rust-f94f).
+
+		The Rust type of a record does not mention its field types, so the read must know how the concrete type is
+		stored. A field typed `T` or `Null<T>` asks the concrete type itself (`Read`). Any other type is stored as
+		its own Rust type, which only needs the bounds of a payload.
+	**/
+	public static function recordReadSeedsOf(type:Type, pos:Position):Array<GenericNeedSeed> {
+		return openParameter(withoutNull(type)) != null ? needSeedsOf(type,
+			cast((GenericNeed.Box : Int) | GenericNeed.Read), pos) : needSeedsOf(type, GenericNeed.Own, pos);
+	}
+
 	/** The type parameters inside a value of `type` that its Rust payload holds. **/
 	public static function openParameters(type:Type):Array<ClassType> {
 		var found:Map<String, ClassType> = [];
@@ -347,7 +366,7 @@ class GenericNeedAnalyzer {
 				case TEnum(_, params):
 					var inner = need;
 					if (need & GenericNeed.Box != 0)
-						inner = (need & ~(GenericNeed.Box : Int)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
+						inner = (need & ~((GenericNeed.Box : Int) | GenericNeed.Read)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
 					for (param in params)
 						visit(param, inner);
 				// A function value and a record are shared handles, so copying one needs nothing from `T`.

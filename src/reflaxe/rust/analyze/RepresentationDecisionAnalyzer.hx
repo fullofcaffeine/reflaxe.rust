@@ -397,6 +397,13 @@ class RepresentationDecisionAnalyzer {
 			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));
 		}
 
+		/** Saves what reading a record field asks of the type parameters in its type (haxe_rust-f94f). **/
+		function addRecordReadNeeds(field:ClassField, pos:haxe.macro.Expr.Position):Void {
+			if (field.kind.match(FVar(_, _)) && RepresentationTypeAnalyzer.containsTypeParameter(field.type))
+				for (seed in GenericNeedAnalyzer.recordReadSeedsOf(field.type, pos))
+					current.genericNeedSeeds.push(seed);
+		}
+
 		var noHxrt = Context.defined("rust_no_hxrt");
 
 		/**
@@ -1017,6 +1024,8 @@ class RepresentationDecisionAnalyzer {
 						var directStringIndex = isStringFamily(uncastIndex.t) || isStringFamily(index.t);
 						if (!directStringIndex && !TypeHelper.isInt(TypeTools.follow(index.t)))
 							addCrossing(modulePath, "dynamic-index-boundary", index, Context.getType("Dynamic")); // dynamic-usage-guard: allow indexing a Dynamic value passes the index as Dynamic
+					case TField(_, FAnon(fieldRef)):
+						addRecordReadNeeds(fieldRef.get(), current.pos);
 					case TBinop(OpAssign, left, right):
 						var expected = left.t;
 						switch (unwrapMetaParen(left).expr) {

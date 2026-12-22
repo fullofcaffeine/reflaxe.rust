@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 180,
+    "portableSemanticDiffCases": 182,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -134,6 +134,8 @@
       "generic_nullable_record",
       "generic_nullable_record_metal",
       "generic_nullable_string_return",
+      "generic_record_reads",
+      "generic_record_reads_metal",
       "generic_repeated_reads",
       "generic_repeated_reads_metal",
       "generic_subclass_inherited_fields",

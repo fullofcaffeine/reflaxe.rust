@@ -8348,6 +8348,19 @@
           ]
         },
         {
+          "id": "function:recordReadSeedsOf",
+          "kind": "function",
+          "name": "recordReadSeedsOf",
+          "signature": "public static function recordReadSeedsOf (type : Type, pos : Position) : Array < GenericNeedSeed >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
+          ]
+        },
+        {
           "id": "function:openParameters",
           "kind": "function",
           "name": "openParameters",
@@ -8508,6 +8521,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:Read",
+          "kind": "enum-value",
+          "name": "Read",
+          "signature": "var Read = 32",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:None",
           "kind": "enum-value",
           "name": "None",
@@ -8653,6 +8677,17 @@
           "kind": "function",
           "name": "needsBoxModule",
           "signature": "public function needsBoxModule () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:needsRecordReads",
+          "kind": "function",
+          "name": "needsRecordReads",
+          "signature": "public function needsRecordReads () : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

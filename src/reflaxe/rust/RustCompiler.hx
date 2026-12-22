@@ -11951,26 +11951,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function classNeedsPhantomForUnusedTypeParams(classType:ClassType):Bool {
-		var decls = rustGenericDeclsForClass(classType);
-		var names = rustGenericNamesFromDecls(decls);
+		var declared = rustGenericNamesFromDecls(rustGenericDeclsForClass(classType));
+		var names = [for (parameter in classType.params) if (declared.contains(parameter.name)) parameter.name];
 		if (names.length == 0)
 			return false;
 
-		var nameSet:Map<String, Bool> = new Map();
-		for (n in names)
-			nameSet.set(n, true);
-
-		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
-			var fieldType = specializeAncestorType(classType, spec.owner, spec.field.type);
-			if (haxeTypeContainsClassTypeParam(fieldType, nameSet))
-				return false;
-		}
-		for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType)) {
-			var fieldType = specializeAncestorType(classType, spec.owner, spec.field.type);
-			if (haxeTypeContainsClassTypeParam(fieldType, nameSet))
-				return false;
-		}
-		return true;
+		// The Rust type of a record does not mention its field types, so each parameter must appear in a Rust
+		// field type, not only in a Haxe one (haxe_rust-f94f).
+		var fieldTypes = [
+			for (spec in getAllInstanceVarFieldSpecsForStruct(classType))
+				toRustType(specializeAncestorType(classType, spec.owner, spec.field.type), spec.field.pos)
+		];
+		for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType))
+			fieldTypes.push(toRustType(specializeAncestorType(classType, spec.owner, spec.field.type), spec.field.pos));
+		var mentioned:Map<String, Bool> = [];
+		for (type in fieldTypes)
+			RustPathAnalysis.visitTypeTree(type, path -> {
+				var name = RustPathAnalysis.localIdentifierName(path);
+				if (name != null)
+					mentioned.set(name, true);
+			});
+		return Lambda.exists(names, name -> !mentioned.exists(name));
 	}
 
 	/** The `try` body being lowered to a closure that something can leave early. Null elsewhere. **/
@@ -18708,7 +18709,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (bounds == null)
 			return null;
 		var declared:Int = GenericNeed.None;
-		for (need in [GenericNeed.Box, GenericNeed.Own, GenericNeed.Text, GenericNeed.Eq, GenericNeed.Clone])
+		for (need in [GenericNeed.Box, GenericNeed.Own, GenericNeed.Text, GenericNeed.Eq, GenericNeed.Clone, GenericNeed.Read])
 			if (missingGenericNeedBounds(need, bounds).length == 0)
 				declared |= need;
 		return declared;
@@ -18717,7 +18718,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** The bounds that `needs` asks for and `declared` does not have. `HxBox` includes the `Own` bounds. **/
 	function missingGenericNeedBounds(needs:Int, declared:Array<RustGenericBound>):Array<RustGenericBound> {
 		var wanted:Array<RustGenericBound> = [];
-		if (needs & GenericNeed.Box != 0)
+		if (needs & ((GenericNeed.Box : Int) | GenericNeed.Read) != 0)
 			wanted.push(GenericTraitBound(rustCratePath([HX_BOX_MODULE, "HxBox"])));
 		if (needs & GenericNeed.Text != 0)
 			wanted.push(GenericTraitBound(rustRelativePath(["hxrt", "dynamic", "HxToString"])));
@@ -18823,7 +18824,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		What
 		- `hx_box` is the ordinary conversion. `hx_store` keeps the exact carrier for a typed record field; it
-		  differs only for types with their own null, such as `HxString` and `Option<T>`.
+		  differs only for types with their own null, such as `HxString`. An `Option` stores its value, or null,
+		  as a record field of a nullable type does.
+		- `hx_read` reads a record field of the type, as a direct read of that type does. It is written only
+		  for programs with generic code that reads such a field (haxe_rust-f94f).
 		- A generic class, enum, or array gets one implementation for all its arguments; any other type gets
 		  one for the exact type.
 
@@ -18848,9 +18852,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					case _: {stmts: [], tail: body};
 				})));
 		}
+		var reads = genericNeeds.needsRecordReads();
+		function readFunction(body:Null<RustExpr>):RustAssociatedItem {
+			return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "hx_read", false, RustGenericParameters.empty(), null, [
+				RustFunctionParameter.named("record", RBorrow(rustRelativeType(["hxrt", "anon", "Anon"]), false, null)),
+				RustFunctionParameter.named("key", RBorrow(rustNamedType("str"), false, null))
+			], RNamed(RustPath.typeSelf([])), RustWhereClause.empty(), body == null ? null : {stmts: [], tail: body}));
+		}
+		function readField(method:String, type:Null<RustType>):RustExpr {
+			var record = rustSingleExpr("record");
+			return ECall(type == null ? rustField(record, method) : rustGenericField(record, method, [GenericType(type)]), [rustSingleExpr("key")]);
+		}
 		var implementations:Map<String, {item:RustItem, bodies:String}> = [];
-		function add(target:RustType, generics:RustGenericParameters, box:RustExpr, store:RustExpr, type:Type, pos:Position):Void {
+		function add(target:RustType, generics:RustGenericParameters, box:RustExpr, store:RustExpr, type:Type, pos:Position, ?read:RustExpr):Void {
 			var items = [method("hx_box", box)];
+			if (reads)
+				items.push(readFunction(read != null ? read : readField(recordReadMethod(target), RNamed(RustPath.typeSelf([])))));
 			if (printedExpr(box) != printedExpr(store))
 				items.push(method("hx_store", store));
 			var key = RustASTPrinter.printTypeSyntax(target);
@@ -18868,20 +18885,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (GenericNeedAnalyzer.openParameter(type) != null)
 				return;
 			if (mapsToRustDynamic(type, pos)) {
-				add(dynamicType, RustGenericParameters.empty(), ESelf, ESelf, type, pos);
+				add(dynamicType, RustGenericParameters.empty(), ESelf, ESelf, type, pos, readField("get_dyn", null));
 				return;
 			}
 			var inner = nullOptionInnerType(type, pos);
-			if (inner != null) {
+			// Reading a field typed `Null<T>` uses the `Option` implementation for every `T`.
+			if (inner != null || reads) {
 				var parameter = rustNamedType("T");
+				function boxed(method:String):RustExpr
+					return EMatch(ESelf, [
+						{pat: PTupleStruct(RustPath.single("Some"), [PBind("value")]), expr: ECall(rustField(rustSingleExpr("value"), method), [])},
+						{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
+					]);
 				add(RNamed(rustRelativePath(["Option"], [GenericType(parameter)])), RustGenericParameters.of([
 					GenericTypeParam(RustIdentifier.named("T"), [GenericTraitBound(boxTrait)], null)
-				]), EMatch(ESelf, [
-					{pat: PTupleStruct(RustPath.single("Some"), [PBind("value")]), expr: ECall(rustField(rustSingleExpr("value"), "hx_box"), [])},
-					{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
-				]), ECall(rustDynamicBoxFunctionExpr(false, false), [ESelf]), type, pos);
-				addArgument(inner, pos);
-				return;
+				]), boxed("hx_box"), boxed("hx_store"), type, pos,
+					EIf(ECall(rustField(readField("get_dyn", null), "is_null"), []), rustSingleExpr("None"),
+						ECall(rustSingleExpr("Some"), [ECall(rustRelativeExpr(["T", "hx_read"]), [rustSingleExpr("record"), rustSingleExpr("key")])])));
+				if (inner != null) {
+					addArgument(inner, pos);
+					return;
+				}
 			}
 
 			var generics:Array<RustGenericParameter> = [];
@@ -18957,7 +18981,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				method("hx_box", null),
 				RustAssociatedItem.AssocFunction(RustAssociatedFunction.declaration(VPrivate, "hx_store", false, RustGenericParameters.empty(),
 					ReceiverValue(false), [], dynamicType, RustWhereClause.empty(), {stmts: [], tail: ECall(rustField(ESelf, "hx_box"), [])}))
-			]))))
+			].concat(reads ? [readFunction(null)] : [])))))
 		];
 		var keys = [for (key in implementations.keys()) key];
 		keys.sort(compareStrings);
@@ -23451,6 +23475,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function compileAnonObjectBorrowedFieldRead(borrowed:RustExpr, cf:ClassField, pos:haxe.macro.Expr.Position):RustExpr {
 		var fieldType = toRustType(cf.type, pos);
 		var fieldName = cf.getHaxeName();
+		if (readsRecordFieldAsTypeParameter(cf.type))
+			return EBlock({
+				stmts: [
+					RLet("__hx_value", false, fieldType,
+						ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", "hx_read"]), [EUnary("&", borrowed), ELitString(fieldName)]))
+				],
+				tail: rustSingleExpr("__hx_value")
+			});
 		var dynamicField = mapsToRustDynamic(cf.type, pos);
 		if (!dynamicField && nullOptionInnerType(cf.type, pos) != null) {
 			// `get_option` gives `None` for a null or missing field.
@@ -23462,8 +23494,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// A reference field reads through `get_ref`: a null reference is stored as the `Dynamic` null
 		// (haxe_rust-gs1p), which the plain `get` downcast would reject.
 		// A required class or interface value may have been stored in its nullable form (haxe_rust-rehc).
-		var typedRead = rustTypeIsHxRef(fieldType) || rustTypeIsArrayCarrier(fieldType) || rustTypeIsDynRefCarrier(fieldType)
-			|| rustTypeIsRcCarrier(fieldType) ? "get_ref" : "get";
+		var typedRead = recordReadMethod(fieldType);
 		var read = dynamicField ? ECall(rustField(rustSingleExpr("__b"), "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(rustSingleExpr("__b"),
 			typedRead, [GenericType(fieldType)]), [ELitString(fieldName)]);
 		var optional = isOptionalAnonField(cf);
@@ -23495,6 +23526,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			stmts: [RLet("__b", false, null, borrowed), RLet("__hx_value", false, null, value)],
 			tail: rustSingleExpr("__hx_value")
 		});
+	}
+
+	/** The `Anon` method that reads a field whose Rust type is `fieldType` and not an `Option`. **/
+	function recordReadMethod(fieldType:RustType):String {
+		return rustTypeIsHxRef(fieldType) || rustTypeIsArrayCarrier(fieldType) || rustTypeIsDynRefCarrier(fieldType)
+			|| rustTypeIsRcCarrier(fieldType) ? "get_ref" : "get";
+	}
+
+	/** Whether a record field of `type` is read through `HxBox.hx_read` (`T` or `Null<T>`, haxe_rust-f94f). **/
+	function readsRecordFieldAsTypeParameter(type:Type):Bool {
+		var inner = nullInnerType(type);
+		var parameter = GenericNeedAnalyzer.openParameter(inner == null ? type : inner);
+		return parameter != null && genericNeedsOf(parameter) & GenericNeed.Read != 0;
 	}
 
 	function compileAnonObjectFieldRead(obj:TypedExpr, cf:ClassField, pos:haxe.macro.Expr.Position):RustExpr {
