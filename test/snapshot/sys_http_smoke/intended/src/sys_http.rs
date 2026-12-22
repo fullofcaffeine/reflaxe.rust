@@ -144,8 +144,7 @@ impl Http {
         };
         let output_for_error: crate::HxRef<crate::haxe_io_bytes_output::BytesOutput> =
             output.clone();
-        let old_on_error: crate::HxDynRef<dyn Fn(hxrt::string::HxString) + Send + Sync> =
-            old.clone();
+        let old_on_error: crate::HxDynRef<dyn Fn(hxrt::string::HxString) + Send + Sync> = old;
         let err: crate::HxRef<bool> = crate::HxRef::new(false);
         {
             let __tmp = {
