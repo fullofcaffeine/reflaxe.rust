@@ -9397,10 +9397,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		returns `null`, and the caller then compiles the argument or fills the parameter's null value.
 	**/
 	function compileDefaultForSlot(defaults:{exprs:Null<Array<Null<TypedExpr>>>, families:Null<Array<TypedExprReplayFamily>>}, index:Int,
-			argument:Null<TypedExpr>, paramType:Type, pos:haxe.macro.Expr.Position):Null<RustExpr> {
+			argument:Null<TypedExpr>, paramType:Type, pos:haxe.macro.Expr.Position, ?declared:Type):Null<RustExpr> {
 		var def:Null<TypedExpr> = (defaults.exprs != null && index < defaults.exprs.length) ? defaults.exprs[index] : null;
 		if (!TypedExprEmissionPolicy.slotTakesDefault(argument, def))
 			return null;
+		// `?value:T` defaults to `null`, which is `None` whatever `T` is at this call.
+		if (declared != null && isOpenNullParameter(declared) && isNullConstExpr(def))
+			return rustSingleExpr("None");
 		if (defaults.families == null || index >= defaults.families.length)
 			throw "Method default lowering is missing its typed source definition identity";
 		return withSavedCrossingReplay(defaults.families[index], savedCrossingEmissionId("method-default-call-" + index, pos), () -> {
@@ -11223,6 +11226,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		What
 		- Adds `Clone` only when a typed Array operation with copy semantics uses the open parameter in
 		  its receiver type.
+		- Adds `Clone` when the body reads or stores an element of an Array of the open parameter, and when it
+		  reads a `Null<T>` local again after taking its value.
 		- Adds `PartialEq` only for direct, non-null, non-dynamic equality whose operands use the open
 		  parameter. Identity-based Array/reference comparisons keep their existing lowering.
 		- Keeps signature-based generated-class bounds and explicit `@:rustGeneric` metadata unchanged.
@@ -11239,8 +11244,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		function addBound(name:String, traitName:String):Void {
 			addRustGenericBound(bounds, name, GenericTraitBound(RustPath.single(traitName)));
 		}
+		function addCloneFor(type:Type):Void {
+			for (name in methodParams.keys()) {
+				var candidate:Map<String, Bool> = [];
+				candidate.set(name, true);
+				if (haxeTypeContainsClassTypeParam(type, candidate))
+					addBound(name, "Clone");
+			}
+		}
 		function scan(expr:TypedExpr):Void {
 			switch (unwrapMetaParen(expr).expr) {
+				case TArray(array, _) if (isArrayType(array.t)):
+					addCloneFor(array.t);
 				case TBinop(OpEq | OpNotEq, left, right)
 					if (!isNullConstExpr(left) && !isNullConstExpr(right)
 						&& !mapsToRustDynamic(followType(left.t), left.pos) && !mapsToRustDynamic(followType(right.t), right.pos)
@@ -11277,12 +11292,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						if (receiver != null
 							&& (fieldName == "concat" || fieldName == "copy" || fieldName == "slice" || fieldName == "iterator"
 								|| fieldName == "map" || fieldName == "filter")) {
-							for (name in methodParams.keys()) {
-								var candidate:Map<String, Bool> = [];
-								candidate.set(name, true);
-								if (haxeTypeContainsClassTypeParam(receiver.t, candidate))
-									addBound(name, "Clone");
-							}
+							addCloneFor(receiver.t);
 						}
 					}
 				case _:
@@ -11290,6 +11300,44 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			TypedExprTools.iter(expr, scan);
 		}
 		scan(body);
+		for (type in repeatedNullReadTypes(body))
+			addCloneFor(type);
+	}
+
+	/**
+		The types of `Null<T>` locals whose value a generic body takes and then may read again.
+
+		Lowering moves such an `Option<T>` out of its local only on the last read and clones it before, so
+		exactly these reads need `T: Clone`. A read in a loop or a closure can run again. Comparing with
+		`null` borrows the value, so it counts only as a later read.
+	**/
+	function repeatedNullReadTypes(body:TypedExpr):Array<Type> {
+		var taken:Map<Int, Bool> = [];
+		var repeated:Array<Type> = [];
+		function scan(expr:TypedExpr, mayRepeat:Bool, compared:Bool):Void {
+			var plain = unwrapMetaParen(expr);
+			switch (plain.expr) {
+				case TLocal(local) if (isOpenNullParameter(local.t)):
+					if (taken.exists(local.id) || mayRepeat && !compared)
+						repeated.push(local.t);
+					if (!compared)
+						taken.set(local.id, true);
+				case TBinop(OpEq | OpNotEq, left, right) if (isNullConstExpr(left) || isNullConstExpr(right)):
+					scan(left, mayRepeat, true);
+					scan(right, mayRepeat, true);
+				case TBinop(OpAssign, {expr: TLocal(_)}, value):
+					scan(value, mayRepeat, false);
+				case TWhile(_, _, _) | TFor(_, _, _) | TFunction(_):
+					TypedExprTools.iter(plain, part -> scan(part, true, false));
+				case _:
+					TypedExprTools.iter(plain, part -> scan(part, mayRepeat, false));
+			}
+		}
+		switch (body.expr) {
+			case TFunction(fn): scan(fn.expr, false, false);
+			case _: scan(body, false, false);
+		}
+		return repeated;
 	}
 
 	function inferFunctionGenericBoundsFromType(t:Type, methodParams:Map<String, Bool>, bounds:Map<String, Array<RustGenericBound>>):Void {
@@ -15404,8 +15452,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							if (i < args.length) {
 								var a = args[i];
 								var compiled = compileExprWithExpectedFunction(a, p.t);
-								compiled = coerceArgForParam(compiled, a, p.t);
-								outArgs.push(compiled);
+								// The class's type arguments decide how a value of `T` is null and whether it can be moved.
+								var applied = typeParams != null
+									&& cls.params.length == typeParams.length ? TypeTools.applyTypeParameters(p.t, cls.params, typeParams) : p.t;
+								var openNull = compileOpenNullArgument(compiled, a, p.t, applied);
+								// The parameter is `T`: a nullable `T` keeps its `Option` (haxe_rust-9cnv), and an object becomes
+								// the interface or parent class that `T` names.
+								var appliedDecides = nullOptionInnerType(applied, a.pos) != null || traitObjectRustType(applied, a.pos) != null;
+								var target = GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : p.t;
+								outArgs.push(openNull != null ? openNull : coerceArgForParam(compiled, a, target));
 							} else if (p.opt) {
 								var def:Null<TypedExpr> = (ctorParamDefaultExprs != null && i < ctorParamDefaultExprs.length) ? ctorParamDefaultExprs[i] : null;
 								if (def != null && defaultArgExprIsCallsiteSafe(def)) {
@@ -18792,6 +18847,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				});
 			}
 			var innerIsCopy = isCopyType(actualNullInner);
+			if (GenericNeedAnalyzer.openParameter(actualNullInner) != null) {
+				// The `Option<T>` moves on its last read. An earlier read clones it, which adds the `Clone` bound
+				// (`addCloneForRepeatedNullReads`).
+				return EBlock({
+					stmts: [RLet("__hx_opt", false, null, maybeCloneForReuseValue(compiled, valueExpr, false, RustReusePolicy.ReuseCloneWhenNeeded))],
+					tail: EMatch(rustSingleExpr("__hx_opt"), [
+						{pat: PTupleStruct(RustPath.single("Some"), [PBind("__v")]), expr: rustSingleExpr("__v")},
+						{pat: PPath(RustPath.single("None")), expr: nullAccessThrow()}
+					])
+				});
+			}
 			// Avoid moving a reusable local `Option` by cloning it first.
 			var optExpr = if (!innerIsCopy && isLocalExpr(valueExpr) && !isObviousTemporaryExpr(valueExpr)) {
 				ECall(rustField(compiled, "clone"), []);
@@ -19898,10 +19964,124 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return EClosure([for (name in names) RustClosureParameter.typedBinding(name, parameterType)], {stmts: [], tail: body}, true);
 	}
 
+	/**
+		Why: a generic `Null<T>` return uses `Option<T>`, while a concrete
+		instantiation can carry null inside its own Rust value.
+		What: supplies that concrete carrier's null expression, if it has one.
+		How: inspect the selected Rust representation, so nullable Haxe strings
+		use `HxString::null()` without changing native non-null Rust strings.
+		The caller unwraps the generic option before typed use or Dynamic boxing.
+	**/
+	function explicitNullExprForExpected(t:Type, pos:haxe.macro.Expr.Position):Null<RustExpr> {
+		var rust = toRustType(t, pos);
+		if (rustTypeIsDynamicCarrier(rust))
+			return rustDynamicNullExpr();
+		if (rustTypeIsNullableStringCarrier(rust))
+			return ECall(rustRelativeExpr(["hxrt", "string", "HxString", "null"]), []);
+		if (isClassHandleValueType(t))
+			return ECast(ELitInt(0), rustNamedType("u32"));
+		if (rustTypeIsHxRef(rust))
+			return ECall(rustCrateExpr(["HxRef", "null"]), []);
+		if (rustTypeIsArrayCarrier(rust))
+			return ECall(rustRelativeExpr(["hxrt", "array", "Array", "null"]), []);
+		if (rustTypeIsDynRefCarrier(rust))
+			return ECall(rustDynRefMemberExpr("null"), []);
+		return null;
+	}
+
+	/** `Class<T>` or `Enum<T>`, also when Haxe types a class named as a value (`Item`) as its statics. **/
+	function isClassHandleValueType(t:Type):Bool {
+		return isCoreClassOrEnumHandleType(t) || switch (followType(t)) {
+			case TAnonymous(anonRef): switch (anonRef.get().status) {
+					case AClassStatics(_) | AEnumStatics(_) | AAbstractStatics(_): true;
+					case _: false;
+				}
+			case _: false;
+		};
+	}
+
+	/** Turns the `Option` of a shared trait object that generic code returns into the nullable handle. **/
+	function wrapOptionalTraitObject(call:RustExpr):RustExpr {
+		return ECall(rustField(call, "map_or"), [ECall(rustDynRefMemberExpr("null"), []), rustDynRefMemberExpr("new")]);
+	}
+
+	/** `Null<T>` of an open type parameter, which generic Rust code always holds as `Option<T>`. **/
+	function isOpenNullParameter(declared:Type):Bool {
+		return GenericNeedAnalyzer.openParameter(nullInnerType(declared)) != null;
+	}
+
+	/**
+		Compiles an argument for a generic parameter declared `Null<T>`, or answers null for any other one.
+
+		Why
+		- Inside the generic function the parameter is `Option<T>`. At the call, `Null<String>`, an object or
+		  an array carries null inside its own Rust value, so passing it as it is does not compile, and
+		  wrapping a null value in `Some` would hide the null from the function.
+
+		What
+		- `null` becomes `None`; any other value becomes `Some(value)`.
+
+		How
+		- The value is first converted to the concrete type that `T` has at this call (`specialized`), then
+		  asked for its own null, except when its source shape cannot be null.
+	**/
+	function compileOpenNullArgument(compiled:RustExpr, arg:TypedExpr, declared:Type, specialized:Type):Null<RustExpr> {
+		if (!isOpenNullParameter(declared))
+			return null;
+		// Haxe leaves `T` open when the argument alone decides it (Dynamic); its own type is then the answer.
+		var argType = nullInnerType(arg.t) ?? arg.t;
+		specialized = nullInnerType(specialized) ?? specialized;
+		var unresolved = GenericNeedAnalyzer.openParameter(specialized);
+		if (unresolved != null && GenericNeedAnalyzer.parameterId(unresolved) == GenericNeedAnalyzer.parameterId(GenericNeedAnalyzer.openParameter(nullInnerType(declared))))
+			specialized = argType;
+		if (GenericNeedAnalyzer.openParameter(specialized) != null)
+			return null;
+		if (isNullConstExpr(arg))
+			return rustSingleExpr("None");
+		if (traitObjectRustType(specialized, arg.pos) != null) {
+			// `T` is the shared trait object, and `Null<Base>` is the nullable handle around it.
+			return isNullType(arg.t) ? ECall(rustField(ECall(rustField(compiled, "as_arc_opt"), []), "cloned"),
+				[]) : ECall(rustSingleExpr("Some"), [coerceArgForParam(compiled, arg, specialized)]);
+		}
+		if (explicitNullExprForExpected(specialized, arg.pos) == null)
+			return null;
+		var value = coerceArgForParam(compiled, arg, specialized);
+		if (isStringLiteralExpr(arg) || isArrayLiteralExpr(arg) || isNewExpr(arg) || unwrapMetaParen(arg).expr.match(TTypeExpr(_) | TConst(_)))
+			return ECall(rustSingleExpr("Some"), [value]);
+		var held = rustSingleExpr("__v");
+		var notNull = isClassHandleValueType(specialized) ? EBinary("!=", EUnary("*", held),
+			ELitInt(0)) : EUnary("!", ECall(rustField(held, "is_null"), []));
+		var filter = EClosure([RustClosureParameter.pattern(PBind("__v"))], {stmts: [], tail: notNull}, false);
+		return ECall(rustField(ECall(rustSingleExpr("Some"), [value]), "filter"), [filter]);
+	}
+
 	function compileCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
 		var dynamicStringCall = compileDynamicStringMethodCall(callExpr, args, fullExpr);
 		if (dynamicStringCall != null)
 			return dynamicStringCall;
+		function applyReceiverTypeParameters(ret:Type, owner:Null<ClassType>, receiverType:Type):Type {
+			if (owner != null && owner.params != null && owner.params.length > 0) {
+				switch (followType(receiverType)) {
+					case TInst(_, actualParams) if (actualParams != null && actualParams.length == owner.params.length):
+						return TypeTools.applyTypeParameters(ret, owner.params, actualParams);
+					case _:
+				}
+			}
+			return ret;
+		}
+
+		// The method's own type parameters, resolved from this call; `effectiveParams` applies only the owner's.
+		function specializeMethodParameters(declared:Type):Type {
+			return switch (callExpr.expr) {
+				case TField(obj, FInstance(clsRef, _, fieldRef)) if (fieldRef.get().params.length > 0):
+					var field = fieldRef.get();
+					var signature = applyReceiverTypeParameters(field.type, clsRef.get(), obj.t);
+					var applied = inferAppliedTypeArguments(field.params, signature, callExpr.t, true);
+					applied == null ? declared : TypeTools.applyTypeParameters(declared, field.params, applied);
+				case _: declared;
+			};
+		}
+
 		function compilePositionalArgsFor(params:Null<Array<{name:String, t:Type, opt:Bool}>>):Array<RustExpr> {
 			var out:Array<RustExpr> = [];
 			var effectiveParams = params;
@@ -19943,7 +20123,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var arg = args[i];
 				// A skipped optional argument arrives as a literal `null` and takes the declared default.
 				if (effectiveParams != null && i < effectiveParams.length && effectiveParams[i].opt) {
-					var slotDefault = compileDefaultForSlot(slotDefaults, i, arg, effectiveParams[i].t, fullExpr.pos);
+					var slotDefault = compileDefaultForSlot(slotDefaults, i, arg, effectiveParams[i].t, fullExpr.pos, params[i].t);
 					if (slotDefault != null) {
 						out.push(slotDefault);
 						continue;
@@ -19951,7 +20131,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 				var compiled = compileExpr(arg);
 				if (effectiveParams != null && i < effectiveParams.length) {
-					compiled = coerceArgForParam(compiled, arg, effectiveParams[i].t);
+					var openNull = i < params.length ? compileOpenNullArgument(compiled, arg, params[i].t,
+						specializeMethodParameters(effectiveParams[i].t)) : null;
+					compiled = openNull != null ? openNull : coerceArgForParam(compiled, arg, effectiveParams[i].t);
 				}
 				out.push(compiled);
 			}
@@ -19962,48 +20144,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				for (i in args.length...effectiveParams.length) {
 					if (!effectiveParams[i].opt)
 						break;
-					var filled = compileDefaultForSlot(slotDefaults, i, null, effectiveParams[i].t, fullExpr.pos);
-					out.push(filled != null ? filled : nullFillExprForType(effectiveParams[i].t, fullExpr.pos));
+					var filled = compileDefaultForSlot(slotDefaults, i, null, effectiveParams[i].t, fullExpr.pos, params[i].t);
+					if (filled == null)
+						filled = isOpenNullParameter(params[i].t) ? rustSingleExpr("None") : nullFillExprForType(effectiveParams[i].t, fullExpr.pos);
+					out.push(filled);
 				}
 			}
 
 			return out;
-		}
-
-		/**
-			Why: a generic `Null<T>` return uses `Option<T>`, while a concrete
-			instantiation can carry null inside its own Rust value.
-			What: supplies that concrete carrier's null expression, if it has one.
-			How: inspect the selected Rust representation, so nullable Haxe strings
-			use `HxString::null()` without changing native non-null Rust strings.
-			The caller unwraps the generic option before typed use or Dynamic boxing.
-		**/
-		function explicitNullExprForExpected(t:Type, pos:haxe.macro.Expr.Position):Null<RustExpr> {
-			var rust = toRustType(t, pos);
-			if (rustTypeIsDynamicCarrier(rust))
-				return rustDynamicNullExpr();
-			if (rustTypeIsNullableStringCarrier(rust))
-				return ECall(rustRelativeExpr(["hxrt", "string", "HxString", "null"]), []);
-			if (isCoreClassOrEnumHandleType(t))
-				return ECast(ELitInt(0), rustNamedType("u32"));
-			if (rustTypeIsHxRef(rust))
-				return ECall(rustCrateExpr(["HxRef", "null"]), []);
-			if (rustTypeIsArrayCarrier(rust))
-				return ECall(rustRelativeExpr(["hxrt", "array", "Array", "null"]), []);
-			if (rustTypeIsDynRefCarrier(rust))
-				return ECall(rustDynRefMemberExpr("null"), []);
-			return null;
-		}
-
-		function applyReceiverTypeParameters(ret:Type, owner:Null<ClassType>, receiverType:Type):Type {
-			if (owner != null && owner.params != null && owner.params.length > 0) {
-				switch (followType(receiverType)) {
-					case TInst(_, actualParams) if (actualParams != null && actualParams.length == owner.params.length):
-						return TypeTools.applyTypeParameters(ret, owner.params, actualParams);
-					case _:
-				}
-			}
-			return ret;
 		}
 
 		/**
@@ -20046,10 +20194,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (declaredReturn == null || nullOptionInnerType(declaredReturn, fullExpr.pos) == null)
 				return call;
 
-			var retApplied = applyReceiverTypeParameters(declaredReturn, owner, receiverType);
+			var retApplied = specializeMethodParameters(applyReceiverTypeParameters(declaredReturn, owner, receiverType));
 			if (nullOptionInnerType(retApplied, fullExpr.pos) != null)
 				return call;
 
+			if (isOpenNullParameter(declaredReturn) && traitObjectRustType(nullInnerType(retApplied) ?? retApplied, fullExpr.pos) != null)
+				return wrapOptionalTraitObject(call);
 			var nullExpr = explicitNullExprForExpected(fullExpr.t, fullExpr.pos);
 			if (nullExpr == null)
 				return call;
@@ -21773,6 +21923,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = funParamDefs(fnTypeForParams);
+		function funReturnType(t:Null<Type>):Null<Type> {
+			return t == null ? null : switch (TypeTools.follow(t)) {
+				case TFun(_, ret): ret;
+				case _: null;
+			};
+		}
+		var declaredFnType:Null<Type> = switch (callExpr.expr) {
+			case TField(_, FStatic(_, fieldRef)) | TField(_, FInstance(_, _, fieldRef)): fieldRef.get().type;
+			case _: null;
+		};
+		var declaredParams = declaredFnType == null ? null : funParamDefs(declaredFnType);
+		function declaredParam(index:Int):Null<Type>
+			return declaredParams != null && index < declaredParams.length ? declaredParams[index].t : null;
 		// Haxe default parameters (`x = <expr>`) keep `opt=true` with a non-`Null<T>` type, so omitted
 		// arguments must lower to the declared default (not to `None`).
 		var calleeDefaults = calleeDefaultArguments(callExpr);
@@ -21798,7 +21961,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var arg = args[i];
 			// A skipped optional argument arrives as a literal `null` and takes the declared default.
 			if (paramDefs != null && i < paramDefs.length && paramDefs[i].opt) {
-				var slotDefault = compileDefaultForSlot(calleeDefaults, i, arg, paramDefs[i].t, fullExpr.pos);
+				var slotDefault = compileDefaultForSlot(calleeDefaults, i, arg, paramDefs[i].t, fullExpr.pos, declaredParam(i));
 				if (slotDefault != null) {
 					a.push(slotDefault);
 					continue;
@@ -21807,7 +21970,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var compiled = paramDefs != null && i < paramDefs.length ? compileExprWithExpectedFunction(arg, paramDefs[i].t) : compileExpr(arg);
 
 			if (paramDefs != null && i < paramDefs.length) {
-				compiled = coerceArgForParam(compiled, arg, paramDefs[i].t);
+				var declared = declaredParam(i);
+				var openNull = declared == null ? null : compileOpenNullArgument(compiled, arg, declared, paramDefs[i].t);
+				compiled = openNull != null ? openNull : coerceArgForParam(compiled, arg, paramDefs[i].t);
 			}
 
 			a.push(compiled);
@@ -21830,14 +21995,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (i in args.length...paramDefs.length) {
 				if (!paramDefs[i].opt)
 					break;
-				var compiledDefault = compileDefaultForSlot(calleeDefaults, i, null, paramDefs[i].t, fullExpr.pos);
+				var compiledDefault = compileDefaultForSlot(calleeDefaults, i, null, paramDefs[i].t, fullExpr.pos, declaredParam(i));
 				if (compiledDefault != null) {
 					a.push(compiledDefault);
 					continue;
 				}
 
 				// Optional-without-default: implicit `null`.
-				a.push(nullFillExprForType(paramDefs[i].t, fullExpr.pos));
+				var declared = declaredParam(i);
+				a.push(declared != null && isOpenNullParameter(declared) ? rustSingleExpr("None") : nullFillExprForType(paramDefs[i].t, fullExpr.pos));
 			}
 		}
 
@@ -21870,6 +22036,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var call = ECall(f, a);
 		if (overrideArrayFn != null && useNullableStringRepresentation() && isStringType(fullExpr.t))
 			return wrapRustStringExpr(call);
+		// A static generic function declared to return `Null<T>` returns `Option<T>`. Where `T` carries its own
+		// null, turn `None` into that null (instance methods: `coerceGenericNullReturnToExplicitNull`).
+		switch (callExpr.expr) {
+			case TField(_, FStatic(_, _)):
+				var declaredReturn = funReturnType(declaredFnType);
+				if (declaredReturn != null && isOpenNullParameter(declaredReturn)) {
+					var returned = funReturnType(fnTypeForParams);
+					var concrete = returned == null ? null : nullInnerType(returned) ?? returned;
+					if (concrete != null && GenericNeedAnalyzer.openParameter(concrete) != null)
+						concrete = mapsToRustDynamic(fullExpr.t, fullExpr.pos) ? fullExpr.t : null;
+					if (concrete != null && traitObjectRustType(concrete, fullExpr.pos) != null)
+						return wrapOptionalTraitObject(call);
+					var nullExpr = concrete == null ? null : explicitNullExprForExpected(concrete, fullExpr.pos);
+					if (nullExpr != null)
+						return ECall(rustField(call, "unwrap_or"), [nullExpr]);
+				}
+			case _:
+		}
 		return call;
 	}
 
@@ -21915,7 +22099,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			// A local holding a non-Copy `Option`, such as a `Null<Enum>`, stays usable after the call, as a
 			// plain enum local does below (haxe_rust-8os3): a closure may run again, and Haxe may read it again.
-			// A type that mentions a type parameter is left alone: generic functions carry no `Clone` bound.
+			// `Null<T>` is cloned only when it is read again, because only then does `T` have a `Clone` bound; any
+			// other type that mentions a type parameter is left alone.
 			var innerDecision = representationDecisionForType(nullInner, argExpr.pos);
 			var reusableInner = innerDecision != null ? (innerDecision.reuse == RustReusePolicy.ReuseCloneWhenNeeded
 				&& innerDecision.sourceKind != RustSourceValueKind.SourceString
@@ -21924,6 +22109,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (!byRef && reusableInner && !RepresentationTypeAnalyzer.containsTypeParameter(nullInner) && isLocalExpr(argExpr)
 				&& !isObviousTemporaryExpr(argExpr) && !isCloneExpr(compiled))
 				compiled = ECall(rustField(compiled, "clone"), []);
+			else if (!byRef && GenericNeedAnalyzer.openParameter(nullInner) != null)
+				compiled = maybeCloneForReuseValue(compiled, argExpr, false, RustReusePolicy.ReuseCloneWhenNeeded);
 			else if (!byRef && isStringType(nullInner)) // An `Option<String>` that is read again must not be moved.
 				compiled = maybeCloneForReuseValue(compiled, argExpr);
 			return wrapBorrowIfNeeded(compiled, rustParamTy, argExpr);
@@ -21985,6 +22172,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				|| mapsToRustDynamic(argExpr.t, argExpr.pos));
 			// A class type parameter's value is cloned only when it is read again later (haxe_rust-ybdn).
 			if (!isByRef && argRepresentationDecision == null && isCloneableClassTypeParameter(argExpr.t))
+				compiled = maybeCloneForReuseValue(compiled, argExpr);
+			// A String given to a parameter of type `T` is a String argument too (haxe_rust-4iy1).
+			if (!isByRef && isStringType(argExpr.t) && GenericNeedAnalyzer.openParameter(paramType) != null)
 				compiled = maybeCloneForReuseValue(compiled, argExpr);
 			if (!isByRef && reusableByValueArg && !isCloneExpr(compiled) && !isObviousTemporaryExpr(argExpr)) {
 				if (isLocalExpr(argExpr)) {

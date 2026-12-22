@@ -61,6 +61,9 @@ Notes:
     `Debug`, and storing the value in `Dynamic` is an error that names the missing bounds. If they allow
     boxing but not text and equality, a boxed generic enum prints an opaque `<Dynamic:...>` text.
   - `-D rust_no_hxrt` has no runtime to box with, so text always uses `Debug` there.
+- A `Null<T>` parameter is an `Option<T>` in the generic Rust function. The call converts the argument:
+  Haxe `null`, including a null String, object or array, becomes `None`, and any other value becomes
+  `Some(value)`. A body that reads such a parameter more than once adds the `Clone` bound.
 - Use `@:rustGeneric` to declare other Rust-only bounds explicitly:
   - `@:rustGeneric("T: Clone") static function f<T>(x:T):T return x;`
 - Haxe may fully resolve a generic call even when the corresponding Rust argument shape intentionally
@@ -79,6 +82,7 @@ Evidence:
 - `test/semantic_diff/generic_value_into_dynamic`, `generic_nullable_argument` and
   `generic_value_to_string` compare boxed generic values and their text with Haxe's interpreter, in
   portable and metal.
+- `test/semantic_diff/generic_nullable_parameter` does the same for null and non-null `Null<T>` arguments.
 - `test/snapshot/generic_helper_payload_bounds` proves helper methods returning/reading a generated
   class payload propagate the payload bounds into the Rust helper signature.
 - `test/snapshot/inherited_generic_method_bounds` proves inherited and overridden methods preserve
