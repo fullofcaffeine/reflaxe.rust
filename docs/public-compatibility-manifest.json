@@ -17703,6 +17703,31 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.TypeNesting",
+      "source": "src/reflaxe/rust/analyze/TypeNesting.hx",
+      "kind": "class",
+      "signature": "class TypeNesting",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:refersToItselfDifferently",
+          "kind": "function",
+          "name": "refersToItselfDifferently",
+          "signature": "public static function refersToItselfDifferently (type : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.TypeUsageAnalyzer",
       "source": "src/reflaxe/rust/analyze/TypeUsageAnalyzer.hx",
       "kind": "class",

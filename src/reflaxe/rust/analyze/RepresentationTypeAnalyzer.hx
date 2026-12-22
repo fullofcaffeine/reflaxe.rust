@@ -64,7 +64,7 @@ private enum RustStoredBorrowInspection {
 **/
 private class RustTypeTraversalState {
 	final objectIds:ObjectMap<{}, Int> = new ObjectMap();
-	final activeDefinitions:Map<String, String> = [];
+	final activeDefinitions:Map<String, Array<String>> = [];
 	final activeNodes:ObjectMap<{}, Bool> = new ObjectMap();
 	var nextObjectId:Int = 1;
 
@@ -82,17 +82,31 @@ private class RustTypeTraversalState {
 		activeNodes.remove(cast type);
 	}
 
-	public function enterDefinition(key:String, parameters:Array<Type>):RustTypeDefinitionVisit {
+	/**
+		Marks a definition as being walked. A definition met again inside itself with other arguments is a
+		changing cycle only when it refers to itself; a type nested in its own arguments, such as a map of
+		maps, is entered again (haxe_rust-gku6).
+	**/
+	public function enterDefinition(key:String, parameters:Array<Type>, type:Type):RustTypeDefinitionVisit {
 		var signature = typeListFingerprint(parameters, new ObjectMap());
-		var previous = activeDefinitions.get(key);
-		if (previous != null)
-			return previous == signature ? VisitExactCycle : VisitChangingCycle;
-		activeDefinitions.set(key, signature);
+		var active = activeDefinitions.get(key);
+		if (active == null) {
+			activeDefinitions.set(key, [signature]);
+			return VisitEntered(key);
+		}
+		if (active.contains(signature))
+			return VisitExactCycle;
+		if (TypeNesting.refersToItselfDifferently(type))
+			return VisitChangingCycle;
+		active.push(signature);
 		return VisitEntered(key);
 	}
 
 	public function leaveDefinition(key:String):Void {
-		activeDefinitions.remove(key);
+		var active = activeDefinitions.get(key);
+		active.pop();
+		if (active.length == 0)
+			activeDefinitions.remove(key);
 	}
 
 	public function typeFingerprint(type:Type):String {
@@ -521,6 +535,7 @@ class RepresentationTypeAnalyzer {
 	**/
 	@:allow(reflaxe.rust.analyze.RepresentationDecisionAnalyzer)
 	@:allow(reflaxe.rust.RustCompiler)
+	@:allow(reflaxe.rust.analyze.TypeNesting)
 	static function traversalIdentityFactory():Type->String {
 		var state = new RustTypeTraversalState();
 		return type -> state.inventoryIdentity(type);
@@ -1100,7 +1115,7 @@ class RepresentationTypeAnalyzer {
 						return SourceCoreHandle;
 					return null;
 				}
-				return switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters)) {
+				return switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters, type)) {
 					case VisitEntered(key):
 						var underlying = abstractType.type;
 						if (abstractType.params != null && abstractType.params.length > 0 && parameters.length == abstractType.params.length)
@@ -1305,7 +1320,7 @@ class RepresentationTypeAnalyzer {
 				if (typedefType == null) {
 					null;
 				} else {
-					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("typedef", typedefType.module, typedefType.pack, typedefType.name), parameters)) {
+					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("typedef", typedefType.module, typedefType.pack, typedefType.name), parameters, type)) {
 						case VisitEntered(key):
 							var underlying = typedefType.type;
 							if (typedefType.params != null && typedefType.params.length > 0 && parameters.length == typedefType.params.length)
@@ -1339,7 +1354,7 @@ class RepresentationTypeAnalyzer {
 						case _ if (abstractType.meta != null && abstractType.meta.has(":coreType")):
 							null;
 						case _:
-							switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters)) {
+							switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters, type)) {
 								case VisitEntered(key):
 									var underlying = abstractType.type;
 									if (abstractType.params != null
@@ -1381,7 +1396,7 @@ class RepresentationTypeAnalyzer {
 				if (typedefType == null) {
 					StoredUnsupportedRecursive;
 				} else {
-					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("typedef", typedefType.module, typedefType.pack, typedefType.name), parameters)) {
+					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("typedef", typedefType.module, typedefType.pack, typedefType.name), parameters, type)) {
 						case VisitEntered(key):
 							var underlying = typedefType.type;
 							if (typedefType.params != null && typedefType.params.length > 0 && parameters.length == typedefType.params.length)
@@ -1411,7 +1426,7 @@ class RepresentationTypeAnalyzer {
 						case _ if (abstractType.meta != null && abstractType.meta.has(":coreType")):
 							StoredOwned;
 						case _:
-							switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters)) {
+							switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters, type)) {
 								case VisitEntered(key):
 									var underlying = abstractType.type;
 									if (abstractType.params != null
@@ -1488,7 +1503,7 @@ class RepresentationTypeAnalyzer {
 				if (typedefType == null) {
 					true;
 				} else {
-					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("typedef", typedefType.module, typedefType.pack, typedefType.name), parameters)) {
+					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("typedef", typedefType.module, typedefType.pack, typedefType.name), parameters, type)) {
 						case VisitEntered(key):
 							var underlying = typedefType.type;
 							if (typedefType.params != null && typedefType.params.length > 0 && parameters.length == typedefType.params.length)
@@ -1511,7 +1526,7 @@ class RepresentationTypeAnalyzer {
 				} else if (abstractType.meta != null && abstractType.meta.has(":coreType")) {
 					containsBorrowOnlyTypeList(parameters, state);
 				} else {
-					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters)) {
+					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters, type)) {
 						case VisitEntered(key):
 							var underlying = abstractType.type;
 							if (abstractType.params != null
@@ -1536,7 +1551,7 @@ class RepresentationTypeAnalyzer {
 				} else if (!isRuntimeAnonymous(anonymous)) {
 					false;
 				} else {
-					switch (state.enterDefinition("anonymous:" + state.typeFingerprint(type), [])) {
+					switch (state.enterDefinition("anonymous:" + state.typeFingerprint(type), [], type)) {
 						case VisitEntered(key):
 							var found = false;
 							if (anonymous.fields != null)
@@ -1609,7 +1624,7 @@ class RepresentationTypeAnalyzer {
 				if (typedefType == null) {
 					null;
 				} else {
-					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("typedef", typedefType.module, typedefType.pack, typedefType.name), parameters)) {
+					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("typedef", typedefType.module, typedefType.pack, typedefType.name), parameters, type)) {
 						case VisitEntered(key):
 							var underlying = typedefType.type;
 							if (typedefType.params != null && typedefType.params.length > 0 && parameters.length == typedefType.params.length)
@@ -1630,7 +1645,7 @@ class RepresentationTypeAnalyzer {
 				} else if (abstractType.meta != null && abstractType.meta.has(":coreType")) {
 					null;
 				} else {
-					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters)) {
+					switch (state.enterDefinition(RustTypeTraversalState.namedDefinitionKey("abstract", abstractType.module, abstractType.pack, abstractType.name), parameters, type)) {
 						case VisitEntered(key):
 							var underlying = abstractType.type;
 							if (abstractType.params != null

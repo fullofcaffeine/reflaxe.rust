@@ -312,8 +312,9 @@ class RepresentationDecisionAnalyzer {
 					case _: null;
 				};
 				var typeKey = traversalIdentity(current);
-				if (definition != null && activeDefinitions.exists(definition)) {
-					var previousTypeKey = activeDefinitions.get(definition);
+				var previousTypeKey = definition == null ? null : activeDefinitions.get(definition);
+				// `Map<String, Map<String, Int>>` names `Map` again inside its own arguments; that is finite.
+				if (previousTypeKey != null && (previousTypeKey == typeKey || TypeNesting.refersToItselfDifferently(current))) {
 					if (previousTypeKey != typeKey)
 						RustDiagnostic.error(RustDiagnosticId.BorrowRegion,
 							"Rust representation cannot safely lower this parameter-changing recursive type. Use a finite owned type instead.", pos);
@@ -329,7 +330,9 @@ class RepresentationDecisionAnalyzer {
 				var children = directTypeChildren(current);
 				for (index in 0...children.length)
 					visitType(children[index], currentLabel + "-type-" + index);
-				if (definition != null)
+				if (previousTypeKey != null)
+					activeDefinitions.set(definition, previousTypeKey);
+				else if (definition != null)
 					activeDefinitions.remove(definition);
 			}
 			visitType(type, label);
@@ -1357,6 +1360,7 @@ class RepresentationDecisionAnalyzer {
 		  does not turn compiler type scaffolding into invented runtime values.
 		- The caller owns cycle suppression and canonical decision sorting.
 	**/
+	@:allow(reflaxe.rust.analyze.TypeNesting)
 	static function directTypeChildren(type:Type):Array<Type> {
 		var out:Array<Type> = [];
 		switch (type) {

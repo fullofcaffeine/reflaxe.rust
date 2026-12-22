@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 156,
+    "portableSemanticDiffCases": 158,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -161,6 +161,8 @@
       "map_in_field_metal",
       "map_key_value_iterator_manual",
       "math_functions",
+      "nested_type_arguments",
+      "nested_type_arguments_metal",
       "null_reference_dynamic",
       "null_string_concat",
       "nullable_array_literals",
