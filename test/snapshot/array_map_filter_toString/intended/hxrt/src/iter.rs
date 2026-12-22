@@ -176,6 +176,7 @@ impl<T> Iter<T> {
 mod tests {
     use super::{key_value, Iter};
     use crate::cell::HxRef;
+    use crate::dynamic::Dynamic;
 
     #[test]
     fn callback_iter_reads_lazily_and_shares_cursor() {
@@ -193,6 +194,18 @@ mod tests {
         assert!(alias.has_next());
         assert_eq!(iterator.next(), 9);
         assert!(!alias.has_next());
+    }
+
+    #[test]
+    fn key_value_records_keep_dynamic_values_unwrapped() {
+        let record = key_value(1_i32, Dynamic::from(true));
+        let value = record.borrow().get_dyn("value");
+        assert_eq!(value.downcast_ref::<bool>(), Some(&true));
+        // Code that is generic over the value type reads it with `get`.
+        let generic: Dynamic = record.borrow().get("value");
+        assert_eq!(generic.downcast_ref::<bool>(), Some(&true));
+        let empty = key_value(1_i32, Dynamic::null());
+        assert!(empty.borrow().get_dyn("value").is_null());
     }
 
     #[test]

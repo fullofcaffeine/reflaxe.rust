@@ -39,12 +39,20 @@ impl Anon {
     /// Stores a concrete value for runtime-internal callers that do not originate at a Haxe source
     /// boundary. Generated Haxe field writes use `set_dyn` so the compiler can validate and report the
     /// exact conversion before Rust is emitted.
+    ///
+    /// A `Dynamic` is the field's payload already and is stored as it is, also when the caller is generic
+    /// and its type parameter happens to be `Dynamic` (haxe_rust-yurk). `get` reads it back the same way.
+    /// Rust resolves both checks when it compiles each type.
     #[inline]
     pub fn set<T>(&mut self, key: &str, value: T)
     where
         T: Any + Clone + Send + Sync + 'static,
     {
-        self.fields.insert(key.to_string(), Dynamic::from(value));
+        let payload = match (&value as &dyn Any).downcast_ref::<Dynamic>() {
+            Some(payload) => payload.clone(),
+            None => Dynamic::from(value),
+        };
+        self.fields.insert(key.to_string(), payload);
     }
 
     #[inline]
@@ -56,6 +64,9 @@ impl Anon {
             .fields
             .get(key)
             .unwrap_or_else(|| panic!("missing anon field: {}", key));
+        if let Some(payload) = (v as &dyn Any).downcast_ref::<T>() {
+            return payload.clone();
+        }
         v.downcast_ref::<T>()
             .unwrap_or_else(|| panic!("anon field has wrong type: {}", key))
             .clone()
