@@ -15679,7 +15679,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				rustSingleExpr(localName);
 
 			case TBinop(op, e1, e2):
-				canShareThisReadGuard(e) ? compileWithThisReadGuard(() -> compileBinop(op, e1, e2, e)) : compileBinop(op, e1, e2, e);
+				if (op == OpAssign)
+					assignmentValue(compileBinop(op, e1, e2, e), e1, e2);
+				else
+					canShareThisReadGuard(e) ? compileWithThisReadGuard(() -> compileBinop(op, e1, e2, e)) : compileBinop(op, e1, e2, e);
 
 			case TUnop(op, postFix, expr):
 				compileUnop(op, postFix, expr, e);
@@ -19021,11 +19024,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return compiled;
 		compiled = functionItemValue(compiled, valueExpr);
 		// `map[key]++` expands to a sum typed `Null<Int>`; the sum itself is a plain number (haxe_rust-y8b9).
-		if (isArithmetic(valueExpr)) {
-			var number = nullOptionInnerType(valueExpr.t, valueExpr.pos);
-			if (number != null && isPlainNumericType(number) && !mapsToRustDynamic(expected, valueExpr.pos))
-				valueExpr = {expr: valueExpr.expr, pos: valueExpr.pos, t: number};
-		}
+		if (!mapsToRustDynamic(expected, valueExpr.pos))
+			valueExpr = withPlainNumberType(valueExpr);
 
 		function nullAccessThrow():RustExpr {
 			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
@@ -22625,6 +22625,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function coerceArgForParam(compiled:RustExpr, argExpr:TypedExpr, paramType:Type):RustExpr {
+		// `o.prop++` becomes `set_prop(get_prop() + 1)`, where the sum is a plain number (haxe_rust-2qq3).
+		if (!mapsToRustDynamic(paramType, argExpr.pos))
+			argExpr = withPlainNumberType(argExpr);
 		var rustParamTy = toRustType(paramType, argExpr.pos);
 		var argRepresentationDecision = representationDecisionForType(argExpr.t, argExpr.pos);
 		var paramRepresentationDecision = representationDecisionForType(paramType, argExpr.pos);
@@ -24449,6 +24452,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function nullableFieldValueUpcast(rhsVal:RustExpr, rhs:TypedExpr, fieldType:Type):RustExpr {
 		if (isNullConstExpr(rhs))
 			return rhsVal;
+		// `o.count = o.maybe` reads the value out of an `Option`; null throws, as for a local.
+		if (nullOptionInnerType(rhs.t, rhs.pos) != null && nullOptionInnerType(fieldType, rhs.pos) == null)
+			return coerceExprToExpected(rhsVal, rhs, fieldType);
 		var upcast = classTraitObjectInterfaceUpcast(rhsVal, rhs, fieldType, toRustType(fieldType, rhs.pos));
 		return upcast != null ? upcast : rhsVal;
 	}
@@ -27310,6 +27316,48 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return result;
 	}
 
+	/**
+		The value of the assignment `target = value`, whose lowering is `assignment` (haxe_rust-4bvq, haxe_rust-sqsi).
+
+		Why / What / How
+		- An assignment block keeps the assigned value in `__tmp`, in the Rust type of `value`. Its result has the
+		  type of `target`: an interface, an `Option`, a Float, or a function value. The block's last value is
+		  converted when the two Rust types differ.
+		- A plain `local = value` is a unit expression in Rust, so the local is read back.
+		- Discarded assignments do not come here (`compileStmt`).
+	**/
+	function assignmentValue(assignment:RustExpr, target:TypedExpr, value:TypedExpr):RustExpr {
+		var source = unwrapStructuralSourceExpr(value);
+		var local = switch (unwrapStructuralSourceExpr(target).expr) {
+			case TLocal(found): found;
+			case _: null;
+		};
+		return switch (assignment) {
+			case EAssign(place, _) if (local != null):
+				var read = isCopyType(local.t) ? place : ECall(rustField(place, "clone"), []);
+				EBlock({stmts: [RSemi(assignment)], tail: read});
+			case EBlock({stmts: stmts, tail: EPath(path)})
+				if (RustPathAnalysis.localIdentifierName(path) == "__tmp" && !isNullConstExpr(value)
+					&& !mapsToRustDynamic(target.t, target.pos)
+					// A shared local already keeps the converted value there.
+					&& (local == null || isNullOptionType(local.t, target.pos) && !isNullType(value.t))):
+				var isFunctionName = source.expr.match(TField(_, FEnum(_, _) | FStatic(_, _)));
+				if (!isFunctionName && !isNewExpr(source) && rustTypesEqual(toRustType(target.t, target.pos), toRustType(value.t, value.pos)))
+					assignment;
+				else
+					EBlock({stmts: stmts, tail: coerceExprToExpected(EPath(path), value, target.t)});
+			case _: assignment;
+		};
+	}
+
+	/** `value` typed as a plain number when it is an operation whose Haxe type is `Null<Int>` or `Null<Float>`. **/
+	function withPlainNumberType(value:TypedExpr):TypedExpr {
+		if (!isArithmetic(value))
+			return value;
+		var number = nullOptionInnerType(value.t, value.pos);
+		return number != null && isPlainNumericType(number) ? {expr: value.expr, pos: value.pos, t: number} : value;
+	}
+
 	function compileBinop(op:Binop, leftOperand:TypedExpr, rightOperand:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool = true):RustExpr {
 		function unwrapAssignLocal(e:TypedExpr):Null<TVar> {
 			var cur = unwrapMetaParen(e);
@@ -28976,7 +29024,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TLocal(_) | TConst(_):
 				{stmts: [], value: compileExpr(source), carrierSource: source};
 			case TBinop(OpAssign | OpAssignOp(_), target, _) if (isOfTypeValueSource(target).expr.match(TLocal(_))):
-				{stmts: [RSemi(compileExpr(source))], value: compileExpr(isOfTypeValueSource(target)), carrierSource: target};
+				{stmts: [compileStmt(source)], value: compileExpr(isOfTypeValueSource(target)), carrierSource: target};
 			case _:
 				{stmts: [RLet("__hx_value", false, null, compileExpr(source))], value: rustSingleExpr("__hx_value"), carrierSource: source};
 		};

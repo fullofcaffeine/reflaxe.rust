@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 182,
+    "portableSemanticDiffCases": 184,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -63,6 +63,8 @@
       "array_join_element_kinds_metal",
       "array_key_value_iterator_boundary",
       "array_string_element_append",
+      "assignment_values",
+      "assignment_values_metal",
       "bytes_extended_api",
       "captured_local_updates",
       "captured_numeric_compound",
