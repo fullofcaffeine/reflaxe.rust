@@ -466,8 +466,10 @@ class GenericNeedAnalyzer {
 							continue;
 						case TMono(ref):
 							bound = ref.get();
+							// Haxe leaves the argument open when only untyped values decide it: `each(map)` with a
+							// `StringMap<Dynamic>`. Rust then infers hxrt's Dynamic for it. // dynamic-usage-guard: allow documentation names untyped values
 							if (bound == null)
-								return;
+								bound = Context.getType("Dynamic"); // dynamic-usage-guard: allow the argument is an untyped value
 							continue;
 						case _:
 					}
