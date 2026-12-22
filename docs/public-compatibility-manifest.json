@@ -17301,6 +17301,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:returnsFromItself",
+          "kind": "function",
+          "name": "returnsFromItself",
+          "signature": "public static function returnsFromItself (body : TypedExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:switchIsExhaustive",
           "kind": "function",
           "name": "switchIsExhaustive",

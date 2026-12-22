@@ -136,6 +136,18 @@ class TypedExprControlFlow {
 		return assigned && !returnsEarly;
 	}
 
+	/** Whether `body` has a `return` of its own, outside nested functions. **/
+	public static function returnsFromItself(body:TypedExpr):Bool {
+		return switch (body.expr) {
+			case TReturn(_): true;
+			case TFunction(_): false;
+			case _:
+				var found = false;
+				TypedExprTools.iter(body, child -> found = found || returnsFromItself(child));
+				found;
+		};
+	}
+
 	/** Returns true only when every possible typed Bool/enum value has an unguarded case. */
 	public static function switchIsExhaustive(subject:TypedExpr, cases:Array<TypedSwitchCase>, defaultExpression:Null<TypedExpr>):Bool {
 		if (defaultExpression != null)

@@ -143,6 +143,32 @@ class Paths {
 	}
 }
 
+class Early {
+	public var color:Color;
+	public var only:Only;
+
+	public function new(base:Base, mode:Int) {
+		color = Red;
+		only = Held(base, mode);
+		if (mode == 0)
+			return;
+		color = Green;
+	}
+}
+
+class EarlyChild extends Early {
+	public var last:Color;
+
+	public function new(base:Base, mode:Int) {
+		super(base, mode);
+		if (mode == 1) {
+			last = Red;
+			return;
+		}
+		last = Green;
+	}
+}
+
 class Odd {
 	public var tree:Tree;
 	public var nested:Nested;
@@ -222,6 +248,12 @@ class Main {
 			case _: "other";
 		});
 		Sys.println(Item.made);
+		for (mode in 0...3) {
+			var early = new EarlyChild(new Derived(), mode);
+			Sys.println(Std.string(early.color) + Std.string(early.last) + switch (early.only) {
+				case Held(base, count): base.name() + count;
+			});
+		}
 		var numbers = new IntHolder(6);
 		Sys.println(numbers.inner() + switch (numbers.held) {
 			case One(value): value;
