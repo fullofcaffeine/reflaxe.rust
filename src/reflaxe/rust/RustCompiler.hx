@@ -10337,17 +10337,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var lateSite = site + ":late-super-" + (lateSuperSites++);
 							collectStatements(() -> emitCtorChainInit(grandparent, callArgs, depth + 1, lateSite));
 						};
-						if (remaining != null) {
-							var bodyExpr:TypedExpr = {expr: TBlock(remaining), pos: ctorExpr.pos, t: ctorExpr.t};
-							var block = withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(cls), "constructor-output:" + classKey(classType) + site,
-								() -> compileVoidBody(bodyExpr));
-							for (s in block.stmts)
-								stmts.push(s);
-							if (block.tail != null)
-								stmts.push(RSemi(block.tail));
+						var parentBody:TypedExpr = remaining != null ? {expr: TBlock(remaining), pos: ctorExpr.pos, t: ctorExpr.t} : ctorExpr;
+						var outerReturn = constructorReturnValue;
+						constructorReturnValue = null;
+						var block = withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(cls), "constructor-output:" + classKey(classType) + site,
+							() -> compileVoidBody(parentBody));
+						constructorReturnValue = outerReturn;
+						if (TypedExprControlFlow.returnsFromItself(parentBody)) {
+							// `return;` in a parent constructor ends only the parent's part, so that part needs a
+							// function of its own to return from (haxe_rust-v71t).
+							stmts.push(RSemi(ECall(EClosure([], block, false), [])));
 						} else {
-							var block = withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(cls), "constructor-output:" + classKey(classType) + site,
-								() -> compileVoidBody(ctorExpr));
 							for (s in block.stmts)
 								stmts.push(s);
 							if (block.tail != null)
@@ -10394,7 +10394,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var lateSite = ":late-super-" + (lateSuperSites++);
 					collectStatements(() -> emitCtorChainInit(parent, callArgs, 0, lateSite));
 				};
+				var outerConstructorReturn = constructorReturnValue;
+				constructorReturnValue = rustSingleExpr("self_");
 				var bodyBlock = compileFunctionBody(bodyExpr, f.ret, true);
+				constructorReturnValue = outerConstructorReturn;
 				constructorSuperCallLowering = outerSuperLowering;
 				for (s in bodyBlock.stmts)
 					stmts.push(s);
@@ -11704,6 +11707,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return true;
 	}
 
+	/** What `return;` returns while a class constructor's own body is lowered: the new object. Null elsewhere. **/
+	var constructorReturnValue:Null<RustExpr> = null;
+
 	/**
 		Compiles a typed expression as a Rust block, optionally injecting function-entry arg rebinding.
 
@@ -12871,7 +12877,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 
 					if (retExpr == null) {
-						RReturn(null);
+						RReturn(constructorReturnValue);
+					} else if (constructorReturnValue != null) {
+						// `return voidCall();` in a constructor.
+						RExpr(EBlock({stmts: [RSemi(compileExpr(retExpr)), RReturn(constructorReturnValue)], tail: null}), false);
 					} else {
 						var unwrappedRet = unwrapMetaParen(retExpr);
 						switch (unwrappedRet.expr) {
@@ -13120,6 +13129,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		currentEnumParamBinds = null;
 		currentFunctionReturn = expectedReturn;
+		var prevConstructorReturn = constructorReturnValue;
+		constructorReturnValue = null;
 		currentMutatedArgs = [];
 		currentFunctionIsAsync = isAsync;
 		currentRuntimeLoopDepth = 0;
@@ -13169,6 +13180,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentArrayAliasClosures = prevArrayAliasClosures;
 		currentEnumParamBinds = prevEnumParamBinds;
 		currentFunctionReturn = prevReturn;
+		constructorReturnValue = prevConstructorReturn;
 		currentMutatedArgs = prevMutatedArgs;
 		currentCapturedCellArgs = prevCapturedCellArgs;
 		currentCapturedCellArgsCreated = prevCapturedCellArgsCreated;

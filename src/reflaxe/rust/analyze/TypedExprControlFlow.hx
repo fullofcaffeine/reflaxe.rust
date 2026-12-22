@@ -2,6 +2,7 @@ package reflaxe.rust.analyze;
 
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
+import haxe.macro.TypedExprTools;
 import reflaxe.helpers.TypeHelper;
 
 private typedef TypedSwitchCase = {
@@ -56,6 +57,18 @@ class TypedExprControlFlow {
 				complete;
 			case _:
 				false;
+		};
+	}
+
+	/** Whether `body` has a `return` of its own, outside nested functions. **/
+	public static function returnsFromItself(body:TypedExpr):Bool {
+		return switch (body.expr) {
+			case TReturn(_): true;
+			case TFunction(_): false;
+			case _:
+				var found = false;
+				TypedExprTools.iter(body, child -> found = found || returnsFromItself(child));
+				found;
 		};
 	}
 
