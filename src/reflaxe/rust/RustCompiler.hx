@@ -425,6 +425,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// Map is keyed by Haxe local name and returns a Rust expression to use in place of that local.
 	var inlineLocalSubstitutions:Null<Map<String, RustExpr>> = null;
 
+	/** The only variables that `inlineLocalSubstitutions` applies to, or null when any variable with the name counts. **/
+	var inlineLocalSubstitutionIds:Null<Map<Int, Bool>> = null;
+
+	/** The expression that replaces reads of `local`, or null. Another local may share the name of a replaced parameter. **/
+	function inlineLocalSubstitution(local:TVar):Null<RustExpr> {
+		if (inlineLocalSubstitutions == null || inlineLocalSubstitutionIds != null && !inlineLocalSubstitutionIds.exists(local.id))
+			return null;
+		return inlineLocalSubstitutions.get(local.name);
+	}
+
 	/**
 		Lowers a `super(...)` call met while a constructor body compiles, or is `null` outside one.
 
@@ -9793,8 +9803,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var ex = cf.expr();
 							if (ex != null) {
 								// ClassField.expr() returns a `TFunction` for methods; we want the body expression.
+								// The parameters count as the body's own locals: they are not this constructor's.
 								var body = switch (ex.expr) {
-									case TFunction(fn): fn.expr;
+									case TFunction(fn):
+										var parts:Array<TypedExpr> = [
+											for (a in fn.args)
+												// The placeholder value keeps the first assignment from counting as the declaration.
+												{expr: TVar(a.v, {expr: TConst(TNull), pos: ex.pos, t: a.v.t}), pos: ex.pos, t: ctxExpr.t}
+										];
+										{expr: TBlock(parts.concat([fn.expr])), pos: ex.pos, t: fn.expr.t};
 									case _: ex;
 								};
 								chain.push(body);
@@ -10000,8 +10017,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 																					}
 																				}
 																				inlineLocalSubstitutions = subst;
+																				var prevSubstIds = inlineLocalSubstitutionIds;
+																				inlineLocalSubstitutionIds = null;
 																				var compiledRhs = compileExpr(r);
 																				inlineLocalSubstitutions = prevSubst;
+																				inlineLocalSubstitutionIds = prevSubstIds;
 
 																				var rhsExpr = coerceLiftedFieldRhs(r, compiledRhs);
 																				{field: haxeFieldName, rhs: rhsExpr};
@@ -10194,6 +10214,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					};
 				}
 
+				function ctorParamVarsFor(cls:ClassType):Array<TVar> {
+					var cf = ctorFieldFor(cls);
+					var ex = cf != null ? cf.expr() : null;
+					return ex == null ? [] : switch (ex.expr) {
+						case TFunction(fn): [for (a in fn.args) a.v];
+						case _: [];
+					};
+				}
+
 				function ctorBodyFor(cls:ClassType):Null<TypedExpr> {
 					var cf = ctorFieldFor(cls);
 					var ex = cf != null ? cf.expr() : null;
@@ -10282,6 +10311,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 					// Evaluate super-call args once, in order, into temps.
 					var subst:Map<String, RustExpr> = new Map();
+					var substIds:Map<Int, Bool> = [];
+					var paramVars = ctorParamVarsFor(cls);
+					var changedNames:Map<Int, String> = [];
 					for (i in 0...compiledArgs.length) {
 						var p = compiledArgs[i].param;
 						var rust = compiledArgs[i].rust;
@@ -10291,6 +10323,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 
 						var tmp = allocTemp("__hx_super_" + depth + "_" + i);
+						// A parameter that the parent changes is a local of its own, in a shared cell if a closure
+						// also captures it (haxe_rust-srfr). Any other one is read from the temp.
+						var paramVar = paramVars[i];
+						if (paramVar != null && currentMutatedLocals != null && currentMutatedLocals.exists(paramVar.id)) {
+							var rustType = toRustType(p.t, f.field.pos);
+							if (isCapturedCellLocal(paramVar)) {
+								stmts.push(RLet(tmp, false, rustType, rust));
+								stmts.push(RLet(tmp, false, null, ECall(rustCrateExpr(["HxRef", "new"]), [rustSingleExpr(tmp)])));
+							} else {
+								stmts.push(RLet(tmp, true, rustType, rust));
+							}
+							changedNames.set(paramVar.id, tmp);
+							continue;
+						}
+						if (paramVar != null)
+							substIds.set(paramVar.id, true);
 						stmts.push(RLet(tmp, false, toRustType(p.t, f.field.pos), rust));
 
 						var byValue = rustSingleExpr(tmp);
@@ -10298,11 +10346,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						subst.set(p.name, useExpr);
 					}
 
+					// Two `super(...)` calls inline the same parent twice, so the names are set for each.
+					for (id => name in changedNames)
+						currentLocalNames.set(id, name);
+
 					function withSubst<T>(m:Map<String, RustExpr>, fn:() -> T):T {
 						var prev = inlineLocalSubstitutions;
+						var prevIds = inlineLocalSubstitutionIds;
 						inlineLocalSubstitutions = m;
+						inlineLocalSubstitutionIds = substIds;
 						var out = fn();
 						inlineLocalSubstitutions = prev;
+						inlineLocalSubstitutionIds = prevIds;
 						return out;
 					}
 
@@ -14242,7 +14297,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var plan = TextAccumulatorAnalyzer.planAt(exprs, index, blockValueUsed);
 		if (plan == null || isCapturedCellLocal(plan.local)
-			|| (inlineLocalSubstitutions != null && inlineLocalSubstitutions.exists(plan.local.name)))
+			|| inlineLocalSubstitution(plan.local) != null)
 			return null;
 		switch (plan.kind) {
 			case StringLocal:
@@ -14402,7 +14457,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (useNullableStringRepresentation() || !isStringType(followType(local.t)) || isCapturedCellLocal(local)
 			|| !rustTypesEqual(toRustType(local.t, value.pos), RString))
 			return null;
-		if (inlineLocalSubstitutions != null && inlineLocalSubstitutions.exists(local.name))
+		if (inlineLocalSubstitution(local) != null)
 			return null;
 		var name = rustLocalRefIdent(local);
 		if (isCapturedCellLocalName(name) || TextAccumulatorAnalyzer.mentionsLocal(value, local.id))
@@ -15243,9 +15298,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			case TLocal(v):
 				consumeLocalRead(v);
-				if (inlineLocalSubstitutions != null && inlineLocalSubstitutions.exists(v.name)) {
-					return inlineLocalSubstitutions.get(v.name);
-				}
+				var substituted = inlineLocalSubstitution(v);
+				if (substituted != null)
+					return substituted;
 				var localName = rustLocalRefIdent(v);
 				var cellBackedLocal = isCapturedCellLocal(v) || isCapturedCellLocalName(localName);
 				if (cellBackedLocal)
@@ -22891,7 +22946,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** A local read by name inside a shared `this` read guard: not a captured cell, not substituted, not named like the guard. **/
 	function isSharedReadGuardPlainLocal(v:TVar):Bool {
-		if (isCapturedCellLocal(v) || (inlineLocalSubstitutions != null && inlineLocalSubstitutions.exists(v.name)))
+		if (isCapturedCellLocal(v) || inlineLocalSubstitution(v) != null)
 			return false;
 		var name = rustLocalRefIdent(v);
 		return name != SHARED_THIS_READ_GUARD && !isCapturedCellLocalName(name);
