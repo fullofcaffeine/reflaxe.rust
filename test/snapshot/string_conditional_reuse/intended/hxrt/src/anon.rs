@@ -221,6 +221,8 @@ mod tests {
         let shown: HxRc<dyn std::fmt::Debug + Send + Sync> = HxRc::new(7_i32);
         record.set_dyn("shape", from_ref(shown.clone()));
         let read = record.get_ref::<HxDynRef<dyn std::fmt::Debug + Send + Sync>>("shape");
-        assert!(read.as_arc_opt().is_some_and(|inner| HxRc::ptr_eq(inner, &shown)));
+        assert!(read
+            .as_arc_opt()
+            .is_some_and(|inner| HxRc::ptr_eq(inner, &shown)));
     }
 }

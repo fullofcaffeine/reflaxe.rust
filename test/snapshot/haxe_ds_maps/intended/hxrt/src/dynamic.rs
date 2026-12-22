@@ -68,21 +68,26 @@ pub struct Dynamic(
 ///   downcast to them.
 ///
 /// What
-/// - Three plain function pointers, chosen once at the boxing call where the payload type is still
-///   known: `to_string`, `field_get` (`None` when the payload has no such field), and `field_set`
-///   (`Ok(true)` written, `Ok(false)` no such field, `Err(text)` the value does not fit the field).
+/// - Four plain function pointers, chosen once at the boxing call where the payload type is still
+///   known: `to_string`, `field_get` (`None` when the payload has no such field), `field_set`
+///   (`Ok(true)` written, `Ok(false)` no such field, `Err(text)` the value does not fit the field), and
+///   `equals`, which compares the payload with another one (haxe_rust-ltz5).
 /// - `Dynamic` stores one `&'static PayloadOps`, so it is no larger than when it stored only the
 ///   formatter. There is no registry and no name lookup in hxrt: each class's own generated code
 ///   answers for its fields.
 ///
 /// How
 /// - `from_ref_with_type_id::<T>` stores `TypedOps::<T>::OPS`, which downcasts back to `T` and calls
-///   `HxToString`. Every other constructor stores `MarkerOps::<T>::OPS`, which prints the old marker and
-///   has no fields.
+///   `HxToString`. `from_value_with_type_id::<T>` stores `ValueOps::<T>::OPS`, which also compares with
+///   `T`'s own `==`. Every other constructor stores `MarkerOps::<T>::OPS`, which prints the old marker
+///   and has no fields.
+/// - Only an enum value needs `equals`. `eq` compares numbers and strings by value and references by
+///   pointer without it, so the other tables answer `false`.
 pub struct PayloadOps {
     to_string: fn(&dyn Any) -> String,
     field_get: fn(&dyn Any, &str) -> Option<Dynamic>,
     field_set: fn(&dyn Any, &str, &Dynamic) -> Result<bool, String>,
+    equals: fn(&dyn Any, &dyn Any) -> bool,
 }
 
 /// Formatter for a payload boxed without a known Haxe text: the stable `<Dynamic:type>` marker.
@@ -101,6 +106,18 @@ fn no_field_get(_: &dyn Any, _: &str) -> Option<Dynamic> {
 
 fn no_field_set(_: &dyn Any, _: &str, _: &Dynamic) -> Result<bool, String> {
     Ok(false)
+}
+
+fn never_equal(_: &dyn Any, _: &dyn Any) -> bool {
+    false
+}
+
+/// Two payloads of the same type `T` compare with `T`'s own `==`; a payload of another type differs.
+fn value_equals<T: PartialEq + 'static>(a: &dyn Any, b: &dyn Any) -> bool {
+    match (a.downcast_ref::<T>(), b.downcast_ref::<T>()) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
 }
 
 /// Formatter for a payload whose type implements `HxToString`: downcast and call it.
@@ -130,6 +147,7 @@ static NULL_OPS: PayloadOps = PayloadOps {
     to_string: null_to_string,
     field_get: no_field_get,
     field_set: no_field_set,
+    equals: never_equal,
 };
 
 /// The operations of a payload boxed without a known Haxe type.
@@ -140,6 +158,7 @@ impl<T: 'static> MarkerOps<T> {
         to_string: marker_to_string::<T>,
         field_get: no_field_get,
         field_set: no_field_set,
+        equals: never_equal,
     };
 }
 
@@ -151,6 +170,19 @@ impl<T: HxToString + 'static> TypedOps<T> {
         to_string: typed_to_string::<T>,
         field_get: typed_field_get::<T>,
         field_set: typed_field_set::<T>,
+        equals: never_equal,
+    };
+}
+
+/// The operations of an enum value: Haxe text, no fields, and equality by content.
+struct ValueOps<T>(std::marker::PhantomData<T>);
+
+impl<T: HxToString + PartialEq + 'static> ValueOps<T> {
+    const OPS: &'static PayloadOps = &PayloadOps {
+        to_string: typed_to_string::<T>,
+        field_get: typed_field_get::<T>,
+        field_set: typed_field_set::<T>,
+        equals: value_equals::<T>,
     };
 }
 
@@ -419,14 +451,15 @@ impl Dynamic {
     ///   constructor, as Haxe does, not the Rust marker (haxe_rust-a5e5).
     ///
     /// What
-    /// - Equivalent to `from_with_type_id(...)`, with a typed formatter. Generated code calls it for a
+    /// - Equivalent to `from_with_type_id(...)`, with a typed formatter and typed equality, so two
+    ///   Dynamics holding the same constructor are equal (haxe_rust-ltz5). Generated code calls it for a
     ///   value whose type implements `HxToString` (each generated enum).
     #[inline]
     pub fn from_value_with_type_id<T>(value: T, type_id: u32) -> Dynamic
     where
-        T: HxToString + Any + Clone + Send + Sync + 'static,
+        T: HxToString + PartialEq + Any + Clone + Send + Sync + 'static,
     {
-        Dynamic(Some(Box::new(value)), TypedOps::<T>::OPS, 0, Some(type_id))
+        Dynamic(Some(Box::new(value)), ValueOps::<T>::OPS, 0, Some(type_id))
     }
 
     /// Box a value into `Dynamic` while attaching a stable target-level type id.
@@ -678,7 +711,7 @@ where
 #[inline]
 pub fn from_value_with_type_id<T>(value: T, type_id: u32) -> Dynamic
 where
-    T: HxToString + Any + Clone + Send + Sync + 'static,
+    T: HxToString + PartialEq + Any + Clone + Send + Sync + 'static,
 {
     Dynamic::from_value_with_type_id(value, type_id)
 }
@@ -1450,6 +1483,9 @@ impl PartialEq for Dynamic {
 /// What
 /// - Compares common primitives by value; an Int, Float, and Int64 compare by numeric value.
 /// - Compares common reference-like values (arrays, anon objects, dyn objects, bytes) by identity.
+/// - Compares enum values by content, as typed enum values compare in generated Rust. Haxe compares
+///   constructors with arguments by identity, so two separately built equal values differ there
+///   (haxe_rust-3tqm).
 ///
 /// How
 /// - Uses `downcast_ref` for concrete cases.
@@ -1502,7 +1538,10 @@ pub fn eq(a: &Dynamic, b: &Dynamic) -> bool {
         return a.ptr_usize() == b.ptr_usize();
     }
 
-    false
+    match (&a.0, &b.0) {
+        (Some(x), Some(y)) => (a.1.equals)(x.as_ref().as_any(), y.as_ref().as_any()),
+        _ => false,
+    }
 }
 
 /// Dynamic indexing helper for numeric indices (`obj[index]` where `obj:Dynamic` and `index:Int`).
@@ -1576,6 +1615,38 @@ mod tests {
 
     use super::{as_str, call_string_method, eq, field_get, field_has, field_set, index_get_i32};
     use super::{Dynamic, HxObject, HxToString};
+
+    #[test]
+    fn enum_payloads_compare_by_content() {
+        #[derive(Clone, PartialEq)]
+        enum Color {
+            Rgb(i32),
+            Red,
+        }
+        #[derive(Clone, PartialEq)]
+        struct Other;
+        impl HxToString for Color {
+            fn __hx_to_string(&self) -> String {
+                String::from("color")
+            }
+        }
+        impl HxToString for Other {
+            fn __hx_to_string(&self) -> String {
+                String::from("color")
+            }
+        }
+        let boxed = |c: Color| Dynamic::from_value_with_type_id(c, 7);
+        let rgb = boxed(Color::Rgb(1));
+        assert!(eq(&rgb, &rgb.clone()));
+        assert!(eq(&boxed(Color::Red), &boxed(Color::Red)));
+        assert!(!eq(&rgb, &boxed(Color::Rgb(2))));
+        assert!(!eq(&rgb, &boxed(Color::Red)));
+        // Another payload type is never equal, whichever side it is on, even with the same type id.
+        let other = Dynamic::from_value_with_type_id(Other, 7);
+        assert!(!eq(&rgb, &other) && !eq(&other, &rgb));
+        assert!(!eq(&rgb, &Dynamic::from(1i32)) && !eq(&Dynamic::from(1i32), &rgb));
+        assert!(!eq(&rgb, &Dynamic::null()));
+    }
 
     #[test]
     fn dynamic_operators_follow_haxe_runtime_rules() {
