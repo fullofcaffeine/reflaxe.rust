@@ -77,6 +77,8 @@ import reflaxe.rust.ast.RustAST.RustWhereClause;
 import reflaxe.rust.ast.RustAST.RustWherePredicate;
 import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
+import reflaxe.rust.analyze.InlinedMapReceiver;
+import reflaxe.rust.analyze.OpenMapValue;
 import reflaxe.rust.analyze.DceLiveness;
 import reflaxe.rust.analyze.GenericNeedAnalyzer;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed;
@@ -9580,7 +9582,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// - array growth must prefer the "null" representation for reference-like types
 	/** Whether `t` is `haxe.Int64`, which lowers to a native Rust `i64` (haxe_rust-88cu). **/
 	static function isNativeInt64Type(t:Type):Bool {
-		return switch (TypeTools.followWithAbstracts(t)) {
+		return switch (OpenMapValue.follow(t)) {
 			case TAbstract(abstractRef, []):
 				var abstractType = abstractRef.get();
 				abstractType != null && abstractType.module == "haxe.Int64" && abstractType.name == "__Int64";
@@ -12217,6 +12219,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// so it changes the real value instead of a copy (haxe_rust-pfb4).
 		if (programHasStructsForOutput())
 			exprs = RustStructMutation.withoutFieldHolders(exprs);
+		exprs = InlinedMapReceiver.withConcreteTypes(exprs);
 		// Locals declared here that build text in a Rust `String` (haxe_rust-ynlj).
 		var accumulators:Null<Array<ActiveTextAccumulator>> = null;
 
@@ -12238,6 +12241,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				tail = RustOriginTools.sourceExpression(coerceExprToExpected(maybeCloneCapturedReturnValue(compileExprWithExpectedFunction(e, expectedTail), e), e, expectedTail), e.pos);
 				break;
 			}
+
+			// An inlined `map[key] = "text"` ends with the assigned text, which nobody reads here. Rust would
+			// build the string and warn about it (haxe_rust-x7n5).
+			if (isStringLiteralExpr(e))
+				continue;
 
 			// Rust warns on `unused_assignments` if we emit default initializers that are immediately
 			// overwritten (common for `Null<T>` locals initialized to `null` and then assigned).
@@ -25162,7 +25170,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		function visit(current:Type):Void {
 			if (found || current == null)
 				return;
-			var followed = TypeTools.followWithAbstracts(current);
+			var followed = OpenMapValue.follow(current);
 			switch (followed) {
 				case TInst(classRef, _) if (RustStructPolicy.isRustStruct(classRef.get())):
 					found = true;
@@ -25195,7 +25203,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		function visit(current:Type):Void {
 			if (current == null)
 				return;
-			var followed = TypeTools.followWithAbstracts(current);
+			var followed = OpenMapValue.follow(current);
 			switch (followed) {
 				case TInst(classRef, params):
 					var classType = classRef.get();
@@ -25220,7 +25228,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		function visit(current:Type):Void {
 			if (found || current == null)
 				return;
-			var followed = TypeTools.followWithAbstracts(current);
+			var followed = OpenMapValue.follow(current);
 			switch (followed) {
 				case TInst(classRef, _) if (classRef.get().kind.match(KTypeParameter(_))):
 					found = true;
@@ -28761,7 +28769,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function followType(t:Type):Type {
 		#if eval
-		return Context.followWithAbstracts(TypeTools.follow(t));
+		return OpenMapValue.follow(TypeTools.follow(t));
 		#else
 		return TypeTools.follow(t);
 		#end

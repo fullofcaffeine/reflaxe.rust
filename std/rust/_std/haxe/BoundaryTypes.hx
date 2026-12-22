@@ -18,6 +18,7 @@ package haxe;
 	- `SqlBoundaryValue`: value accepted by `sys.db.Connection.addValue`.
 	- `DbResultRowBoundaryValue`: row object returned by `sys.db.ResultSet`.
 	- `StringBufAddBoundaryValue`: value accepted by `StringBuf.add`.
+	- `MapValue`: value type of `Map<K, Dynamic>`, which Haxe leaves open after typing.
 	- `ExceptionBoundaryValue`: payload captured by legacy catch-all helpers.
 
 	How
@@ -34,4 +35,5 @@ typedef ThreadMessageBoundaryValue = Dynamic;
 typedef SqlBoundaryValue = Dynamic;
 typedef DbResultRowBoundaryValue = Dynamic;
 typedef StringBufAddBoundaryValue = Dynamic;
+typedef MapValue = Dynamic;
 typedef ExceptionBoundaryValue = Dynamic;

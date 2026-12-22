@@ -60,15 +60,16 @@ src/reflaxe/rust/CompilerBootstrap.hx:66
 src/reflaxe/rust/CompilerInit.hx:58
 # The macro-host filesystem API can throw legacy untyped payloads; this boundary converts every failure to Null<String> immediately.
 src/reflaxe/rust/macros/RustTestRootDiscovery.hx:423
-std/rust/_std/haxe/BoundaryTypes.hx:27
-std/rust/_std/haxe/BoundaryTypes.hx:29
-std/rust/_std/haxe/BoundaryTypes.hx:31
+std/rust/_std/haxe/BoundaryTypes.hx:28
+std/rust/_std/haxe/BoundaryTypes.hx:30
 std/rust/_std/haxe/BoundaryTypes.hx:32
 std/rust/_std/haxe/BoundaryTypes.hx:33
 std/rust/_std/haxe/BoundaryTypes.hx:34
 std/rust/_std/haxe/BoundaryTypes.hx:35
 std/rust/_std/haxe/BoundaryTypes.hx:36
 std/rust/_std/haxe/BoundaryTypes.hx:37
+std/rust/_std/haxe/BoundaryTypes.hx:38
+std/rust/_std/haxe/BoundaryTypes.hx:39
 std/rust/_std/haxe/Int64.hx:45
 std/rust/_std/haxe/Int64.hx:46
 std/rust/_std/haxe/Int64.hx:176

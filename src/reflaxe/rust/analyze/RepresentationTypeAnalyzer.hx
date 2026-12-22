@@ -726,7 +726,7 @@ class RepresentationTypeAnalyzer {
 	public static function isPlainNumericType(type:Type):Bool {
 		if (isNullWrapper(type))
 			return false;
-		var followed = Context.followWithAbstracts(TypeTools.follow(type));
+		var followed = OpenMapValue.follow(TypeTools.follow(type));
 		return TypeHelper.isInt(followed) || TypeHelper.isFloat(followed);
 	}
 
@@ -1789,7 +1789,7 @@ class RepresentationTypeAnalyzer {
 
 	static function followType(type:Type):Type {
 		#if eval
-		return Context.followWithAbstracts(TypeTools.follow(type));
+		return OpenMapValue.follow(TypeTools.follow(type));
 		#else
 		return TypeTools.follow(type);
 		#end

@@ -4,6 +4,7 @@ package reflaxe.rust;
 import haxe.macro.Context;
 import haxe.macro.Type;
 import reflaxe.rust.RustDiagnostic;
+import reflaxe.rust.analyze.OpenMapValue;
 
 /**
 	One typed body per class field, shared by the compiler's read-only passes in one compilation.
@@ -54,6 +55,7 @@ class TypedFieldBodies {
 		if (cache.exists(key))
 			return cache.get(key);
 		var body = field.expr();
+		OpenMapValue.bindIn(body);
 		CompilePhaseTimes.add("typed body decode", started);
 		cache.set(key, body);
 		return body;

@@ -1663,6 +1663,19 @@
       "operations": []
     },
     {
+      "name": "haxe.BoundaryTypes.MapValue",
+      "source": "std/rust/_std/haxe/BoundaryTypes.hx",
+      "kind": "typedef",
+      "signature": "typedef MapValue = Dynamic",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": []
+    },
+    {
       "name": "haxe.BoundaryTypes.SocketCustomBoundaryValue",
       "source": "std/rust/_std/haxe/BoundaryTypes.hx",
       "kind": "typedef",
@@ -9008,6 +9021,31 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.InlinedMapReceiver",
+      "source": "src/reflaxe/rust/analyze/InlinedMapReceiver.hx",
+      "kind": "class",
+      "signature": "class InlinedMapReceiver",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:withConcreteTypes",
+          "kind": "function",
+          "name": "withConcreteTypes",
+          "signature": "public static function withConcreteTypes (statements : Array < TypedExpr >) : Array < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.InternalHelperBoundary",
       "source": "src/reflaxe/rust/analyze/InternalHelperBoundary.hx",
       "kind": "class",
@@ -10021,6 +10059,53 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RuntimeRequirementAnalyzer.RuntimeFallbackSummary"
           ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.OpenMapValue",
+      "source": "src/reflaxe/rust/analyze/OpenMapValue.hx",
+      "kind": "class",
+      "signature": "class OpenMapValue",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:follow",
+          "kind": "function",
+          "name": "follow",
+          "signature": "public static function follow (type : Type) : Type",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:bindIn",
+          "kind": "function",
+          "name": "bindIn",
+          "signature": "public static function bindIn (expression : Null < TypedExpr >) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isMapClass",
+          "kind": "function",
+          "name": "isMapClass",
+          "signature": "public static function isMapClass (owner : ClassType) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },

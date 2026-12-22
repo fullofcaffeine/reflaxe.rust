@@ -738,7 +738,7 @@ class GenericNeedAnalyzer {
 		if (needed & GenericNeed.Text != 0)
 			return textProblem(closedArgument);
 		if (needed & GenericNeed.Box != 0)
-			switch (Context.followWithAbstracts(withoutNull(closedArgument))) {
+			switch (OpenMapValue.follow(withoutNull(closedArgument))) {
 				case TEnum(_, params):
 					for (param in params) {
 						var inner = textProblem(param);
