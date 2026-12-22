@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 140,
+    "portableSemanticDiffCases": 142,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -186,6 +186,8 @@
       "this_method_closure",
       "this_receiver_borrow",
       "trait_method_carrier_names",
+      "try_body_exits",
+      "try_body_exits_metal",
       "type_parameter_path_names",
       "type_reflection_registry",
       "typed_catch_interface",

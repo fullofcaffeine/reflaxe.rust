@@ -10449,9 +10449,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var parentBody:TypedExpr = remaining != null ? {expr: TBlock(remaining), pos: ctorExpr.pos, t: ctorExpr.t} : ctorExpr;
 						var outerReturn = constructorReturnValue;
 						constructorReturnValue = null;
+						// A `super(...)` call inside a `try` body: the parent's `return` still ends only the parent's part.
+						var outerTryExits = currentTryExits;
+						currentTryExits = null;
 						var block = withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(cls), "constructor-output:" + classKey(classType) + site,
 							() -> compileVoidBody(parentBody));
 						constructorReturnValue = outerReturn;
+						currentTryExits = outerTryExits;
 						if (TypedExprControlFlow.returnsFromItself(parentBody)) {
 							// `return;` in a parent constructor ends only the parent's part, so that part needs a
 							// function of its own to return from (haxe_rust-v71t).
@@ -11861,6 +11865,83 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return true;
 	}
 
+	/** The `try` body being lowered to a closure that something can leave early. Null elsewhere. **/
+	var currentTryExits:Null<TryExits> = null;
+
+	/** The `try` that ends the current function: its closure may return the function's result as its own value. **/
+	var currentFinalTry:Null<TypedExpr> = null;
+
+	/** The `try` statement at the very end of a function body, if any. **/
+	function finalTryOf(body:TypedExpr):Null<TypedExpr> {
+		var current = unwrapMetaParen(body);
+		return switch (current.expr) {
+			case TBlock(statements) if (statements.length > 0): finalTryOf(statements[statements.length - 1]);
+			case TTry(_, _): current;
+			// An arrow function `() -> { try ... }` returns its block.
+			case TReturn(value) if (value != null): finalTryOf(value);
+			case _: null;
+		};
+	}
+
+	/** `break` or `continue`, also of a loop outside the `try` body being lowered. **/
+	function loopExit(exit:TryExit):RustStmt {
+		if (currentTryExits != null && currentRuntimeLoopDepth == currentTryExits.loopDepth)
+			return RReturn(tryExitValue(currentTryExits, exit));
+		return exit.match(TryBreak) ? RBreak : RContinue;
+	}
+
+	/** Returns `value` from the Haxe function, also from inside a `try` body, which is a Rust closure. **/
+	function functionReturn(value:Null<RustExpr>):RustStmt {
+		return RReturn(currentTryExits != null ? tryExitValue(currentTryExits, TryReturn(value)) : value == null ? constructorReturnValue : value);
+	}
+
+	/** Reading a local in a `try` body moves it into the closure, although a loop or a `catch` may still need it. **/
+	function cloneLocalReturnedFromTry(value:RustExpr, source:TypedExpr):RustExpr {
+		return switch (unwrapStructuralSourceExpr(source).expr) {
+			case TLocal(local) if (currentTryExits != null && !currentTryExits.ownLocals.exists(local.id) && !isCopyType(source.t)
+				&& isHaxeReusableValueType(source.t, source.pos) && !value.match(ECall(EField(_, _), []))):
+				ECall(rustField(value, "clone"), []);
+			case TConst(TThis) if (currentTryExits != null && !isCopyType(source.t) && value.match(EPath(_))):
+				ECall(rustField(value, "clone"), []);
+			case _: value;
+		};
+	}
+
+	/**
+		The value that the closure of a `try` body returns to say how the body ended.
+
+		Why
+		- `hxrt::exception::catch_unwind` runs the body in a closure. A Rust `return` there only ends the
+		  closure, and `break` and `continue` do not compile, so the code after the `try` ran although Haxe
+		  leaves the function (haxe_rust-ufgk).
+
+		What
+		- `ControlFlow::Break(exit)` leaves; `ControlFlow::Continue(value)` is the ordinary end of the body.
+		  A body that never reaches its end returns `exit` alone.
+		- One possible kind of exit needs no tag. Otherwise `true` means `break` and `false` means
+		  `continue`; with `return` also possible, `Ok(result)` returns and `Err(flag)` leaves the loop.
+
+		How
+		- `compileTry` matches on the value after the closure and performs the exit there.
+	**/
+	function tryExitValue(exits:TryExits, exit:TryExit):RustExpr {
+		var kinds = exits.kinds;
+		var inLoop = kinds.breaks || kinds.continues;
+		var payload = switch (exit) {
+			case TryReturn(value):
+				var returned = value == null ? ELitUnit : value;
+				inLoop ? ECall(rustSingleExpr("Ok"), [returned]) : returned;
+			case TryBreak | TryContinue:
+				var flag = ELitBool(exit.match(TryBreak));
+				if (kinds.returns) ECall(rustSingleExpr("Err"), [flag]); else kinds.breaks && kinds.continues ? flag : ELitUnit;
+		};
+		return exits.reachesEnd ? ECall(EPath(controlFlowPath("Break")), [payload]) : payload;
+	}
+
+	function controlFlowPath(variant:String):RustPath {
+		return rustRelativePath(["std", "ops", "ControlFlow", variant]);
+	}
+
 	/** What `return;` returns while a class constructor's own body is lowered: the new object. Null elsewhere. **/
 	var constructorReturnValue:Null<RustExpr> = null;
 
@@ -12965,14 +13046,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								RWhile(coerceExprToExpected(compileExpr(cond), cond, Context.getType("Bool")), compileVoidBody(body));
 						}
 					} else {
-						// do/while: `loop { body; if !cond { break; } }`
 						var condExpr = coerceExprToExpected(compileExpr(cond), cond, Context.getType("Bool"));
 						var b = compileVoidBody(body);
-						var stmts = b.stmts.copy();
-						if (b.tail != null)
-							stmts.push(RSemi(b.tail));
-						stmts.push(RSemi(EIf(EUnary("!", condExpr), EBlock({stmts: [RBreak], tail: null}), null)));
-						RLoop({stmts: stmts, tail: null});
+						if (TypedExprControlFlow.exitsOf(body).continues) {
+							// Haxe's `continue` goes on to the condition. Rust's would jump past one written at the end
+							// of the body, so the condition moves to the front and only the first pass skips it:
+							// `while std::mem::replace(&mut first, false) || cond { body }`.
+							var first = "__hx_first_pass";
+							var isFirst = ECall(rustRelativeExpr(["std", "mem", "replace"]), [EUnary("&mut ", rustSingleExpr(first)), ELitBool(false)]);
+							RExpr(EBlock({stmts: [RLet(first, true, null, ELitBool(true)), RWhile(EBinary("||", isFirst, condExpr), b)], tail: null}), false);
+						} else {
+							// `loop { body; if !cond { break; } }`
+							var stmts = b.stmts.copy();
+							if (b.tail != null)
+								stmts.push(RSemi(b.tail));
+							stmts.push(RSemi(EIf(EUnary("!", condExpr), EBlock({stmts: [RBreak], tail: null}), null)));
+							RLoop({stmts: stmts, tail: null});
+						}
 					};
 					currentRuntimeLoopDepth--;
 					consumeLocalReadsLikeReadCounter(cond);
@@ -13018,9 +13108,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					out;
 				}
 			case TBreak:
-				RBreak;
+				loopExit(TryBreak);
 			case TContinue:
-				RContinue;
+				loopExit(TryContinue);
 			case TReturn(ret): {
 					var retExpr = ret;
 					if (currentFunctionIsAsync && ret != null) {
@@ -13031,10 +13121,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 
 					if (retExpr == null) {
-						RReturn(constructorReturnValue);
+						functionReturn(null);
 					} else if (constructorReturnValue != null) {
 						// `return voidCall();` in a constructor.
-						RExpr(EBlock({stmts: [RSemi(compileExpr(retExpr)), RReturn(constructorReturnValue)], tail: null}), false);
+						RExpr(EBlock({stmts: [RSemi(compileExpr(retExpr)), functionReturn(null)], tail: null}), false);
 					} else {
 						var unwrappedRet = unwrapMetaParen(retExpr);
 						switch (unwrappedRet.expr) {
@@ -13053,11 +13143,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										// This keeps explicit-return lambdas warning-free while preserving
 										// Haxe evaluation order and expression semantics.
 										var stmts = retBlock.stmts.copy();
-										stmts.push(RReturn(retBlock.tail));
+										stmts.push(functionReturn(retBlock.tail));
 										RExpr(EBlock({stmts: stmts, tail: null}), false);
 									} else {
 										// Fallback: unit-like returned block.
-										RReturn(retBlockExpr);
+										functionReturn(retBlockExpr);
 									}
 								}
 							case _: {
@@ -13067,12 +13157,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										// Retain only closure captures before return-type coercion; ordinary
 										// values remain available for clone-free return and switch alias lowering.
 										ex = maybeCloneCapturedReturnValue(ex, retExpr);
+										ex = cloneLocalReturnedFromTry(ex, retExpr);
 										ex = coerceExprToExpected(ex, retExpr, currentFunctionReturn);
 									}
 									if (ex != null && rustExprAlwaysDiverges(ex)) {
 										RExpr(ex, false);
 									} else {
-										RReturn(ex);
+										functionReturn(ex);
 									}
 								}
 						}
@@ -13285,6 +13376,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentFunctionReturn = expectedReturn;
 		var prevConstructorReturn = constructorReturnValue;
 		constructorReturnValue = null;
+		var prevTryExits = currentTryExits;
+		currentTryExits = null;
+		var prevFinalTry = currentFinalTry;
+		currentFinalTry = finalTryOf(bodyExpr);
 		currentMutatedArgs = [];
 		currentFunctionIsAsync = isAsync;
 		currentRuntimeLoopDepth = 0;
@@ -13335,6 +13430,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentEnumParamBinds = prevEnumParamBinds;
 		currentFunctionReturn = prevReturn;
 		constructorReturnValue = prevConstructorReturn;
+		currentTryExits = prevTryExits;
+		currentFinalTry = prevFinalTry;
 		currentMutatedArgs = prevMutatedArgs;
 		currentCapturedCellArgs = prevCapturedCellArgs;
 		currentCapturedCellArgsCreated = prevCapturedCellArgsCreated;
@@ -15619,10 +15716,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				EBlock({stmts: [compileStmt(e)], tail: null});
 
 			case TBreak:
-				EBlock({stmts: [RBreak], tail: null});
+				EBlock({stmts: [loopExit(TryBreak)], tail: null});
 
 			case TContinue:
-				EBlock({stmts: [RContinue], tail: null});
+				EBlock({stmts: [loopExit(TryContinue)], tail: null});
 
 			case TReturn(_):
 				// `return` can surface in expression position (for example lambda bodies encoded as
@@ -16325,20 +16422,65 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function compileTry(tryExpr:TypedExpr, catches:Array<{v:TVar, expr:TypedExpr}>, fullExpr:TypedExpr):RustExpr {
 		var expectedReturn = fullExpr.t;
+		var kinds = TypedExprControlFlow.exitsOf(tryExpr);
+		// The closure of the function's last statement may simply return the function's own result.
+		var isFinal = currentFinalTry != null
+			&& currentFinalTry.pos == fullExpr.pos
+			&& currentTryExits == null
+			&& constructorReturnValue == null;
+		var exits:Null<TryExits> = kinds.breaks || kinds.continues || kinds.returns && !isFinal ? {
+			kinds: kinds,
+			reachesEnd: !TypedExprControlFlow.neverReachesEnd(tryExpr),
+			loopDepth: currentRuntimeLoopDepth,
+			ownLocals: declaredLocalIds(tryExpr)
+		} : null;
+		var outerExits = currentTryExits;
+		if (exits != null)
+			currentTryExits = exits;
 		var tryBlock = compileExprToBlock(tryExpr, expectedReturn);
-		var attempt = ECall(rustRelativeExpr(["hxrt", "exception", "catch_unwind"]), [EClosure([], tryBlock, false)]);
-		var compiledCatchBodies:ObjectMap<{}, RustBlock> = new ObjectMap();
+		currentTryExits = outerExits;
 
 		var okName = "__hx_ok";
 		var exName = "__hx_ex";
-
-		var arms:Array<RustMatchArm> = [
-			{pat: PTupleStruct(RustPath.single("Ok"), [PBind(okName)]), expr: rustSingleExpr(okName)},
-			{
-				pat: PTupleStruct(RustPath.single("Err"), [PBind(exName)]),
-				expr: compileCatchDispatch(exName, catches, expectedReturn, compiledCatchBodies)
+		var arms:Array<RustMatchArm> = [];
+		function okArm(inner:RustPattern, body:RustExpr):Void
+			arms.push({pat: PTupleStruct(RustPath.single("Ok"), [inner]), expr: body});
+		if (exits == null) {
+			okArm(PBind(okName), rustSingleExpr(okName));
+		} else {
+			function leave(inner:RustPattern, statement:RustStmt):Void {
+				var pattern = exits.reachesEnd ? PTupleStruct(controlFlowPath("Break"), [inner]) : inner;
+				okArm(pattern, EBlock({stmts: [statement], tail: null}));
 			}
-		];
+			if (exits.reachesEnd) {
+				var value = tryBlock.tail;
+				var lastStatement = tryBlock.stmts.length == 0 ? null : tryBlock.stmts[tryBlock.stmts.length - 1];
+				if (value != null || lastStatement == null || !rustStmtAlwaysDiverges(lastStatement))
+					tryBlock = {stmts: tryBlock.stmts, tail: ECall(EPath(controlFlowPath("Continue")), [value == null ? ELitUnit : value])};
+				okArm(PTupleStruct(controlFlowPath("Continue"), [PBind(okName)]), rustSingleExpr(okName));
+			}
+			var inLoop = kinds.breaks || kinds.continues;
+			if (kinds.returns) {
+				var returnsValue = currentFunctionReturn != null && !TypeHelper.isVoid(currentFunctionReturn);
+				var returned = returnsValue ? PBind(okName) : PWildcard;
+				leave(inLoop ? PTupleStruct(RustPath.single("Ok"), [returned]) : returned, functionReturn(returnsValue ? rustSingleExpr(okName) : null));
+			}
+			function leaveLoop(flag:Bool, statement:RustStmt):Void {
+				var tagged = kinds.breaks && kinds.continues ? PLitBool(flag) : PWildcard;
+				leave(kinds.returns ? PTupleStruct(RustPath.single("Err"), [tagged]) : tagged, statement);
+			}
+			if (kinds.breaks)
+				leaveLoop(true, loopExit(TryBreak));
+			if (kinds.continues)
+				leaveLoop(false, loopExit(TryContinue));
+		}
+
+		var attempt = ECall(rustRelativeExpr(["hxrt", "exception", "catch_unwind"]), [EClosure([], tryBlock, false)]);
+		var compiledCatchBodies:ObjectMap<{}, RustBlock> = new ObjectMap();
+		arms.push({
+			pat: PTupleStruct(RustPath.single("Err"), [PBind(exName)]),
+			expr: compileCatchDispatch(exName, catches, expectedReturn, compiledCatchBodies)
+		});
 
 		return EMatch(attempt, arms);
 	}
@@ -29604,3 +29746,22 @@ private class RustModuleDeclTree {
 	public function new() {}
 }
 #end
+
+/** One `try` body that can be left early (`RustCompiler.tryExitValue`). **/
+private typedef TryExits = {
+	var kinds:BodyExits;
+
+	/** Whether the body can also end normally. **/
+	var reachesEnd:Bool;
+
+	var loopDepth:Int;
+
+	/** Locals the body declares itself, which it may move. **/
+	var ownLocals:Map<Int, Bool>;
+}
+
+private enum TryExit {
+	TryReturn(value:Null<RustExpr>);
+	TryBreak;
+	TryContinue;
+}

@@ -143,6 +143,27 @@ class Paths {
 	}
 }
 
+class Tried {
+	public var color:Color;
+	public var only:Only;
+
+	public function new(base:Base, mode:Int) {
+		only = Held(base, mode);
+		try {
+			if (mode == 0) {
+				color = Red;
+				return;
+			}
+			if (mode == 1)
+				throw "one";
+			color = Green;
+		} catch (e:String) {
+			color = Red;
+		}
+		only = Held(new Base(), mode);
+	}
+}
+
 class Early {
 	public var color:Color;
 	public var only:Only;
@@ -249,6 +270,10 @@ class Main {
 		});
 		Sys.println(Item.made);
 		for (mode in 0...3) {
+			var tried = new Tried(new Derived(), mode);
+			Sys.println(Std.string(tried.color) + switch (tried.only) {
+				case Held(base, count): base.name() + count;
+			});
 			var early = new EarlyChild(new Derived(), mode);
 			Sys.println(Std.string(early.color) + Std.string(early.last) + switch (early.only) {
 				case Held(base, count): base.name() + count;
