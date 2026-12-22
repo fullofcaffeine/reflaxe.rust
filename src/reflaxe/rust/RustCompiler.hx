@@ -18744,20 +18744,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  a typed field of an anonymous record (`preserveCarrier`).
 		- The bound brings the trait's methods into scope. An inherited body emitted for a closed type
 		  argument has no bound, so it names the trait.
-		- A record field typed `Null<T>` is rejected: `Option<T>` is not the carrier that a reader of the
-		  concrete record asks for when the argument has its own null (`Null<String>`).
+		- A record field typed `Null<T>` stores the value itself or null, so it uses the ordinary conversion.
 	**/
 	function boxOpenTypeParameter(value:RustExpr, valueType:Type, context:DynamicBoxContext):Null<RustExpr> {
 		var parameter = boxedOpenTypeParameter(valueType);
 		if (parameter == null)
 			return null;
-		if (GenericNeedAnalyzer.openParameter(valueType) == null) {
-			if (context.preserveCarrier)
-				RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue,
-					"a `" + TypeTools.toString(valueType) + "` value cannot be stored in an anonymous record inside generic code: how null is stored "
-					+ "depends on the type argument. Use a class or enum with a type parameter instead.", context.pos);
+		if (GenericNeedAnalyzer.openParameter(valueType) == null)
 			return null;
-		}
 		var method = context.preserveCarrier ? "hx_store" : "hx_box";
 		return GenericNeedAnalyzer.openParameter(specializeCurrentMethodType(valueType)) != null
 			&& !isAncestorTypeParameter(parameter) ? ECall(rustField(value, method), []) : ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", method]), [value]);
