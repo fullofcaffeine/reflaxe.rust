@@ -10206,6 +10206,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							if (superSeeds == null)
 								superSeeds = superChainFieldSeeds(classType, f);
 							var seed = superSeeds.get(haxeName);
+							if (seed == null && chainAlwaysAssignsField(classType, spec.owner, f.expr, haxeName))
+								seed = sameTypeArgument(f, fieldType);
 							if (seed != null) {
 								// The seed is an extra read the Haxe code does not have: keep the arguments' remaining
 								// read counts, so their real reads still clone before the last one moves.
@@ -10584,6 +10586,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ret: selfRefTy,
 			body: {stmts: stmts, tail: null}
 		};
+	}
+
+	/**
+		A constructor argument whose type is exactly the type parameter `fieldType`, or null (haxe_rust-7okb).
+
+		A field of a bare `T` that is not assigned first has no other value to start with. A copy of any `T`
+		will do, because the caller has checked that every path of the constructor assigns the field.
+	**/
+	function sameTypeArgument(ctor:ClassFuncData, fieldType:Type):Null<TypedExpr> {
+		var wanted = switch (followType(fieldType)) {
+			case TInst(classRef, _) if (classRef.get().kind.match(KTypeParameter(_))): TypeTools.toString(followType(fieldType));
+			case _: return null;
+		}
+		for (arg in ctor.args)
+			if (arg.tvar != null && !isNullType(arg.type) && TypeTools.toString(followType(arg.type)) == wanted)
+				return {expr: TLocal(arg.tvar), pos: ctor.field.pos, t: arg.type};
+		return null;
 	}
 
 	/**

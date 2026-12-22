@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 144,
+    "portableSemanticDiffCases": 146,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -114,6 +114,8 @@
       "function_value_mutable_callbacks",
       "generic_base_specialization",
       "generic_class_instances",
+      "generic_field_start",
+      "generic_field_start_metal",
       "generic_interface_specialization",
       "generic_nullable_argument",
       "generic_nullable_argument_metal",
