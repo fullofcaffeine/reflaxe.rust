@@ -109,7 +109,9 @@ async function main() {
     fs.mkdirSync(probe);
     fs.writeFileSync(path.join(probe, "StackLimitProbe.hx"), stackLimitProbe);
     const before = stackLimit("first request", connect, hello, probe);
-    assert.ok(before > 262144, `the server's stack limit (${before} words) must be above the bounded-read limit`);
+    // The Linux Haxe build is made with OCaml 4, which has no stack limit of its own and reports 0. There the
+    // system stack overflows and the compiler reports it the same way.
+    assert.ok(before === 0 || before > 262144, `the server's stack limit (${before} words) must be above the bounded-read limit`);
 
     expectUnreadable("field body request", connect, "recursive_inline_local", path.join(scratch, "field"), "the typed body of `main`");
     assert.equal(stackLimit("request after the field body failure", connect, hello, probe), before,
