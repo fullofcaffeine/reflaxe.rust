@@ -65,6 +65,23 @@ where
     }
 }
 
+/// A required interface or subclassed value. Rust has no null for it, so reading null throws a catchable
+/// "Null Access". A record field written through a nullable type holds the nullable form (haxe_rust-rehc).
+impl<T: ?Sized + 'static> HxNullRef for HxRc<T>
+where
+    HxRc<T>: Send + Sync,
+{
+    #[cold]
+    fn hx_null() -> Self {
+        crate::exception::throw(crate::dynamic::from(String::from("Null Access")))
+    }
+
+    #[inline]
+    fn hx_from_required(value: &crate::dynamic::Dynamic) -> Option<Self> {
+        value.downcast_ref::<HxDynRef<T>>()?.as_arc_opt().cloned()
+    }
+}
+
 impl<T: ?Sized> HxRefLike for Arc<T> {
     fn ptr_usize(&self) -> usize {
         Arc::as_ptr(self) as *const () as usize

@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 178,
+    "portableSemanticDiffCases": 180,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -71,6 +71,8 @@
       "child_interface_inheritance",
       "child_interface_inheritance_metal",
       "class_ancestor_upcast",
+      "class_record_fields",
+      "class_record_fields_metal",
       "class_to_string",
       "class_trait_interface_upcast",
       "class_trait_interface_upcast_metal",

@@ -23454,7 +23454,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		// A reference field reads through `get_ref`: a null reference is stored as the `Dynamic` null
 		// (haxe_rust-gs1p), which the plain `get` downcast would reject.
-		var typedRead = rustTypeIsHxRef(fieldType) || rustTypeIsArrayCarrier(fieldType) || rustTypeIsDynRefCarrier(fieldType) ? "get_ref" : "get";
+		// A required class or interface value may have been stored in its nullable form (haxe_rust-rehc).
+		var typedRead = rustTypeIsHxRef(fieldType) || rustTypeIsArrayCarrier(fieldType) || rustTypeIsDynRefCarrier(fieldType)
+			|| rustTypeIsRcCarrier(fieldType) ? "get_ref" : "get";
 		var read = dynamicField ? ECall(rustField(rustSingleExpr("__b"), "get_dyn"), [ELitString(fieldName)]) : ECall(rustGenericField(rustSingleExpr("__b"),
 			typedRead, [GenericType(fieldType)]), [ELitString(fieldName)]);
 		var optional = isOptionalAnonField(cf);

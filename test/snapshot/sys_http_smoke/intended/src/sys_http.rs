@@ -888,7 +888,7 @@ impl Http {
                             __b.file.clone()
                         })
                         .borrow()
-                        .get::<crate::HxRc<
+                        .get_ref::<crate::HxRc<
                             dyn crate::haxe_io_input::InputTrait + Send + Sync,
                         >>("io");
                         __hx_value
