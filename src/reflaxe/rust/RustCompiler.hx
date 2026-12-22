@@ -21953,7 +21953,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// For non-local expressions (calls, concatenations, constructors, etc.), the expression
 			// typically produces a fresh String value, so cloning it is redundant noise.
 			var reads = localReadCount(argExpr);
-			var shouldClone = reads == null ? true : (reads > 1);
+			// A closure can run again, so a String it captures is cloned even for its only read (haxe_rust-c7w4).
+			var argLocal = switch (unwrapStructuralSourceExpr(argExpr).expr) {
+				case TLocal(local): local;
+				case _: null;
+			};
+			var shouldClone = reads == null || reads > 1 || argLocal != null && isClosureCapturedReusableLocalId(argLocal.id);
 			var plannedReusableString = argRepresentationDecision == null
 				|| argRepresentationDecision.reuse == RustReusePolicy.ReuseCloneWhenNeeded;
 			if (plannedReusableString && shouldClone && isLocalExpr(argExpr) && !isStringLiteralExpr(argExpr) && !isCloneExpr(compiled)) {
