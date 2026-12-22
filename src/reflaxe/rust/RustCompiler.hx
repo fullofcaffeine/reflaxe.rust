@@ -16189,11 +16189,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var allowTail = !TypeHelper.isVoid(expectedReturn);
 		return switch (e.expr) {
 			case TBlock(exprs):
-				compileBlock(exprs, allowTail);
+				var block = compileBlock(exprs, allowTail);
+				block.tail == null ? block : {stmts: block.stmts, tail: functionItemValue(block.tail, exprs[exprs.length - 1])};
 			case _:
 				if (allowTail && !isStmtOnlyExpr(e)) {
 					// `try text catch (..) ..` must not move a local that is read again later (haxe_rust-yyvm).
-					{stmts: [], tail: RustOriginTools.sourceExpression(maybeCloneForBranchReuseValue(compileExpr(e), e), e.pos)};
+					{stmts: [], tail: RustOriginTools.sourceExpression(functionItemValue(maybeCloneForBranchReuseValue(compileExpr(e), e), e), e.pos)};
 				} else {
 					{stmts: [compileStmt(e)], tail: null};
 				}
@@ -22565,6 +22566,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case _:
 			}
 			break;
+		}
+		switch (core.expr) {
+			// A block gives its last value.
+			case TBlock(statements) if (statements.length > 0):
+				return replaceStructuralTailCore(compiled, functionItemValue(structuralTailCore(compiled), statements[statements.length - 1]));
+			case _:
 		}
 		var isItem = switch (core.expr) {
 			case TField(_, FEnum(_, _)): true;

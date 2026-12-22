@@ -123,6 +123,22 @@ class Main {
 		var anything:Dynamic = add; // dynamic-usage-guard: allow the test reads functions back from untyped values
 		var back:Int->Int = anything;
 		Sys.println(back(3));
+		var steps = 0;
+		var ending:Int->Int = {
+			steps++;
+			Started.triple;
+		};
+		Sys.println(ending(4));
+		var chosen:Int->Int = if (steps == 1) {
+			steps++;
+			Started.triple;
+		} else add;
+		Sys.println(chosen(5));
+		var tried:Int->Int = try {
+			steps++;
+			Started.triple;
+		} catch (e:haxe.Exception) add;
+		Sys.println(tried(6) + steps);
 		var fromField:Int->Int = started.anything;
 		Sys.println(fromField(5));
 		var byName:Map<String, Dynamic> = ["add" => add]; // dynamic-usage-guard: allow the test stores functions as untyped values
