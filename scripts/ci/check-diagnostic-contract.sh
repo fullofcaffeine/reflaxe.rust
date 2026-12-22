@@ -127,6 +127,8 @@ run_error_case test/negative/generic_dynamic_open_function compile.hxml HXRS-GEN
 run_error_case test/negative/generic_dynamic_builtin_option compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:10: .*no single conversion' generic-dynamic-builtin-option
 run_error_case test/negative/generic_dynamic_module_name compile.hxml HXRS-GENERATED-MODULE-PATH-CONFLICT 'HxBox\.hx:2: .*class `HxBox` and the compiler.*both need Rust module `hx_box`' generic-dynamic-module-name
 run_error_case test/negative/generic_dynamic_struct_argument compile.hxml HXRS-RUST-STRUCT-USE 'Main\.hx:21: .*generic function `Main\.box`' generic-dynamic-struct-argument
+run_error_case test/negative/enum_field_unassigned compile.hxml HXRS-ENUM-FIELD-UNASSIGNED 'Main\.hx:10: .*Enum field `later` would have no value: the constructor can finish without assigning it' enum-field-unassigned
+run_error_case test/negative/enum_field_unassigned compile.static.hxml HXRS-ENUM-FIELD-UNASSIGNED 'Main\.hx:21: .*Enum field `shared` would have no value: it has no initial value' enum-field-unassigned-static
 run_error_case test/negative/send_sync_borrow_capture compile.hxml HXRS-SEND-SYNC-ERROR 'captures `borrowed` with borrowed type `rust\.Ref<T>`' send-sync-error
 run_warning_case test/negative/send_sync_borrow_capture compile.warn.hxml HXRS-SEND-SYNC-WARNING 'captures `borrowed` with borrowed type `rust\.Ref<T>`' send-sync-warning '^Main\.hx:[0-9]+: characters [0-9]+-[0-9]+ : Warning : \[HXRS-SEND-SYNC-WARNING\]'
 

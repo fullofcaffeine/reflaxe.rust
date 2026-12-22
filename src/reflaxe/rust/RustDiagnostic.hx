@@ -68,6 +68,7 @@ enum abstract RustDiagnosticId(String) to String {
 	var RustStructShape = "HXRS-RUST-STRUCT-SHAPE";
 	var RustStructUse = "HXRS-RUST-STRUCT-USE";
 	var GenericDynamicValue = "HXRS-GENERIC-DYNAMIC-VALUE";
+	var EnumFieldUnassigned = "HXRS-ENUM-FIELD-UNASSIGNED";
 }
 
 /**

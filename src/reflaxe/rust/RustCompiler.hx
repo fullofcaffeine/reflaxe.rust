@@ -5240,6 +5240,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					});
 					RustOriginTools.sourceExpression(compiled, initExpr.pos);
 				} else {
+					rejectUnassignedEnumField(cf, cf.type, true);
 					defaultValueFallbackExpression(cf.type, cf.pos);
 				};
 
@@ -9321,10 +9322,112 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					}
 				}
+			case TEnum(enumRef, params) if (shouldEmitEnum(enumRef.get())):
+				var placeholder = enumPlaceholderExpr(enumRef, params, pos, []);
+				if (placeholder != null)
+					return placeholder;
 			case _:
 		}
 
 		return ECall(rustRelativeExpr(["Default", "default"]), []);
+	}
+
+	/** Whether a constructor from `classType` up to the class that declares `field` always assigns it. **/
+	function chainAlwaysAssignsField(classType:ClassType, owner:ClassType, constructorBody:TypedExpr, field:String):Bool {
+		if (TypedExprControlFlow.alwaysAssignsThisField(constructorBody, field))
+			return true;
+		var current = classType;
+		while (classKey(current) != classKey(owner) && current.superClass != null) {
+			current = current.superClass.t.get();
+			var body = current.constructor == null ? null : current.constructor.get().expr();
+			if (body != null && TypedExprControlFlow.alwaysAssignsThisField(body, field))
+				return true;
+		}
+		return false;
+	}
+
+	/**
+		Reports a field whose Haxe enum type has no null and which the program can read before assigning it.
+
+		Haxe would read `null` there. The Rust enum has no such value, so without this error the program would
+		silently see the placeholder from `enumPlaceholderExpr`.
+	**/
+	function rejectUnassignedEnumField(field:ClassField, type:Type, isStatic:Bool):Void {
+		if (isNullType(type))
+			return;
+		switch (followType(type)) {
+			case TEnum(enumRef, _) if (shouldEmitEnum(enumRef.get())):
+				var typeName = TypeTools.toString(type);
+				var reason = isStatic ? "it has no initial value" : "the constructor can finish without assigning it";
+				RustDiagnostic.error(RustDiagnosticId.EnumFieldUnassigned,
+					"Enum field `" + field.name + "` would have no value: " + reason + ", and `" + typeName
+					+ "` has no null in Rust. Give it an initial value, " + (isStatic ? "" : "assign it on every path of the constructor, ")
+					+ "or declare it `Null<" + typeName
+					+ ">`.", field.pos);
+			case _:
+		}
+	}
+
+	/**
+		The value a class field of a Haxe enum type holds until its constructor assigns it, or null when no
+		constructor can be filled in (haxe_rust-j7ya).
+
+		Why
+		- The object exists before the constructor body runs, so every Rust field needs a value, and a Haxe
+		  enum has no default of its own.
+
+		What
+		- A constructor without arguments when there is one, else the first constructor whose arguments all
+		  have a placeholder that runs no user code.
+
+		How
+		- An argument of an enum type already being filled in is skipped, so a recursive enum ends at a
+		  constructor that does not contain itself. An open type parameter, or an interface or class value
+		  without a null of its own, also rules a constructor out.
+		- The program never sees this value: `rejectUnassignedEnumField` requires every path of the
+		  constructor to assign the field. Only a method that the constructor calls first can read it. (A field
+		  stored as `Option`, see `isEnumWithoutPlaceholder`, stops such a read with a Rust panic instead.)
+	**/
+	function enumPlaceholderExpr(enumRef:Ref<EnumType>, params:Array<Type>, pos:haxe.macro.Expr.Position, filling:Array<String>):Null<RustExpr> {
+		var enumType = enumRef.get();
+		var constructors = [for (name in enumType.names) enumType.constructs.get(name)];
+		for (constructor in constructors)
+			if (enumConstructorDeclaredArgTypes(constructor).length == 0)
+				return EPath(rustEnumVariantPath(enumType, constructor.name));
+
+		// The type arguments count: `Gen<Gen<Int>>` is finite. The length stops an enum that keeps growing its own.
+		var filled = TypeTools.toString(TEnum(enumRef, params));
+		if (filling.contains(filled) || filling.length > 8)
+			return null;
+		var nowFilling = filling.concat([filled]);
+		function argumentPlaceholder(type:Type):Null<RustExpr> {
+			if (isNullType(type))
+				return nullFillExprForType(type, pos);
+			if (traitObjectRustType(type, pos) != null)
+				return null;
+			var argument = switch (followType(type)) {
+				case TEnum(innerRef, innerParams) if (shouldEmitEnum(innerRef.get())): enumPlaceholderExpr(innerRef, innerParams, pos, nowFilling);
+				case TInst(classRef, _) if (!isStringType(type) && !isArrayType(type)):
+					var classType = classRef.get();
+					if (classType.kind.match(KTypeParameter(_))) null; else if (RustStructPolicy.isRustStruct(classType)
+						|| canUseNullClassReferenceDefault(type)) defaultValueExprForType(type,
+						pos); else if (rustTypeIsHxRef(toRustType(type, pos))) ECall(rustCrateExpr(["HxRef", "null"]), []); else null;
+				case _: defaultValueExprForType(type, pos);
+			};
+			return argument == null || rustExprAlwaysDiverges(argument) ? null : argument;
+		}
+		for (constructor in constructors) {
+			var arguments:Array<RustExpr> = [];
+			for (declared in enumConstructorDeclaredArgTypes(constructor)) {
+				var argument = argumentPlaceholder(TypeTools.applyTypeParameters(declared, enumType.params, params));
+				if (argument == null)
+					break;
+				arguments.push(argument);
+			}
+			if (arguments.length == enumConstructorDeclaredArgTypes(constructor).length)
+				return ECall(EPath(rustEnumVariantPath(enumType, constructor.name)), arguments);
+		}
+		return null;
 	}
 
 	/**
@@ -10072,6 +10175,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						} else if (ctorAssignedFields.exists(haxeName) && canUseNullClassReferenceDefault(fieldType)) {
 							nullFillExprForType(fieldType, cf.pos);
 						} else {
+							// Only a child creates an abstract class, and the child's own constructor is checked.
+							if (!classType.isAbstract && !chainAlwaysAssignsField(classType, spec.owner, f.expr, cf.name))
+								rejectUnassignedEnumField(cf, fieldType, false);
 							defaultValueExprForType(fieldType, cf.pos);
 						}
 						// A field with no placeholder value (a bare type parameter) takes the argument that a
@@ -24592,7 +24698,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		//
 		// Wrapping these fields in `Option<...>` makes allocation always possible (`None`), while
 		// getters/field-reads unwrap to preserve the non-Option surface type.
-		return !isNullType(t) && (isInterfaceType(t) || isPolymorphicClassType(t));
+		//
+		// An enum whose every constructor needs such a value has the same problem (haxe_rust-j7ya).
+		return !isNullType(t) && (isInterfaceType(t) || isPolymorphicClassType(t) || isEnumWithoutPlaceholder(t));
+	}
+
+	/**
+		Whether no constructor of the generated enum `t` can stand in until a class constructor assigns the field.
+
+		The answer ignores the type arguments: `class IntHolder extends GenHolder<Int>` inherits code written
+		for `Gen<T>`, so a `Gen<Int>` field must be stored exactly as a `Gen<T>` field is.
+	**/
+	function isEnumWithoutPlaceholder(t:Type):Bool {
+		return switch (followType(t)) {
+			case TEnum(enumRef, _) if (shouldEmitEnum(enumRef.get())):
+				var enumType = enumRef.get();
+				enumPlaceholderExpr(enumRef, [for (parameter in enumType.params) parameter.t], enumType.pos, []) == null;
+			case _: false;
+		};
 	}
 
 	function ensureSubclassIndex() {
