@@ -375,6 +375,26 @@ class RepresentationDecisionAnalyzer {
 			return true;
 		}
 
+		/**
+			Saves what a value of an open type needs from its type parameters when it becomes Dynamic.
+
+			String concatenation formats such a value with `Debug` instead of converting it
+			(`RepresentationTypeAnalyzer.stringFormattingNeedsDynamic`), so it needs nothing.
+		**/
+		function addGenericNeeds(label:String, actualType:Type, expected:Type, pos:haxe.macro.Expr.Position):Void {
+			if (StringTools.startsWith(label, "string-")
+				|| RepresentationTypeAnalyzer.classify(expected, nullableStringCompat, classHasSubclasses) != RustSourceValueKind.SourceDynamic
+				|| RepresentationTypeAnalyzer.classify(actualType, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic
+				|| !RepresentationTypeAnalyzer.containsTypeParameter(actualType))
+				return;
+			var seeds = GenericNeedAnalyzer.seedsOf(actualType, pos);
+			if (seeds.length == 0)
+				return;
+			for (seed in seeds)
+				current.genericNeedSeeds.push(seed);
+			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));
+		}
+
 		function addCrossing(modulePath:String, label:String, actual:TypedExpr, expected:Type, ?relatedModulePath:String):Void {
 			if (actual == null || expected == null)
 				return;
@@ -464,6 +484,7 @@ class RepresentationDecisionAnalyzer {
 				var typeCheck = RepresentationTypeAnalyzer.tryDynamicCrossingTypeCheck(site.t, expected, nullableStringCompat, classHasSubclasses);
 				var decision = RepresentationTypeAnalyzer.tryDecideCrossing(subject + "-action", site.t, expected, site.pos, siteOrigin,
 					nullableStringCompat, classHasSubclasses);
+				addGenericNeeds(label, site.t, expected, site.pos);
 				if (decision == null || typeCheck == null)
 					continue;
 				var existing = crossingByExpression.get(site);
@@ -555,6 +576,7 @@ class RepresentationDecisionAnalyzer {
 			var decision = RepresentationTypeAnalyzer.tryDecideCrossing(subject, actualType, expected, anchor.pos, origin, nullableStringCompat,
 				classHasSubclasses);
 			var typeCheck = RepresentationTypeAnalyzer.tryDynamicCrossingTypeCheck(actualType, expected, nullableStringCompat, classHasSubclasses);
+			addGenericNeeds(label, actualType, expected, anchor.pos);
 			if (decision == null || typeCheck == null)
 				return;
 			var dedupeKey = label + "\u0000" + RustSavedRepresentationCrossing.baseKeyFor(origin, typeCheck);

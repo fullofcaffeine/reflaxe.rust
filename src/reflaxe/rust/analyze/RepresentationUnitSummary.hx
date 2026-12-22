@@ -1,5 +1,6 @@
 package reflaxe.rust.analyze;
 
+import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
 import reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact;
@@ -94,6 +95,9 @@ class RepresentationUnitSummary {
 	public final coverage:Array<RustRuntimeRequirementCoverage> = [];
 	public final arrayBodies:Array<RepresentationArrayBody> = [];
 	public final definitions:Array<RepresentationUnitSummary> = [];
+
+	/** The needs that conversions to Dynamic put on type parameters (`GenericNeedAnalyzer`), in scan order. **/
+	public final genericNeedSeeds:Array<GenericNeedSeed> = [];
 
 	/** The dedupe key (label plus base key) of each anchored crossing, by its index in `crossings`. **/
 	public final anchoredKeys:Map<Int, String> = [];
@@ -210,6 +214,8 @@ class RepresentationUnitSummary {
 				merged.crossings.push(ordinal == crossing.ordinal ? crossing : RustSavedRepresentationCrossing.of(crossing.origin, crossing.decision,
 					crossing.typeCheck, ordinal, crossing.boundaryOrigin, crossing.replayFamily));
 			}
+			for (seed in summary.genericNeedSeeds)
+				merged.genericNeedSeeds.push(seed);
 			// Owned arrays are collected only for method bodies a unit's own fields hold.
 			if (isDefinition && summary.arrayBodies.length > 0)
 				throw 'Representation analysis saved owned arrays for shared definition `${summary.key}`';
@@ -277,7 +283,8 @@ class RepresentationUnitSummary {
 		var keyed = [for (decision in merged.decisions) {key: decision.canonicalKey(), decision: decision}];
 		keyed.sort((left, right) -> compare(left.key, right.key));
 		var decisions = [for (entry in keyed) entry.decision];
-		return RustRepresentationAnalysisSnapshot.of(decisions, merged.crossings, merged.coverage, ownedArrays, valueStructs);
+		return RustRepresentationAnalysisSnapshot.of(decisions, merged.crossings, merged.coverage, ownedArrays, valueStructs,
+			merged.genericNeedSeeds);
 	}
 
 	/** Every finding of this summary as text, in scan order, for comparing two copies of one definition. **/
@@ -289,8 +296,13 @@ class RepresentationUnitSummary {
 			lines.push("crossing " + describeCrossing(crossing));
 		for (value in coverage)
 			lines.push("coverage " + value.canonicalKey());
+		for (seed in genericNeedSeeds)
+			lines.push(describeSeed(seed));
 		return lines.join("\n");
 	}
+
+	static function describeSeed(seed:GenericNeedSeed):String
+		return "generic-need " + seed.parameter + " " + seed.needs + " " + seed.place;
 
 	/**
 		Everything this summary holds as text, its definitions included, for comparing a saved summary with a
@@ -324,6 +336,8 @@ class RepresentationUnitSummary {
 			lines.push("crossing " + describeCrossing(crossing));
 		for (value in snapshot.coverage())
 			lines.push("coverage " + value.canonicalKey());
+		for (seed in snapshot.genericNeedSeeds())
+			lines.push(describeSeed(seed));
 		for (array in snapshot.ownedLocalArrays())
 			lines.push("owned-array " + array.key + " " + array.mutated + " " + array.movedOut + " " + describeDecision(array.decision));
 		for (valueStruct in snapshot.valueStructs())

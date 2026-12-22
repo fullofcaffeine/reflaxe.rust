@@ -1,0 +1,713 @@
+package reflaxe.rust.analyze;
+
+#if (macro || reflaxe_runtime)
+import haxe.macro.Context;
+import haxe.macro.Expr.Position;
+import haxe.macro.Type;
+import haxe.macro.TypeTools;
+
+using haxe.macro.TypedExprTools;
+#end
+
+/** What a Rust type parameter must be able to do, as a set of flags. See `GenericNeedAnalyzer`. **/
+enum abstract GenericNeed(Int) to Int {
+	/** `crate::hx_box::HxBox`: a value of the parameter itself is converted to Dynamic. **/
+	var Box = 1; // dynamic-usage-guard: allow doc text above names the Haxe Dynamic type
+
+	/** `Clone + Send + Sync + 'static`: a value holding the parameter is stored as a runtime payload. **/
+	var Own = 2;
+
+	/** `hxrt::dynamic::HxToString`: an enum value holding the parameter keeps its Haxe text when boxed. **/
+	var Text = 4;
+
+	/** `PartialEq`: an enum value holding the parameter keeps its equality when boxed. **/
+	var Eq = 8;
+
+	public static inline var None = 0;
+}
+
+/**
+	One need that a conversion to Dynamic puts on a type parameter, as plain text and numbers so that a
+	saved unit summary can hold it between compile-server requests.
+**/
+typedef GenericNeedSeed = {
+	/** `GenericNeedAnalyzer.parameterId` of the parameter. **/
+	var parameter:String;
+
+	var needs:Int;
+
+	/** `file:line` of the conversion, for messages. **/
+	var place:String;
+}
+
+#if (macro || reflaxe_runtime)
+/** A type argument given to a parameter somewhere in the program. **/
+private typedef GenericUse = {
+	var parameter:String;
+	var argument:Type;
+	var pos:Position;
+}
+
+/** A type parameter of emitted code: who declares it and the `@:rustGeneric` metadata that may bound it. **/
+typedef GenericParameterOwner = {
+	var parameter:ClassType;
+
+	/** `Class` or `Class.method`, for messages. **/
+	var owner:String;
+
+	/** The owner's metadata, or null when it cannot carry explicit Rust bounds (an abstract). **/
+	var meta:Null<MetaAccess>;
+
+	var pos:Position;
+}
+
+/** A type argument that must implement `HxBox`. Its Rust type decides which implementation is emitted. **/
+typedef GenericBoxArgument = {
+	var type:Type;
+	var pos:Position;
+
+	/** The conversion that needs it (`file:line`). **/
+	var place:String;
+}
+
+/** A type argument that cannot satisfy a need. **/
+typedef GenericNeedFailure = {
+	var message:String;
+	var pos:Position;
+}
+
+/**
+	The answer of `GenericNeedAnalyzer`: which type parameters need which Rust bounds, and which types
+	must implement `crate::hx_box::HxBox`. Empty for a program that never boxes an open type parameter.
+**/
+class GenericNeeds {
+	final needs:Map<String, Int>;
+	final places:Map<String, String>;
+	final answers:Map<String, String>;
+
+	/** Every type argument that reaches a parameter with the `Box` need, in program order. **/
+	public final boxArguments:Array<GenericBoxArgument>;
+
+	public final failures:Array<GenericNeedFailure>;
+
+	/** The parameters with needs, for checking explicit `@:rustGeneric` bounds. **/
+	public final owners:Array<GenericParameterOwner>;
+
+	/** Inferred value structs that reach a needing parameter; the caller must keep them ordinary classes. **/
+	public final structs:Array<{classes:Array<ClassType>, pos:Position}>;
+
+	@:allow(reflaxe.rust.analyze.GenericNeedAnalyzer)
+	private function new(needs:Map<String, Int>, places:Map<String, String>, owners:Array<GenericParameterOwner>,
+			boxArguments:Array<GenericBoxArgument>, failures:Array<GenericNeedFailure>, structs:Array<{classes:Array<ClassType>, pos:Position}>) {
+		this.needs = needs;
+		this.places = places;
+		this.owners = owners;
+		this.boxArguments = boxArguments;
+		this.failures = failures;
+		this.structs = structs;
+		answers = [];
+		var lines:Map<String, Array<String>> = [];
+		for (owner in owners) {
+			var key = GenericNeedAnalyzer.parameterKey(owner.parameter);
+			if (!lines.exists(key))
+				lines.set(key, []);
+			lines.get(key).push(owner.owner + "=" + needsOf(owner.parameter));
+		}
+		for (key => list in lines) {
+			list.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
+			answers.set(key, list.join(","));
+		}
+	}
+
+	public static function none():GenericNeeds
+		return new GenericNeeds([], [], [], [], [], []);
+
+	/** Whether any parameter needs anything. **/
+	public inline function isEmpty():Bool
+		return owners.length == 0;
+
+	/** Whether any parameter needs `HxBox`, so the crate gets its `hx_box` module. **/
+	public function needsBoxModule():Bool
+		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Box != 0);
+
+	/** The `GenericNeed` flags of a type parameter (its `KTypeParameter` class). **/
+	public function needsOf(parameter:ClassType):Int {
+		if (owners.length == 0)
+			return 0;
+		var found = needs.get(GenericNeedAnalyzer.parameterId(parameter));
+		return found == null ? 0 : found;
+	}
+
+	/** The conversion that gave the parameter its needs (`file:line`). **/
+	public function placeOf(parameter:ClassType):String {
+		var found = places.get(GenericNeedAnalyzer.parameterId(parameter));
+		return found == null ? "" : found;
+	}
+
+	/**
+		The `generic-needs` read-log answer for a `parameterKey`: `owner=flags` for every parameter with
+		that key that needs something, or an empty string.
+	**/
+	public function answer(key:String):String {
+		var found = answers.get(key);
+		return found == null ? "" : found;
+	}
+}
+
+/**
+	Finds which type parameters need Rust bounds because a value of an open type is converted to Dynamic.
+
+	Why
+	- `static function box<T>(v:T):Dynamic return v` must box `v` as its concrete type would be boxed: a
+	  null reference becomes Dynamic null, a class instance keeps its identity and class, an enum value
+	  keeps its text and equality. Inside `box` only the bounds of `T` are known, so Rust needs a trait
+	  for that conversion, and every type that a caller can pass must implement it.
+	- Haxe declares no such bound. The compiler has to find it, and every generic function, method, and
+	  class between the conversion and the concrete type needs it too.
+
+	What
+	- Input: the seeds that representation analysis saved, one for each type parameter inside a value that
+	  crosses into Dynamic (`seedsOf`), and the typed program.
+	- Output (`GenericNeeds`): the needs of each parameter, the type arguments that must implement `HxBox`,
+	  and the arguments that cannot satisfy a need, with the Haxe position that supplied them.
+	- A program without seeds is not walked at all.
+
+	How
+	- `spread` says what a need on a type asks of the type parameters inside it. Boxing `T` needs `Box` on
+	  `T`. Boxing `Array<T>`, `Gen<T>` or a function stores a payload that holds `T`, so `T` needs `Own`.
+	  Boxing the enum value `Wrap<T>` needs `Own`, `Text`, and `Eq`.
+	- Every place that gives a type argument to a parameter is a use: a call or a mention of a generic
+	  function (the declared type is matched against the type at that place), `new`, `extends`,
+	  `implements`, and the types of fields, signatures, and locals. A generic method and the method it
+	  overrides or implements use each other, because Rust needs one contract for both.
+	- Needs flow from each parameter to the open parameters of its arguments until nothing changes. The
+	  other arguments are the concrete instantiations; they are checked and reported afterwards.
+	- A parameter is identified by its declaration position, because two methods named `box` in one module
+	  can both declare a `T`. The read-log key leaves the position out (`parameterKey`), so it survives an
+	  edit that only moves code; parameters that share a key are answered together.
+	- The body of a `@:generic` class or method is a template that is never emitted, so it is left out; its
+	  instances have concrete types.
+**/
+class GenericNeedAnalyzer {
+	final hasHaxeText:(Type, Position) -> Bool;
+	final typeProblem:Type->Null<String>;
+	final isKept:ClassType->Bool;
+	final declaredNeeds:GenericParameterOwner->Null<Int>;
+
+	final owners:Map<String, GenericParameterOwner> = [];
+	final ownerOrder:Array<String> = [];
+	final uses:Array<GenericUse> = [];
+	final usesByParameter:Map<String, Array<GenericUse>> = [];
+	final needs:Map<String, Int> = [];
+	final places:Map<String, String> = [];
+
+	function new(hasHaxeText:(Type, Position) -> Bool, typeProblem:Type->Null<String>, isKept:ClassType->Bool,
+			declaredNeeds:GenericParameterOwner->Null<Int>) {
+		this.declaredNeeds = declaredNeeds;
+		this.hasHaxeText = hasHaxeText;
+		this.typeProblem = typeProblem;
+		this.isKept = isKept;
+	}
+
+	/**
+		Computes the needs of the program.
+
+		- `hasHaxeText` says whether a closed type prints its Haxe text through hxrt.
+		- `typeProblem` says why a closed type cannot be stored as a payload, or null when it can.
+		- `isKept` says whether dead-code elimination kept a class.
+		- `declaredNeeds` says which needs an owner's explicit `@:rustGeneric` bounds satisfy, or null when it
+		  has none.
+	**/
+	public static function analyze(seeds:Array<GenericNeedSeed>, moduleTypes:Array<ModuleType>, hasHaxeText:(Type, Position) -> Bool,
+			typeProblem:Type->Null<String>, isKept:ClassType->Bool, declaredNeeds:GenericParameterOwner->Null<Int>):GenericNeeds {
+		if (seeds.length == 0)
+			return GenericNeeds.none();
+		var analyzer = new GenericNeedAnalyzer(hasHaxeText, typeProblem, isKept, declaredNeeds);
+		for (moduleType in moduleTypes)
+			analyzer.collectModuleType(moduleType);
+		return analyzer.solve(seeds);
+	}
+
+	/** The seeds of one value of `type` that is converted to Dynamic at `pos`. **/
+	public static function seedsOf(type:Type, pos:Position):Array<GenericNeedSeed> {
+		var byParameter:Map<String, Int> = [];
+		var order:Array<String> = [];
+		spread(type, GenericNeed.Box, (parameter, needs) -> {
+			var id = parameterId(parameter);
+			if (!byParameter.exists(id)) {
+				byParameter.set(id, 0);
+				order.push(id);
+			}
+			byParameter.set(id, byParameter.get(id) | needs);
+		});
+		if (order.length == 0)
+			return [];
+		var info = Context.getPosInfos(pos);
+		var place = haxe.io.Path.withoutDirectory(info.file) + ":" + haxe.macro.PositionTools.toLocation(pos).range.start.line;
+		return [for (id in order) {parameter: id, needs: byParameter.get(id), place: place}];
+	}
+
+	/** The type parameters inside a value of `type` that its Rust payload holds. **/
+	public static function openParameters(type:Type):Array<ClassType> {
+		var found:Map<String, ClassType> = [];
+		spread(type, GenericNeed.Own, (parameter, _) -> found.set(parameterId(parameter), parameter));
+		return [for (parameter in found) parameter];
+	}
+
+	/** Identifies a type parameter in this compilation: its key and where it is declared. **/
+	public static function parameterId(parameter:ClassType):String
+		return parameterKey(parameter) + "@" + Context.getPosInfos(parameter.pos).min;
+
+	/** `module|owner.Name`: the owner is the class or abstract path, or only the method's name. **/
+	public static function parameterKey(parameter:ClassType):String
+		return parameter.module + "|" + parameter.pack.concat([parameter.name]).join(".");
+
+	/** The type parameter that `type` is, past typedefs and lazy types, or null. **/
+	public static function openParameter(type:Null<Type>):Null<ClassType> {
+		return switch (type) {
+			case null: null;
+			case TLazy(force): openParameter(force());
+			case TMono(ref): openParameter(ref.get());
+			case TType(_, _): openParameter(TypeTools.follow(type, true));
+			case TInst(classRef, _):
+				var classType = classRef.get();
+				classType.kind.match(KTypeParameter(_)) ? classType : null;
+			case _: null;
+		};
+	}
+
+	/** `type` with every type parameter replaced by Dynamic, so closed-type questions can be asked about it. **/
+	static function closed(type:Type):Type {
+		return openParameter(type) != null ? TDynamic(null) : TypeTools.map(type, closed);
+	}
+
+	static function isNullAbstract(abstractType:AbstractType):Bool
+		return abstractType.pack.length == 0 && abstractType.name == "Null";
+
+	/**
+		Reports the needs that a need on `type` puts on each type parameter inside it.
+
+		A plain anonymous record holds its fields as already boxed values, so its own type arguments do not
+		reach the payload. A structural iterator is a typed Rust value and does.
+	**/
+	static function spread(type:Type, needs:Int, onParameter:(ClassType, Int) -> Void):Void {
+		var active:Map<String, Bool> = [];
+		function visit(current:Null<Type>, need:Int):Void {
+			if (current == null || need == 0)
+				return;
+			switch (current) {
+				case TMono(ref):
+					visit(ref.get(), need);
+				case TLazy(force):
+					visit(force(), need);
+				case TType(_, _):
+					// A typedef can mention itself, for example a function type that returns the same function type.
+					var key = "typedef " + TypeTools.toString(current) + need;
+					if (active.exists(key))
+						return;
+					active.set(key, true);
+					visit(TypeTools.follow(current, true), need);
+					active.remove(key);
+				case TInst(classRef, params):
+					var classType = classRef.get();
+					if (classType.kind.match(KTypeParameter(_))) {
+						onParameter(classType, need);
+						return;
+					}
+					if (need != GenericNeed.Eq)
+						for (param in params)
+							visit(param, GenericNeed.Own);
+				case TEnum(_, params):
+					var inner = need;
+					if (need & GenericNeed.Box != 0)
+						inner = (need & ~(GenericNeed.Box : Int)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
+					for (param in params)
+						visit(param, inner);
+				case TFun(args, ret):
+					for (arg in args)
+						visit(arg.t, GenericNeed.Own);
+					visit(ret, GenericNeed.Own);
+				case TAnonymous(anonymous):
+					var fields = anonymous.get().fields;
+					if (Lambda.exists(fields, field -> field.kind.match(FMethod(_))))
+						for (field in fields)
+							visit(field.type, GenericNeed.Own);
+				case TAbstract(abstractRef, params):
+					var abstractType = abstractRef.get();
+					if (isNullAbstract(abstractType)) {
+						visit(params[0], need);
+						return;
+					}
+					if (abstractType.meta.has(":coreType")) {
+						for (param in params)
+							visit(param, GenericNeed.Own);
+						return;
+					}
+					// An abstract over a type that mentions the abstract again would never end.
+					var key = abstractType.module + "." + abstractType.name + "<" + [for (param in params) TypeTools.toString(param)].join(",") + ">"
+						+ need;
+					if (active.exists(key))
+						return;
+					active.set(key, true);
+					visit(TypeTools.applyTypeParameters(abstractType.type, abstractType.params, params), need);
+					active.remove(key);
+				case TDynamic(_):
+			}
+		}
+		visit(type, needs);
+	}
+
+	function addOwner(parameters:Array<TypeParameter>, owner:String, meta:Null<MetaAccess>, pos:Position):Void {
+		for (parameter in parameters) {
+			var classType = openParameter(parameter.t);
+			if (classType == null)
+				continue;
+			var id = parameterId(classType);
+			if (owners.exists(id))
+				continue;
+			owners.set(id, {
+				parameter: classType,
+				owner: owner,
+				meta: meta,
+				pos: pos
+			});
+			ownerOrder.push(id);
+		}
+	}
+
+	function addUse(parameter:ClassType, argument:Type, pos:Position):Void {
+		var id = parameterId(parameter);
+		var same = openParameter(argument);
+		if (same != null && parameterId(same) == id)
+			return;
+		var use:GenericUse = {parameter: id, argument: argument, pos: pos};
+		uses.push(use);
+		if (!usesByParameter.exists(id))
+			usesByParameter.set(id, []);
+		usesByParameter.get(id).push(use);
+	}
+
+	function addUses(parameters:Array<TypeParameter>, arguments:Array<Type>, pos:Position):Void {
+		for (index in 0...parameters.length) {
+			var parameter = index < arguments.length ? openParameter(parameters[index].t) : null;
+			if (parameter != null)
+				addUse(parameter, arguments[index], pos);
+		}
+	}
+
+	/** The typedef comparisons that `matchTypes` is inside. **/
+	final openedPairs:Map<String, Bool> = [];
+
+	/** Matches a declared type against its type at a use, and records each parameter's argument. **/
+	function matchTypes(declared:Null<Type>, used:Null<Type>, pos:Position):Void {
+		if (declared == null || used == null)
+			return;
+		switch (declared) {
+			case TMono(ref):
+				matchTypes(ref.get(), used, pos);
+				return;
+			case TLazy(force):
+				matchTypes(force(), used, pos);
+				return;
+			case TInst(classRef, _) if (classRef.get().kind.match(KTypeParameter(_))):
+				var bound = used;
+				while (true) {
+					switch (bound) {
+						case TLazy(force):
+							bound = force();
+							continue;
+						case TMono(ref):
+							bound = ref.get();
+							if (bound == null)
+								return;
+							continue;
+						case _:
+					}
+					break;
+				}
+				addUse(classRef.get(), bound, pos);
+				return;
+			case _:
+		}
+		switch (used) {
+			case TMono(ref):
+				matchTypes(declared, ref.get(), pos);
+				return;
+			case TLazy(force):
+				matchTypes(declared, force(), pos);
+				return;
+			case _:
+		}
+		function pairs(left:Array<Type>, right:Array<Type>):Void {
+			for (index in 0...left.length)
+				if (index < right.length)
+					matchTypes(left[index], right[index], pos);
+		}
+		switch [declared, used] {
+			case [TType(leftRef, left), TType(rightRef, right)] if (sameType(leftRef.get(), rightRef.get())):
+				pairs(left, right);
+			case [TType(_, _), _] | [_, TType(_, _)]:
+				// Two typedefs with the same recursive shape would be opened in turn without end.
+				var key = TypeTools.toString(declared) + " ~ " + TypeTools.toString(used);
+				if (openedPairs.exists(key))
+					return;
+				openedPairs.set(key, true);
+				if (declared.match(TType(_, _)))
+					matchTypes(TypeTools.follow(declared, true), used, pos);
+				else
+					matchTypes(declared, TypeTools.follow(used, true), pos);
+				openedPairs.remove(key);
+			case [TInst(leftRef, left), TInst(rightRef, right)] if (sameType(leftRef.get(), rightRef.get())):
+				pairs(left, right);
+			case [TEnum(leftRef, left), TEnum(rightRef, right)] if (sameType(leftRef.get(), rightRef.get())):
+				pairs(left, right);
+			case [TAbstract(leftRef, left), TAbstract(rightRef, right)] if (sameType(leftRef.get(), rightRef.get())):
+				pairs(left, right);
+			case [TAbstract(leftRef, [inner]), _] if (isNullAbstract(leftRef.get())):
+				matchTypes(inner, used, pos);
+			case [_, TAbstract(rightRef, [inner])] if (isNullAbstract(rightRef.get())):
+				matchTypes(declared, inner, pos);
+			case [TFun(leftArgs, leftRet), TFun(rightArgs, rightRet)]:
+				pairs([for (arg in leftArgs) arg.t], [for (arg in rightArgs) arg.t]);
+				matchTypes(leftRet, rightRet, pos);
+			case [TAnonymous(left), TAnonymous(right)]:
+				var rightFields = right.get().fields;
+				for (field in left.get().fields) {
+					var other = Lambda.find(rightFields, candidate -> candidate.name == field.name);
+					if (other != null)
+						matchTypes(field.type, other.type, pos);
+				}
+			case _:
+		}
+	}
+
+	static function sameType(left:BaseType, right:BaseType):Bool
+		return left.name == right.name && left.module == right.module && left.pack.join(".") == right.pack.join(".");
+
+	/** Records the type arguments of every generic class mentioned in `type`. **/
+	function collectType(type:Null<Type>, pos:Position):Void {
+		switch (type) {
+			case null | TDynamic(_):
+			case TMono(ref):
+				collectType(ref.get(), pos);
+			case TLazy(force):
+				collectType(force(), pos);
+			case TType(_, params):
+				// The arguments are visited where they are written; the body can mention a recursive type.
+				for (param in params)
+					collectType(param, pos);
+				var target = TypeTools.follow(type, true);
+				if (target.match(TInst(_, _)))
+					collectType(target, pos);
+			case TInst(classRef, params):
+				if (params.length > 0) {
+					addUses(classRef.get().params, params, pos);
+					for (param in params)
+						collectType(param, pos);
+				}
+			case TEnum(_, params):
+				for (param in params)
+					collectType(param, pos);
+			case TAbstract(abstractRef, params):
+				if (params.length > 0) {
+					addUses(abstractRef.get().params, params, pos);
+					for (param in params)
+						collectType(param, pos);
+				}
+			case TFun(args, ret):
+				for (arg in args)
+					collectType(arg.t, pos);
+				collectType(ret, pos);
+			case TAnonymous(anonymous):
+				for (field in anonymous.get().fields)
+					collectType(field.type, pos);
+		}
+	}
+
+	function collectModuleType(moduleType:ModuleType):Void {
+		switch (moduleType) {
+			case TClassDecl(classRef):
+				var classType = classRef.get();
+				var implementation = switch (classType.kind) {
+					case KAbstractImpl(abstractRef):
+						addOwner(abstractRef.get().params, abstractRef.get().name, null, abstractRef.get().pos);
+						true;
+					case _: false;
+				};
+				// An abstract's implementation class cannot always be found by its key; elimination empties it.
+				if (classType.isExtern || (!implementation && !isKept(classType)) || (classType.params.length > 0 && classType.meta.has(":generic")))
+					return;
+				collectClass(classType);
+			case TEnumDecl(enumRef):
+				var enumType = enumRef.get();
+				for (constructor in enumType.constructs)
+					collectType(constructor.type, constructor.pos);
+			case TAbstract(_) | TTypeDecl(_):
+		}
+	}
+
+	function collectClass(classType:ClassType):Void {
+		addOwner(classType.params, classType.name, classType.meta, classType.pos);
+		if (classType.superClass != null)
+			collectType(TInst(classType.superClass.t, classType.superClass.params), classType.pos);
+		for (parent in classType.interfaces)
+			collectType(TInst(parent.t, parent.params), classType.pos);
+		for (field in TypedClassExecutableFields.collect(classType)) {
+			if (field.params.length > 0) {
+				if (field.meta.has(":generic"))
+					continue;
+				addOwner(field.params, classType.name + "." + field.name, field.meta, field.pos);
+				for (inherited in inheritedMethods(classType, field.name)) {
+					addUses(field.params, [for (parameter in inherited.params) parameter.t], field.pos);
+					addUses(inherited.params, [for (parameter in field.params) parameter.t], field.pos);
+				}
+			}
+			collectType(field.type, field.pos);
+			var body = reflaxe.rust.TypedFieldBodies.read(classType, field);
+			if (body != null)
+				collectExpr(body);
+		}
+	}
+
+	/** The methods named `name` that a method of `classType` overrides or implements. **/
+	static function inheritedMethods(classType:ClassType, name:String):Array<ClassField> {
+		var found:Array<ClassField> = [];
+		function visit(parent:ClassType):Void {
+			for (field in parent.fields.get())
+				if (field.name == name)
+					found.push(field);
+			visitParents(parent, visit);
+		}
+		visitParents(classType, visit);
+		return found;
+	}
+
+	static function visitParents(classType:ClassType, visit:ClassType->Void):Void {
+		if (classType.superClass != null)
+			visit(classType.superClass.t.get());
+		for (parent in classType.interfaces)
+			visit(parent.t.get());
+	}
+
+	function collectExpr(expr:TypedExpr):Void {
+		switch (expr.expr) {
+			case TField(_, FStatic(_, fieldRef)):
+				matchTypes(fieldRef.get().type, expr.t, expr.pos);
+			case TField(_, FInstance(classRef, params, fieldRef)):
+				addUses(classRef.get().params, params, expr.pos);
+				matchTypes(fieldRef.get().type, expr.t, expr.pos);
+			case TField(_, FClosure(owner, fieldRef)):
+				if (owner != null)
+					addUses(owner.c.get().params, owner.params, expr.pos);
+				matchTypes(fieldRef.get().type, expr.t, expr.pos);
+			case TNew(classRef, params, _):
+				addUses(classRef.get().params, params, expr.pos);
+				for (param in params)
+					collectType(param, expr.pos);
+			case TVar(variable, _):
+				collectType(variable.t, expr.pos);
+			case TFunction(fn):
+				for (arg in fn.args)
+					collectType(arg.v.t, expr.pos);
+				collectType(fn.t, expr.pos);
+			case _:
+		}
+		expr.iter(collectExpr);
+	}
+
+	function solve(seeds:Array<GenericNeedSeed>):GenericNeeds {
+		var pending:Array<String> = [];
+		function add(id:String, added:Int, place:String):Void {
+			// A parameter of code that is not emitted, such as a `@:generic` template, has no owner here.
+			if (!owners.exists(id))
+				return;
+			var before = needs.exists(id) ? needs.get(id) : 0;
+			if (before | added == before)
+				return;
+			needs.set(id, before | added);
+			if (!places.exists(id))
+				places.set(id, place);
+			pending.push(id);
+		}
+		for (seed in seeds) {
+			var needed = seed.needs;
+			// An enum value boxes without text and equality when the author's own bounds do not promise both,
+			// as it did before the compiler could ask for them. Its other needs stay required.
+			var owner = owners.get(seed.parameter);
+			var declared = owner == null ? null : declaredNeeds(owner);
+			var enumNeeds = (GenericNeed.Text : Int) | GenericNeed.Eq;
+			if (declared != null && declared & enumNeeds != enumNeeds)
+				needed &= ~enumNeeds;
+			add(seed.parameter, needed, seed.place);
+		}
+		while (pending.length > 0) {
+			var id = pending.shift();
+			var found = usesByParameter.get(id);
+			if (found != null)
+				for (use in found)
+					spread(use.argument, needs.get(id), (parameter, needed) -> add(parameterId(parameter), needed, places.get(id)));
+		}
+
+		var boxArguments:Array<GenericBoxArgument> = [];
+		var failures:Array<GenericNeedFailure> = [];
+		var structs:Array<{classes:Array<ClassType>, pos:Position}> = [];
+		for (use in uses) {
+			if (!needs.exists(use.parameter) || openParameter(use.argument) != null)
+				continue;
+			var needed = needs.get(use.parameter);
+			var owner = owners.get(use.parameter);
+			var place = places.get(use.parameter);
+			var structClasses = RustStructPolicy.mentionedStructClasses(use.argument);
+			if (structClasses.length > 0 && !Lambda.exists(structClasses, RustStructPolicy.isExplicitRustStruct)) {
+				structs.push({classes: structClasses, pos: use.pos});
+				continue;
+			}
+			var problem = structClasses.length > 0 ? "each copy of a `@:rustStruct` value would become a separate runtime object with its own identity" : argumentProblem(use.argument,
+				needed, use.pos);
+			if (problem != null) {
+				failures.push({
+					message: "`" + TypeTools.toString(use.argument) + "` cannot be the type parameter `" + owner.parameter.name + "` of `" + owner.owner
+					+ "`, because a value of `" + owner.parameter.name + "` is stored as Dynamic at " + place + ": " + problem, // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
+					pos: use.pos
+				});
+				continue;
+			}
+			if (needed & GenericNeed.Box != 0)
+				boxArguments.push({type: use.argument, pos: use.pos, place: place});
+		}
+		return new GenericNeeds(needs, places, [for (id in ownerOrder) if (needs.exists(id)) owners.get(id)], boxArguments, failures, structs);
+	}
+
+	static function withoutNull(type:Type):Type {
+		return switch (TypeTools.follow(type)) {
+			case TAbstract(abstractRef, [inner]) if (isNullAbstract(abstractRef.get())): withoutNull(inner);
+			case followed: followed;
+		};
+	}
+
+	/** Why an argument that is not itself a type parameter cannot satisfy `needed`, or null when it can. **/
+	function argumentProblem(argument:Type, needed:Int, pos:Position):Null<String> {
+		var closedArgument = closed(argument);
+		var problem = typeProblem(closedArgument);
+		if (problem != null)
+			return problem;
+		function textProblem(type:Type):Null<String> {
+			return hasHaxeText(type, pos) ? null : "a boxed enum value prints its arguments, and `" + TypeTools.toString(type)
+				+ "` has no Haxe text in generated Rust";
+		}
+		if (needed & GenericNeed.Text != 0)
+			return textProblem(closedArgument);
+		if (needed & GenericNeed.Box != 0)
+			switch (Context.followWithAbstracts(withoutNull(closedArgument))) {
+				case TEnum(_, params):
+					for (param in params) {
+						var inner = textProblem(param);
+						if (inner != null)
+							return inner;
+					}
+				case _:
+			}
+		return null;
+	}
+}
+#end

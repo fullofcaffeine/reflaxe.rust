@@ -8269,6 +8269,497 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.GenericNeedAnalyzer",
+      "source": "src/reflaxe/rust/analyze/GenericNeedAnalyzer.hx",
+      "kind": "class",
+      "signature": "class GenericNeedAnalyzer",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
+      ],
+      "operations": [
+        {
+          "id": "function:analyze",
+          "kind": "function",
+          "name": "analyze",
+          "signature": "public static function analyze (seeds : Array < GenericNeedSeed >, moduleTypes : Array < ModuleType >, hasHaxeText : (Type, Position) -> Bool, typeProblem : Type -> Null < String >, isKept : ClassType -> Bool, declaredNeeds : GenericParameterOwner -> Null < Int >) : GenericNeeds",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds",
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
+          ]
+        },
+        {
+          "id": "function:seedsOf",
+          "kind": "function",
+          "name": "seedsOf",
+          "signature": "public static function seedsOf (type : Type, pos : Position) : Array < GenericNeedSeed >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
+          ]
+        },
+        {
+          "id": "function:openParameters",
+          "kind": "function",
+          "name": "openParameters",
+          "signature": "public static function openParameters (type : Type) : Array < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:parameterId",
+          "kind": "function",
+          "name": "parameterId",
+          "signature": "public static function parameterId (parameter : ClassType) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:parameterKey",
+          "kind": "function",
+          "name": "parameterKey",
+          "signature": "public static function parameterKey (parameter : ClassType) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:openParameter",
+          "kind": "function",
+          "name": "openParameter",
+          "signature": "public static function openParameter (type : Null < Type >) : Null < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
+      "source": "src/reflaxe/rust/analyze/GenericNeedAnalyzer.hx",
+      "kind": "typedef",
+      "signature": "typedef GenericBoxArgument =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:type",
+          "kind": "field",
+          "name": "type",
+          "signature": "var type : Type",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:pos",
+          "kind": "field",
+          "name": "pos",
+          "signature": "var pos : Position",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:place",
+          "kind": "field",
+          "name": "place",
+          "signature": "var place : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed",
+      "source": "src/reflaxe/rust/analyze/GenericNeedAnalyzer.hx",
+      "kind": "enum-abstract",
+      "signature": "enum abstract GenericNeed (Int) to Int",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-value:Box",
+          "kind": "enum-value",
+          "name": "Box",
+          "signature": "var Box = 1",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Own",
+          "kind": "enum-value",
+          "name": "Own",
+          "signature": "var Own = 2",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Text",
+          "kind": "enum-value",
+          "name": "Text",
+          "signature": "var Text = 4",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Eq",
+          "kind": "enum-value",
+          "name": "Eq",
+          "signature": "var Eq = 8",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:None",
+          "kind": "enum-value",
+          "name": "None",
+          "signature": "public static inline var None = 0",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
+      "source": "src/reflaxe/rust/analyze/GenericNeedAnalyzer.hx",
+      "kind": "typedef",
+      "signature": "typedef GenericNeedFailure =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:message",
+          "kind": "field",
+          "name": "message",
+          "signature": "var message : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:pos",
+          "kind": "field",
+          "name": "pos",
+          "signature": "var pos : Position",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds",
+      "source": "src/reflaxe/rust/analyze/GenericNeedAnalyzer.hx",
+      "kind": "class",
+      "signature": "class GenericNeeds",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
+      ],
+      "operations": [
+        {
+          "id": "field:boxArguments",
+          "kind": "field",
+          "name": "boxArguments",
+          "signature": "public final boxArguments : Array < GenericBoxArgument >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument"
+          ]
+        },
+        {
+          "id": "field:failures",
+          "kind": "field",
+          "name": "failures",
+          "signature": "public final failures : Array < GenericNeedFailure >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure"
+          ]
+        },
+        {
+          "id": "field:owners",
+          "kind": "field",
+          "name": "owners",
+          "signature": "public final owners : Array < GenericParameterOwner >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
+          ]
+        },
+        {
+          "id": "field:structs",
+          "kind": "field",
+          "name": "structs",
+          "signature": "public final structs : Array < {classes : Array < ClassType >, pos : Position} >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:none",
+          "kind": "function",
+          "name": "none",
+          "signature": "public static function none () : GenericNeeds",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isEmpty",
+          "kind": "function",
+          "name": "isEmpty",
+          "signature": "public inline function isEmpty () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:needsBoxModule",
+          "kind": "function",
+          "name": "needsBoxModule",
+          "signature": "public function needsBoxModule () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:needsOf",
+          "kind": "function",
+          "name": "needsOf",
+          "signature": "public function needsOf (parameter : ClassType) : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:placeOf",
+          "kind": "function",
+          "name": "placeOf",
+          "signature": "public function placeOf (parameter : ClassType) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:answer",
+          "kind": "function",
+          "name": "answer",
+          "signature": "public function answer (key : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
+      "source": "src/reflaxe/rust/analyze/GenericNeedAnalyzer.hx",
+      "kind": "typedef",
+      "signature": "typedef GenericNeedSeed =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:parameter",
+          "kind": "field",
+          "name": "parameter",
+          "signature": "var parameter : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:needs",
+          "kind": "field",
+          "name": "needs",
+          "signature": "var needs : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:place",
+          "kind": "field",
+          "name": "place",
+          "signature": "var place : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner",
+      "source": "src/reflaxe/rust/analyze/GenericNeedAnalyzer.hx",
+      "kind": "typedef",
+      "signature": "typedef GenericParameterOwner =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:parameter",
+          "kind": "field",
+          "name": "parameter",
+          "signature": "var parameter : ClassType",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:owner",
+          "kind": "field",
+          "name": "owner",
+          "signature": "var owner : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:meta",
+          "kind": "field",
+          "name": "meta",
+          "signature": "var meta : Null < MetaAccess >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:pos",
+          "kind": "field",
+          "name": "pos",
+          "signature": "var pos : Position",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.HaxeSourceSpelling",
       "source": "src/reflaxe/rust/analyze/HaxeSourceSpelling.hx",
       "kind": "class",
@@ -10160,6 +10651,7 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
@@ -10167,6 +10659,7 @@
         "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
@@ -10203,12 +10696,13 @@
           "id": "function:of",
           "kind": "function",
           "name": "of",
-          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >, ?ownedLocalArrays : Array < RustSavedOwnedLocalArray >, ?valueStructs : Array < RustSavedValueStruct >) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >, ?ownedLocalArrays : Array < RustSavedOwnedLocalArray >, ?valueStructs : Array < RustSavedValueStruct >, ?genericNeedSeeds : Array < reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed >) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
           ],
           "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedOwnedLocalArray",
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
@@ -10240,6 +10734,19 @@
           ],
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedValueStruct"
+          ]
+        },
+        {
+          "id": "function:genericNeedSeeds",
+          "kind": "function",
+          "name": "genericNeedSeeds",
+          "signature": "public inline function genericNeedSeeds () : Array < reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
           ]
         },
         {
@@ -10298,6 +10805,7 @@
         "reflaxe.rust.analyze.RepresentationUnitSummary"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
@@ -11322,6 +11830,7 @@
         "reflaxe.rust.analyze.RepresentationPlan.RustRepresentationDecision"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
@@ -13838,6 +14347,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:payloadStorageProblem",
+          "kind": "function",
+          "name": "payloadStorageProblem",
+          "signature": "public static function payloadStorageProblem (type : Type, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Null < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:immutableReferenceValueType",
           "kind": "function",
           "name": "immutableReferenceValueType",
@@ -14057,6 +14577,7 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedRepresentationCrossing",
@@ -14066,6 +14587,7 @@
         "reflaxe.rust.analyze.RepresentationUnitSummary.RepresentationMergeStats"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
@@ -14171,6 +14693,19 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "field:genericNeedSeeds",
+          "kind": "field",
+          "name": "genericNeedSeeds",
+          "signature": "public final genericNeedSeeds : Array < GenericNeedSeed > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
+          ]
         },
         {
           "id": "field:anchoredKeys",
@@ -14578,6 +15113,7 @@
         "reflaxe.rust.analyze.RuntimeRequirementAnalyzer.RuntimeRequirementEntry"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
@@ -26722,6 +27258,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:GenericParameterNeeds",
+          "kind": "enum-value",
+          "name": "GenericParameterNeeds",
+          "signature": "var GenericParameterNeeds = \"generic-needs\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:ProgramHasStructs",
           "kind": "enum-value",
           "name": "ProgramHasStructs",
@@ -27368,6 +27915,7 @@
         "reflaxe.rust.incremental.StartupCache"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingSourceFingerprint",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicCrossingTypeCheck",
         "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization",
@@ -30950,6 +31498,17 @@
           "kind": "enum-value",
           "name": "RustStructUse",
           "signature": "var RustStructUse = \"HXRS-RUST-STRUCT-USE\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:GenericDynamicValue",
+          "kind": "enum-value",
+          "name": "GenericDynamicValue",
+          "signature": "var GenericDynamicValue = \"HXRS-GENERIC-DYNAMIC-VALUE\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

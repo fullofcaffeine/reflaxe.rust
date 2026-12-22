@@ -721,19 +721,23 @@ class RustRepresentationAnalysisSnapshot {
 	final savedCoverage:Array<RustRuntimeRequirementCoverage>;
 	final savedOwnedLocalArrays:Array<RustSavedOwnedLocalArray>;
 	final savedValueStructs:Array<RustSavedValueStruct>;
+	final savedGenericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>;
 
 	private function new(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
-			coverage:Array<RustRuntimeRequirementCoverage>, ownedLocalArrays:Array<RustSavedOwnedLocalArray>, valueStructs:Array<RustSavedValueStruct>) {
+			coverage:Array<RustRuntimeRequirementCoverage>, ownedLocalArrays:Array<RustSavedOwnedLocalArray>, valueStructs:Array<RustSavedValueStruct>,
+			genericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>) {
 		this.savedDecisions = decisions;
 		this.savedCrossings = crossings;
 		this.savedCoverage = coverage;
 		this.savedOwnedLocalArrays = ownedLocalArrays;
 		this.savedValueStructs = valueStructs;
+		this.savedGenericNeedSeeds = genericNeedSeeds;
 	}
 
 	public static function of(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
 			coverage:Array<RustRuntimeRequirementCoverage>, ?ownedLocalArrays:Array<RustSavedOwnedLocalArray>,
-			?valueStructs:Array<RustSavedValueStruct>):RustRepresentationAnalysisSnapshot {
+			?valueStructs:Array<RustSavedValueStruct>,
+			?genericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>):RustRepresentationAnalysisSnapshot {
 		if (decisions == null || crossings == null || coverage == null)
 			throw "Representation analysis snapshot arrays cannot be null";
 		var ownedCopy = ownedLocalArrays == null ? [] : ownedLocalArrays.copy();
@@ -751,10 +755,11 @@ class RustRepresentationAnalysisSnapshot {
 			decisionCopy.sort((left, right) -> compare(left.canonicalKey(), right.canonicalKey()));
 		crossingCopy.sort(compareCrossings);
 		coverageCopy.sort((left, right) -> compare(left.canonicalKey(), right.canonicalKey()));
-		requireUnique([for (value in crossingCopy) value.key], "saved Dynamic crossing");
+		requireUnique([for (value in crossingCopy) value.key], "saved Dynamic crossing"); // dynamic-usage-guard: allow diagnostic text names the saved Dynamic crossing
 		requireUnique([for (value in coverageCopy) value.canonicalKey()], "runtime module coverage");
 		RustSavedCrossingTracker.of(crossingCopy);
-		return new RustRepresentationAnalysisSnapshot(decisionCopy, crossingCopy, coverageCopy, ownedCopy, valueStructCopy);
+		return new RustRepresentationAnalysisSnapshot(decisionCopy, crossingCopy, coverageCopy, ownedCopy, valueStructCopy,
+			genericNeedSeeds == null ? [] : genericNeedSeeds.copy());
 	}
 
 	public inline function ownedLocalArrays():Array<RustSavedOwnedLocalArray>
@@ -763,6 +768,10 @@ class RustRepresentationAnalysisSnapshot {
 	/** The classes inferred as value structs, sorted by class key. **/
 	public inline function valueStructs():Array<RustSavedValueStruct>
 		return savedValueStructs.copy();
+
+	/** What conversions to Dynamic need from type parameters, in program order (`GenericNeedAnalyzer`). **/
+	public inline function genericNeedSeeds():Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>
+		return savedGenericNeedSeeds.copy();
 
 	public inline function decisions():Array<RustRepresentationDecision>
 		return savedDecisions.copy();

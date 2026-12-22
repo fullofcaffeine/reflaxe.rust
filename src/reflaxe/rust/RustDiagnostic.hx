@@ -67,6 +67,7 @@ enum abstract RustDiagnosticId(String) to String {
 	var ReflectionRegistryCollision = "HXRS-REFLECTION-REGISTRY-COLLISION";
 	var RustStructShape = "HXRS-RUST-STRUCT-SHAPE";
 	var RustStructUse = "HXRS-RUST-STRUCT-USE";
+	var GenericDynamicValue = "HXRS-GENERIC-DYNAMIC-VALUE";
 }
 
 /**

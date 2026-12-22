@@ -354,6 +354,41 @@ class RepresentationTypeAnalyzer {
 	}
 
 	/**
+		Why a value of the closed type `type` cannot be stored as a runtime payload by generic code, or null
+		when it can.
+
+		A payload must be `Clone + Send + Sync + 'static`. A scoped Rust borrow ends too early, a native
+		handle has no clone, and a Rust-native owned value qualifies only when its clone is known. The type
+		arguments of a container are payload parts too; a function's parameter types are not.
+	**/
+	public static function payloadStorageProblem(type:Type, nullableStringCompat:Bool, ?classHasSubclasses:ClassType->Bool):Null<String> {
+		if (type == null)
+			return null;
+		var opened = unwrapAliasesAndNull(type).type;
+		var kind = classify(opened, nullableStringCompat, classHasSubclasses);
+		if (kind != null) {
+			var name = TypeTools.toString(type);
+			if (isBorrowed(kind))
+				return "`" + name + "` is a scoped Rust borrow, which cannot outlive its callback";
+			if (kind == SourceNativeHandle)
+				return "`" + name + "` is a native handle, which cannot be cloned";
+			if (kind == SourceNativeOwned)
+				return knownConcreteBorrowCloneValue(opened, kind, nullableStringCompat,
+					classHasSubclasses) ? null : "the compiler cannot prove that `" + name + "` can be cloned";
+		}
+		var arguments = switch (opened) {
+			case TInst(_, parameters) | TEnum(_, parameters) | TAbstract(_, parameters): parameters;
+			case _: [];
+		};
+		for (argument in arguments) {
+			var problem = payloadStorageProblem(argument, nullableStringCompat, classHasSubclasses);
+			if (problem != null)
+				return problem;
+		}
+		return null;
+	}
+
+	/**
 		Answers whether an immutable `rust.Ref<T>` can provide one owned `T` for Dynamic storage.
 
 		Why / What / How
@@ -1127,39 +1162,46 @@ class RepresentationTypeAnalyzer {
 		- String formatting uses this conservative answer to retain its direct Debug fallback rather than
 		  saving a Dynamic action lowering cannot legally emit.
 	**/
-	public static function containsTypeParameter(type:Type):Bool {
+	public static function containsTypeParameter(type:Type):Bool
+		return mentionsTypeParameter(type, []);
+
+	/** `aliases` names the typedefs being opened, so that a recursive typedef ends. **/
+	static function mentionsTypeParameter(type:Type, aliases:Array<String>):Bool {
 		if (type == null)
 			return false;
 		return switch (type) {
 			case TLazy(resolve):
-				containsTypeParameter(resolve());
+				mentionsTypeParameter(resolve(), aliases);
 			case TType(typeRef, parameters):
 				var typedefType = typeRef.get();
 				if (typedefType == null) {
 					false;
+				} else if (aliases.indexOf(typePath(typedefType.pack, typedefType.name)) >= 0) {
+					// A typedef's body mentions a type parameter only through the typedef's own arguments.
+					anyTypeParameter(parameters, aliases);
 				} else {
 					var underlying = typedefType.type;
 					if (typedefType.params != null && typedefType.params.length > 0 && parameters.length == typedefType.params.length)
 						underlying = TypeTools.applyTypeParameters(underlying, typedefType.params, parameters);
-					containsTypeParameter(underlying);
+					mentionsTypeParameter(underlying, aliases.concat([typePath(typedefType.pack, typedefType.name)]));
 				}
 			case TInst(classRef, parameters):
 				var classType = classRef.get();
 				if (classType != null) {
 					switch (classType.kind) {
 						case KTypeParameter(_): true;
-						case _: anyTypeParameter(parameters);
+						case _: anyTypeParameter(parameters, aliases);
 					}
 				} else {
-					anyTypeParameter(parameters);
+					anyTypeParameter(parameters, aliases);
 				}
 			case TEnum(_, parameters) | TAbstract(_, parameters):
-				anyTypeParameter(parameters);
+				anyTypeParameter(parameters, aliases);
 			case TFun(arguments, result):
-				var found = containsTypeParameter(result);
+				var found = mentionsTypeParameter(result, aliases);
 				if (!found)
 					for (argument in arguments)
-						if (containsTypeParameter(argument.t)) {
+						if (mentionsTypeParameter(argument.t, aliases)) {
 							found = true;
 							break;
 						}
@@ -1169,24 +1211,24 @@ class RepresentationTypeAnalyzer {
 				var found = false;
 				if (anonymous != null && anonymous.fields != null)
 					for (field in anonymous.fields)
-						if (containsTypeParameter(field.type)) {
+						if (mentionsTypeParameter(field.type, aliases)) {
 							found = true;
 							break;
 						}
 				found;
 			case TDynamic(inner):
-				inner != null && containsTypeParameter(inner);
+				inner != null && mentionsTypeParameter(inner, aliases);
 			case TMono(monomorphRef):
 				var resolved = monomorphRef.get();
-				resolved != null && containsTypeParameter(resolved);
+				resolved != null && mentionsTypeParameter(resolved, aliases);
 		};
 	}
 
-	static function anyTypeParameter(types:Array<Type>):Bool {
+	static function anyTypeParameter(types:Array<Type>, aliases:Array<String>):Bool {
 		if (types == null)
 			return false;
 		for (type in types)
-			if (containsTypeParameter(type))
+			if (mentionsTypeParameter(type, aliases))
 				return true;
 		return false;
 	}

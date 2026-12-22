@@ -84,6 +84,14 @@ enum abstract FactQuery(String) to String {
 	var OverriderBounds = "overrider-bounds";
 
 	/**
+		Key: a type parameter (`GenericNeedAnalyzer.parameterKey`), or `*`. Answer: the Rust bounds the
+		parameter needs because a value of an open type is converted to Dynamic, as `owner=flags`, or an
+		empty string. A call elsewhere can add a need to a class or method, and with it a bound in its
+		Rust. `*` answers `1` when the crate has an `hx_box` module, which only the main unit declares.
+	**/
+	var GenericParameterNeeds = "generic-needs"; // dynamic-usage-guard: allow doc text above names the Haxe Dynamic type
+
+	/**
 		Key: `*`. Answer: `1` when the program has a `@:rustStruct` or an inferred value struct, else `0`.
 		Lowering rewrites struct field holders in every block only then.
 	**/

@@ -30,6 +30,7 @@ import reflaxe.output.DataAndFileInfo;
 import reflaxe.output.OutputPath;
 import reflaxe.output.StringOrBytes;
 import reflaxe.rust.ast.RustAST;
+import reflaxe.rust.ast.RustASTPrinter;
 import reflaxe.rust.ast.RustAST.RustBlock;
 import reflaxe.rust.ast.RustAST.RustAttribute;
 import reflaxe.rust.ast.RustAST.RustAttributedItem;
@@ -77,6 +78,10 @@ import reflaxe.rust.ast.RustAST.RustWherePredicate;
 import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.DceLiveness;
+import reflaxe.rust.analyze.GenericNeedAnalyzer;
+import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed;
+import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds;
+import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner;
 import reflaxe.rust.analyze.RustStructPolicy;
 import reflaxe.rust.analyze.RustStructMutation;
 import reflaxe.rust.analyze.RustStructValidator;
@@ -301,6 +306,30 @@ private typedef WholeScrutineeAliasRewrite = {
 	var expression:RustExpr;
 	var erasePatternBindings:Bool;
 };
+
+/**
+	What boxing one value into Dynamic depends on besides its type (`RustCompiler.boxDynamicBoundaryValue`). A
+	conversion in Haxe code fills it from the converted expression; an `HxBox` implementation has none.
+**/
+private typedef DynamicBoxContext = {
+	/** Where a type question or error about the value is reported. **/
+	var pos:Position;
+
+	/** The saved or generated decision for this conversion, if any. **/
+	var boundary:Null<RustRepresentationDecision>;
+
+	/** Keep the exact Rust carrier, for a typed field of an anonymous record. **/
+	var preserveCarrier:Bool;
+
+	/** The value is text that is never null, so no null check is needed. **/
+	var neverNullString:Bool;
+
+	/** The class type of a `new C()` value, else null. **/
+	var constructed:Null<Type>;
+
+	/** The type parameters that print Haxe text, when `GenericNeeds` does not know them. **/
+	@:optional var textParameters:Array<String>;
+}
 
 /**
 	One method entry of a generated class trait, as seen from a value typed as some class.
@@ -2729,24 +2758,29 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		while (true) {
 			var late:Array<RustStructInferenceRejection> = [];
 			var lateKeys:Map<String, Bool> = [];
+			function rejectInferred(classes:Array<ClassType>, pos:haxe.macro.Expr.Position):Void {
+				for (classType in classes) {
+					var key = RustStructPolicy.classKey(classType);
+					if (lateKeys.exists(key))
+						continue;
+					lateKeys.set(key, true);
+					late.push({
+						classType: classType,
+						rule: InferenceUse,
+						message: "a value holding `" + classType.name + "` is stored as Dynamic", // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
+						pos: pos
+					});
+				}
+			}
 			var snapshot = RepresentationDecisionAnalyzer.collectSnapshot(userModules, useNullableStringRepresentation(), classHasSubclasses,
-				valueStructInference.accepted, (classes, pos) -> {
-					for (classType in classes) {
-						var key = RustStructPolicy.classKey(classType);
-						if (lateKeys.exists(key))
-							continue;
-						lateKeys.set(key, true);
-						late.push({
-							classType: classType,
-							rule: InferenceUse,
-							message: "a value holding `" + classType.name + "` is stored as Dynamic", // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary a struct value cannot cross.
-							pos: pos
-						});
-					}
-				}, isKeptClass);
+				valueStructInference.accepted, rejectInferred, isKeptClass);
+			if (late.length == 0)
+				genericNeeds = collectGenericNeeds(snapshot, userModules, rejectInferred);
 			if (late.length == 0 || valueStructInference.rejectLate == null)
 				return snapshot;
 			installValueStructInference(valueStructInference.rejectLate(late));
+			rustTypeByCacheKey = [];
+			representationDecisionByTypeKey = [];
 			RepresentationTypeAnalyzer.resetCaches();
 			RepresentationDecisionAnalyzer.resetCaches();
 		}
@@ -2904,6 +2938,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				RustStructPolicy.structKindAnswer(key);
 			case MetalIsland:
 				metalIslandSnapshot.modules.indexOf(key) != -1 ? "1" : "0";
+			case GenericParameterNeeds:
+				key == "*" ? (genericNeeds.needsBoxModule() ? "1" : "0") : genericNeeds.answer(key);
 			case OverriderBounds:
 				var arity = key.lastIndexOf("/");
 				var method = arity < 0 ? -1 : key.lastIndexOf(".", arity);
@@ -3180,6 +3216,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		savedCrossingTracker = RustSavedCrossingTracker.empty();
 		savedOwnedLocalArrays = [];
 		representationDigests = null;
+		genericNeeds = GenericNeeds.none();
 		membersByClassKey = [];
 		currentOwnedArrayLocals = null;
 		currentTextAccumulators = null;
@@ -3310,6 +3347,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				typedNoHxrtOperations = typedNoHxrtOperations.concat(capturedOperations);
 		}
 		var representationSnapshot = collectRepresentationSnapshotWithInference(completeUserModules);
+		reportBoxModuleConflict();
 		typedRepresentationDecisions = representationSnapshot.decisions();
 		CompilePhaseTimes.mark("  onCompileStart: representation analysis");
 		typedRepresentationCrossings = representationSnapshot.crossings();
@@ -3472,6 +3510,35 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
+	/**
+		Stops the build when a declaration or an extra Rust source needs the root module `hx_box`, which this
+		crate uses for conversions of type-parameter values to `Dynamic` (`emitHxBoxModule`).
+
+		Why / What / How
+		- Two `mod hx_box;` items, or one file written twice, would fail in Cargo far from the cause.
+		- The name is taken only in a program that has such conversions, so any other program may use it. That
+		  is known only after the representation analysis, so this check runs later than the other name checks.
+	**/
+	function reportBoxModuleConflict():Void {
+		if (!genericNeeds.needsBoxModule())
+			return;
+		function reject(owner:String, pos:Position):Void
+			RustDiagnostic.error(RustDiagnosticId.GeneratedModulePathConflict,
+				owner + " and the compiler's conversions of type-parameter values both need Rust module `" + HX_BOX_MODULE + "` (file `src/"
+				+ HX_BOX_MODULE + ".rs`). Rename the first one.",
+				pos);
+		var nested = nestedModuleOutputEnabled();
+		for (classType in program.rootClasses)
+			if (rustModuleNameForClass(classType) == HX_BOX_MODULE || (nested && rustModuleSegmentsForClass(classType)[0] == HX_BOX_MODULE))
+				reject("class `" + RustStructPolicy.classKey(classType) + "`", classType.pos);
+		for (enumType in program.rootEnums)
+			if (rustModuleNameForEnum(enumType) == HX_BOX_MODULE || (nested && rustModuleSegmentsForEnum(enumType)[0] == HX_BOX_MODULE))
+				reject("enum `" + enumType.name + "`", enumType.pos);
+		for (source in extraRustSrcFiles)
+			if (source.module == HX_BOX_MODULE)
+				reject("extra Rust module `" + source.module + "`", Context.currentPos());
+	}
+
 	function reportCargoIdentityConflict(owners:Array<CargoNameOwner>, namespace:String, pos:Position):Void {
 		var conflict = CargoNameGrammar.firstCrateIdentityConflict(owners);
 		if (conflict == null)
@@ -3584,6 +3651,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				content += "\n";
 			setExtraFile(OutputPath.fromStr("src/" + f.fileName), content);
 		}
+		emitHxBoxModule();
 
 		// Emit the bundled runtime crate (hxrt) alongside the generated crate unless this compile
 		// explicitly opts into the minimal no-runtime path.
@@ -5300,13 +5368,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (f in extraRustSrcFiles)
 				addMod(f.module);
 
+			// Conversions of type-parameter values to Dynamic.
+			var hasBoxModule = genericNeeds.needsBoxModule();
+			if (FactReadLog.enabled)
+				FactReadLog.record(GenericParameterNeeds, "*", hasBoxModule ? "1" : "0");
+			if (hasBoxModule)
+				addMod(HX_BOX_MODULE);
+
 			// User classes
 			var otherUserClasses = getUserClassesForModules();
 			var otherUserEnums = getUserEnumsForModules();
 			mainCanPruneUnusedCrateScaffolding = profile == Metal
 				&& otherUserClasses.length == 0
 				&& otherUserEnums.length == 0
-				&& extraRustSrcFiles.length == 0;
+				&& extraRustSrcFiles.length == 0
+				&& !hasBoxModule;
 			if (Context.defined("rust_forbid_unsafe") || !supportCratePublication.isEmpty()) {
 				items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["forbid"]), [rustRelativePath(["unsafe_code"])])));
 			}
@@ -11072,6 +11148,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function rustGenericParamsForFieldSignature(field:ClassField, argTypes:Array<Type>, ret:Type, ?body:TypedExpr):RustGenericParameters {
 		var fallback = [for (p in field.params) p.name];
+		var boundParameters = field.params.copy();
 		var explicit = rustGenericParamsFromFieldMetaExplicit(field.meta);
 		if (explicit != null)
 			return explicit;
@@ -11101,6 +11178,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								}
 								if (used) {
 									fallback.push(parameter.name);
+									boundParameters.push(parameter);
 								}
 							}
 						}
@@ -11120,6 +11198,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			inferFunctionGenericBoundsFromType(t, paramSet, bounds);
 		inferFunctionGenericBoundsFromType(ret, paramSet, bounds);
 		inferFunctionGenericBoundsFromBody(body, paramSet, bounds);
+
+		for (parameter in boundParameters)
+			for (bound in rustGenericNeedBounds(parameter, bounds.exists(parameter.name) ? bounds.get(parameter.name) : []))
+				addRustGenericBound(bounds, parameter.name, bound);
 
 		return RustGenericParameters.of([
 			for (name in fallback)
@@ -11221,7 +11303,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							case KTypeParameter(_):
 							case _:
 								if (shouldEmitClass(cls, isMainClass(cls))) {
-									var classDecls = rustGenericDeclsForClass(cls);
+									// `rustGenericNeedBounds` follows the exact type arguments, so only the class's own
+									// bounds are copied to every parameter inside an argument.
+									var classDecls = rustGenericDeclsForClass(cls, false);
 									var max = params.length < classDecls.count ? params.length : classDecls.count;
 									for (i in 0...max) {
 										var classBounds:Array<RustGenericBound> = switch (classDecls.at(i)) {
@@ -11432,7 +11516,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return out;
 	}
 
-	function rustGenericDeclsForClass(classType:ClassType):RustGenericParameters {
+	/**
+		The Rust type parameters of a generated class: its `@:rustGeneric` metadata, or the default bounds
+		plus what `GenericNeedAnalyzer` found (`withNeeds`).
+	**/
+	function rustGenericDeclsForClass(classType:ClassType, withNeeds:Bool = true):RustGenericParameters {
 		var out:Array<String> = [];
 		var found = false;
 		var metadataPos:Null<haxe.macro.Expr.Position> = null;
@@ -11499,7 +11587,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		];
 		return RustGenericParameters.of([
 			for (parameter in classType.params)
-				GenericTypeParam(RustIdentifier.named(parameter.name), defaultBounds.copy(), null)
+				GenericTypeParam(RustIdentifier.named(parameter.name),
+					withNeeds ? defaultBounds.concat(rustGenericNeedBounds(parameter, defaultBounds)) : defaultBounds.copy(), null)
 		]);
 	}
 
@@ -17353,6 +17442,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 		if (parameter == null)
 			return false;
+		// `HxBox` and the bounds of a stored payload include `Clone`.
+		if (genericNeedsOf(parameter) & (GenericNeed.Box | GenericNeed.Own) != 0)
+			return true;
 		for (owner in [currentClassType, currentMethodOwnerType]) {
 			if (owner == null || owner.params == null)
 				continue;
@@ -17856,6 +17948,477 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Returns a compile-time-stable type id expression for `Dynamic` boxing when available.
+
+		Why
+		- `Std.isOfType(value:Dynamic, TClass/TEnum)` needs runtime type ids when values cross dynamic boundaries.
+		- For concrete class/enum values, the compiler already knows the stable target id at compile time.
+
+		What
+		- `Some(idExpr)` for non-polymorphic concrete classes and enums.
+		- `null` for values without a stable compile-time id (or unsupported boundaries).
+	**/
+	function staticDynamicBoundaryTypeIdExpr(valueType:Type):Null<RustExpr> {
+		var ft = followType(valueType);
+		return switch (ft) {
+			case TInst(clsRef, _): {
+					var cls = clsRef.get();
+					if (cls == null || cls.isExtern || cls.isInterface || isPolymorphicClassType(valueType))
+						null
+					else
+						typeIdExprForClass(cls);
+				}
+			case TEnum(enumRef, _): {
+					var en = enumRef.get();
+					en != null ? typeIdExprForEnum(en) : null;
+				}
+			case _:
+				null;
+		}
+	}
+
+	/**
+		Returns a runtime type id expression for values whose concrete class is only known at runtime.
+
+		Why
+		- Polymorphic class references (`HxRc<dyn BaseTrait>`) can point to subclass instances.
+		- Interface-typed values (`HxRc<dyn IFace>`) also erase the concrete class at the static type level.
+		- Dynamic boxing must preserve the *actual* runtime class id, not just the static base type.
+
+		What
+		- `Some(expr)` for polymorphic-class or interface-typed values (calls `__hx_type_id()` on the receiver).
+		- `null` for non-polymorphic or unsupported value kinds.
+	**/
+	function runtimeDynamicBoundaryTypeIdExpr(value:RustExpr, valueType:Type):Null<RustExpr> {
+		var ft = followType(valueType);
+		return switch (ft) {
+			case TInst(clsRef, _): {
+					var cls = clsRef.get();
+					if (cls != null && !cls.isExtern && (cls.isInterface || isPolymorphicClassType(valueType)))
+						ECall(rustField(value, "__hx_type_id"), [])
+					else
+						null;
+				}
+			case _:
+				null;
+		}
+	}
+
+	/**
+		Boxes a typed value into `hxrt::dynamic::Dynamic`, attaching type-id metadata when available.
+
+		Why
+		- Plain `Dynamic::from(...)`/`from_ref(...)` preserves payload identity but loses class/enum subtype
+		  information needed by `Std.isOfType` for dynamic values.
+
+		What
+		- Preserves existing by-ref vs by-value boxing semantics.
+		- Uses `*_with_type_id(...)` constructors whenever a stable or runtime type id exists.
+
+		How
+		- Prefers runtime id (`__hx_type_id`) for polymorphic class values.
+		- Falls back to compile-time literal ids for concrete class/enum values.
+	**/
+	function boxDynamicBoundaryPayload(value:RustExpr, valueType:Type, context:DynamicBoxContext):RustExpr {
+		var openBox = boxOpenTypeParameter(value, valueType, context);
+		if (openBox != null)
+			return openBox;
+		var byRef = if (context.boundary != null) {
+			switch (context.boundary.representation) {
+				case RustRepresentationKind.RepresentationSharedIdentity
+					| RustRepresentationKind.RepresentationSharedTraitObject
+					| RustRepresentationKind.RepresentationRuntimeArray
+					| RustRepresentationKind.RepresentationRuntimeAnonymousObject
+					| RustRepresentationKind.RepresentationSharedFunction
+					| RustRepresentationKind.RepresentationRuntimeIterator:
+					true;
+				case _:
+					false;
+			}
+		} else {
+			isArrayType(valueType) || isRcBackedType(valueType);
+		};
+		var constructedClass:Null<ClassType> = context.constructed == null ? null : switch (followType(context.constructed)) {
+			case TInst(classRef, _): classRef.get();
+			case _: null;
+		};
+		var runtimeTypeId = constructedClass != null && !constructedClass.isExtern && isPolymorphicClassType(context.constructed)
+			? typeIdExprForClass(constructedClass) : runtimeDynamicBoundaryTypeIdExpr(rustSingleExpr("__hx_box"), valueType);
+		if (runtimeTypeId != null) {
+			var boxFn = rustDynamicBoxFunctionExpr(byRef, true);
+			var boxed = ECall(boxFn, [rustSingleExpr("__hx_box"), rustSingleExpr("__hx_box_type_id")]);
+			// A null `Null<Base>` or `Null<Iface>` value (`HxDynRef`) has no run-time class to ask for its id, so
+			// it becomes Dynamic null, as `(null : Dynamic)` does; asking threw Null Access (haxe_rust-f3dc).
+			if (rustTypeIsDynRefCarrier(toRustType(valueType, context.pos))) {
+				return EBlock({
+					stmts: [RLet("__hx_box", false, null, value)],
+					tail: EIf(ECall(rustField(rustSingleExpr("__hx_box"), "is_null"), []), rustDynamicNullExpr(), EBlock({
+						stmts: [RLet("__hx_box_type_id", false, null, runtimeTypeId)],
+						tail: boxed
+					}))
+				});
+			}
+			return EBlock({
+				stmts: [
+					RLet("__hx_box", false, null, value),
+					RLet("__hx_box_type_id", false, null, runtimeTypeId)
+				],
+				tail: boxed
+			});
+		}
+
+		var staticTypeId = staticDynamicBoundaryTypeIdExpr(valueType);
+		if (staticTypeId != null) {
+			// An enum value keeps its Haxe text through Dynamic (haxe_rust-a5e5).
+			if (!byRef && followType(valueType).match(TEnum(_, _)) && typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context)))
+				return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_value_with_type_id"]), [value, staticTypeId]);
+			return ECall(rustDynamicBoxFunctionExpr(byRef, true), [value, staticTypeId]);
+		}
+
+		return ECall(rustDynamicBoxFunctionExpr(byRef, false), [value]);
+	}
+
+	/**
+		Why: boxing an HxString null sentinel as a payload makes Dynamic null
+		comparisons false even though the value still prints as "null".
+		What: normalize ordinary nullable-string crossings, but retain exact
+		carriers in typed anonymous fields so their typed reads can downcast.
+		How: inspect the materialized type, evaluate once, then select Dynamic
+		null or the existing payload boxer. Both direct values and Option inner
+		values reach this helper after the saved reuse/materialization decision.
+	**/
+	function boxDynamicBoundaryValue(value:RustExpr, valueType:Type, context:DynamicBoxContext):RustExpr {
+		if (context.preserveCarrier || context.neverNullString
+			|| !rustTypeIsNullableStringCarrier(toRustType(valueType, context.pos)))
+			return boxDynamicBoundaryPayload(value, valueType, context);
+
+		var stringValue = rustSingleExpr("__hx_box_string");
+		return EBlock({
+			stmts: [RLet("__hx_box_string", false, null, value)],
+			tail: EIf(ECall(rustField(stringValue, "is_null"), []), rustDynamicNullExpr(), boxDynamicBoundaryPayload(stringValue, valueType, context))
+		});
+	}
+
+	/** The generated module that holds `HxBox` and its implementations (`src/hx_box.rs`). **/
+	static inline final HX_BOX_MODULE = "hx_box";
+
+	/** The Rust bounds that conversions to Dynamic need on type parameters, for this compilation. **/
+	var genericNeeds:GenericNeeds = GenericNeeds.none(); // dynamic-usage-guard: allow doc text above names the Haxe Dynamic type
+
+	/** The needs of a type parameter, recorded as a read of the unit being lowered. **/
+	function genericNeedsOf(parameter:ClassType):Int {
+		if (FactReadLog.enabled) {
+			var key = GenericNeedAnalyzer.parameterKey(parameter);
+			FactReadLog.record(GenericParameterNeeds, key, genericNeeds.answer(key));
+		}
+		return genericNeeds.needsOf(parameter);
+	}
+
+	/**
+		Runs `GenericNeedAnalyzer` on the saved seeds and reports what it rejects.
+
+		Why / What / How
+		- An argument that cannot implement `HxBox` (a borrowed `rust.Ref<T>`, an explicit `@:rustStruct`, an
+		  enum over a type without Haxe text) would otherwise fail in rustc, far from the Haxe code. It is
+		  an error at the call or type that supplies it, and the message names the conversion.
+		- An inferred value struct goes to `rejectInferred`, which keeps the class an ordinary class and
+		  repeats the analysis, as for a direct Dynamic crossing.
+		- `@:rustGeneric` bounds are the author's, so the compiler does not add to them. A missing bound is
+		  an error at the declaration.
+		- Without hxrt there is no Dynamic, and the no-hxrt check reports the conversion itself.
+	**/
+	function collectGenericNeeds(snapshot:RustRepresentationAnalysisSnapshot, userModules:Array<ModuleType>,
+			rejectInferred:(Array<ClassType>, haxe.macro.Expr.Position) -> Void):GenericNeeds {
+		var seeds = snapshot.genericNeedSeeds();
+		if (seeds.length == 0 || noHxrtEnabled())
+			return GenericNeeds.none();
+		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, []),
+			type -> RepresentationTypeAnalyzer.payloadStorageProblem(type, useNullableStringRepresentation(), classHasSubclasses), isKeptClass, declaredGenericNeeds);
+		if (found.structs.length > 0) {
+			for (use in found.structs)
+				rejectInferred(use.classes, use.pos);
+			return GenericNeeds.none();
+		}
+		for (failure in found.failures)
+			RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue, failure.message, failure.pos);
+		for (owner in found.owners) {
+			var declared = explicitGenericBounds(owner);
+			if (declared == null)
+				continue;
+			var missing = missingGenericNeedBounds(found.needsOf(owner.parameter), declared);
+			if (missing.length > 0) {
+				var text = RustASTPrinter.printGenericParameters(RustGenericParameters.of([
+					GenericTypeParam(RustIdentifier.named(owner.parameter.name), missing, null)
+				]));
+				RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue,
+					"the `@:rustGeneric` bounds of `" + owner.owner + "` must include `" + text + "`, because a value of `" + owner.parameter.name
+					+ "` is stored as Dynamic at " + found.placeOf(owner.parameter) + ". Add the bounds or remove the metadata.", owner.pos); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
+			}
+		}
+		return found;
+	}
+
+	/** The bounds that the owner's `@:rustGeneric` metadata gives a parameter, or null without metadata. **/
+	function explicitGenericBounds(owner:GenericParameterOwner):Null<Array<RustGenericBound>> {
+		var explicit = owner.meta == null ? null : rustGenericParamsFromFieldMetaExplicit(owner.meta);
+		if (explicit == null)
+			return null;
+		for (declaration in explicit)
+			switch (declaration) {
+				case GenericTypeParam(name, bounds, _) if (name.name == owner.parameter.name): return bounds;
+				case _:
+			}
+		return [];
+	}
+
+	/** The `GenericNeed` flags that explicit `@:rustGeneric` bounds satisfy, or null without metadata. **/
+	function declaredGenericNeeds(owner:GenericParameterOwner):Null<Int> {
+		var bounds = explicitGenericBounds(owner);
+		if (bounds == null)
+			return null;
+		var declared:Int = GenericNeed.None;
+		for (need in [GenericNeed.Box, GenericNeed.Own, GenericNeed.Text, GenericNeed.Eq])
+			if (missingGenericNeedBounds(need, bounds).length == 0)
+				declared |= need;
+		return declared;
+	}
+
+	/** The bounds that `needs` asks for and `declared` does not have. `HxBox` includes the `Own` bounds. **/
+	function missingGenericNeedBounds(needs:Int, declared:Array<RustGenericBound>):Array<RustGenericBound> {
+		var wanted:Array<RustGenericBound> = [];
+		if (needs & GenericNeed.Box != 0)
+			wanted.push(GenericTraitBound(rustCratePath([HX_BOX_MODULE, "HxBox"])));
+		if (needs & GenericNeed.Text != 0)
+			wanted.push(GenericTraitBound(rustRelativePath(["hxrt", "dynamic", "HxToString"])));
+		if (needs & GenericNeed.Eq != 0)
+			wanted.push(GenericTraitBound(RustPath.single("PartialEq")));
+		if (needs & GenericNeed.Own != 0 && needs & GenericNeed.Box == 0)
+			wanted = wanted.concat(ownedPayloadBounds());
+		return [for (bound in wanted) if (!Lambda.exists(declared, existing -> rustGenericBoundsEqual(existing, bound))) bound];
+	}
+
+	/** The bounds of every value stored as a runtime payload. **/
+	static function ownedPayloadBounds():Array<RustGenericBound>
+		return [
+			GenericTraitBound(RustPath.single("Clone")),
+			GenericTraitBound(RustPath.single("Send")),
+			GenericTraitBound(RustPath.single("Sync")),
+			GenericLifetimeBound(RustLifetime.staticLifetime())
+		];
+
+	function rustGenericNeedBounds(parameter:TypeParameter, declared:Array<RustGenericBound>):Array<RustGenericBound> {
+		var classType = GenericNeedAnalyzer.openParameter(parameter.t);
+		return classType == null ? [] : missingGenericNeedBounds(genericNeedsOf(classType), declared);
+	}
+
+	/** The type parameter that `type` or `Null<type>` is, when its values are boxed through `HxBox`. **/
+	function boxedOpenTypeParameter(type:Type):Null<ClassType> {
+		var inner = nullInnerType(type);
+		var parameter = GenericNeedAnalyzer.openParameter(inner == null ? type : inner);
+		return parameter != null && genericNeedsOf(parameter) & GenericNeed.Box != 0 ? parameter : null;
+	}
+
+	/**
+		Boxes a value whose type is a type parameter with the `Box` need, or returns null for other types.
+
+		Why / What / How
+		- `hx_box` boxes as an ordinary Dynamic conversion does; `hx_store` keeps the exact Rust carrier for
+		  a typed field of an anonymous record (`preserveCarrier`).
+		- The bound brings the trait's methods into scope. An inherited body emitted for a closed type
+		  argument has no bound, so it names the trait.
+		- A record field typed `Null<T>` is rejected: `Option<T>` is not the carrier that a reader of the
+		  concrete record asks for when the argument has its own null (`Null<String>`).
+	**/
+	function boxOpenTypeParameter(value:RustExpr, valueType:Type, context:DynamicBoxContext):Null<RustExpr> {
+		var parameter = boxedOpenTypeParameter(valueType);
+		if (parameter == null)
+			return null;
+		if (GenericNeedAnalyzer.openParameter(valueType) == null) {
+			if (context.preserveCarrier)
+				RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue,
+					"a `" + TypeTools.toString(valueType) + "` value cannot be stored in an anonymous record inside generic code: how null is stored "
+					+ "depends on the type argument. Use a class or enum with a type parameter instead.", context.pos);
+			return null;
+		}
+		var method = context.preserveCarrier ? "hx_store" : "hx_box";
+		return GenericNeedAnalyzer.openParameter(specializeCurrentMethodType(valueType)) != null ? ECall(rustField(value,
+			method), []) : ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", method]), [value]);
+	}
+
+	/** The type parameters inside `type` whose values print Haxe text, by name. **/
+	function textTypeParameters(type:Type, context:DynamicBoxContext):Array<String> {
+		if (context.textParameters != null)
+			return context.textParameters;
+		if (genericNeeds.isEmpty())
+			return [];
+		return [for (parameter in GenericNeedAnalyzer.openParameters(type)) if (genericNeedsOf(parameter) & GenericNeed.Text != 0) parameter.name];
+	}
+
+	/**
+		Writes `src/hx_box.rs`: the `HxBox` trait and one implementation for each type that is passed for a
+		type parameter whose values become Dynamic (haxe_rust-foaf).
+
+		Why
+		- `fn box_<T: crate::hx_box::HxBox>(v: T) -> Dynamic { v.hx_box() }` must box each type as a direct
+		  conversion of that type does. A trait in hxrt cannot be implemented by the generated crate for
+		  Rust and hxrt types (Rust's orphan rule), so the trait belongs to the generated crate.
+
+		What
+		- `hx_box` is the ordinary conversion. `hx_store` keeps the exact carrier for a typed record field; it
+		  differs only for types with their own null, such as `HxString` and `Option<T>`.
+		- A generic class, enum, or array gets one implementation for all its arguments; any other type gets
+		  one for the exact type.
+
+		How
+		- Each body comes from `boxDynamicBoundaryValue`, the function that boxes the concrete type, so the
+		  two conversions cannot differ.
+		- Two Haxe types can share one Rust type (`Int` and an enum abstract over it) and then share the
+		  implementation. If their conversions differ, the second one is an error.
+		- The file is written on every request and belongs to no unit, so the read log is paused.
+	**/
+	function emitHxBoxModule():Void {
+		if (!genericNeeds.needsBoxModule())
+			return;
+		FactReadLog.pause();
+		var dynamicType = rustRelativeType(["hxrt", "dynamic", "Dynamic"]); // dynamic-usage-guard: allow the Rust path of hxrt's Dynamic
+		var boxTrait = rustRelativePath(["HxBox"]);
+		function method(name:String, body:Null<RustExpr>):RustAssociatedItem {
+			var visibility = VPrivate;
+			return AssocFunction(RustAssociatedFunction.declaration(visibility, name, false, RustGenericParameters.empty(), ReceiverValue(false), [],
+				dynamicType, RustWhereClause.empty(), body == null ? null : (switch (body) {
+					case EBlock(block): block;
+					case _: {stmts: [], tail: body};
+				})));
+		}
+		var implementations:Map<String, {item:RustItem, bodies:String}> = [];
+		function add(target:RustType, generics:RustGenericParameters, box:RustExpr, store:RustExpr, type:Type, pos:Position):Void {
+			var items = [method("hx_box", box)];
+			if (printedExpr(box) != printedExpr(store))
+				items.push(method("hx_store", store));
+			var key = RustASTPrinter.printTypeSyntax(target);
+			var bodies = printedExpr(box) + "\n" + printedExpr(store);
+			var existing = implementations.get(key);
+			if (existing != null) {
+				if (existing.bodies != bodies)
+					rejectBoxArgument(type, "another type argument with the same Rust type `" + key + "` converts differently", pos);
+				return;
+			}
+			implementations.set(key, {item: RImpl(RustImpl.traitImplementation(generics, boxTrait, target, RustWhereClause.empty(), items)), bodies: bodies});
+		}
+
+		function addArgument(type:Type, pos:Position):Void {
+			if (GenericNeedAnalyzer.openParameter(type) != null)
+				return;
+			if (mapsToRustDynamic(type, pos)) {
+				add(dynamicType, RustGenericParameters.empty(), ESelf, ESelf, type, pos);
+				return;
+			}
+			var inner = nullOptionInnerType(type, pos);
+			if (inner != null) {
+				var parameter = rustNamedType("T");
+				add(RNamed(rustRelativePath(["Option"], [GenericType(parameter)])), RustGenericParameters.of([
+					GenericTypeParam(RustIdentifier.named("T"), [GenericTraitBound(boxTrait)], null)
+				]), EMatch(ESelf, [
+					{pat: PTupleStruct(RustPath.single("Some"), [PBind("value")]), expr: ECall(rustField(rustSingleExpr("value"), "hx_box"), [])},
+					{pat: PPath(RustPath.single("None")), expr: rustDynamicNullExpr()}
+				]), ECall(rustDynamicBoxFunctionExpr(false, false), [ESelf]), type, pos);
+				addArgument(inner, pos);
+				return;
+			}
+
+			var generics:Array<RustGenericParameter> = [];
+			var text:Array<String> = [];
+			var whole = followType(type);
+			function openWith(parameters:Array<TypeParameter>, declared:Null<RustGenericParameters>, needs:Int):Void {
+				for (index in 0...parameters.length) {
+					var bounds:Array<RustGenericBound> = [];
+					if (declared != null && index < declared.count)
+						switch (declared.at(index)) {
+							case GenericTypeParam(_, existing, _): bounds = existing;
+							case _:
+						}
+					generics.push(GenericTypeParam(RustIdentifier.named(parameters[index].name), bounds.concat(missingGenericNeedBounds(needs, bounds)),
+						null));
+				}
+			}
+			var concrete = whole;
+			switch (whole) {
+				case TInst(classRef, arguments) if (arguments.length > 0):
+					var classType = classRef.get();
+					openWith(classType.params, classType.isExtern ? null : rustGenericDeclsForClass(classType), GenericNeed.Own);
+					concrete = TInst(classRef, [for (parameter in classType.params) parameter.t]);
+				case TEnum(enumRef, arguments):
+					var enumType = enumRef.get();
+					if (isBuiltinEnum(enumType) && arguments.length > 0) {
+						rejectBoxArgument(type, "Rust's own `" + enumType.name + "` type has no single conversion", pos);
+						return;
+					}
+					concrete = TEnum(enumRef, [for (parameter in enumType.params) parameter.t]);
+					var names = [for (parameter in enumType.params) parameter.name];
+					if (names.length > 0 && typeHasHaxeText(concrete, pos, names))
+						text = names;
+					openWith(enumType.params, null, (GenericNeed.Own : Int) | (text.length > 0 ? (GenericNeed.Text : Int) | GenericNeed.Eq : 0));
+				case _:
+					if (RepresentationTypeAnalyzer.containsTypeParameter(whole)) {
+						rejectBoxArgument(type, "a function or structural type that mentions a type parameter cannot be converted there", pos);
+						return;
+					}
+			}
+			// `Null<Base>` of a class with subclasses has another carrier (`HxDynRef`) than `Base`.
+			if (nullInnerType(type) != null)
+				concrete = switch (Context.getType("Null")) {
+					case TAbstract(nullRef, _): TAbstract(nullRef, [concrete]);
+					case _: concrete;
+				};
+			var origin = representationOriginAt(pos);
+			var decision = origin == null ? null : RepresentationTypeAnalyzer.tryDecideCrossing(origin.modulePath + ":hx-box:"
+				+ TypeTools.toString(concrete), concrete, haxeDynamicBoundaryType(), pos, origin, useNullableStringRepresentation(), classHasSubclasses);
+			if (decision == null) {
+				rejectBoxArgument(type, "the compiler has no conversion to Dynamic for it", pos); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
+				return;
+			}
+			function body(preserve:Bool):RustExpr
+				return boxDynamicBoundaryValue(ESelf, concrete, {
+					pos: pos,
+					boundary: decision,
+					preserveCarrier: preserve,
+					neverNullString: false,
+					constructed: null,
+					textParameters: text
+				});
+			add(toRustType(concrete, pos), RustGenericParameters.of(generics), body(false), body(true), type, pos);
+		}
+		for (argument in genericNeeds.boxArguments)
+			addArgument(argument.type, argument.pos);
+
+		var supertraits = ownedPayloadBounds();
+		var items:Array<RustItem> = [
+			RAttributed(RustAttributedItem.of([
+				RustAttribute.stringValue(rustRelativePath(["doc"]), "Converts a value of a type parameter to `Dynamic` as its concrete type converts.") // dynamic-usage-guard: allow the doc text of the generated trait names the Haxe Dynamic type
+			], RTrait(RustTraitDeclaration.named(VPub, "HxBox", RustGenericParameters.empty(), supertraits, RustWhereClause.empty(), [
+				method("hx_box", null),
+				RustAssociatedItem.AssocFunction(RustAssociatedFunction.declaration(VPrivate, "hx_store", false, RustGenericParameters.empty(),
+					ReceiverValue(false), [], dynamicType, RustWhereClause.empty(), {stmts: [], tail: ECall(rustField(ESelf, "hx_box"), [])}))
+			]))))
+		];
+		var keys = [for (key in implementations.keys()) key];
+		keys.sort(compareStrings);
+		for (key in keys)
+			items.push(implementations.get(key).item);
+		setExtraFile(OutputPath.fromStr("src/" + HX_BOX_MODULE + ".rs"), RustASTPrinter.printFile({items: items}));
+		FactReadLog.resume();
+	}
+
+	static function printedExpr(expr:RustExpr):String
+		return RustASTPrinter.printExprForInjection(expr);
+
+	/** Reports a type argument that `emitHxBoxModule` cannot convert. **/
+	function rejectBoxArgument(type:Type, reason:String, pos:Position):Void {
+		RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue,
+			"`" + TypeTools.toString(type) + "` cannot be a type argument here, because generic code stores the value as Dynamic: " + reason, pos); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
+	}
+
+	/**
 		Converts one compiled value to the Rust representation required by its typed Haxe destination.
 
 		Why / What / How
@@ -17952,7 +18515,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (dynamicBoundaryDecision == null)
 				generatedOpenGenericDynamicBoundary = admitGeneratedOpenGenericDynamicCrossing(valueExpr, expected);
 		}
-		var plannedDynamicBoundary = (dynamicBoundaryDecision != null
+		// A value of a type parameter is boxed through the parameter's `HxBox` bound (haxe_rust-foaf).
+		var openParameterBoundary = expectedIsDyn && !actualIsDyn && dynamicBoundaryDecision == null
+			&& boxedOpenTypeParameter(dynamicStorageType != null ? dynamicStorageType : valueExpr.t) != null;
+		var plannedDynamicBoundary = openParameterBoundary || (dynamicBoundaryDecision != null
 			&& dynamicBoundaryDecision.boundary == RustBoundaryKind.BoundaryDynamic)
 			|| generatedOpenGenericDynamicBoundary;
 
@@ -18227,157 +18793,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustField(compiled, "to_haxe_string"), []);
 		}
 
-		/**
-			Returns a compile-time-stable type id expression for `Dynamic` boxing when available.
-
-			Why
-			- `Std.isOfType(value:Dynamic, TClass/TEnum)` needs runtime type ids when values cross dynamic boundaries.
-			- For concrete class/enum values, the compiler already knows the stable target id at compile time.
-
-			What
-			- `Some(idExpr)` for non-polymorphic concrete classes and enums.
-			- `null` for values without a stable compile-time id (or unsupported boundaries).
-		**/
-		function staticDynamicBoundaryTypeIdExpr(valueType:Type):Null<RustExpr> {
-			var ft = followType(valueType);
-			return switch (ft) {
-				case TInst(clsRef, _): {
-						var cls = clsRef.get();
-						if (cls == null || cls.isExtern || cls.isInterface || isPolymorphicClassType(valueType))
-							null
-						else
-							typeIdExprForClass(cls);
-					}
-				case TEnum(enumRef, _): {
-						var en = enumRef.get();
-						en != null ? typeIdExprForEnum(en) : null;
-					}
-				case _:
-					null;
-			}
-		}
-
-		/**
-			Returns a runtime type id expression for values whose concrete class is only known at runtime.
-
-			Why
-			- Polymorphic class references (`HxRc<dyn BaseTrait>`) can point to subclass instances.
-			- Interface-typed values (`HxRc<dyn IFace>`) also erase the concrete class at the static type level.
-			- Dynamic boxing must preserve the *actual* runtime class id, not just the static base type.
-
-			What
-			- `Some(expr)` for polymorphic-class or interface-typed values (calls `__hx_type_id()` on the receiver).
-			- `null` for non-polymorphic or unsupported value kinds.
-		**/
-		function runtimeDynamicBoundaryTypeIdExpr(value:RustExpr, valueType:Type):Null<RustExpr> {
-			var ft = followType(valueType);
-			return switch (ft) {
-				case TInst(clsRef, _): {
-						var cls = clsRef.get();
-						if (cls != null && !cls.isExtern && (cls.isInterface || isPolymorphicClassType(valueType)))
-							ECall(rustField(value, "__hx_type_id"), [])
-						else
-							null;
-					}
-				case _:
-					null;
-			}
-		}
-
-		/**
-			Boxes a typed value into `hxrt::dynamic::Dynamic`, attaching type-id metadata when available.
-
-			Why
-			- Plain `Dynamic::from(...)`/`from_ref(...)` preserves payload identity but loses class/enum subtype
-			  information needed by `Std.isOfType` for dynamic values.
-
-			What
-			- Preserves existing by-ref vs by-value boxing semantics.
-			- Uses `*_with_type_id(...)` constructors whenever a stable or runtime type id exists.
-
-			How
-			- Prefers runtime id (`__hx_type_id`) for polymorphic class values.
-			- Falls back to compile-time literal ids for concrete class/enum values.
-		**/
-		function boxDynamicBoundaryPayload(value:RustExpr, valueType:Type):RustExpr {
-			var byRef = if (dynamicBoundaryDecision != null) {
-				switch (dynamicBoundaryDecision.representation) {
-					case RustRepresentationKind.RepresentationSharedIdentity
-						| RustRepresentationKind.RepresentationSharedTraitObject
-						| RustRepresentationKind.RepresentationRuntimeArray
-						| RustRepresentationKind.RepresentationRuntimeAnonymousObject
-						| RustRepresentationKind.RepresentationSharedFunction
-						| RustRepresentationKind.RepresentationRuntimeIterator:
-						true;
-					case _:
-						false;
-				}
-			} else {
-				isArrayType(valueType) || isRcBackedType(valueType);
-			};
+		var boxContext:DynamicBoxContext = {
+			pos: valueExpr.pos,
+			boundary: dynamicBoundaryDecision,
+			preserveCarrier: preserveDynamicStorageCarrier,
+			neverNullString: isNeverNullStringExpr(valueExpr),
 			// A `new C()` value of a class with subclasses is a concrete `HxRef<C>`, not a trait object, so its id
 			// is C's constant; calling the trait method `__hx_type_id()` on it needs the trait in scope
 			// (`throw new haxe.Exception(...)` did not compile once Exception had a subclass; haxe_rust-875u).
-			var constructedClass:Null<ClassType> = isNewExpr(valueExpr) ? switch (followType(valueExpr.t)) {
-				case TInst(classRef, _): classRef.get();
-				case _: null;
-			} : null;
-			var runtimeTypeId = constructedClass != null && !constructedClass.isExtern && isPolymorphicClassType(valueExpr.t)
-				? typeIdExprForClass(constructedClass) : runtimeDynamicBoundaryTypeIdExpr(rustSingleExpr("__hx_box"), valueType);
-			if (runtimeTypeId != null) {
-				var boxFn = rustDynamicBoxFunctionExpr(byRef, true);
-				var boxed = ECall(boxFn, [rustSingleExpr("__hx_box"), rustSingleExpr("__hx_box_type_id")]);
-				// A null `Null<Base>` or `Null<Iface>` value (`HxDynRef`) has no run-time class to ask for its id, so
-				// it becomes Dynamic null, as `(null : Dynamic)` does; asking threw Null Access (haxe_rust-f3dc).
-				if (rustTypeIsDynRefCarrier(toRustType(valueType, valueExpr.pos))) {
-					return EBlock({
-						stmts: [RLet("__hx_box", false, null, value)],
-						tail: EIf(ECall(rustField(rustSingleExpr("__hx_box"), "is_null"), []), rustDynamicNullExpr(), EBlock({
-							stmts: [RLet("__hx_box_type_id", false, null, runtimeTypeId)],
-							tail: boxed
-						}))
-					});
-				}
-				return EBlock({
-					stmts: [
-						RLet("__hx_box", false, null, value),
-						RLet("__hx_box_type_id", false, null, runtimeTypeId)
-					],
-					tail: boxed
-				});
-			}
-
-			var staticTypeId = staticDynamicBoundaryTypeIdExpr(valueType);
-			if (staticTypeId != null) {
-				// An enum value keeps its Haxe text through Dynamic (haxe_rust-a5e5).
-				if (!byRef && followType(valueType).match(TEnum(_, _)) && typeHasHaxeText(valueType, valueExpr.pos, []))
-					return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_value_with_type_id"]), [value, staticTypeId]);
-				return ECall(rustDynamicBoxFunctionExpr(byRef, true), [value, staticTypeId]);
-			}
-
-			return ECall(rustDynamicBoxFunctionExpr(byRef, false), [value]);
-		}
-
-		/**
-			Why: boxing an HxString null sentinel as a payload makes Dynamic null
-			comparisons false even though the value still prints as "null".
-			What: normalize ordinary nullable-string crossings, but retain exact
-			carriers in typed anonymous fields so their typed reads can downcast.
-			How: inspect the materialized type, evaluate once, then select Dynamic
-			null or the existing payload boxer. Both direct values and Option inner
-			values reach this helper after the saved reuse/materialization decision.
-		**/
-		function boxDynamicBoundaryValue(value:RustExpr, valueType:Type):RustExpr {
-			if (preserveDynamicStorageCarrier || isNeverNullStringExpr(valueExpr)
-				|| !rustTypeIsNullableStringCarrier(toRustType(valueType, valueExpr.pos)))
-				return boxDynamicBoundaryPayload(value, valueType);
-
-			var stringValue = rustSingleExpr("__hx_box_string");
-			return EBlock({
-				stmts: [RLet("__hx_box_string", false, null, value)],
-				tail: EIf(ECall(rustField(stringValue, "is_null"), []), rustDynamicNullExpr(), boxDynamicBoundaryPayload(stringValue, valueType))
-			});
-		}
+			constructed: isNewExpr(valueExpr) ? valueExpr.t : null
+		};
 
 		function materializeDynamicBoundaryValue(value:RustExpr, valueType:Type, cloneDirectValue:Bool):{value:RustExpr, valueType:Type} {
 			if (savedDynamicCrossing == null)
@@ -18434,7 +18859,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						someExpr = rustSingleExpr("__v");
 					} else {
 						var materialized = materializeDynamicBoundaryValue(rustSingleExpr("__v"), innerType, false);
-						someExpr = boxDynamicBoundaryValue(materialized.value, materialized.valueType);
+						someExpr = boxDynamicBoundaryValue(materialized.value, materialized.valueType, boxContext);
 				}
 
 				return EBlock({
@@ -18453,10 +18878,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var storageType = toRustType(materialized.valueType, valueExpr.pos);
 				return EBlock({
 					stmts: [RLet("__hx_storage_value", false, storageType, materialized.value)],
-					tail: boxDynamicBoundaryValue(rustSingleExpr("__hx_storage_value"), materialized.valueType)
+					tail: boxDynamicBoundaryValue(rustSingleExpr("__hx_storage_value"), materialized.valueType, boxContext)
 				});
 			}
-			return boxDynamicBoundaryValue(materialized.value, materialized.valueType);
+			return boxDynamicBoundaryValue(materialized.value, materialized.valueType, boxContext);
 		}
 
 		// Downcast from `Dynamic` to a concrete expected type.
@@ -19256,10 +19681,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return null;
 					result.push(parameters[index].t);
 				case _:
-					result.push(resolved);
+					var nullable = boundNullType(monomorph);
+					var parameter = nullable == null ? null : GenericNeedAnalyzer.openParameter(parameters[index].t);
+					result.push(parameter != null && genericNeedsOf(parameter) != 0 ? nullable : resolved);
 			}
 		}
 		return result;
+	}
+
+	/**
+		The `Null<X>` that a monomorph is bound to, or null for any other binding.
+
+		`TypeTools.follow` also removes `Null`, so a type parameter bound to `Null<Int>` looked like `Int` and
+		a null argument threw Null Access at the call instead of reaching the generic function (haxe_rust-foaf).
+		Only a parameter that is boxed keeps the `Null`. Other parameters receive the unwrapped value as before,
+		because their code or explicit Rust bounds may not accept an `Option`.
+	**/
+	static function boundNullType(type:Null<Type>):Null<Type> {
+		return switch (type) {
+			case TMono(ref): boundNullType(ref.get());
+			case TLazy(force): boundNullType(force());
+			case TType(_, _): boundNullType(TypeTools.follow(type, true));
+			case TAbstract(abstractRef, [_]) if (abstractRef.get().pack.length == 0 && abstractRef.get().name == "Null"): type;
+			case _: null;
+		};
 	}
 
 	function inferAppliedFunctionTypeArguments(field:ClassField, appliedType:Type):Null<Array<Type>> {
@@ -21435,6 +21880,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (!byRef && reusableInner && !RepresentationTypeAnalyzer.containsTypeParameter(nullInner) && isLocalExpr(argExpr)
 				&& !isObviousTemporaryExpr(argExpr) && !isCloneExpr(compiled))
 				compiled = ECall(rustField(compiled, "clone"), []);
+			else if (!byRef && isStringType(nullInner)) // An `Option<String>` that is read again must not be moved.
+				compiled = maybeCloneForReuseValue(compiled, argExpr);
 			return wrapBorrowIfNeeded(compiled, rustParamTy, argExpr);
 		}
 

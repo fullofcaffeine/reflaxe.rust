@@ -119,6 +119,14 @@ run_error_case test/negative/type_create_enum_unsupported compile.hxml HXRS-REFL
 run_error_case test/negative/type_create_empty_instance_unsupported compile.hxml HXRS-REFLECTION-UNSUPPORTED 'Type\.createEmptyInstance is outside the admitted reflection contract' reflection-create-empty-instance
 run_error_case test/negative/rust_struct_shape_not_final compile.hxml HXRS-RUST-STRUCT-SHAPE 'must be declared `final class`' rust-struct-shape
 run_error_case test/negative/rust_struct_use_equality compile.hxml HXRS-RUST-STRUCT-USE 'compare Haxe class instances by identity' rust-struct-use
+run_error_case test/negative/generic_dynamic_borrowed_argument compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:12: .*`rust\.Ref<Int>` cannot be the type parameter `T` of `Main\.box`.*Main\.hx:6: .*scoped Rust borrow' generic-dynamic-borrowed-argument
+run_error_case test/negative/generic_dynamic_enum_without_text compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:16: .*type parameter `T` of `Main\.through`.*Main\.hx:8: .*has no Haxe text' generic-dynamic-enum-without-text
+run_error_case test/negative/generic_dynamic_explicit_bounds compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:[34]: .*bounds of `Main\.box` must include `<T: crate::hx_box::HxBox>`' generic-dynamic-explicit-bounds
+run_error_case test/negative/generic_dynamic_nullable_record compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:4: .*cannot be stored in an anonymous record inside generic code' generic-dynamic-nullable-record
+run_error_case test/negative/generic_dynamic_open_function compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:8: .*mentions a type parameter cannot be converted' generic-dynamic-open-function
+run_error_case test/negative/generic_dynamic_builtin_option compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:10: .*no single conversion' generic-dynamic-builtin-option
+run_error_case test/negative/generic_dynamic_module_name compile.hxml HXRS-GENERATED-MODULE-PATH-CONFLICT 'HxBox\.hx:2: .*class `HxBox` and the compiler.*both need Rust module `hx_box`' generic-dynamic-module-name
+run_error_case test/negative/generic_dynamic_struct_argument compile.hxml HXRS-RUST-STRUCT-USE 'Main\.hx:21: .*generic function `Main\.box`' generic-dynamic-struct-argument
 run_error_case test/negative/send_sync_borrow_capture compile.hxml HXRS-SEND-SYNC-ERROR 'captures `borrowed` with borrowed type `rust\.Ref<T>`' send-sync-error
 run_warning_case test/negative/send_sync_borrow_capture compile.warn.hxml HXRS-SEND-SYNC-WARNING 'captures `borrowed` with borrowed type `rust\.Ref<T>`' send-sync-warning '^Main\.hx:[0-9]+: characters [0-9]+-[0-9]+ : Warning : \[HXRS-SEND-SYNC-WARNING\]'
 

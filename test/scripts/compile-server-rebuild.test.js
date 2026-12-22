@@ -205,6 +205,62 @@ function checkSendSyncReuse(scratch, connect) {
   request("send-sync: repeated request", "reused", false);
 }
 
+/**
+	Conversions of type-parameter values to Dynamic put bounds on generic code elsewhere and define the
+	`hx_box` module (haxe_rust-foaf). `Shelf.put` shares its bounds with the override in `BoxShelf`, which
+	`Shelf` does not depend on, so Haxe does not type `Shelf` again when only the override starts to box:
+	the `generic-needs` answer must reject the saved unit. A new type argument in `Main` leaves `Shelf`
+	reused, and the module must gain its implementation.
+*/
+function checkGenericNeedReuse(scratch, connect) {
+  const source = path.join(scratch, "generic-need-src");
+  fs.mkdirSync(source);
+  let clock = Date.now() / 1000;
+  const write = (name, text) => {
+    const file = path.join(source, name);
+    fs.writeFileSync(file, text);
+    // The server notices an edit by its modification time, and two quick edits can share one tick.
+    clock += 10;
+    fs.utimesSync(file, clock, clock);
+  };
+  const main = (extra) => "class Main {\n\tstatic function main():Void {\n\t\tvar shelf = new Shelf();\n\t\tSys.println(shelf.put(1));\n"
+    + `\t\tvar boxes = new BoxShelf();\n\t\tSys.println(boxes.put(2));\n${extra}\t}\n}\n`;
+  const boxShelf = (body) => "class BoxShelf extends Shelf {\n\tpublic function new() {\n\t\tsuper();\n\t}\n\n"
+    + `\toverride public function put<T>(value:T):Bool {\n${body}\t}\n}\n`;
+  const reuse = ["-D", "reflaxe_rust_incremental", "-D", "reflaxe_rust_incremental_log"];
+  const unit = "class:.Shelf";
+  const request = (label, expected) => {
+    const warm = compileWithMessages(label, source, path.join(scratch, "generic-need-out"), connect, reuse);
+    const cold = compileWithMessages(`${label} (cold)`, source, path.join(scratch, "generic-need-cold"), [], []);
+    const verdicts = new Map(warm.tree["incremental_log.txt"].split("\n").filter((line) => line.length > 0).map((line) => line.split("\t")));
+    assert.equal(warm.messages, cold.messages, `${label}: the server must show what a cold compile shows`);
+    const generated = (tree) => Object.fromEntries(Object.entries(tree).filter(([file]) => file.startsWith("src/") || file === "rust-source-map.json"));
+    assert.deepEqual(generated(warm.tree), generated(cold.tree), `${label}: the server must write what a cold compile writes`);
+    if (expected === "stale")
+      assert.match(verdicts.get(unit), /generic-needs/, `${label}: ${unit} must be lowered again because of its bounds`);
+    else
+      assert.equal(verdicts.get(unit), expected, `${label}: verdict of ${unit}`);
+    return cold.tree;
+  };
+  const bounded = /fn put<T: crate::hx_box::HxBox>/;
+  write("Shelf.hx", "class Shelf {\n\tpublic function new() {}\n\n\tpublic function put<T>(value:T):Bool {\n\t\treturn true;\n\t}\n}\n");
+  write("BoxShelf.hx", boxShelf("\t\treturn false;\n"));
+  write("Main.hx", main(""));
+  const plain = request("generic needs: first request", "no entry");
+  assert.equal(plain["src/hx_box.rs"], undefined, "a program that boxes no type parameter has no hx_box module");
+  assert.doesNotMatch(plain["src/shelf.rs"], bounded);
+  write("BoxShelf.hx", boxShelf("\t\tvar boxed:Dynamic = value;\n\t\treturn boxed != null;\n"));
+  const boxing = request("generic needs: an override starts to box its value", "stale");
+  assert.match(boxing["src/shelf.rs"], bounded);
+  assert.match(boxing["src/hx_box.rs"], /impl HxBox for i32/);
+  write("Main.hx", main('\t\tSys.println(boxes.put("text"));\n'));
+  const wider = request("generic needs: a caller passes a new type", "reused");
+  assert.match(wider["src/hx_box.rs"], /impl HxBox for hxrt::string::HxString/);
+  write("BoxShelf.hx", boxShelf("\t\treturn false;\n"));
+  const unboxed = request("generic needs: the override stops boxing", "stale");
+  assert.equal(unboxed["src/hx_box.rs"], undefined, "the hx_box module must be removed when nothing needs it");
+}
+
 async function main() {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "hxrust-compile-server-"));
   const source = path.join(scratch, "src");
@@ -274,8 +330,9 @@ async function main() {
 
     const reused = checkReuse(scratch, connect);
     checkSendSyncReuse(scratch, connect);
+    checkGenericNeedReuse(scratch, connect);
     console.log(`[compile-server-rebuild] OK (with incremental reuse: ${reused} units reused over 5 requests, output and messages equal to cold; `
-      + "a reused class's send-sync warning still shown)");
+      + "a reused class's send-sync warning still shown; bounds and conversions of boxed type parameters current)");
   } finally {
     server.kill("SIGTERM");
     fs.rmSync(scratch, { recursive: true, force: true });
