@@ -141,6 +141,10 @@ class Main {
 		Sys.println(tried(6) + steps);
 		var fromField:Int->Int = started.anything;
 		Sys.println(fromField(5));
+		var root:Float->Float = Math.sqrt;
+		Sys.println(root(9) + 0.5);
+		var rootOrNot:Float->Float = steps == 3 ? Math.sqrt : n -> n;
+		Sys.println(rootOrNot(16) + 0.5);
 		var byName:Map<String, Dynamic> = ["add" => add]; // dynamic-usage-guard: allow the test stores functions as untyped values
 		byName.set("triple", Started.triple);
 		var fromMap:Int->Int = byName.get("add");

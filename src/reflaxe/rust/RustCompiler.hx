@@ -22604,9 +22604,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _: false;
 		};
 		// A converted item (wrapped, or boxed as Dynamic) is a call. An assignment keeps the item in a
-		// temporary first and passes a clone of it.
+		// temporary first and passes a clone of it. `Math` functions and constructors that box their
+		// arguments are closures that call the item.
 		var isBare = switch (structuralTailCore(compiled)) {
-			case EPath(_): true;
+			case EPath(_) | EClosure(_, _, _): true;
 			case ECall(EField(EPath(_), member), []): RustPathAnalysis.matchesPlainMember(member, "clone");
 			case _: false;
 		};
