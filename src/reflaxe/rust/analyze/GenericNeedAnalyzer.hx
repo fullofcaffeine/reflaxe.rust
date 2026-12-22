@@ -23,6 +23,9 @@ enum abstract GenericNeed(Int) to Int {
 	/** `PartialEq`: an enum value holding the parameter keeps its equality when boxed. **/
 	var Eq = 8;
 
+	/** `Clone`: a value of the parameter is taken more than once (`GenericReuseAnalyzer`). **/
+	var Clone = 16;
+
 	public static inline var None = 0;
 }
 
@@ -246,10 +249,14 @@ class GenericNeedAnalyzer {
 	}
 
 	/** The seeds of one value of `type` that is converted to Dynamic at `pos`. **/
-	public static function seedsOf(type:Type, pos:Position, textOnly:Bool = false):Array<GenericNeedSeed> {
+	public static function seedsOf(type:Type, pos:Position, textOnly:Bool = false):Array<GenericNeedSeed>
+		return needSeedsOf(type, GenericNeed.Box, pos, textOnly);
+
+	/** The seeds that `wanted` on one value of `type` gives its type parameters. **/
+	public static function needSeedsOf(type:Type, wanted:GenericNeed, pos:Position, textOnly:Bool = false):Array<GenericNeedSeed> {
 		var byParameter:Map<String, Int> = [];
 		var order:Array<String> = [];
-		spread(type, GenericNeed.Box, (parameter, needs) -> {
+		spread(type, wanted, (parameter, needs) -> {
 			var id = parameterId(parameter);
 			if (!byParameter.exists(id)) {
 				byParameter.set(id, 0);
@@ -309,6 +316,9 @@ class GenericNeedAnalyzer {
 	**/
 	static function spread(type:Type, needs:Int, onParameter:(ClassType, Int) -> Void):Void {
 		var active:Map<String, Bool> = [];
+		// What a value inside a payload needs. Copying the payload copies what it holds.
+		inline function inside(need:Int):Int
+			return need == GenericNeed.Clone ? GenericNeed.Clone : GenericNeed.Own;
 		function visit(current:Null<Type>, need:Int):Void {
 			if (current == null || need == 0)
 				return;
@@ -333,13 +343,15 @@ class GenericNeedAnalyzer {
 					}
 					if (need != GenericNeed.Eq)
 						for (param in params)
-							visit(param, GenericNeed.Own);
+							visit(param, inside(need));
 				case TEnum(_, params):
 					var inner = need;
 					if (need & GenericNeed.Box != 0)
 						inner = (need & ~(GenericNeed.Box : Int)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
 					for (param in params)
 						visit(param, inner);
+				// A function value and a record are shared handles, so copying one needs nothing from `T`.
+				case TFun(_, _) | TAnonymous(_) if (need == GenericNeed.Clone):
 				case TFun(args, ret):
 					for (arg in args)
 						visit(arg.t, GenericNeed.Own);
@@ -357,7 +369,7 @@ class GenericNeedAnalyzer {
 					}
 					if (abstractType.meta.has(":coreType")) {
 						for (param in params)
-							visit(param, GenericNeed.Own);
+							visit(param, inside(need));
 						return;
 					}
 					// An abstract over a type that mentions the abstract again would never end.
@@ -652,6 +664,12 @@ class GenericNeedAnalyzer {
 			// as it did before the compiler could ask for them. Its other needs stay required.
 			var owner = owners.get(seed.parameter);
 			var declared = owner == null ? null : declaredNeeds(owner);
+			// Without the bound a value moves, as the author's own Rust bounds then say.
+			if (needed == GenericNeed.Clone) {
+				if (declared == null || declared & needed == needed)
+					add(seed.parameter, needed, seed.place);
+				continue;
+			}
 			if (seed.textOnly && declared != null && declared & needed != needed)
 				continue;
 			var enumNeeds = (GenericNeed.Text : Int) | GenericNeed.Eq;
@@ -673,7 +691,10 @@ class GenericNeedAnalyzer {
 		for (use in uses) {
 			if (!needs.exists(use.parameter) || openParameter(use.argument) != null)
 				continue;
-			var needed = needs.get(use.parameter);
+			// Copying asks nothing of a closed type that this analysis could reject.
+			var needed = needs.get(use.parameter) & ~(GenericNeed.Clone : Int);
+			if (needed == 0)
+				continue;
 			var owner = owners.get(use.parameter);
 			var place = places.get(use.parameter);
 			var structClasses = RustStructPolicy.mentionedStructClasses(use.argument);

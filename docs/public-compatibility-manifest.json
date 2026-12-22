@@ -8278,12 +8278,14 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds",
@@ -8315,6 +8317,20 @@
             "test:public-compatibility"
           ],
           "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
+          ]
+        },
+        {
+          "id": "function:needSeedsOf",
+          "kind": "function",
+          "name": "needSeedsOf",
+          "signature": "public static function needSeedsOf (type : Type, wanted : GenericNeed, pos : Position, textOnly : Bool = false) : Array < GenericNeedSeed >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed",
             "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
           ]
         },
@@ -8461,6 +8477,17 @@
           "kind": "enum-value",
           "name": "Eq",
           "signature": "var Eq = 8",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Clone",
+          "kind": "enum-value",
+          "name": "Clone",
+          "signature": "var Clone = 16",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -8778,6 +8805,37 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.GenericReuseAnalyzer",
+      "source": "src/reflaxe/rust/analyze/GenericReuseAnalyzer.hx",
+      "kind": "class",
+      "signature": "class GenericReuseAnalyzer",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
+      ],
+      "operations": [
+        {
+          "id": "function:seedsOf",
+          "kind": "function",
+          "name": "seedsOf",
+          "signature": "public static function seedsOf (parameters : Array < TypeParameter >, body : TypedExpr) : Array < GenericNeedSeed >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
+          ]
         }
       ]
     },

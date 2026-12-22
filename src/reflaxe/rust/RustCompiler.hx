@@ -17827,15 +17827,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Whether `t` is a type parameter of the class being compiled whose Rust declaration has `Clone`
-		(haxe_rust-ybdn).
+		Whether `t` is a type parameter whose Rust declaration has `Clone` (haxe_rust-ybdn,
+		haxe_rust-0ie2).
 
 		Why
 		- A Haxe value of type `T` stays usable after it is assigned or passed on, so a reused `T` value
 		  must be cloned in Rust or the first use moves it (`value = v; history.push(v);` failed E0382).
 		- Class type parameters get `Clone + Send + Sync` (`rustGenericDeclsForClass`) unless
-		  `@:rustGeneric` declares other bounds, so cloning such a value needs no new bound. A method's
-		  own type parameters have no `Clone` bound, so they are left alone.
+		  `@:rustGeneric` declares other bounds, so cloning such a value needs no new bound.
 	**/
 	function isCloneableClassTypeParameter(t:Type):Bool {
 		var parameter = switch (followType(t)) {
@@ -17844,8 +17843,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 		if (parameter == null)
 			return false;
-		// `HxBox` and the bounds of a stored payload include `Clone`.
-		if (genericNeedsOf(parameter) & (GenericNeed.Box | GenericNeed.Own) != 0)
+		// `HxBox` and the bounds of a stored payload include `Clone`. A method's own parameter gets the bound
+		// when the method takes such a value more than once (`GenericReuseAnalyzer`).
+		if (genericNeedsOf(parameter) & (GenericNeed.Box | GenericNeed.Own | GenericNeed.Clone) != 0)
 			return true;
 		for (owner in [currentClassType, currentMethodOwnerType]) {
 			if (owner == null || owner.params == null)
@@ -18532,7 +18532,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function collectGenericNeeds(snapshot:RustRepresentationAnalysisSnapshot, userModules:Array<ModuleType>,
 			rejectInferred:(Array<ClassType>, haxe.macro.Expr.Position) -> Void):GenericNeeds {
 		var seeds = snapshot.genericNeedSeeds();
-		if (seeds.length == 0 || noHxrtEnabled())
+		if (noHxrtEnabled())
+			seeds = seeds.filter(seed -> seed.needs == GenericNeed.Clone);
+		if (seeds.length == 0)
 			return GenericNeeds.none();
 		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, []),
 			type -> RepresentationTypeAnalyzer.payloadStorageProblem(type, useNullableStringRepresentation(), classHasSubclasses), isKeptClass, declaredGenericNeeds);
@@ -18547,7 +18549,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var declared = explicitGenericBounds(owner);
 			if (declared == null)
 				continue;
-			var missing = missingGenericNeedBounds(found.needsOf(owner.parameter), declared);
+			var missing = missingGenericNeedBounds(found.needsOf(owner.parameter) & ~(GenericNeed.Clone : Int), declared);
 			if (missing.length > 0) {
 				var text = RustASTPrinter.printGenericParameters(RustGenericParameters.of([
 					GenericTypeParam(RustIdentifier.named(owner.parameter.name), missing, null)
@@ -18579,7 +18581,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (bounds == null)
 			return null;
 		var declared:Int = GenericNeed.None;
-		for (need in [GenericNeed.Box, GenericNeed.Own, GenericNeed.Text, GenericNeed.Eq])
+		for (need in [GenericNeed.Box, GenericNeed.Own, GenericNeed.Text, GenericNeed.Eq, GenericNeed.Clone])
 			if (missingGenericNeedBounds(need, bounds).length == 0)
 				declared |= need;
 		return declared;
@@ -18596,6 +18598,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			wanted.push(GenericTraitBound(RustPath.single("PartialEq")));
 		if (needs & GenericNeed.Own != 0 && needs & GenericNeed.Box == 0)
 			wanted = wanted.concat(ownedPayloadBounds());
+		if (needs & GenericNeed.Clone != 0 && needs & (GenericNeed.Box | GenericNeed.Own) == 0)
+			wanted.push(GenericTraitBound(RustPath.single("Clone")));
 		return [for (bound in wanted) if (!Lambda.exists(declared, existing -> rustGenericBoundsEqual(existing, bound))) bound];
 	}
 
@@ -20127,7 +20131,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case _:
 					var nullable = boundNullType(monomorph);
 					var parameter = nullable == null ? null : GenericNeedAnalyzer.openParameter(parameters[index].t);
-					result.push(parameter != null && genericNeedsOf(parameter) != 0 ? nullable : resolved);
+					result.push(parameter != null && genericNeedsOf(parameter) & ~(GenericNeed.Clone : Int) != 0 ? nullable : resolved);
 			}
 		}
 		return result;
