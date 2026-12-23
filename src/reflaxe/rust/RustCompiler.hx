@@ -596,8 +596,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Step 9b (`StartupCache`): each emitted class's Dynamic field names and registry use, kept between
 		compile-server requests. Reads: `shape` of the class; the bodies are covered by the typing mark.
 	**/
-	@:persistent static var dynamicUseCache(default, null):StartupCache<{names:Array<String>, catches:Array<String>, registry:Bool}> = StartupCaches.register(new StartupCache("dynamic-use",
-		"Dynamic field names", (use:{names:Array<String>, catches:Array<String>, registry:Bool}) -> use.names.join(",") + " catches " + use.catches.join(",") + (use.registry ? " registry" : ""))); // dynamic-usage-guard: allow Label text that names the scan, not a Dynamic value.
+	@:persistent static var dynamicUseCache(default, null):StartupCache<{names:Array<String>, targets:Array<String>, registry:Bool}> = StartupCaches.register(new StartupCache("dynamic-use",
+		"Dynamic field names", (use:{names:Array<String>, targets:Array<String>, registry:Bool}) -> use.names.join(",") + " object targets " + use.targets.join(",") + (use.registry ? " registry" : ""))); // dynamic-usage-guard: allow Label text that names the scan, not a Dynamic value.
 	// Haxe can remove metadata from typed expression types after onAfterTyping.
 	// Parse it there and retain only detached facts. Stage 2A never stores source
 	// bytes, hashes, resolved paths, or generated-output state.
@@ -652,6 +652,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var cachedReflectionRegistryPlan:Null<ReflectionRegistryPlanData> = null;
 	var cachedNeedsReflectionSupport:Null<Bool> = null;
 	var cachedDynamicFieldNames:Null<Map<String, Bool>> = null;
+	// The upcasts that `compileObjectCast` converts itself although their value can be null (`isDeferredUpcast`).
+	final convertedUpcasts:haxe.ds.ObjectMap<TypedExpr, Bool> = new haxe.ds.ObjectMap();
 	var cachedCaughtClasses:Null<Map<String, Bool>> = null;
 	// The classes and interfaces that the program converts a Dynamic value to (`emitObjectConvert`).
 	var dynamicObjectTargets:Map<String, Bool> = [];
@@ -8507,7 +8509,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// The names and registry use of the class being scanned (step 9b saves them per class).
 		var classNames:Map<String, Bool> = [];
-		var classCatches:Map<String, Bool> = [];
+		var classTargets:Map<String, Bool> = [];
 
 		function recordDynamicFieldName(expr:TypedExpr):Void {
 			switch (expr.expr) {
@@ -8548,8 +8550,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					for (entry in catches) {
 						var target = RepresentationTypeAnalyzer.objectTargetKey(entry.v.t);
 						if (target != null)
-							classCatches.set(target, true);
+							classTargets.set(target, true);
 					}
+				case TCast(value, _) if (objectCastKind(value.t, expr.t) == ObjectDowncast):
+					classTargets.set(RepresentationTypeAnalyzer.objectTargetKey(expr.t), true);
 				case _:
 			}
 			TypedExprTools.iter(expr, visit);
@@ -8585,7 +8589,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (units && !neverReuse)
 					ClassShape.record(classType);
 				classNames = [];
-				classCatches = [];
+				classTargets = [];
 				found = false;
 				visitRoot(classType.init);
 				if (classType.constructor != null)
@@ -8594,9 +8598,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					visitField(classType, field);
 				var names = [for (name in classNames.keys()) name];
 				names.sort(compareStrings);
-				var catches = [for (target in classCatches.keys()) target];
-				catches.sort(compareStrings);
-				{names: names, catches: catches, registry: found};
+				var targets = [for (target in classTargets.keys()) target];
+				targets.sort(compareStrings);
+				{names: names, targets: targets, registry: found};
 			};
 			if (units) {
 				dynamicUseCache.stage(unit, classType, use, saved != null ? saved.reads : FactReadLog.unitReadsCopy(unit), false);
@@ -8604,7 +8608,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			for (name in use.names)
 				dynamicFieldNames.set(name, true);
-			for (target in use.catches)
+			for (target in use.targets)
 				caughtClasses.set(target, true);
 			if (use.registry)
 				registry = true;
@@ -8616,8 +8620,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Whether the program converts a `Dynamic` to the class or interface `key`: a conversion that the
-		representation analysis saved, or a typed `catch` in any emitted body, framework code included.
+		Whether the program converts an object to the class or interface `key`: a conversion that the
+		representation analysis saved, or a typed `catch` in any emitted body, framework code included. A
+		`cast` of an object to another class than one of its static supertypes counts as well.
 	**/
 	function isObjectTarget(key:String):Bool {
 		if (cachedCaughtClasses == null)
@@ -16089,6 +16094,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 					}
 
+					var objectCast = compileObjectCast(inner, e1, e);
+
 					// Numeric casts (`Int` <-> `Float`) must be explicit in Rust.
 					if (!isNullType(e1.t)
 						&& !isNullType(e.t)
@@ -16108,6 +16115,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						// Casting from `Dynamic` to a concrete type: downcast through the runtime wrapper. The
 						// Dynamic value is cloned when it is used again later.
 						dynamicToConcrete(maybeCloneForReuseValue(inner, e1), e.t, e.pos);
+					} else if (objectCast != null) {
+						objectCast;
 					} else if (isNullOptionType(e1.t, e1.pos) && isNullOptionType(e.t, e.pos)) {
 						// `Option<T>` -> `Option<T>`: no-op.
 						inner;
@@ -16775,6 +16784,103 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			{pat: PTupleStruct(RustPath.single("Ok"), [boxedPat]), expr: okExpr},
 			{pat: PTupleStruct(RustPath.single("Err"), [PBind(exVarName)]), expr: errExpr}
 		]);
+	}
+
+	/**
+		How a `cast` between two class or interface types treats the object (haxe_rust-h906).
+
+		`ObjectUpcast` goes to a static supertype and always succeeds. `ObjectDowncast` is every other change
+		of class, which only the object itself can answer. Null when a side is not a class or the class stays.
+	**/
+	function objectCastKind(from:Type, to:Type):Null<ObjectCastKind> {
+		var actual = RepresentationTypeAnalyzer.objectClassOf(from);
+		var expected = actual == null ? null : RepresentationTypeAnalyzer.objectClassOf(to);
+		if (expected == null || actual.isExtern || expected.isExtern || classKey(actual) == classKey(expected))
+			return null;
+		return isClassSubtype(actual, expected) ? ObjectUpcast : ObjectDowncast;
+	}
+
+	/**
+		The `objectCastKind` of a cast between two different Rust reference types, else null.
+
+		`StringMap` to `Map` changes the Haxe class but not the Rust type, so nothing converts there.
+	**/
+	function emittedObjectCast(value:TypedExpr, castExpr:TypedExpr):Null<ObjectCastKind> {
+		var kind = objectCastKind(value.t, castExpr.t);
+		if (kind == null)
+			return null;
+		var from = toRustType(value.t, value.pos);
+		var to = toRustType(castExpr.t, castExpr.pos);
+		return isObjectCarrier(from) && isObjectCarrier(to) && !rustTypesEqual(from, to) ? kind : null;
+	}
+
+	/**
+		Whether a cast to a parent type leaves its value unconverted.
+
+		Why
+		- A class with subclasses and an interface have no null in their required Rust type
+		  (`HxRc<dyn Root>`). A `Null<Root>` destination must still see a null value, but converting to
+		  `Root` at the cast throws for it.
+
+		What / How
+		- The cast keeps the Rust type of its source, and the destination converts from that type:
+		  `carrierSource` looks through the cast, and `coerceExprToExpected` starts from the source.
+		- A receiver has no destination. `convertReceiverUpcast` marks its cast before lowering, so
+		  `cast(leaf, Root).one()` converts at the cast, and null throws there as in Haxe.
+	**/
+	function isDeferredUpcast(value:TypedExpr, castExpr:TypedExpr):Bool {
+		if (convertedUpcasts.exists(castExpr) || emittedObjectCast(value, castExpr) != ObjectUpcast)
+			return false;
+		var source = carrierSource(value);
+		return !rustTypeIsRcCarrier(toRustType(source.t, source.pos)) && rustTypeIsRcCarrier(toRustType(castExpr.t, castExpr.pos));
+	}
+
+	/** Makes a cast to a parent type convert its value when `target` reads or writes a member of it. **/
+	function convertReceiverUpcast(target:TypedExpr):Void {
+		switch (unwrapMetaParen(target).expr) {
+			case TField(object, _):
+				convertUpcast(object);
+			case _:
+		}
+	}
+
+	function convertUpcast(value:TypedExpr):Void {
+		var source = unwrapMetaParen(value);
+		switch (source.expr) {
+			case TCast(inner, _) if (emittedObjectCast(inner, source) == ObjectUpcast):
+				convertedUpcasts.set(source, true);
+			case _:
+		}
+	}
+
+	/**
+		The expression that decides which Rust form a value has.
+
+		Most casts keep the value's Rust type, so this looks through them. It stops at a cast that already
+		converted the value: one from `Dynamic`, or one that changes an object's class (`compileObjectCast`).
+		Converting such a value again from its source type gave Rust that did not compile.
+	**/
+	function carrierSource(expr:TypedExpr):TypedExpr {
+		var source = unwrapMetaParen(expr);
+		while (true) {
+			switch (source.expr) {
+				case TCast(inner, _) if (!isDynamicType(inner.t) && (emittedObjectCast(inner, source) == null || isDeferredUpcast(inner, source))):
+					source = unwrapMetaParen(inner);
+				case _:
+					return source;
+			}
+		}
+	}
+
+	/** Lowers a `cast` that changes an object's class, or gives null for any other cast (`objectCastKind`). **/
+	function compileObjectCast(inner:RustExpr, value:TypedExpr, castExpr:TypedExpr):Null<RustExpr> {
+		return switch (emittedObjectCast(value, castExpr)) {
+			case null: null;
+			case ObjectUpcast:
+				isDeferredUpcast(value, castExpr) ? inner : coerceExprToExpected(maybeCloneForReuseValue(inner, value), value, castExpr.t);
+			case ObjectDowncast:
+				ECall(rustRelativeExpr(["hxrt", "hxref", "cast_ref"], [GenericInfer, GenericType(toRustType(castExpr.t, castExpr.pos))]), [EUnary("&", inner)]);
+		};
 	}
 
 	/** Whether `type` holds a reference that `Dynamic` can store in several forms (`hxrt::dynamic::to_ref`). **/
@@ -17910,6 +18016,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			?plannedReuse:RustReusePolicy):RustExpr {
 		if (inCodeInjectionArg)
 			return expr;
+		// A cast that changes an object's class gives a new reference that nothing else holds.
+		var castValue = unwrapMetaParen(valueExpr);
+		switch (castValue.expr) {
+			case TCast(inner, _) if (emittedObjectCast(inner, castValue) != null && !isDeferredUpcast(inner, castValue)):
+				return expr;
+			case _:
+		}
 		if (plannedReuse != null) {
 			switch (plannedReuse) {
 				case RustReusePolicy.ReuseCopy | RustReusePolicy.ReuseMoveOnce | RustReusePolicy.ReuseBorrow:
@@ -18902,6 +19015,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return compiled;
 		if (rustExprAlwaysDiverges(compiled))
 			return compiled;
+		var castValue = unwrapMetaParen(valueExpr);
+		switch (castValue.expr) {
+			case TCast(value, _) if (isDeferredUpcast(value, castValue)):
+				if (!mapsToRustDynamic(expected, valueExpr.pos))
+					return coerceExprToExpected(compiled, value, expected, cloneDynamicDirectValue, preserveDynamicStorageCarrier, dynamicStorageType);
+				// The saved decision for a `Dynamic` destination is about the parent type. With a storage type the
+				// value already has the form that the record stores.
+				if (dynamicStorageType == null)
+					compiled = coerceExprToExpected(maybeCloneForReuseValue(compiled, value), value, castValue.t);
+				convertUpcast(castValue);
+			case _:
+		}
 		compiled = functionItemValue(compiled, valueExpr);
 		// `map[key]++` expands to a sum typed `Null<Int>`; the sum itself is a plain number (haxe_rust-y8b9).
 		if (!mapsToRustDynamic(expected, valueExpr.pos))
@@ -19042,16 +19167,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			  requires structurally equal trait-object inner types, and constructs the nullable wrapper
 			  directly around the compiled value. Interface-inheritance upcasts remain unadmitted.
 		**/
-		var requiredTraitSource = unwrapMetaParen(valueExpr);
-		while (true) {
-			switch (requiredTraitSource.expr) {
-				case TCast(inner, _):
-					requiredTraitSource = unwrapMetaParen(inner);
-					continue;
-				case _:
-			}
-			break;
-		}
+		var requiredTraitSource = carrierSource(valueExpr);
 		var requiredTraitSourceType = switch (requiredTraitSource.expr) {
 			case TLocal(variable): variable.t;
 			case _: requiredTraitSource.t;
@@ -19506,23 +19622,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var expectedNullableTraitObjectInner = nullableTraitObjectInnerType(expected, valueExpr.pos);
 		var expectedTraitObjectType = expectedNullableTraitObjectInner != null ? expectedNullableTraitObjectInner : expected;
 		if (!isNullConstExpr(valueExpr) && (isInterfaceType(expectedTraitObjectType) || isPolymorphicClassType(expectedTraitObjectType))) {
-			function unwrapMetaParenCast(e:TypedExpr):TypedExpr {
-				var cur = unwrapMetaParen(e);
-				while (true) {
-					switch (cur.expr) {
-						case TCast(inner, _):
-							cur = unwrapMetaParen(inner);
-							continue;
-						case _:
-					}
-					break;
-				}
-				return cur;
-			}
-
 			// `new Class()` always constructs a concrete `HxRef<Concrete>` even when the Haxe type is
 			// a polymorphic base class (represented as `HxRc<dyn Trait>`).
-			var actualExpr = unwrapMetaParenCast(valueExpr);
+			var actualExpr = carrierSource(valueExpr);
 			var actualRustTy = toRustType(actualExpr.t, actualExpr.pos);
 			var actualIsFreshNew = switch (actualExpr.expr) {
 				case TNew(_, _, _): true;
@@ -19606,16 +19708,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// `followType` looks through `Null<T>`, so this also admits nullable destinations.
 		if (!isPolymorphicClassType(expected))
 			return null;
-		var source = unwrapMetaParen(valueExpr);
-		while (true) {
-			switch (source.expr) {
-				case TCast(inner, null):
-					source = unwrapMetaParen(inner);
-					continue;
-				case _:
-			}
-			break;
-		}
+		var source = carrierSource(valueExpr);
 		if (isNewExpr(source) || isThisExpr(source))
 			return null;
 		var sourceType = switch (source.expr) {
@@ -20446,6 +20539,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
+		convertReceiverUpcast(callExpr);
 		var dynamicStringCall = compileDynamicStringMethodCall(callExpr, args, fullExpr);
 		if (dynamicStringCall != null)
 			return dynamicStringCall;
@@ -23510,6 +23604,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileField(obj:TypedExpr, fa:FieldAccess, fullExpr:TypedExpr):RustExpr {
+		convertUpcast(obj);
 		return switch (fa) {
 			case FStatic(clsRef, cfRef): {
 					var cls = clsRef.get();
@@ -26012,17 +26107,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 		if (iface == null || iface.isExtern || iface.params.length > 0)
 			return null;
-		var source = unwrapMetaParen(valueExpr);
-		while (true) {
-			switch (source.expr) {
-				// A cast from Dynamic (`(d : Mid)`) converts the value to the class, so the cast is the source.
-				case TCast(inner, null) if (!isDynamicType(inner.t)):
-					source = unwrapMetaParen(inner);
-					continue;
-				case _:
-			}
-			break;
-		}
+		var source = carrierSource(valueExpr);
 		if (isNewExpr(source) || isThisExpr(source))
 			return null;
 		var sourceType = switch (source.expr) {
@@ -27322,6 +27407,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileBinop(op:Binop, leftOperand:TypedExpr, rightOperand:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool = true):RustExpr {
+		convertReceiverUpcast(leftOperand);
 		function unwrapAssignLocal(e:TypedExpr):Null<TVar> {
 			var cur = unwrapMetaParen(e);
 			while (true) {
@@ -28562,6 +28648,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** `compileUnop`, with the value of a `++` or `--` still in the form that its target stores. **/
 	function compileUnopStorage(op:Unop, postFix:Bool, expr:TypedExpr, fullExpr:TypedExpr):RustExpr {
+		convertReceiverUpcast(expr);
 		if ((op == OpIncrement || op == OpDecrement) && isStructFieldPlaceWrite(expr))
 			return compileStructFieldIncrement(op, postFix, expr, fullExpr, true);
 		if ((op == OpIncrement || op == OpDecrement) && isDynamicUpdateTarget(expr)) {
@@ -30145,6 +30232,12 @@ private typedef TryExits = {
 
 	/** Locals the body declares itself, which it may move. **/
 	var ownLocals:Map<Int, Bool>;
+}
+
+/** How a `cast` changes the class of an object (`RustCompiler.objectCastKind`). **/
+private enum ObjectCastKind {
+	ObjectUpcast;
+	ObjectDowncast;
 }
 
 private enum TryExit {

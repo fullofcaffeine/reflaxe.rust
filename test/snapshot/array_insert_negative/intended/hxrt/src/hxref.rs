@@ -40,6 +40,35 @@ pub trait HxNullRef: Sized {
     fn hx_from_other_form(_value: &crate::dynamic::Dynamic) -> Option<Self> {
         None
     }
+
+    /// The reference that an object stores in the slot given to `convert` (`HxToString::__hx_convert`).
+    #[inline]
+    fn hx_converted(_convert: impl FnOnce(&mut dyn std::any::Any) -> bool) -> Option<Self> {
+        None
+    }
+}
+
+/// `cast(value, T)` between two class or interface types: the same object as a `T` (haxe_rust-h906).
+///
+/// The object converts itself, because only its own class knows its supertypes. An object that is not a `T`
+/// throws a catchable Haxe exception. Null stays null; a `T` without null throws "Null Access".
+#[inline]
+pub fn cast_ref<S, T>(value: &S) -> T
+where
+    S: crate::dynamic::HxToString + HxRefLike + 'static,
+    T: HxNullRef,
+{
+    if value.ptr_usize() == 0 {
+        return T::hx_null();
+    }
+    T::hx_converted(|slot| value.__hx_convert(slot))
+        .unwrap_or_else(|| crate::dynamic::cast_failure(value.__hx_to_string()))
+}
+
+fn filled<T: 'static>(convert: impl FnOnce(&mut dyn std::any::Any) -> bool) -> Option<T> {
+    let mut slot: Option<T> = None;
+    convert(&mut slot);
+    slot
 }
 
 impl<T: 'static> HxNullRef for HxRef<T> {
@@ -50,6 +79,10 @@ impl<T: 'static> HxNullRef for HxRef<T> {
 
     fn hx_from_other_form(value: &crate::dynamic::Dynamic) -> Option<Self> {
         value.converted_object()
+    }
+
+    fn hx_converted(convert: impl FnOnce(&mut dyn std::any::Any) -> bool) -> Option<Self> {
+        filled(convert)
     }
 }
 
@@ -69,6 +102,10 @@ where
             .or_else(|| value.converted_object())
             .map(HxDynRef::new)
     }
+
+    fn hx_converted(convert: impl FnOnce(&mut dyn std::any::Any) -> bool) -> Option<Self> {
+        filled(convert).map(HxDynRef::new)
+    }
 }
 
 /// A required interface or subclassed value. Rust has no null for it, so reading null throws a catchable
@@ -87,6 +124,10 @@ where
             Some(nullable) => nullable.as_arc_opt().cloned(),
             None => value.converted_object(),
         }
+    }
+
+    fn hx_converted(convert: impl FnOnce(&mut dyn std::any::Any) -> bool) -> Option<Self> {
+        filled(convert)
     }
 }
 

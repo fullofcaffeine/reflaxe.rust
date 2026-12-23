@@ -14753,6 +14753,17 @@
           ]
         },
         {
+          "id": "function:objectClassOf",
+          "kind": "function",
+          "name": "objectClassOf",
+          "signature": "public static function objectClassOf (type : Type) : Null < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:objectTargetKey",
           "kind": "function",
           "name": "objectTargetKey",

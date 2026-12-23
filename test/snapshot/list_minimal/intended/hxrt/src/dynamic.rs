@@ -1481,7 +1481,12 @@ pub fn to_int(value: &Dynamic) -> i32 {
 /// - A value that has not the requested type throws a catchable Haxe exception.
 #[inline]
 pub fn to_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> T {
-    try_ref(value).unwrap_or_else(|| cast_failure(value))
+    try_ref(value).unwrap_or_else(|| {
+        if value.is_null() {
+            throw_text(String::from("Null Access"));
+        }
+        cast_failure(value.to_haxe_string())
+    })
 }
 
 /// [`to_ref`] that answers `None` for null and for a value of another type. A typed `catch` uses it.
@@ -1494,14 +1499,8 @@ pub fn try_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) ->
 }
 
 #[cold]
-fn cast_failure(value: &Dynamic) -> ! {
-    if value.is_null() {
-        throw_text(String::from("Null Access"));
-    }
-    throw_text(format!(
-        "Cast error: {} has another type",
-        value.to_haxe_string()
-    ))
+pub(crate) fn cast_failure(value: String) -> ! {
+    throw_text(format!("Cast error: {value} has another type"))
 }
 
 /// Haxe `-value` for a Dynamic number; an Int or Int64 stays an integer.

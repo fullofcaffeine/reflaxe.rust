@@ -989,11 +989,11 @@ class RepresentationTypeAnalyzer {
 
 	/** Returns the normalized source family without constructing a decision. */
 	/**
-		The key of the class or interface that a value of `type` refers to, or null for any other type.
+		The class or interface that a value of `type` refers to, or null for any other type.
 
-		`Null`, typedefs and ordinary abstracts are held as the type they wrap. A type parameter has no key.
+		`Null`, typedefs and ordinary abstracts are held as the type they wrap. A type parameter has none.
 	**/
-	public static function objectTargetKey(type:Type):Null<String> {
+	public static function objectClassOf(type:Type):Null<ClassType> {
 		var target = TypeTools.follow(type);
 		while (true) {
 			switch (target) {
@@ -1004,11 +1004,17 @@ class RepresentationTypeAnalyzer {
 					target = TypeTools.follow(TypeTools.applyTypeParameters(wrapper.type, wrapper.params, arguments));
 				case TInst(classRef, _):
 					var classType = classRef.get();
-					return classType.kind.match(KTypeParameter(_)) ? null : RustStructPolicy.classKey(classType);
+					return classType.kind.match(KTypeParameter(_)) ? null : classType;
 				case _:
 					return null;
 			}
 		}
+	}
+
+	/** The key of `objectClassOf(type)`, or null. **/
+	public static function objectTargetKey(type:Type):Null<String> {
+		var target = objectClassOf(type);
+		return target == null ? null : RustStructPolicy.classKey(target);
 	}
 
 	public static function classify(type:Type, nullableStringCompat:Bool, ?classHasSubclasses:ClassType->Bool):Null<RustSourceValueKind> {
