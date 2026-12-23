@@ -645,10 +645,7 @@ impl Unserializer {
                             if __hx_dyn.is_null() {
                                 crate::HxRef::<hxrt::anon::Anon>::null()
                             } else {
-                                __hx_dyn
-                                    .downcast_ref::<crate::HxRef<hxrt::anon::Anon>>()
-                                    .unwrap()
-                                    .clone()
+                                hxrt::dynamic::to_ref::<crate::HxRef<hxrt::anon::Anon>>(&__hx_dyn)
                             }
                         };
                         crate::haxe_ds_object_map::ObjectMap::set(

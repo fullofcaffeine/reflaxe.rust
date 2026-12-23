@@ -10896,7 +10896,7 @@
           "id": "function:of",
           "kind": "function",
           "name": "of",
-          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >, ?ownedLocalArrays : Array < RustSavedOwnedLocalArray >, ?valueStructs : Array < RustSavedValueStruct >, ?genericNeedSeeds : Array < reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed >) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >, ?ownedLocalArrays : Array < RustSavedOwnedLocalArray >, ?valueStructs : Array < RustSavedValueStruct >, ?genericNeedSeeds : Array < reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed >, ?objectTargets : Array < String >) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10948,6 +10948,17 @@
           "typeReferences": [
             "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
           ]
+        },
+        {
+          "id": "function:objectTargets",
+          "kind": "function",
+          "name": "objectTargets",
+          "signature": "public inline function objectTargets () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         },
         {
           "id": "function:decisions",
@@ -14919,6 +14930,17 @@
           ]
         },
         {
+          "id": "field:objectTargets",
+          "kind": "field",
+          "name": "objectTargets",
+          "signature": "public final objectTargets : Array < String > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "field:anchoredKeys",
           "kind": "field",
           "name": "anchoredKeys",
@@ -14945,6 +14967,17 @@
           "kind": "constructor",
           "name": "new",
           "signature": "public function new (key : String)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:addObjectTarget",
+          "kind": "function",
+          "name": "addObjectTarget",
+          "signature": "public function addObjectTarget (classKey : String) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -27526,6 +27559,17 @@
           "kind": "enum-value",
           "name": "AnyDynamicFieldName",
           "signature": "var AnyDynamicFieldName = \"any-dynamic-field-name\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:ObjectTarget",
+          "kind": "enum-value",
+          "name": "ObjectTarget",
+          "signature": "var ObjectTarget = \"object-target\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

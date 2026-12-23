@@ -806,6 +806,12 @@ A change that makes compilation or generated programs slower needs a measured re
     - Preferred update flow for Tier1 list changes: edit `test/upstream_std_modules.txt`, run
       `npm run stdlib:sync:tier2`, then `npm run stdlib:sync:allowlist`, then run stdlib guards.
 - `Std.isOfType` is implemented as a compiler intrinsic (exact-type check via `__hx_type_id`, plus compile-time subtype short-circuit).
+- Dynamic-to-class gotcha (haxe_rust-j36d): an object is boxed as the carrier of its static type, so a
+  `Dynamic` can hold `HxRef<C>`, `HxRc<dyn BaseTrait>` or an interface object for the same instance. Never
+  read a class or interface back with `downcast_ref::<Carrier>().unwrap()`: use `hxrt::dynamic::to_ref`,
+  which tries the exact form and then asks the object (`HxObject::__hx_convert`). The generated method
+  covers only types that `RepresentationDecisionAnalyzer.addObjectTarget` saved, so a new lowering path
+  that converts to a class must also reach `addCrossing`; otherwise the conversion throws a cast error.
 - String move semantics: many generated Rust functions take `String` by value; to preserve Haxe’s “strings are re-usable after calls” behavior, callsites currently clone String arguments based on the callee’s parameter types.
 - No-hxrt string-shape gotcha: in `metal + rust_no_hxrt` fixtures, even simple Haxe string helpers
   can pull in runtime support. Concrete example: `stdout.length` lowered through

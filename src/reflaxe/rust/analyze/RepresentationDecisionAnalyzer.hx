@@ -404,6 +404,35 @@ class RepresentationDecisionAnalyzer {
 					current.genericNeedSeeds.push(seed);
 		}
 
+		/**
+			Saves the class or interface that a Dynamic value is converted to (haxe_rust-j36d).
+
+			The object in the value may have been boxed as another of its types. Only its own generated code
+			can convert it, and that code covers only the types saved here.
+		**/
+		function addObjectTarget(actual:Type, expected:Type):Void {
+			if (RepresentationTypeAnalyzer.classify(actual, nullableStringCompat, classHasSubclasses) != RustSourceValueKind.SourceDynamic)
+				return;
+			var target = TypeTools.follow(expected);
+			while (true) {
+				switch (target) {
+					case TAbstract(abstractRef, [inner]) if (abstractRef.toString() == "Null"):
+						target = TypeTools.follow(inner);
+					case TAbstract(abstractRef, arguments) if (!abstractRef.get().meta.has(":coreType")):
+						// An ordinary abstract is held as the type it wraps.
+						var wrapper = abstractRef.get();
+						target = TypeTools.follow(TypeTools.applyTypeParameters(wrapper.type, wrapper.params, arguments));
+					case TInst(classRef, _):
+						var classType = classRef.get();
+						if (!classType.kind.match(KTypeParameter(_)))
+							current.addObjectTarget(RustStructPolicy.classKey(classType));
+						return;
+					case _:
+						return;
+				}
+			}
+		}
+
 		var noHxrt = Context.defined("rust_no_hxrt");
 
 		/**
@@ -426,6 +455,7 @@ class RepresentationDecisionAnalyzer {
 		function addCrossing(modulePath:String, label:String, actual:TypedExpr, expected:Type, ?relatedModulePath:String):Void {
 			if (actual == null || expected == null)
 				return;
+			addObjectTarget(actual.t, expected);
 			// Validate the destination record while its declared field shape is still available. This covers
 			// values decoded from Dynamic into an ordinary abstract around an anonymous record; waiting for a
 			// later reflection call would report the mutation rather than the first unsupported materialization.

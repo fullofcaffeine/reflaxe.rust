@@ -93,7 +93,7 @@ impl Anon {
         if let Some(value) = v.downcast_ref::<T>() {
             return value.clone();
         }
-        T::hx_from_required(v).unwrap_or_else(|| panic!("anon field has wrong type: {}", key))
+        T::hx_from_other_form(v).unwrap_or_else(|| panic!("anon field has wrong type: {}", key))
     }
 
     /// Reads a field that may be null and whose Rust type is an `Option`, such as `?color:Color`.

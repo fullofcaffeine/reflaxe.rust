@@ -31,6 +31,9 @@ enum abstract FactQuery(String) to String {
 	/** Key: `*`. Answer: `1` when the program uses any field name on a `Dynamic`. **/
 	var AnyDynamicFieldName = "any-dynamic-field-name";
 
+	/** Key: class key (`pack.Name`). Answer: `1` when the program converts a `Dynamic` value to that class or interface. **/
+	var ObjectTarget = "object-target";
+
 	/**
 		Key: the parent Rust module path (`a::b`). Answer: the sorted generated descendant module paths
 		relative to it, joined by `,`. Asked only with `-D rust_nested_modules`.

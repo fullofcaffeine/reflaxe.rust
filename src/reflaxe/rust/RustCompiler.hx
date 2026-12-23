@@ -652,6 +652,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var cachedReflectionRegistryPlan:Null<ReflectionRegistryPlanData> = null;
 	var cachedNeedsReflectionSupport:Null<Bool> = null;
 	var cachedDynamicFieldNames:Null<Map<String, Bool>> = null;
+	// The classes and interfaces that the program converts a Dynamic value to (`emitObjectConvert`).
+	var dynamicObjectTargets:Map<String, Bool> = [];
 	/** The `Class.field` whose `Dynamic` field-table value is being boxed (`dynamicFieldTableBox`), or null. **/
 	var currentDynamicFieldTableCrossing:Null<String> = null;
 	var rustExternNativePathCache:Map<String, RustPath> = [];
@@ -2949,6 +2951,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				dynamicFieldAccessNames().exists(key) ? "1" : "0";
 			case AnyDynamicFieldName:
 				dynamicFieldAccessNames().keys().hasNext() ? "1" : "0";
+			case ObjectTarget:
+				dynamicObjectTargets.exists(key) ? "1" : "0";
 			case ChildModules:
 				rustChildModulesAnswer(key == "" ? [] : key.split("::"));
 			case StoredField:
@@ -3239,6 +3243,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedRepresentationDecisions = [];
 		typedRepresentationCrossings = [];
 		typedRepresentationCoverage = [];
+		dynamicObjectTargets = [];
 		savedCrossingTracker = RustSavedCrossingTracker.empty();
 		savedOwnedLocalArrays = [];
 		representationDigests = null;
@@ -3379,6 +3384,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedRepresentationCrossings = representationSnapshot.crossings();
 		typedRepresentationCoverage = representationSnapshot.coverage();
 		savedCrossingTracker = RustSavedCrossingTracker.of(typedRepresentationCrossings);
+		dynamicObjectTargets = [for (target in representationSnapshot.objectTargets()) target => true];
 		savedOwnedLocalArrays = [for (owned in representationSnapshot.ownedLocalArrays()) owned.key => owned];
 		savedValueStructs = [for (saved in representationSnapshot.valueStructs()) saved.classKey => saved];
 		if (noHxrtEnabled()) {
@@ -17059,6 +17065,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				{pat: PPath(RustPath.single("None")), expr: same}
 			]);
 		}
+		// An object may have been boxed as another of its classes or interfaces (haxe_rust-j36d).
+		if (rustTypeIsHxRef(type) || rustTypeIsRcCarrier(type) || rustTypeIsDynRefCarrier(type))
+			return ECall(EPath(rustRelativePath(["hxrt", "dynamic", "to_ref"], [GenericType(type)])), [EUnary("&", rustSingleExpr(dynamicVarName))]);
 		var downcastRef = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(type)]), []);
 		var unwrapCall = ECall(rustField(downcastRef, "unwrap"), []);
 		return ECall(rustField(unwrapCall, "clone"), []);
@@ -25292,8 +25301,87 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			items.push(emitDynamicFieldGet(classType, table));
 			items.push(emitDynamicFieldSet(classType, table));
 		}
+		var convert = emitObjectConvert(classType);
+		if (convert != null)
+			items.push(convert);
 		return RustImpl.traitImplementation(rustGenericDeclsForClass(classType), rustRelativePath(["hxrt", "dynamic", "HxObject"]),
 			rustClassTypeInstType(classType), RustWhereClause.empty(), items);
+	}
+
+	/**
+		Emits `HxObject::__hx_convert`, which gives an instance as one of its own classes or interfaces.
+
+		Why
+		- An object can enter a `Dynamic` as its class, a base class or an interface, and each is another Rust
+		  type. Reading it back as a different one failed the downcast and panicked (haxe_rust-j36d). Only the
+		  object's own class knows its supertypes and their type arguments (`Keyed<K>` is a `Cell<String>`).
+
+		What
+		- One arm for each supertype, the class itself included, that the program converts a `Dynamic` to:
+		  `match slot.downcast_mut::<Option<crate::HxRc<dyn BaseTrait>>>() { Some(__hx_slot) => { ...; return true; } None => {} }`.
+		- Null when there is no such supertype; the trait's default then answers `false`.
+
+		How
+		- `hxrt::dynamic::to_ref` first tries the exact stored form and calls this method only on a miss.
+	**/
+	function emitObjectConvert(classType:ClassType):Null<RustAssociatedItem> {
+		var targets:Array<{cls:ClassType, arguments:Array<Type>}> = [];
+		function add(target:ClassType, arguments:Array<Type>):Void {
+			var key = RustStructPolicy.classKey(target);
+			var used = dynamicObjectTargets.exists(key);
+			FactReadLog.record(ObjectTarget, key, used ? "1" : "0");
+			if (used)
+				targets.push({cls: target, arguments: arguments});
+		}
+		add(classType, [for (parameter in classType.params) parameter.t]);
+		var ancestor = classType.superClass;
+		while (ancestor != null) {
+			var ancestorType = ancestor.t.get();
+			var arguments = resolvedAncestorTypeArgs(classType, ancestorType);
+			add(ancestorType, arguments == null ? [] : arguments);
+			ancestor = ancestorType.superClass;
+		}
+		for (entry in resolvedImplementedInterfaceTargets(classType))
+			add(entry.ifaceType, entry.params);
+		if (targets.length == 0)
+			return null;
+
+		var stmts:Array<RustStmt> = [];
+		for (target in targets) {
+			var self = ECall(rustField(rustSingleExpr("this"), "self_ref"), []);
+			var traitObject = classTraitObjectRustType(target.cls, target.arguments, classType.pos);
+			var carrier = traitObject == null ? rustHxRefType(rustCrateClassInstType(classType)) : rustRcType(traitObject);
+			// `Some(rc.clone())` has the slot's type, so Rust makes the trait object there.
+			var converted = traitObject == null ? ECall(rustSingleExpr("Some"), [self]) : EMatch(ECall(rustField(self, "as_arc_opt"), []), [
+				{
+					pat: PTupleStruct(RustPath.single("Some"), [PBind("__rc")]),
+					expr: ECall(rustSingleExpr("Some"), [ECall(rustField(rustSingleExpr("__rc"), "clone"), [])])
+				},
+				{pat: PPath(RustPath.single("None")), expr: rustSingleExpr("None")}
+			]);
+			var slotType = rustOptionType(carrier);
+			stmts.push(RExpr(EMatch(ECall(rustGenericField(rustSingleExpr("slot"), "downcast_mut", [GenericType(slotType)]), []), [
+				{
+					pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_slot")]),
+					expr: EBlock({
+						stmts: [
+							RSemi(EAssign(EUnary("*", rustSingleExpr("__hx_slot")), converted)),
+							RReturn(ELitBool(true))
+						],
+						tail: null
+					})
+				},
+				{pat: PPath(RustPath.single("None")), expr: EBlock({stmts: [], tail: null})}
+			]), false));
+		}
+		var anyType = RTraitObject(RustTraitObject.of([GenericTraitBound(rustRelativePath(["std", "any", "Any"]))]));
+		var whereClause = RustWhereClause.of([
+			RustWherePredicate.typeBounds(RNamed(RustPath.typeSelf([])), [GenericLifetimeBound(RustLifetime.staticLifetime())])
+		]);
+		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_convert", false, RustGenericParameters.empty(), null, [
+			RustFunctionParameter.named("this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
+			RustFunctionParameter.named("slot", RBorrow(anyType, true, null))
+		], RBool, whereClause, {stmts: stmts, tail: ELitBool(false)}));
 	}
 
 	/**
@@ -29230,22 +29318,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (cls == null || cls.isExtern) {
 						null;
 					} else {
-						var traitName = if (cls.isInterface) {
-							rustTypeNameForClass(cls);
-						} else if (classHasSubclasses(cls)) {
-							rustTypeNameForClass(cls) + "Trait";
-						} else {
-							return null;
-						}
-						var names = rustModuleSegmentsForClass(cls);
-						names.push(traitName);
-						var arguments = params == null ? [] : rustTypeArguments([for (parameter in params) toRustType(parameter, pos)]);
-						rustTraitObjectType(rustCratePath(names, arguments));
+						classTraitObjectRustType(cls, params, pos);
 					}
 				}
 			case _:
 				null;
 		}
+	}
+
+	/** The trait object type of an interface, or of a class with subclasses; null for any other class. **/
+	function classTraitObjectRustType(cls:ClassType, params:Null<Array<Type>>, pos:haxe.macro.Expr.Position):Null<RustType> {
+		if (!cls.isInterface && !classHasSubclasses(cls))
+			return null;
+		var names = rustModuleSegmentsForClass(cls);
+		names.push(cls.isInterface ? rustTypeNameForClass(cls) : rustTypeNameForClass(cls) + "Trait");
+		var arguments = params == null ? [] : rustTypeArguments([for (parameter in params) toRustType(parameter, pos)]);
+		return rustTraitObjectType(rustCratePath(names, arguments));
 	}
 
 	function dynRefTraitObjectRustType(t:Type, pos:haxe.macro.Expr.Position):Null<RustType> {

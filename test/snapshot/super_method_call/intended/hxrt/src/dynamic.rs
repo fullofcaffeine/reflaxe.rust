@@ -68,10 +68,11 @@ pub struct Dynamic(
 ///   downcast to them.
 ///
 /// What
-/// - Four plain function pointers, chosen once at the boxing call where the payload type is still
+/// - Five plain function pointers, chosen once at the boxing call where the payload type is still
 ///   known: `to_string`, `field_get` (`None` when the payload has no such field), `field_set`
-///   (`Ok(true)` written, `Ok(false)` no such field, `Err(text)` the value does not fit the field), and
-///   `equals`, which compares the payload with another one (haxe_rust-ltz5).
+///   (`Ok(true)` written, `Ok(false)` no such field, `Err(text)` the value does not fit the field),
+///   `convert`, which gives a class instance as one of its supertypes (haxe_rust-j36d), and `equals`,
+///   which compares the payload with another one (haxe_rust-ltz5).
 /// - `Dynamic` stores one `&'static PayloadOps`, so it is no larger than when it stored only the
 ///   formatter. There is no registry and no name lookup in hxrt: each class's own generated code
 ///   answers for its fields.
@@ -87,6 +88,7 @@ pub struct PayloadOps {
     to_string: fn(&dyn Any) -> String,
     field_get: fn(&dyn Any, &str) -> Option<Dynamic>,
     field_set: fn(&dyn Any, &str, &Dynamic) -> Result<bool, String>,
+    convert: fn(&dyn Any, &mut dyn Any) -> bool,
     equals: fn(&dyn Any, &dyn Any) -> bool,
 }
 
@@ -108,6 +110,10 @@ fn no_field_set(_: &dyn Any, _: &str, _: &Dynamic) -> Result<bool, String> {
     Ok(false)
 }
 
+fn no_convert(_: &dyn Any, _: &mut dyn Any) -> bool {
+    false
+}
+
 fn never_equal(_: &dyn Any, _: &dyn Any) -> bool {
     false
 }
@@ -118,6 +124,12 @@ fn value_equals<T: PartialEq + 'static>(a: &dyn Any, b: &dyn Any) -> bool {
         (Some(x), Some(y)) => x == y,
         _ => false,
     }
+}
+
+fn typed_convert<T: HxToString + 'static>(value: &dyn Any, slot: &mut dyn Any) -> bool {
+    value
+        .downcast_ref::<T>()
+        .is_some_and(|object| object.__hx_convert(slot))
 }
 
 /// Formatter for a payload whose type implements `HxToString`: downcast and call it.
@@ -147,6 +159,7 @@ static NULL_OPS: PayloadOps = PayloadOps {
     to_string: null_to_string,
     field_get: no_field_get,
     field_set: no_field_set,
+    convert: no_convert,
     equals: never_equal,
 };
 
@@ -158,6 +171,7 @@ impl<T: 'static> MarkerOps<T> {
         to_string: marker_to_string::<T>,
         field_get: no_field_get,
         field_set: no_field_set,
+        convert: no_convert,
         equals: never_equal,
     };
 }
@@ -170,6 +184,7 @@ impl<T: HxToString + 'static> TypedOps<T> {
         to_string: typed_to_string::<T>,
         field_get: typed_field_get::<T>,
         field_set: typed_field_set::<T>,
+        convert: typed_convert::<T>,
         equals: never_equal,
     };
 }
@@ -182,6 +197,7 @@ impl<T: HxToString + PartialEq + 'static> ValueOps<T> {
         to_string: typed_to_string::<T>,
         field_get: typed_field_get::<T>,
         field_set: typed_field_set::<T>,
+        convert: typed_convert::<T>,
         equals: value_equals::<T>,
     };
 }
@@ -220,6 +236,15 @@ pub trait HxToString {
     fn __hx_field_set(&self, _name: &str, _value: &Dynamic) -> Result<bool, String> {
         Ok(false)
     }
+
+    /// Stores this object in `slot`, an `Option` of a reference to one of its classes or interfaces.
+    /// `false` when the object does not have the type that `slot` asks for (haxe_rust-j36d).
+    fn __hx_convert(&self, _slot: &mut dyn Any) -> bool
+    where
+        Self: 'static,
+    {
+        false
+    }
 }
 
 /// Implemented by generated code for each Haxe class that lives behind `HxRef<C>`.
@@ -236,6 +261,11 @@ pub trait HxToString {
 ///   fields of the class by Haxe name (haxe_rust-6tyc). Generated code overrides them only for the field
 ///   names that the program reads or writes through `Dynamic`.
 ///
+/// - `__hx_convert(this, slot)` fills `slot` when it is an `Option<HxRef<C>>` or `Option<HxRc<dyn T>>` of
+///   the class itself or one of its supertypes, written with the class's own type parameters. Generated
+///   code overrides it only for the types that the program converts a `Dynamic` to. `Self: 'static` is
+///   what `Any` needs; it holds for every boxed value, so generic classes need no extra bound.
+///
 /// How
 /// - hxrt turns this into `HxToString` for `HxCell<C>` and `HxRef<C>` with blanket impls. The methods
 ///   take the cell, the same receiver that generated instance methods take.
@@ -248,6 +278,13 @@ pub trait HxObject: Sized {
 
     fn __hx_field_set(_this: &HxCell<Self>, _name: &str, _value: &Dynamic) -> Result<bool, String> {
         Ok(false)
+    }
+
+    fn __hx_convert(_this: &HxCell<Self>, _slot: &mut dyn Any) -> bool
+    where
+        Self: 'static,
+    {
+        false
     }
 }
 
@@ -265,6 +302,13 @@ impl<T: HxObject> HxToString for HxCell<T> {
     #[inline]
     fn __hx_field_set(&self, name: &str, value: &Dynamic) -> Result<bool, String> {
         T::__hx_field_set(self, name, value)
+    }
+
+    fn __hx_convert(&self, slot: &mut dyn Any) -> bool
+    where
+        Self: 'static,
+    {
+        T::__hx_convert(self, slot)
     }
 }
 
@@ -286,6 +330,14 @@ impl<T: HxObject> HxToString for HxRef<T> {
             None => Ok(false),
         }
     }
+
+    fn __hx_convert(&self, slot: &mut dyn Any) -> bool
+    where
+        Self: 'static,
+    {
+        self.as_arc_opt()
+            .is_some_and(|cell| T::__hx_convert(cell, slot))
+    }
 }
 
 impl<T: ?Sized + HxToString> HxToString for std::sync::Arc<T> {
@@ -302,6 +354,13 @@ impl<T: ?Sized + HxToString> HxToString for std::sync::Arc<T> {
     #[inline]
     fn __hx_field_set(&self, name: &str, value: &Dynamic) -> Result<bool, String> {
         (**self).__hx_field_set(name, value)
+    }
+
+    fn __hx_convert(&self, slot: &mut dyn Any) -> bool
+    where
+        Self: 'static,
+    {
+        (**self).__hx_convert(slot)
     }
 }
 
@@ -330,6 +389,14 @@ impl<T: ?Sized + HxToString> HxToString for HxDynRef<T> {
             Some(value_ref) => value_ref.__hx_field_set(name, value),
             None => Ok(false),
         }
+    }
+
+    fn __hx_convert(&self, slot: &mut dyn Any) -> bool
+    where
+        Self: 'static,
+    {
+        self.as_arc_opt()
+            .is_some_and(|object| (**object).__hx_convert(slot))
     }
 }
 
@@ -634,6 +701,17 @@ impl Dynamic {
             Some(payload) => (self.1.to_string)(payload.as_ref().as_any()),
             None => String::from("null"),
         }
+    }
+
+    /// The class instance in this value as a reference of type `T`, one of its classes or interfaces, when
+    /// it was boxed as another one. The object fills the slot itself, because only its generated code
+    /// knows its supertypes (haxe_rust-j36d).
+    pub(crate) fn converted_object<T: Any>(&self) -> Option<T> {
+        let mut slot: Option<T> = None;
+        if let Some(payload) = self.0.as_ref() {
+            (self.1.convert)(payload.as_ref().as_any(), &mut slot);
+        }
+        slot
     }
 
     #[inline]
@@ -1394,6 +1472,32 @@ pub fn to_int(value: &Dynamic) -> i32 {
     to_f64(value) as i32
 }
 
+/// The class instance, function or record in a non-null `Dynamic` as a reference of type `T`.
+///
+/// Why / What / How
+/// - An instance of a class can be boxed as its own class, as a base class or as an interface, and is read
+///   back as any of them (haxe_rust-j36d). The exact form costs one type check. Otherwise the object
+///   converts itself (`HxObject::__hx_convert`).
+/// - A value that has not the requested type throws a catchable Haxe exception.
+#[inline]
+pub fn to_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> T {
+    match value.downcast_ref::<T>() {
+        Some(exact) => exact.clone(),
+        None => T::hx_from_other_form(value).unwrap_or_else(|| cast_failure(value)),
+    }
+}
+
+#[cold]
+fn cast_failure(value: &Dynamic) -> ! {
+    if value.is_null() {
+        throw_text(String::from("Null Access"));
+    }
+    throw_text(format!(
+        "Cast error: {} has another type",
+        value.to_haxe_string()
+    ))
+}
+
 /// Haxe `-value` for a Dynamic number; an Int or Int64 stays an integer.
 pub fn neg(value: &Dynamic) -> Dynamic {
     if let Some(v) = value.downcast_ref::<i32>() {
@@ -1613,7 +1717,9 @@ mod tests {
     use crate::array::Array;
     use crate::cell::{HxCell, HxDynRef, HxRef};
 
-    use super::{as_str, call_string_method, eq, field_get, field_has, field_set, index_get_i32};
+    use super::{
+        as_str, call_string_method, eq, field_get, field_has, field_set, index_get_i32, to_ref, Any,
+    };
     use super::{Dynamic, HxObject, HxToString};
 
     #[test]
@@ -2016,6 +2122,65 @@ mod tests {
             Dynamic::from_ref_with_type_id(nullable, 7).to_haxe_string(),
             "Solo(3)"
         );
+    }
+
+    /// Stands in for a generated generic class with a base class (haxe_rust-j36d).
+    struct Holder<T> {
+        _value: T,
+    }
+
+    impl<T: Send + Sync> BaseTrait for HxCell<Holder<T>> {}
+
+    impl<T: Send + Sync> HxObject for Holder<T> {
+        fn __hx_to_string(_this: &HxCell<Self>) -> String {
+            String::from("Holder")
+        }
+
+        fn __hx_convert(this: &HxCell<Self>, slot: &mut dyn Any) -> bool
+        where
+            Self: 'static,
+        {
+            if let Some(slot) = slot.downcast_mut::<Option<HxRef<Holder<T>>>>() {
+                *slot = Some(this.self_ref());
+                return true;
+            }
+            if let Some(slot) = slot.downcast_mut::<Option<std::sync::Arc<dyn BaseTrait>>>() {
+                *slot = this
+                    .self_ref()
+                    .as_arc_opt()
+                    .map(|cell| cell.clone() as std::sync::Arc<dyn BaseTrait>);
+                return true;
+            }
+            false
+        }
+    }
+
+    #[test]
+    fn class_instance_converts_between_its_own_types() {
+        type Base = std::sync::Arc<dyn BaseTrait>;
+        let holder = HxRef::new(Holder { _value: 1i32 });
+        let base: Base = holder.as_arc_opt().unwrap().clone();
+        let carriers = [
+            Dynamic::from_ref_with_type_id(holder.clone(), 7),
+            Dynamic::from_ref_with_type_id(base.clone(), 7),
+            Dynamic::from_ref_with_type_id(HxDynRef::new(base), 7),
+        ];
+        for boxed in &carriers {
+            let own: HxRef<Holder<i32>> = to_ref(boxed);
+            assert!(own.ptr_eq(&holder), "the same object comes back");
+            let base: Base = to_ref(boxed);
+            assert_eq!(base.__hx_to_string(), "Holder");
+            let nullable: HxDynRef<dyn BaseTrait> = to_ref(boxed);
+            assert!(!nullable.is_null());
+            let mismatch = thrown_text(|| {
+                let _: HxRef<Holder<String>> = to_ref(boxed);
+            });
+            assert_eq!(mismatch, "Cast error: Holder has another type");
+        }
+        let null = thrown_text(|| {
+            let _: Base = to_ref(&Dynamic::null());
+        });
+        assert_eq!(null, "Null Access");
     }
 
     /// Stands in for a generated class whose field table covers `n` (haxe_rust-6tyc).

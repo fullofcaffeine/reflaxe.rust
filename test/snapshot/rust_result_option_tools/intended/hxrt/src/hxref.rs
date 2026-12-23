@@ -30,21 +30,26 @@ pub trait HxRefLike {
 pub trait HxNullRef: Sized {
     fn hx_null() -> Self;
 
-    /// Reads a stored value that has the carrier's non-null form, when the carrier has one.
+    /// Reads a stored value that was boxed in another form of the same reference.
     ///
     /// A record can be written through one type and read through another: `{m: shape}` stores a
     /// required interface value (`HxRc<dyn Shape>`), and a variable typed `{m:Null<Shape>}` reads the
-    /// field as the nullable `HxDynRef<dyn Shape>` (haxe_rust-kgfn).
+    /// field as the nullable `HxDynRef<dyn Shape>` (haxe_rust-kgfn). An object can also be stored as one of
+    /// its classes and read as another one; then it converts itself (haxe_rust-j36d).
     #[inline]
-    fn hx_from_required(_value: &crate::dynamic::Dynamic) -> Option<Self> {
+    fn hx_from_other_form(_value: &crate::dynamic::Dynamic) -> Option<Self> {
         None
     }
 }
 
-impl<T> HxNullRef for HxRef<T> {
+impl<T: 'static> HxNullRef for HxRef<T> {
     #[inline]
     fn hx_null() -> Self {
         HxRef::null()
+    }
+
+    fn hx_from_other_form(value: &crate::dynamic::Dynamic) -> Option<Self> {
+        value.converted_object()
     }
 }
 
@@ -57,11 +62,12 @@ where
         HxDynRef::null()
     }
 
-    #[inline]
-    fn hx_from_required(value: &crate::dynamic::Dynamic) -> Option<Self> {
+    fn hx_from_other_form(value: &crate::dynamic::Dynamic) -> Option<Self> {
         value
             .downcast_ref::<HxRc<T>>()
-            .map(|required| HxDynRef::new(required.clone()))
+            .cloned()
+            .or_else(|| value.converted_object())
+            .map(HxDynRef::new)
     }
 }
 
@@ -76,9 +82,11 @@ where
         crate::exception::throw(crate::dynamic::from(String::from("Null Access")))
     }
 
-    #[inline]
-    fn hx_from_required(value: &crate::dynamic::Dynamic) -> Option<Self> {
-        value.downcast_ref::<HxDynRef<T>>()?.as_arc_opt().cloned()
+    fn hx_from_other_form(value: &crate::dynamic::Dynamic) -> Option<Self> {
+        match value.downcast_ref::<HxDynRef<T>>() {
+            Some(nullable) => nullable.as_arc_opt().cloned(),
+            None => value.converted_object(),
+        }
     }
 }
 

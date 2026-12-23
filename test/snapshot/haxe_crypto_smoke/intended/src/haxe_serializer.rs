@@ -461,10 +461,9 @@ impl Serializer {
                                 if __hx_dyn.is_null() {
                                     crate::HxRef::<hxrt::anon::Anon>::null()
                                 } else {
-                                    __hx_dyn
-                                        .downcast_ref::<crate::HxRef<hxrt::anon::Anon>>()
-                                        .unwrap()
-                                        .clone()
+                                    hxrt::dynamic::to_ref::<crate::HxRef<hxrt::anon::Anon>>(
+                                        &__hx_dyn,
+                                    )
                                 }
                             });
                         }
@@ -641,7 +640,11 @@ impl Serializer {
                                             if __hx_dyn.is_null() {
                                                 crate::HxRef::<crate::date::Date>::null()
                                             } else {
-                                                __hx_dyn.downcast_ref::<crate::HxRef<crate::date::Date>>().unwrap().clone()
+                                                hxrt::dynamic::to_ref::<
+                                                    crate::HxRef<crate::date::Date>,
+                                                >(
+                                                    &__hx_dyn
+                                                )
                                             }
                                         };
                                         crate::string_buf::StringBuf::add(
@@ -683,15 +686,15 @@ impl Serializer {
                                                     >::null(
                                                     )
                                                 } else {
-                                                    __hx_dyn
-                                                        .downcast_ref::<crate::HxRef<
+                                                    hxrt::dynamic::to_ref::<
+                                                        crate::HxRef<
                                                             crate::haxe_ds_int_map::IntMap<
                                                                 hxrt::dynamic::Dynamic,
                                                             >,
-                                                        >>(
-                                                        )
-                                                        .unwrap()
-                                                        .clone()
+                                                        >,
+                                                    >(
+                                                        &__hx_dyn
+                                                    )
                                                 }
                                             };
                                             for k_3 in crate::haxe_ds_int_map::IntMap::keys(&*v_8) {
@@ -759,15 +762,15 @@ impl Serializer {
                                                         >::null(
                                                         )
                                                     } else {
-                                                        __hx_dyn
-                                                            .downcast_ref::<crate::HxRef<
+                                                        hxrt::dynamic::to_ref::<
+                                                            crate::HxRef<
                                                                 crate::haxe_ds_list::List<
                                                                     hxrt::dynamic::Dynamic,
                                                                 >,
-                                                            >>(
-                                                            )
-                                                            .unwrap()
-                                                            .clone()
+                                                            >,
+                                                        >(
+                                                            &__hx_dyn
+                                                        )
                                                     }
                                                 };
                                                 for i_3 in
@@ -808,7 +811,7 @@ impl Serializer {
                                                         if __hx_dyn.is_null() {
                                                             crate::HxRef::<crate::haxe_ds_object_map::ObjectMap<hxrt::dynamic::Dynamic, hxrt::dynamic::Dynamic>>::null()
                                                         } else {
-                                                            __hx_dyn.downcast_ref::<crate::HxRef<crate::haxe_ds_object_map::ObjectMap<hxrt::dynamic::Dynamic, hxrt::dynamic::Dynamic>>>().unwrap().clone()
+                                                            hxrt::dynamic::to_ref::<crate::HxRef<crate::haxe_ds_object_map::ObjectMap<hxrt::dynamic::Dynamic, hxrt::dynamic::Dynamic>>>(&__hx_dyn)
                                                         }
                                                     };
                                                     for k_2 in
@@ -854,7 +857,7 @@ impl Serializer {
                                                             if __hx_dyn.is_null() {
                                                                 crate::HxRef::<crate::haxe_ds_string_map::StringMap<hxrt::dynamic::Dynamic>>::null()
                                                             } else {
-                                                                __hx_dyn.downcast_ref::<crate::HxRef<crate::haxe_ds_string_map::StringMap<hxrt::dynamic::Dynamic>>>().unwrap().clone()
+                                                                hxrt::dynamic::to_ref::<crate::HxRef<crate::haxe_ds_string_map::StringMap<hxrt::dynamic::Dynamic>>>(&__hx_dyn)
                                                             }
                                                         };
                                                         for k in crate::haxe_ds_string_map::StringMap::keys(&*v_5) {
@@ -885,7 +888,13 @@ impl Serializer {
                                                                 if __hx_dyn.is_null() {
                                                                     crate::HxRef::<hxrt::bytes::Bytes>::null()
                                                                 } else {
-                                                                    __hx_dyn.downcast_ref::<crate::HxRef<hxrt::bytes::Bytes>>().unwrap().clone()
+                                                                    hxrt::dynamic::to_ref::<
+                                                                        crate::HxRef<
+                                                                            hxrt::bytes::Bytes,
+                                                                        >,
+                                                                    >(
+                                                                        &__hx_dyn
+                                                                    )
                                                                 }
                                                             };
                                                             crate::string_buf::StringBuf::add(
@@ -1202,7 +1211,7 @@ impl Serializer {
                                                                 }
                                                                 crate::haxe_serializer::Serializer::serialize_fields(&*__hx_this, {
                                             let __hx_dyn = v.clone();
-                                            if __hx_dyn.is_null() { crate::HxRef::<hxrt::anon::Anon>::null() } else { __hx_dyn.downcast_ref::<crate::HxRef<hxrt::anon::Anon>>().unwrap().clone() }
+                                            if __hx_dyn.is_null() { crate::HxRef::<hxrt::anon::Anon>::null() } else { hxrt::dynamic::to_ref::<crate::HxRef<hxrt::anon::Anon>>(&__hx_dyn) }
                                         });
                                                             }
                                                         }
