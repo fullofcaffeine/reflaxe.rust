@@ -655,6 +655,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	// The upcasts that `compileObjectCast` converts itself although their value can be null (`isDeferredUpcast`).
 	final convertedUpcasts:haxe.ds.ObjectMap<TypedExpr, Bool> = new haxe.ds.ObjectMap();
 	var cachedCaughtClasses:Null<Map<String, Bool>> = null;
+	var cachedDynamicFieldValueClasses:Null<Map<String, Bool>> = null;
 	// The classes and interfaces that the program converts a Dynamic value to (`emitObjectConvert`).
 	var dynamicObjectTargets:Map<String, Bool> = [];
 	/** The `Class.field` whose `Dynamic` field-table value is being boxed (`dynamicFieldTableBox`), or null. **/
@@ -2758,7 +2759,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		CompilePhaseTimes.mark("      dynamic field-name scan");
 		// A String is cheap to copy only as shared text (`HxString`); a Rust `String` copy allocates.
 		installValueStructInference(RustStructValidator.infer(moduleTypes, profile == RustProfile.Metal, isUserProjectPosition,
-			classType -> isMainClass(classType) || !hasSourceFile(classType.pos) || dynamicFieldValues.exists(classKey(classType)),
+			classType -> isMainClass(classType) || !hasSourceFile(classType.pos) || dynamicFieldValues.exists(RustStructPolicy.classKey(classType)),
 			useNullableStringRepresentation(), isKeptClass));
 	}
 
@@ -8629,12 +8630,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Whether the program converts an object to the class or interface `key`: a conversion that the
 		representation analysis saved, or a typed `catch` in any emitted body, framework code included. A
 		`cast` of an object to another class than one of its static supertypes counts as well, and so does the
-		read of a record field that holds an object, because untyped code can store a subclass there.
+		read of a record field that holds an object, because untyped code can store a subclass there. So does a
+		class field whose name the program uses in untyped access. `key` is a `RustStructPolicy.classKey`.
 	**/
 	function isObjectTarget(key:String):Bool {
 		if (cachedCaughtClasses == null)
 			scanEmittedBodiesForDynamicUse();
-		return dynamicObjectTargets.exists(key) || cachedCaughtClasses.exists(key);
+		return dynamicObjectTargets.exists(key) || cachedCaughtClasses.exists(key) || dynamicFieldTableValueClasses().exists(key);
 	}
 
 	/**
@@ -25427,8 +25429,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Returns the keys of the classes that a `Dynamic` field table would box, so value-struct inference
-		keeps them shared (haxe_rust-6tyc).
+		Returns the `RustStructPolicy.classKey`s of the classes that a `Dynamic` field table would box, so
+		value-struct inference keeps them shared (haxe_rust-6tyc) and a field write accepts their subclasses
+		(haxe_rust-v09w).
 
 		Why / What / How
 		- Inference keeps a class shared when source code converts it to Dynamic. A field table boxes a
@@ -25440,6 +25443,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  slightly (a class without an `HxObject` impl has no table), which only keeps a class shared.
 	**/
 	function dynamicFieldTableValueClasses():Map<String, Bool> {
+		if (cachedDynamicFieldValueClasses == null)
+			cachedDynamicFieldValueClasses = findDynamicFieldTableValueClasses();
+		return cachedDynamicFieldValueClasses;
+	}
+
+	function findDynamicFieldTableValueClasses():Map<String, Bool> {
 		var out = new Map<String, Bool>();
 		var names = dynamicFieldAccessNames();
 		if (!names.keys().hasNext())
@@ -25452,7 +25461,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TInst(classRef, params):
 					var classType = classRef.get();
 					if (!classType.kind.match(KTypeParameter(_)))
-						out.set(classKey(classType), true);
+						out.set(RustStructPolicy.classKey(classType), true);
 					for (parameter in params)
 						visit(parameter);
 				case _:
@@ -25645,6 +25654,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			]);
 		}
 		var downcastValue = slotType == RBool ? EUnary("*", rustSingleExpr("__hx_value")) : ECall(rustField(rustSingleExpr("__hx_value"), "clone"), []);
+		// The object may have been stored as another of its classes; it converts itself (haxe_rust-v09w).
+		if (isObjectCarrier(slotType))
+			return EMatch(ECall(rustRelativeExpr(["hxrt", "dynamic", "try_ref"], [GenericType(slotType)]), [rustSingleExpr("value")]), [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_value")]), expr: rustSingleExpr("__hx_value")},
+				{pat: PPath(RustPath.single("None")), expr: misfit}
+			]);
 		return EMatch(ECall(rustGenericField(rustSingleExpr("value"), "downcast_ref", [GenericType(slotType)]), []), [
 			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_value")]), expr: downcastValue},
 			{pat: PPath(RustPath.single("None")), expr: misfit}
