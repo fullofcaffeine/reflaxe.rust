@@ -92,4 +92,20 @@ impl hxrt::dynamic::HxObject for SocketInput {
     fn __hx_to_string(_this: &crate::HxRefCell<SocketInput>) -> String {
         String::from("sys.net.SocketInput")
     }
+    fn __hx_convert(this: &crate::HxRefCell<SocketInput>, slot: &mut dyn std::any::Any) -> bool
+    where
+        Self: 'static,
+    {
+        match slot.downcast_mut::<Option<crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>>>() {
+            Some(__hx_slot) => {
+                *__hx_slot = match this.self_ref().as_arc_opt() {
+                    Some(__rc) => Some(__rc.clone()),
+                    None => None,
+                };
+                return true;
+            }
+            None => { }
+        }
+        false
+    }
 }

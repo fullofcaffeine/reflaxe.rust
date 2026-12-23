@@ -155,4 +155,20 @@ impl hxrt::dynamic::HxObject for Input {
     fn __hx_to_string(_this: &crate::HxRefCell<Input>) -> String {
         String::from("haxe.io.Input")
     }
+    fn __hx_convert(this: &crate::HxRefCell<Input>, slot: &mut dyn std::any::Any) -> bool
+    where
+        Self: 'static,
+    {
+        match slot.downcast_mut::<Option<crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>>>() {
+            Some(__hx_slot) => {
+                *__hx_slot = match this.self_ref().as_arc_opt() {
+                    Some(__rc) => Some(__rc.clone()),
+                    None => None,
+                };
+                return true;
+            }
+            None => { }
+        }
+        false
+    }
 }

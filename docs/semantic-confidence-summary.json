@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 190,
+    "portableSemanticDiffCases": 192,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -202,6 +202,8 @@
       "parent_constructor_parameters_metal",
       "polymorphic_field_updates",
       "portable_option_result_basics",
+      "record_object_field_untyped_write",
+      "record_object_field_untyped_write_metal",
       "record_polymorphic_fields",
       "recursive_enum_text",
       "recursive_enum_text_metal",

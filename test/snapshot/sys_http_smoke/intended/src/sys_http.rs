@@ -1696,4 +1696,17 @@ impl hxrt::dynamic::HxObject for Http {
     fn __hx_to_string(_this: &crate::HxRefCell<Http>) -> String {
         String::from("sys.Http")
     }
+    fn __hx_convert(this: &crate::HxRefCell<Http>, slot: &mut dyn std::any::Any) -> bool
+    where
+        Self: 'static,
+    {
+        match slot.downcast_mut::<Option<crate::HxRef<crate::sys_http::Http>>>() {
+            Some(__hx_slot) => {
+                *__hx_slot = Some(this.self_ref());
+                return true;
+            }
+            None => {}
+        }
+        false
+    }
 }

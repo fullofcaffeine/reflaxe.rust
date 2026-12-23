@@ -8511,6 +8511,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var classNames:Map<String, Bool> = [];
 		var classTargets:Map<String, Bool> = [];
 
+		function addObjectTarget(type:Type):Void {
+			var target = RepresentationTypeAnalyzer.objectTargetKey(type);
+			if (target != null)
+				classTargets.set(target, true);
+		}
+
 		function recordDynamicFieldName(expr:TypedExpr):Void {
 			switch (expr.expr) {
 				case TField(_, FDynamic(name)):
@@ -8547,13 +8553,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			recordDynamicFieldName(expr);
 			switch (expr.expr) {
 				case TTry(_, catches):
-					for (entry in catches) {
-						var target = RepresentationTypeAnalyzer.objectTargetKey(entry.v.t);
-						if (target != null)
-							classTargets.set(target, true);
-					}
+					for (entry in catches)
+						addObjectTarget(entry.v.t);
 				case TCast(value, _) if (objectCastKind(value.t, expr.t) == ObjectDowncast):
-					classTargets.set(RepresentationTypeAnalyzer.objectTargetKey(expr.t), true);
+					addObjectTarget(expr.t);
+				// Untyped code can store a `Dog` in a `pet:Pet` field, and only this read knows about `Pet`.
+				case TField(_, FAnon(_)):
+					addObjectTarget(expr.t);
 				case _:
 			}
 			TypedExprTools.iter(expr, visit);
@@ -8622,7 +8628,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		Whether the program converts an object to the class or interface `key`: a conversion that the
 		representation analysis saved, or a typed `catch` in any emitted body, framework code included. A
-		`cast` of an object to another class than one of its static supertypes counts as well.
+		`cast` of an object to another class than one of its static supertypes counts as well, and so does the
+		read of a record field that holds an object, because untyped code can store a subclass there.
 	**/
 	function isObjectTarget(key:String):Bool {
 		if (cachedCaughtClasses == null)
