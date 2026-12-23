@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 186,
+    "portableSemanticDiffCases": 188,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -234,6 +234,8 @@
       "try_local_reuse_metal",
       "type_parameter_path_names",
       "type_reflection_registry",
+      "typed_catch_base_carrier",
+      "typed_catch_base_carrier_metal",
       "typed_catch_interface",
       "typed_catch_subclass",
       "unicode_string_iterator_boundary",

@@ -962,12 +962,15 @@ impl Http {
                 len = file_input.read_bytes(buf.clone(), 0, want);
             }) {
                 Ok(__hx_ok) => __hx_ok,
-                Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRef<crate::haxe_io_eof::Eof>>() {
-                    Ok(_) => {
-                        break;
+                Err(__hx_ex) => {
+                    match hxrt::dynamic::try_ref::<crate::HxRef<crate::haxe_io_eof::Eof>>(&__hx_ex)
+                    {
+                        Some(_) => {
+                            break;
+                        }
+                        None => hxrt::exception::rethrow(__hx_ex),
                     }
-                    Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-                },
+                }
             };
             sock.__hx_get_output().write_full_bytes(buf.clone(), 0, len);
             {
@@ -1116,12 +1119,13 @@ impl Http {
                     api.write_bytes(buf.clone(), 0, len);
                 }) {
                     Ok(__hx_ok) => __hx_ok,
-                    Err(__hx_ex) => {
-                        match __hx_ex.downcast::<crate::HxRef<crate::haxe_io_eof::Eof>>() {
-                            Ok(_) => {}
-                            Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-                        }
-                    }
+                    Err(__hx_ex) => match hxrt::dynamic::try_ref::<
+                        crate::HxRef<crate::haxe_io_eof::Eof>,
+                    >(&__hx_ex)
+                    {
+                        Some(_) => {}
+                        None => hxrt::exception::rethrow(__hx_ex),
+                    },
                 };
             } else {
                 api.prepare(size);
@@ -1146,16 +1150,17 @@ impl Http {
                     }
                 }) {
                     Ok(__hx_ok) => __hx_ok,
-                    Err(__hx_ex) => {
-                        match __hx_ex.downcast::<crate::HxRef<crate::haxe_io_eof::Eof>>() {
-                            Ok(_) => {
-                                hxrt::exception::throw(hxrt::dynamic::from(
-                                    hxrt::string::HxString::from("Transfer aborted"),
-                                ));
-                            }
-                            Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
+                    Err(__hx_ex) => match hxrt::dynamic::try_ref::<
+                        crate::HxRef<crate::haxe_io_eof::Eof>,
+                    >(&__hx_ex)
+                    {
+                        Some(_) => {
+                            hxrt::exception::throw(hxrt::dynamic::from(
+                                hxrt::string::HxString::from("Transfer aborted"),
+                            ));
                         }
-                    }
+                        None => hxrt::exception::rethrow(__hx_ex),
+                    },
                 };
             }
         }

@@ -413,24 +413,9 @@ class RepresentationDecisionAnalyzer {
 		function addObjectTarget(actual:Type, expected:Type):Void {
 			if (RepresentationTypeAnalyzer.classify(actual, nullableStringCompat, classHasSubclasses) != RustSourceValueKind.SourceDynamic)
 				return;
-			var target = TypeTools.follow(expected);
-			while (true) {
-				switch (target) {
-					case TAbstract(abstractRef, [inner]) if (abstractRef.toString() == "Null"):
-						target = TypeTools.follow(inner);
-					case TAbstract(abstractRef, arguments) if (!abstractRef.get().meta.has(":coreType")):
-						// An ordinary abstract is held as the type it wraps.
-						var wrapper = abstractRef.get();
-						target = TypeTools.follow(TypeTools.applyTypeParameters(wrapper.type, wrapper.params, arguments));
-					case TInst(classRef, _):
-						var classType = classRef.get();
-						if (!classType.kind.match(KTypeParameter(_)))
-							current.addObjectTarget(RustStructPolicy.classKey(classType));
-						return;
-					case _:
-						return;
-				}
-			}
+			var target = RepresentationTypeAnalyzer.objectTargetKey(expected);
+			if (target != null)
+				current.addObjectTarget(target);
 		}
 
 		var noHxrt = Context.defined("rust_no_hxrt");

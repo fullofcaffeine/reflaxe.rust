@@ -103,4 +103,23 @@ impl hxrt::dynamic::HxObject for ThreadPoolException {
         crate::sys_thread_thread_pool_exception::ThreadPoolException::to_string(this)
             .to_haxe_string()
     }
+    fn __hx_convert(
+        this: &crate::HxRefCell<ThreadPoolException>,
+        slot: &mut dyn std::any::Any,
+    ) -> bool
+    where
+        Self: 'static,
+    {
+        match slot.downcast_mut::<Option<crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>>>() {
+            Some(__hx_slot) => {
+                *__hx_slot = match this.self_ref().as_arc_opt() {
+                    Some(__rc) => Some(__rc.clone()),
+                    None => None,
+                };
+                return true;
+            }
+            None => { }
+        }
+        false
+    }
 }

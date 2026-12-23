@@ -596,8 +596,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Step 9b (`StartupCache`): each emitted class's Dynamic field names and registry use, kept between
 		compile-server requests. Reads: `shape` of the class; the bodies are covered by the typing mark.
 	**/
-	@:persistent static var dynamicUseCache(default, null):StartupCache<{names:Array<String>, registry:Bool}> = StartupCaches.register(new StartupCache("dynamic-use",
-		"Dynamic field names", (use:{names:Array<String>, registry:Bool}) -> use.names.join(",") + (use.registry ? " registry" : ""))); // dynamic-usage-guard: allow Label text that names the scan, not a Dynamic value.
+	@:persistent static var dynamicUseCache(default, null):StartupCache<{names:Array<String>, catches:Array<String>, registry:Bool}> = StartupCaches.register(new StartupCache("dynamic-use",
+		"Dynamic field names", (use:{names:Array<String>, catches:Array<String>, registry:Bool}) -> use.names.join(",") + " catches " + use.catches.join(",") + (use.registry ? " registry" : ""))); // dynamic-usage-guard: allow Label text that names the scan, not a Dynamic value.
 	// Haxe can remove metadata from typed expression types after onAfterTyping.
 	// Parse it there and retain only detached facts. Stage 2A never stores source
 	// bytes, hashes, resolved paths, or generated-output state.
@@ -652,6 +652,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var cachedReflectionRegistryPlan:Null<ReflectionRegistryPlanData> = null;
 	var cachedNeedsReflectionSupport:Null<Bool> = null;
 	var cachedDynamicFieldNames:Null<Map<String, Bool>> = null;
+	var cachedCaughtClasses:Null<Map<String, Bool>> = null;
 	// The classes and interfaces that the program converts a Dynamic value to (`emitObjectConvert`).
 	var dynamicObjectTargets:Map<String, Bool> = [];
 	/** The `Class.field` whose `Dynamic` field-table value is being boxed (`dynamicFieldTableBox`), or null. **/
@@ -2952,15 +2953,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case AnyDynamicFieldName:
 				dynamicFieldAccessNames().keys().hasNext() ? "1" : "0";
 			case ObjectTarget:
-				dynamicObjectTargets.exists(key) ? "1" : "0";
+				isObjectTarget(key) ? "1" : "0";
 			case ChildModules:
 				rustChildModulesAnswer(key == "" ? [] : key.split("::"));
 			case StoredField:
 				var owner = classFieldByKey(key, "::");
 				owner == null ? null : (varFieldHasPhysicalStorage(owner.cls, owner.field) ? "1" : "0");
-			case CatchSubtypes:
-				var expected = classByKey(key);
-				expected == null ? null : [for (cls in emittedCatchSubtypeCandidates(expected)) classKey(cls)].join(",");
 			case Shape:
 				var cls = classByKey(key);
 				cls == null ? null : ClassShape.digest(cls);
@@ -8474,11 +8472,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		One walk of every emitted body for `needsReflectionSupport` and `dynamicFieldAccessNames`. With
+		One walk of every emitted body for `needsReflectionSupport`, `dynamicFieldAccessNames` and `isObjectTarget`. With
 		`units`, each class is a read-log unit whose result is kept between requests (step 9b).
 	**/
 	function scanEmittedBodiesForDynamicUse(units:Bool = true):Void {
 		var dynamicFieldNames = new Map<String, Bool>();
+		var caughtClasses = new Map<String, Bool>();
 
 		function isRegistryCall(expr:TypedExpr):Bool {
 			return switch (expr.expr) {
@@ -8508,6 +8507,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// The names and registry use of the class being scanned (step 9b saves them per class).
 		var classNames:Map<String, Bool> = [];
+		var classCatches:Map<String, Bool> = [];
 
 		function recordDynamicFieldName(expr:TypedExpr):Void {
 			switch (expr.expr) {
@@ -8543,6 +8543,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (!found && isRegistryCall(expr))
 				found = true;
 			recordDynamicFieldName(expr);
+			switch (expr.expr) {
+				case TTry(_, catches):
+					for (entry in catches) {
+						var target = RepresentationTypeAnalyzer.objectTargetKey(entry.v.t);
+						if (target != null)
+							classCatches.set(target, true);
+					}
+				case _:
+			}
 			TypedExprTools.iter(expr, visit);
 		}
 
@@ -8576,6 +8585,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (units && !neverReuse)
 					ClassShape.record(classType);
 				classNames = [];
+				classCatches = [];
 				found = false;
 				visitRoot(classType.init);
 				if (classType.constructor != null)
@@ -8584,7 +8594,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					visitField(classType, field);
 				var names = [for (name in classNames.keys()) name];
 				names.sort(compareStrings);
-				{names: names, registry: found};
+				var catches = [for (target in classCatches.keys()) target];
+				catches.sort(compareStrings);
+				{names: names, catches: catches, registry: found};
 			};
 			if (units) {
 				dynamicUseCache.stage(unit, classType, use, saved != null ? saved.reads : FactReadLog.unitReadsCopy(unit), false);
@@ -8592,12 +8604,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			for (name in use.names)
 				dynamicFieldNames.set(name, true);
+			for (target in use.catches)
+				caughtClasses.set(target, true);
 			if (use.registry)
 				registry = true;
 		}
 
 		cachedNeedsReflectionSupport = registry;
 		cachedDynamicFieldNames = dynamicFieldNames;
+		cachedCaughtClasses = caughtClasses;
+	}
+
+	/**
+		Whether the program converts a `Dynamic` to the class or interface `key`: a conversion that the
+		representation analysis saved, or a typed `catch` in any emitted body, framework code included.
+	**/
+	function isObjectTarget(key:String):Bool {
+		if (cachedCaughtClasses == null)
+			scanEmittedBodiesForDynamicUse();
+		return dynamicObjectTargets.exists(key) || cachedCaughtClasses.exists(key);
 	}
 
 	/**
@@ -16723,19 +16748,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return EBlock({stmts: stmts, tail: body.tail});
 		}
 
-		var expectedClass:Null<ClassType> = switch (followType(c.v.t)) {
-			case TInst(clsRef, _): clsRef.get();
-			case _: null;
-		};
-		if (expectedClass != null) {
-			var subtypeAware = compileSubtypeAwareClassCatchDispatch(exVarName, c, rest, expectedReturn, expectedClass, compiledCatchBodies);
-			if (subtypeAware != null)
-				return subtypeAware;
-		}
-
 		var rustTy = toRustType(c.v.t, c.expr.pos);
-		var downcast = ECall(rustGenericField(rustSingleExpr(exVarName), "downcast", [GenericType(rustTy)]), []);
-
+		// Haxe catches an object by any of its classes or interfaces, whichever type it was thrown as.
+		var isObject = isObjectCarrier(rustTy);
 		var okBody = compiledCatchBody(c.expr, expectedReturn, compiledCatchBodies);
 		var okStmts = okBody.stmts.copy();
 		var needsVar = localIdUsedInExpr(c.v.id, c.expr);
@@ -16743,17 +16758,32 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (needsVar) {
 			var name = rustLocalDeclIdent(c.v);
 			var mutable = currentMutatedLocals != null && currentMutatedLocals.exists(c.v.id);
-			okStmts.unshift(RLet(name, mutable, rustTy, EUnary("*", rustSingleExpr("__hx_box"))));
+			var caught = rustSingleExpr("__hx_box");
+			okStmts.unshift(RLet(name, mutable, rustTy, isObject ? caught : EUnary("*", caught)));
 		}
 		var okExpr:RustExpr = EBlock({stmts: okStmts, tail: okBody.tail});
 
 		var errExpr = compileCatchDispatch(exVarName, rest, expectedReturn, compiledCatchBodies);
 
+		if (isObject)
+			return EMatch(tryObjectRef(exVarName, rustTy), [
+				{pat: PTupleStruct(RustPath.single("Some"), [boxedPat]), expr: okExpr},
+				{pat: PPath(RustPath.single("None")), expr: errExpr}
+			]);
+		var downcast = ECall(rustGenericField(rustSingleExpr(exVarName), "downcast", [GenericType(rustTy)]), []);
 		return EMatch(downcast, [
 			{pat: PTupleStruct(RustPath.single("Ok"), [boxedPat]), expr: okExpr},
 			{pat: PTupleStruct(RustPath.single("Err"), [PBind(exVarName)]), expr: errExpr}
 		]);
 	}
+
+	/** Whether `type` holds a reference that `Dynamic` can store in several forms (`hxrt::dynamic::to_ref`). **/
+	function isObjectCarrier(type:RustType):Bool
+		return rustTypeIsHxRef(type) || rustTypeIsRcCarrier(type) || rustTypeIsDynRefCarrier(type);
+
+	/** `hxrt::dynamic::try_ref::<type>(&name)`: the object in a `Dynamic` as `type`, or `None` (haxe_rust-d51p). **/
+	function tryObjectRef(dynamicVarName:String, type:RustType):RustExpr
+		return ECall(rustRelativeExpr(["hxrt", "dynamic", "try_ref"], [GenericType(type)]), [EUnary("&", rustSingleExpr(dynamicVarName))]);
 
 	/** Reports whether `type` is exactly `haxe.Exception`, the class whose catch receives every thrown value. **/
 	function isRootHaxeException(type:Type):Bool {
@@ -16772,8 +16802,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- A thrown value that is not an Exception arrives wrapped by `haxe.Exception.caught` (message
 		  `Std.string(value)`, value kept as `native`). The old lowering only downcast the payload and
 		  rethrew anything else, so `throw "x"` escaped the catch.
-		- `e` is bound once from one dispatch expression: the catch's own Rust type, then each concrete
-		  Exception class (upcast to the catch type), then `caught`. The body is emitted once.
+		- `e` is bound once from one dispatch expression: the thrown object when it is an Exception, else
+		  `caught`. The body is emitted once.
 		- Catches after this one can never run, but they are still lowered (and discarded) so the decisions
 		  the representation analysis saved for them are consumed.
 	**/
@@ -16803,25 +16833,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var rustTy = toRustType(c.v.t, c.expr.pos);
 		var value:RustExpr = ECall(rustGeneratedClassMemberExpr(exceptionClass, rustMethodName(exceptionClass, caught)), [rustSingleExpr(exVarName)]);
-		function tryDowncast(target:RustType, bound:RustExpr, otherwise:RustExpr):RustExpr {
-			return EMatch(ECall(rustGenericField(rustSingleExpr(exVarName), "downcast", [GenericType(target)]), []), [
-				{pat: PTupleStruct(RustPath.single("Ok"), [PBind("__hx_box")]), expr: bound},
-				{pat: PTupleStruct(RustPath.single("Err"), [PBind(exVarName)]), expr: otherwise}
-			]);
-		}
-		if (isInterfaceType(c.v.t) || isPolymorphicClassType(c.v.t)) {
-			var candidates = emittedCatchSubtypeCandidates(exceptionClass);
-			var index = candidates.length;
-			while (index > 0) {
-				index--;
-				var concreteRustTy = rustHxRefType(rustCrateNominalType(rustModuleSegmentsForClass(candidates[index]),
-					rustTypeNameForClass(candidates[index])));
-				if (!rustTypeIsHxRef(concreteRustTy))
-					continue;
-				value = tryDowncast(concreteRustTy, upcastConcreteClassRefExpr(EUnary("*", rustSingleExpr("__hx_box")), c.v.t, c.expr.pos), value);
-			}
-		}
-		value = tryDowncast(rustTy, EUnary("*", rustSingleExpr("__hx_box")), value);
+		value = EMatch(tryObjectRef(exVarName, rustTy), [
+			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_box")]), expr: rustSingleExpr("__hx_box")},
+			{pat: PPath(RustPath.single("None")), expr: value}
+		]);
 		var mutable = currentMutatedLocals != null && currentMutatedLocals.exists(c.v.id);
 		stmts.unshift(RLet(rustLocalDeclIdent(c.v), mutable, rustTy, value));
 		return EBlock({stmts: stmts, tail: body.tail});
@@ -16862,150 +16877,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			],
 			tail: rustSingleExpr("__up")
 		});
-	}
-
-	/**
-		Collects emitted concrete classes that can satisfy a class- or interface-typed catch.
-
-		Why
-		- The catch dispatcher needs concrete emitted classes so it can perform a typed
-		  `Dynamic.downcast::<HxRef<Concrete>>()` before re-upcasting to the requested class or interface.
-		- Interface declarations are traits in Rust, not concrete payload types, so they must never become
-		  downcast candidates even though the subtype registry contains their stable type ids.
-		- This intentionally scopes the feature to classes we actually emit and register for runtime type ids.
-
-		How
-		- Walks the emitted type-id registry, filters to concrete subtypes/implementers of the requested
-		  class or interface, and skips generic classes because their erased payload shape is not yet admitted.
-	**/
-	function emittedCatchSubtypeCandidates(expectedClass:ClassType):Array<ClassType> {
-		var out:Array<ClassType> = [];
-		for (cls in getEmittedClassesForTypeIdRegistry()) {
-			if (cls.isInterface)
-				continue;
-			if (!isClassSubtype(cls, expectedClass))
-				continue;
-			if (cls.params != null && cls.params.length > 0)
-				continue;
-			out.push(cls);
-		}
-		out.sort((a, b) -> compareStrings(classKey(a), classKey(b)));
-		if (FactReadLog.enabled)
-			FactReadLog.record(CatchSubtypes, classKey(expectedClass), [for (cls in out) classKey(cls)].join(","));
-		return out;
-	}
-
-	/**
-		Builds subtype-aware catch dispatch for supported class and interface hierarchies.
-
-		Why
-		- Haxe typed catch follows class and interface subtype relations: both `catch (animal:Animal)` and
-		  `catch (problem:Problem)` must match a concrete emitted implementation.
-		- The old Rust lowering only performed exact `Dynamic.downcast::<T>()`, which dropped subclass matches
-		  into the later dynamic catch path.
-
-		How
-		- Reads the optional runtime type id from the exception payload.
-		- Verifies the payload is a subtype/implementer of the requested catch class or interface.
-		- Tries concrete emitted subclasses in deterministic order, downcasts to the concrete `HxRef<Sub>`,
-		  then upcasts back to the annotated catch type for the bound variable.
-		- Falls back to the exact typed catch path when the payload lacks subtype metadata or was already
-		  boxed in its polymorphic class/interface representation instead of as the concrete `HxRef`.
-	**/
-	function compileSubtypeAwareClassCatchDispatch(exVarName:String, c:{v:TVar, expr:TypedExpr}, rest:Array<{v:TVar, expr:TypedExpr}>, expectedReturn:Type,
-			expectedClass:ClassType, compiledCatchBodies:ObjectMap<{}, RustBlock>):Null<RustExpr> {
-		var candidates = emittedCatchSubtypeCandidates(expectedClass);
-		if (candidates.length == 0 || (!expectedClass.isInterface && candidates.length <= 1))
-			return null;
-
-		if (expectedClass.params != null && expectedClass.params.length > 0)
-			return null;
-
-		var rustTy = toRustType(c.v.t, c.expr.pos);
-		var errExpr = compileCatchDispatch(exVarName, rest, expectedReturn, compiledCatchBodies);
-		var exactFallback = compileExactTypedCatchDispatch(exVarName, c, rest, expectedReturn, compiledCatchBodies);
-
-		var candidateArms:Array<RustMatchArm> = [];
-		for (cls in candidates) {
-			var concreteRustTy = rustHxRefType(rustCrateNominalType(rustModuleSegmentsForClass(cls), rustTypeNameForClass(cls)));
-			if (!rustTypeIsHxRef(concreteRustTy))
-				continue;
-
-			var downcast = ECall(rustGenericField(rustSingleExpr(exVarName), "downcast", [GenericType(concreteRustTy)]), []);
-			var okBody = compiledCatchBody(c.expr, expectedReturn, compiledCatchBodies);
-			var okStmts = okBody.stmts.copy();
-			var needsVar = localIdUsedInExpr(c.v.id, c.expr);
-			if (needsVar) {
-				var name = rustLocalDeclIdent(c.v);
-				var mutable = currentMutatedLocals != null && currentMutatedLocals.exists(c.v.id);
-				var concreteValue = EUnary("*", rustSingleExpr("__hx_box"));
-				var boundValue = upcastConcreteClassRefExpr(concreteValue, c.v.t, c.expr.pos);
-				okStmts.unshift(RLet(name, mutable, rustTy, boundValue));
-			}
-			var okExpr:RustExpr = EBlock({stmts: okStmts, tail: okBody.tail});
-			var downcastMatch = EMatch(downcast, [
-				{pat: PTupleStruct(RustPath.single("Ok"), [needsVar ? PBind("__hx_box") : PWildcard]), expr: okExpr},
-				{pat: PTupleStruct(RustPath.single("Err"), [PBind(exVarName)]), expr: exactFallback}
-			]);
-
-			candidateArms.push({
-				pat: PWildcard,
-				expr: EIf(EBinary("==", rustSingleExpr("__actual_type_id"), typeIdExprForClass(cls)), downcastMatch, null)
-			});
-		}
-
-		if (candidateArms.length == 0)
-			return null;
-
-		var subtypeChain:RustExpr = errExpr;
-		for (idx in 0...candidateArms.length) {
-			var arm = candidateArms[candidateArms.length - 1 - idx];
-			subtypeChain = switch (arm.expr) {
-				case EIf(cond, thenExpr, _): EIf(cond, thenExpr, subtypeChain);
-				case _: subtypeChain;
-			}
-		}
-
-		return EMatch(ECall(rustField(rustSingleExpr(exVarName), "type_id"), []), [
-			{
-				pat: PTupleStruct(RustPath.single("Some"), [PBind("__actual_type_id")]),
-				expr: EIf(ECall(rustCrateExpr(["__hx_is_subtype_type_id"]), [rustSingleExpr("__actual_type_id"), typeIdExprForClass(expectedClass)]), subtypeChain, errExpr)
-			},
-			{pat: PPath(RustPath.single("None")), expr: exactFallback}
-		]);
-	}
-
-	/**
-		Compiles the legacy exact-type typed catch path.
-
-		Why
-		- Subclass-aware dispatch still needs a deterministic fallback when older payloads lack runtime
-		  subtype metadata.
-		- Keeping the exact path factored here avoids re-encoding the same binding logic in multiple
-		  exception branches.
-	**/
-	function compileExactTypedCatchDispatch(exVarName:String, c:{v:TVar, expr:TypedExpr}, rest:Array<{v:TVar, expr:TypedExpr}>, expectedReturn:Type,
-			compiledCatchBodies:ObjectMap<{}, RustBlock>):RustExpr {
-		var rustTy = toRustType(c.v.t, c.expr.pos);
-		var downcast = ECall(rustGenericField(rustSingleExpr(exVarName), "downcast", [GenericType(rustTy)]), []);
-
-		var okBody = compiledCatchBody(c.expr, expectedReturn, compiledCatchBodies);
-		var okStmts = okBody.stmts.copy();
-		var needsVar = localIdUsedInExpr(c.v.id, c.expr);
-		var boxedPat:RustPattern = needsVar ? PBind("__hx_box") : PWildcard;
-		if (needsVar) {
-			var name = rustLocalDeclIdent(c.v);
-			var mutable = currentMutatedLocals != null && currentMutatedLocals.exists(c.v.id);
-			okStmts.unshift(RLet(name, mutable, rustTy, EUnary("*", rustSingleExpr("__hx_box"))));
-		}
-		var okExpr:RustExpr = EBlock({stmts: okStmts, tail: okBody.tail});
-
-		var errExpr = compileCatchDispatch(exVarName, rest, expectedReturn, compiledCatchBodies);
-
-		return EMatch(downcast, [
-			{pat: PTupleStruct(RustPath.single("Ok"), [boxedPat]), expr: okExpr},
-			{pat: PTupleStruct(RustPath.single("Err"), [PBind(exVarName)]), expr: errExpr}
-		]);
 	}
 
 	/**
@@ -17066,8 +16937,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			]);
 		}
 		// An object may have been boxed as another of its classes or interfaces (haxe_rust-j36d).
-		if (rustTypeIsHxRef(type) || rustTypeIsRcCarrier(type) || rustTypeIsDynRefCarrier(type))
-			return ECall(EPath(rustRelativePath(["hxrt", "dynamic", "to_ref"], [GenericType(type)])), [EUnary("&", rustSingleExpr(dynamicVarName))]);
+		if (isObjectCarrier(type))
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", "to_ref"], [GenericType(type)]), [EUnary("&", rustSingleExpr(dynamicVarName))]);
 		var downcastRef = ECall(rustGenericField(rustSingleExpr(dynamicVarName), "downcast_ref", [GenericType(type)]), []);
 		var unwrapCall = ECall(rustField(downcastRef, "unwrap"), []);
 		return ECall(rustField(unwrapCall, "clone"), []);
@@ -25319,16 +25190,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		What
 		- One arm for each supertype, the class itself included, that the program converts a `Dynamic` to:
 		  `match slot.downcast_mut::<Option<crate::HxRc<dyn BaseTrait>>>() { Some(__hx_slot) => { ...; return true; } None => {} }`.
-		- Null when there is no such supertype; the trait's default then answers `false`.
+		- Null when there is no such supertype, or when the class has only one form; the trait's default then
+		  answers `false`.
 
 		How
 		- `hxrt::dynamic::to_ref` first tries the exact stored form and calls this method only on a miss.
 	**/
 	function emitObjectConvert(classType:ClassType):Null<RustAssociatedItem> {
+		// Without a parent, an interface or a subclass there is only one form to store an instance in.
+		if (classType.superClass == null && classType.interfaces.length == 0 && !classHasSubclasses(classType))
+			return null;
 		var targets:Array<{cls:ClassType, arguments:Array<Type>}> = [];
 		function add(target:ClassType, arguments:Array<Type>):Void {
 			var key = RustStructPolicy.classKey(target);
-			var used = dynamicObjectTargets.exists(key);
+			var used = isObjectTarget(key);
 			FactReadLog.record(ObjectTarget, key, used ? "1" : "0");
 			if (used)
 				targets.push({cls: target, arguments: arguments});

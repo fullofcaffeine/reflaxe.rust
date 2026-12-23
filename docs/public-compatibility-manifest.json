@@ -14753,6 +14753,17 @@
           ]
         },
         {
+          "id": "function:objectTargetKey",
+          "kind": "function",
+          "name": "objectTargetKey",
+          "signature": "public static function objectTargetKey (type : Type) : Null < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:classify",
           "kind": "function",
           "name": "classify",
@@ -27603,17 +27614,6 @@
           "kind": "enum-value",
           "name": "StructKind",
           "signature": "var StructKind = \"struct-kind\"",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": []
-        },
-        {
-          "id": "enum-value:CatchSubtypes",
-          "kind": "enum-value",
-          "name": "CatchSubtypes",
-          "signature": "var CatchSubtypes = \"catch-subtypes\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

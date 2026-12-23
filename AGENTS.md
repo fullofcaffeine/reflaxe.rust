@@ -707,7 +707,7 @@ A change that makes compilation or generated programs slower needs a measured re
   - Nested catch-unwind gotcha: panic-output suppression in `hxrt::exception` must be depth-counted (not boolean).
     Inner `catch_unwind` frames can otherwise re-enable panic-hook output too early and leak noisy `Box<dyn Any>` lines
     even when throws are correctly caught by an outer frame (observed with socket `readLine` + server/client wrappers).
-  - Current limitation: catch type matching is Rust `Any` downcast (exact Rust type), so catching a subclass from a base-typed trait object isn’t supported yet.
+  - A catch of a class or interface asks the thrown object (`hxrt::dynamic::try_ref`), so it matches whichever type the object was thrown as; other catch types are an exact downcast. The caught class must be an object target (`isObjectTarget`), or its objects do not answer. A generic catch type (`Box<Dynamic>`) does not match yet (haxe_rust-6p2b).
   - Portable runtime error-string gotcha: portable Haxe `String` lowers to `hxrt::string::HxString`,
     while metal may use native Rust `String`. A portable `hxrt` helper that throws a Haxe String must
     box `HxString`; boxing native `String` makes `catch (message:String)` miss and rethrow the error.

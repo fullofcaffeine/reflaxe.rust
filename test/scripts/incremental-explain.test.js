@@ -76,7 +76,7 @@ const crateRoot = "src/main.rs";
 // Files that change without an explanation today, by step. Each entry is a known gap; fixing one makes this
 // test fail until the entry is removed. Three earlier gaps are closed by read-log questions: `shape` (dead-code
 // elimination removing a framework std field, risk R2), `struct-kind` (value-struct inference changed by a use
-// elsewhere) and `catch-subtypes` (a new subclass of a class caught by type).
+// elsewhere) and `object-target` (a class caught by type, or converted to from a `Dynamic`, elsewhere).
 const knownUnexplained = {};
 
 // Each step names files that must change (or the step tests nothing) and units that must not be typed again
@@ -236,8 +236,17 @@ const steps = [
       write(src, "incr/Glitch.hx", "package incr;\n\nclass Glitch extends Fault {}\n");
       replaceIn(src, "incr/Main.hx", "trace(Catcher.run());", "trace(Catcher.run());\n\t\ttrace(new Glitch());");
     },
-    mustChange: ["src/incr/catcher.rs"],
+    mustChange: [],
+    // The catch asks the thrown object, so its Rust does not list the subclasses (haxe_rust-d51p).
+    mustNotChange: ["src/incr/catcher.rs"],
     notRetyped: ["class:incr.Catcher", "class:incr.Fault"],
+  },
+  {
+    // The caught class generates the code that recognizes its objects (haxe_rust-d51p).
+    name: "catch a class by type in another module",
+    edit: (src) => replaceIn(src, "incr/Main.hx", "trace(Catcher.run());", "trace(Catcher.run());\n\t\ttry {\n\t\t\tthrow new Crash();\n\t\t} catch (thrown:Crash) {\n\t\t\ttrace(1);\n\t\t}"),
+    mustChange: ["src/incr/crash.rs"],
+    notRetyped: ["class:incr.Crash"],
   },
   {
     name: "compare in an override of a generic method",
@@ -623,6 +632,8 @@ async function runMode() {
       step.edit(src);
       const current = compile(step.name, src, warmOut, connect);
       const { changed, missing } = unexplained(previous, current);
+      for (const file of step.mustNotChange ?? [])
+        assert.ok(!changed.includes(file), `${step.name}: ${file} should not change; changed: ${changed.join(", ")}`);
       for (const file of step.mustChange) {
         assert.ok(changed.includes(file), `${step.name}: ${file} should change, or the step no longer tests anything; changed: ${changed.join(", ")}`);
       }

@@ -57,10 +57,12 @@ pub trait InputTrait: Send + Sync + hxrt::dynamic::HxToString {
             }
         }) {
             Ok(__hx_ok) => __hx_ok,
-            Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRef<crate::haxe_io_eof::Eof>>() {
-                Ok(_) => {}
-                Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-            },
+            Err(__hx_ex) => {
+                match hxrt::dynamic::try_ref::<crate::HxRef<crate::haxe_io_eof::Eof>>(&__hx_ex) {
+                    Some(_) => {}
+                    None => hxrt::exception::rethrow(__hx_ex),
+                }
+            }
         };
         len - k
     }
@@ -94,21 +96,23 @@ pub trait InputTrait: Send + Sync + hxrt::dynamic::HxToString {
             crate::haxe_io_bytes_buffer::BytesBuffer::add_byte(&*buf, last);
         }) {
             Ok(__hx_ok) => __hx_ok,
-            Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRef<crate::haxe_io_eof::Eof>>() {
-                Ok(__hx_box) => {
-                    let e: crate::HxRef<crate::haxe_io_eof::Eof> = *__hx_box;
-                    let bytes: crate::HxRef<hxrt::bytes::Bytes> =
-                        crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*buf);
-                    if bytes.borrow().length() == 0 {
-                        hxrt::exception::throw(hxrt::dynamic::from_ref_with_type_id(
-                            e,
-                            0xaa32ee11u32,
-                        ));
+            Err(__hx_ex) => {
+                match hxrt::dynamic::try_ref::<crate::HxRef<crate::haxe_io_eof::Eof>>(&__hx_ex) {
+                    Some(__hx_box) => {
+                        let e: crate::HxRef<crate::haxe_io_eof::Eof> = __hx_box;
+                        let bytes: crate::HxRef<hxrt::bytes::Bytes> =
+                            crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*buf);
+                        if bytes.borrow().length() == 0 {
+                            hxrt::exception::throw(hxrt::dynamic::from_ref_with_type_id(
+                                e,
+                                0xaa32ee11u32,
+                            ));
+                        }
+                        return hxrt::string::HxString::from(bytes.borrow().to_string());
                     }
-                    return hxrt::string::HxString::from(bytes.borrow().to_string());
+                    None => hxrt::exception::rethrow(__hx_ex),
                 }
-                Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-            },
+            }
         };
         let mut bytes_2: crate::HxRef<hxrt::bytes::Bytes> =
             crate::haxe_io_bytes_buffer::BytesBuffer::get_bytes(&*buf);

@@ -31,7 +31,7 @@ enum abstract FactQuery(String) to String {
 	/** Key: `*`. Answer: `1` when the program uses any field name on a `Dynamic`. **/
 	var AnyDynamicFieldName = "any-dynamic-field-name";
 
-	/** Key: class key (`pack.Name`). Answer: `1` when the program converts a `Dynamic` value to that class or interface. **/
+	/** Key: class key (`pack.Name`). Answer: `1` when the program converts a `Dynamic` value to that class or interface, a typed `catch` included. **/
 	var ObjectTarget = "object-target";
 
 	/**
@@ -53,12 +53,6 @@ enum abstract FactQuery(String) to String {
 		declaration and is not asked.
 	**/
 	var StructKind = "struct-kind";
-
-	/**
-		Key: the caught class, `pack.Name`. Answer: the emitted concrete classes a typed `catch` of it must
-		accept, as sorted class keys joined by `,`. A new subclass in any module changes it.
-	**/
-	var CatchSubtypes = "catch-subtypes";
 
 	/**
 		Key: a class key: the unit's class, each class whose member Rust names the unit resolves or whose

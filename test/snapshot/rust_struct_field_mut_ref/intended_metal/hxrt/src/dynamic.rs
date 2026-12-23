@@ -1481,9 +1481,15 @@ pub fn to_int(value: &Dynamic) -> i32 {
 /// - A value that has not the requested type throws a catchable Haxe exception.
 #[inline]
 pub fn to_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> T {
+    try_ref(value).unwrap_or_else(|| cast_failure(value))
+}
+
+/// [`to_ref`] that answers `None` for null and for a value of another type. A typed `catch` uses it.
+#[inline]
+pub fn try_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> Option<T> {
     match value.downcast_ref::<T>() {
-        Some(exact) => exact.clone(),
-        None => T::hx_from_other_form(value).unwrap_or_else(|| cast_failure(value)),
+        Some(exact) => Some(exact.clone()),
+        None => T::hx_from_other_form(value),
     }
 }
 

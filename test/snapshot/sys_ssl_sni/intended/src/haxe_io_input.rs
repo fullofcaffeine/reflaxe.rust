@@ -61,10 +61,12 @@ pub trait InputTrait: Send + Sync + hxrt::dynamic::HxToString {
             }
         }) {
             Ok(__hx_ok) => __hx_ok,
-            Err(__hx_ex) => match __hx_ex.downcast::<crate::HxRef<crate::haxe_io_eof::Eof>>() {
-                Ok(_) => {}
-                Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
-            },
+            Err(__hx_ex) => {
+                match hxrt::dynamic::try_ref::<crate::HxRef<crate::haxe_io_eof::Eof>>(&__hx_ex) {
+                    Some(_) => {}
+                    None => hxrt::exception::rethrow(__hx_ex),
+                }
+            }
         };
         len - k
     }

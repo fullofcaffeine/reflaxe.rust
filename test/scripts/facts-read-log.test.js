@@ -24,8 +24,8 @@
 //    on some lowering path does not break this test.
 // 4. Every logged compile re-asks each recorded read by its key at the end (`answerFact`, step 10a) and
 //    fails on a different answer. With `-D reflaxe_rust_facts_answer_mutate=<question>` (test only)
-//    that check must fail for each of the fourteen questions, compiled with a program that records it
-//    (the fixture, a variant, `incremental_explain` for `catch-subtypes`, or the metal
+//    that check must fail for each question, compiled with a program that records it
+//    (the fixture, a variant, `incremental_explain`, or the metal
 //    `rust_struct_mutable` snapshot for `struct-mutating`).
 
 const assert = require("node:assert/strict");
@@ -41,8 +41,8 @@ const dceRoot = path.join(root, "test", "contract", "facts_dce");
 const compileTimeoutMs = 300_000;
 const factsLog = "facts_read_log.txt";
 // Every question `FactReadLog` records (`FactQuery`), except the recorded `output-file`.
-const allQuestions = ["any-dynamic-field-name", "catch-subtypes", "child-modules", "class-has-subclass", "crate-visible-field",
-  "dynamic-field-name", "generic-needs", "metal-island", "overrider-bounds", "program-has-structs", "representation-digest", "shape",
+const allQuestions = ["any-dynamic-field-name", "child-modules", "class-has-subclass", "crate-visible-field",
+  "dynamic-field-name", "generic-needs", "metal-island", "object-target", "overrider-bounds", "program-has-structs", "representation-digest", "shape",
   "stored-field", "struct-inference-input", "struct-kind", "struct-mutating"];
 
 const expectedContractRows = [
@@ -292,7 +292,7 @@ function checkFixture(scratch) {
   checkVariants(dceRoot, "factsdce", scratch, dceFull, dceVariants);
 
   // Each question must be compared by the end-of-compile check. The sources below record them all: the
-  // full fixture, its variants, `incremental_explain` (whose typed catch records `catch-subtypes`) and
+  // full fixture, its variants, `incremental_explain` and
   // the metal `rust_struct_mutable` snapshot (`struct-mutating`).
   const explainArgs = ["-cp", path.join(root, "test", "contract", "incremental_explain"), "-lib", "reflaxe.rust", "-main", "incr.Main"];
   const structRoot = path.join(root, "test", "snapshot", "rust_struct_mutable");
