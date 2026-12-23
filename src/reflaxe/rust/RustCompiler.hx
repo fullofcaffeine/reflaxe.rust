@@ -16769,6 +16769,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var rustTy = toRustType(c.v.t, c.expr.pos);
 		// Haxe catches an object by any of its classes or interfaces, whichever type it was thrown as.
 		var isObject = isObjectCarrier(rustTy);
+		var isText = isStringType(c.v.t) && (!isNullType(c.v.t) || useNullableStringRepresentation());
 		var okBody = compiledCatchBody(c.expr, expectedReturn, compiledCatchBodies);
 		var okStmts = okBody.stmts.copy();
 		var needsVar = localIdUsedInExpr(c.v.id, c.expr);
@@ -16777,7 +16778,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var name = rustLocalDeclIdent(c.v);
 			var mutable = currentMutatedLocals != null && currentMutatedLocals.exists(c.v.id);
 			var caught = rustSingleExpr("__hx_box");
-			okStmts.unshift(RLet(name, mutable, rustTy, isObject ? caught : EUnary("*", caught)));
+			okStmts.unshift(RLet(name, mutable, rustTy, isObject || isText ? caught : EUnary("*", caught)));
 		}
 		var okExpr:RustExpr = EBlock({stmts: okStmts, tail: okBody.tail});
 
@@ -16788,7 +16789,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				{pat: PTupleStruct(RustPath.single("Some"), [boxedPat]), expr: okExpr},
 				{pat: PPath(RustPath.single("None")), expr: errExpr}
 			]);
-		var downcast = ECall(rustGenericField(rustSingleExpr(exVarName), "downcast", [GenericType(rustTy)]), []);
+		// The runtime throws its own errors as a Rust `String`, also where Haxe text is `HxString`.
+		var downcast = isText ? ECall(rustRelativeExpr(["hxrt", "exception", "caught_text"], [GenericType(rustTy)]),
+			[rustSingleExpr(exVarName)]) : ECall(rustGenericField(rustSingleExpr(exVarName), "downcast", [GenericType(rustTy)]), []);
 		return EMatch(downcast, [
 			{pat: PTupleStruct(RustPath.single("Ok"), [boxedPat]), expr: okExpr},
 			{pat: PTupleStruct(RustPath.single("Err"), [PBind(exVarName)]), expr: errExpr}
@@ -18362,7 +18365,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- A field read takes the stored payload back as the field's own carrier (`Option<f64>` for
 		  `?score:Float`) and panics on any other payload. A value that is already Dynamic (`data.n` from
 		  parsed JSON) was stored unchanged, so `record.score = data.n` stored an `i32` and the next read
-		  panicked with "anon field has wrong type" (haxe_rust-10zy).
+		  failed because the field held another type (haxe_rust-10zy).
 		- For a Dynamic value and a field of type Int, Float, Bool, or String (optional or not), the value
 		  is first converted to the field's type, as a typed local would convert it (Int to Float, null to
 		  `None` for an optional field), and that carrier is boxed. Other values keep the ordinary boxing.

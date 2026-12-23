@@ -47,9 +47,9 @@ fn main() {
         f(true);
     }) {
         Ok(__hx_ok) => __hx_ok,
-        Err(__hx_ex) => match __hx_ex.downcast::<String>() {
+        Err(__hx_ex) => match hxrt::exception::caught_text::<String>(__hx_ex) {
             Ok(__hx_box) => {
-                let e: String = *__hx_box;
+                let e: String = __hx_box;
                 println!("{}", hxrt::dynamic::from(e));
             }
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
@@ -59,9 +59,9 @@ fn main() {
         diverge(false);
     }) {
         Ok(__hx_ok) => __hx_ok,
-        Err(__hx_ex) => match __hx_ex.downcast::<String>() {
+        Err(__hx_ex) => match hxrt::exception::caught_text::<String>(__hx_ex) {
             Ok(__hx_box) => {
-                let e_2: String = *__hx_box;
+                let e_2: String = __hx_box;
                 println!("{}", hxrt::dynamic::from(e_2));
             }
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),

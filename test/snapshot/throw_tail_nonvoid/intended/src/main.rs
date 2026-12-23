@@ -55,7 +55,7 @@ fn main() {
         crate::sys::Sys::println(hxrt::dynamic::from(decode(1)));
     }) {
         Ok(__hx_ok) => __hx_ok,
-        Err(__hx_ex) => match __hx_ex.downcast::<hxrt::string::HxString>() {
+        Err(__hx_ex) => match hxrt::exception::caught_text::<hxrt::string::HxString>(__hx_ex) {
             Ok(_) => {
                 crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
                     "caught",
@@ -75,7 +75,7 @@ fn main() {
         });
     }) {
         Ok(__hx_ok) => __hx_ok,
-        Err(__hx_ex) => match __hx_ex.downcast::<hxrt::string::HxString>() {
+        Err(__hx_ex) => match hxrt::exception::caught_text::<hxrt::string::HxString>(__hx_ex) {
             Ok(_) => {
                 crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from(
                     "caught label",

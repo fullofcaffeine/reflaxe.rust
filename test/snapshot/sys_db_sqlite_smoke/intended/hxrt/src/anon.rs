@@ -1,6 +1,6 @@
 use crate::array::Array;
 use crate::cell::HxRef;
-use crate::dynamic::Dynamic;
+use crate::dynamic::{throw_text, Dynamic};
 use crate::string::HxString;
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -61,16 +61,13 @@ impl Anon {
     where
         T: Any + Clone + Send + Sync + 'static,
     {
-        let v = self
-            .fields
-            .get(key)
-            .unwrap_or_else(|| panic!("missing anon field: {}", key));
+        let v = self.fields.get(key).unwrap_or_else(|| missing_field(key));
         if let Some(payload) = (v as &dyn Any).downcast_ref::<T>() {
             return payload.clone();
         }
         match v.downcast_ref::<T>() {
             Some(value) => value.clone(),
-            None => converted(v).unwrap_or_else(|| panic!("anon field has wrong type: {}", key)),
+            None => converted(v).unwrap_or_else(|| wrong_type(key, v)),
         }
     }
 
@@ -83,17 +80,14 @@ impl Anon {
     where
         T: crate::hxref::HxNullRef + Any + Clone + Send + Sync + 'static,
     {
-        let v = self
-            .fields
-            .get(key)
-            .unwrap_or_else(|| panic!("missing anon field: {}", key));
+        let v = self.fields.get(key).unwrap_or_else(|| missing_field(key));
         if v.is_null() {
             return T::hx_null();
         }
         if let Some(value) = v.downcast_ref::<T>() {
             return value.clone();
         }
-        T::hx_from_other_form(v).unwrap_or_else(|| panic!("anon field has wrong type: {}", key))
+        T::hx_from_other_form(v).unwrap_or_else(|| wrong_type(key, v))
     }
 
     /// Reads a field that may be null and whose Rust type is an `Option`, such as `?color:Color`.
@@ -115,9 +109,7 @@ impl Anon {
         }
         match v.downcast_ref::<Option<T>>() {
             Some(value) => value.clone(),
-            None => {
-                Some(converted(v).unwrap_or_else(|| panic!("anon field has wrong type: {}", key)))
-            }
+            None => Some(converted(v).unwrap_or_else(|| wrong_type(key, v))),
         }
     }
 
@@ -247,6 +239,35 @@ pub fn anon_entries(obj: &HxRef<Anon>) -> Vec<(String, Dynamic)> {
         .collect()
 }
 
+/// Refuses a typed read with a Haxe exception, which `catch` receives like any other (haxe_rust-r1wq).
+///
+/// Untyped code can store any value in a record field or leave a field out, so this is an ordinary error
+/// of the Haxe program and not a broken runtime rule that should end the process.
+///
+/// Only plain values are shown. The caller still holds the record's read lock, and the `toString` of an
+/// object is user code that may write the same record and would then wait forever.
+#[cold]
+fn wrong_type(key: &str, stored: &Dynamic) -> ! {
+    let plain = stored.downcast_ref::<HxString>().is_some()
+        || stored.downcast_ref::<String>().is_some()
+        || stored.downcast_ref::<i32>().is_some()
+        || stored.downcast_ref::<f64>().is_some()
+        || stored.downcast_ref::<bool>().is_some();
+    let stored = if stored.is_null() {
+        String::from("null")
+    } else if plain {
+        format!("another type of value: {}", stored.to_haxe_string())
+    } else {
+        String::from("another type of value")
+    };
+    throw_text(format!("Record field `{key}` holds {stored}"))
+}
+
+#[cold]
+fn missing_field(key: &str) -> ! {
+    throw_text(format!("Record field `{key}` is missing"))
+}
+
 /// The two cases in which untyped code may store another Rust type than the field's own: an `Int` in a
 /// `Float` field, and null in a text field (haxe_rust-y8as).
 #[cold]
@@ -277,6 +298,52 @@ mod tests {
         assert!(record.get_ref::<Array<i32>>("items").is_null());
         assert!(record.get_ref::<HxRef<i32>>("other").is_null());
         assert_eq!(record.get_ref::<Array<i32>>("present").len(), 2);
+    }
+
+    fn refused(read: impl FnOnce()) -> String {
+        match crate::exception::catch_unwind(read) {
+            Ok(()) => panic!("expected a Haxe exception"),
+            Err(thrown) => thrown.to_haxe_string(),
+        }
+    }
+
+    #[test]
+    fn a_read_as_another_type_throws_a_haxe_exception() {
+        let mut record = Anon::new();
+        record.set("text", HxString::from("many"));
+        record.set_dyn("none", Dynamic::null());
+        let wrong = "Record field `text` holds another type of value: many";
+        assert_eq!(
+            refused(|| {
+                let _ = record.get::<i32>("text");
+            }),
+            wrong
+        );
+        assert_eq!(
+            refused(|| {
+                let _ = record.get_option::<i32>("text");
+            }),
+            wrong
+        );
+        assert_eq!(
+            refused(|| {
+                let _ = record.get_ref::<HxRef<i32>>("text");
+            }),
+            wrong
+        );
+        assert_eq!(
+            refused(|| {
+                let _ = record.get::<i32>("none");
+            }),
+            "Record field `none` holds null"
+        );
+        assert_eq!(
+            refused(|| {
+                let _ = record.get::<i32>("missing");
+            }),
+            "Record field `missing` is missing"
+        );
+        assert_eq!(record.get::<HxString>("text").as_str(), "many");
     }
 
     #[test]

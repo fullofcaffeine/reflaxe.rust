@@ -204,9 +204,9 @@ fn main() {
         crate::ratio::Ratio::new(1, 0);
     }) {
         Ok(__hx_ok) => __hx_ok,
-        Err(__hx_ex) => match __hx_ex.downcast::<String>() {
+        Err(__hx_ex) => match hxrt::exception::caught_text::<String>(__hx_ex) {
             Ok(__hx_box) => {
-                let e: String = *__hx_box;
+                let e: String = __hx_box;
                 crate::sys::Sys::println(hxrt::dynamic::from(format!("{}{}", "rejected: ", &e)));
             }
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),

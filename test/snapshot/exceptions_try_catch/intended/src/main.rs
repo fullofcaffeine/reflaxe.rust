@@ -27,7 +27,7 @@ fn main() {
         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from("boom")));
     }) {
         Ok(__hx_ok) => __hx_ok,
-        Err(__hx_ex) => match __hx_ex.downcast::<hxrt::string::HxString>() {
+        Err(__hx_ex) => match hxrt::exception::caught_text::<hxrt::string::HxString>(__hx_ex) {
             Ok(_) => 2,
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
         },
@@ -49,7 +49,7 @@ fn main() {
         }
     }) {
         Ok(__hx_ok) => __hx_ok,
-        Err(__hx_ex) => match __hx_ex.downcast::<hxrt::string::HxString>() {
+        Err(__hx_ex) => match hxrt::exception::caught_text::<hxrt::string::HxString>(__hx_ex) {
             Ok(_) => 42,
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
         },

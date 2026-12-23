@@ -1,4 +1,5 @@
 use crate::dynamic::Dynamic;
+use crate::string::HxString;
 use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 
@@ -109,6 +110,25 @@ where
 /// outer catch blocks can handle it.
 pub fn rethrow(value: Dynamic) -> ! {
     throw(value)
+}
+
+/// The text that `catch (e:String)` receives, or the thrown value when it is not text.
+///
+/// Haxe text is `HxString` in portable and `String` in metal, and the runtime throws its own errors as
+/// `String` in both. A program must be able to catch all of them (haxe_rust-zu3x).
+pub fn caught_text<T: From<String> + Clone + 'static>(thrown: Dynamic) -> Result<T, Dynamic> {
+    let thrown = match thrown.downcast::<T>() {
+        Ok(text) => return Ok(*text),
+        Err(other) => other,
+    };
+    let thrown = match thrown.downcast::<String>() {
+        Ok(text) => return Ok(T::from(*text)),
+        Err(other) => other,
+    };
+    match thrown.downcast_ref::<HxString>() {
+        Some(text) if !text.is_null() => Ok(T::from(text.as_str().to_string())),
+        _ => Err(thrown),
+    }
 }
 
 #[cfg(test)]

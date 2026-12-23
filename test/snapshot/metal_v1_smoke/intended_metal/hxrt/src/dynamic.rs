@@ -1295,7 +1295,7 @@ fn number_payload(value: &Dynamic) -> Option<f64> {
     value.downcast_ref::<i64>().map(|v| *v as f64)
 }
 
-fn throw_text(text: String) -> ! {
+pub(crate) fn throw_text(text: String) -> ! {
     exception::throw(Dynamic::from(text))
 }
 
