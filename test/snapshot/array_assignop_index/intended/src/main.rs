@@ -27,10 +27,10 @@ fn main() {
     {
         let __hx_arr = a.clone();
         let __hx_idx = 1 as usize;
-        let __current = __hx_arr.get_unchecked(__hx_idx);
+        let __current = __hx_arr.get(__hx_idx).unwrap_or_default();
         let __rhs = 5;
         let __tmp = __current + __rhs;
-        __hx_arr.set(__hx_idx, __tmp);
+        __hx_arr.set_haxe(__hx_idx, __tmp, move || 0);
     };
     println!("{}", {
         let __hx_box_string =
@@ -44,10 +44,10 @@ fn main() {
     {
         let __hx_arr = a.clone();
         let __hx_idx = 0 as usize;
-        let __current = __hx_arr.get_unchecked(__hx_idx);
+        let __current = __hx_arr.get(__hx_idx).unwrap_or_default();
         let __rhs = 3;
         let __tmp = __current * __rhs;
-        __hx_arr.set(__hx_idx, __tmp);
+        __hx_arr.set_haxe(__hx_idx, __tmp, move || 0);
     };
     println!("{}", {
         let __hx_box_string =
@@ -62,10 +62,10 @@ fn main() {
     {
         let __hx_arr = b.clone();
         let __hx_idx = 0 as usize;
-        let __current = __hx_arr.get_unchecked(__hx_idx);
+        let __current = __hx_arr.get(__hx_idx).unwrap_or_default();
         let __rhs = 2.5;
         let __tmp = __current * __rhs;
-        __hx_arr.set(__hx_idx, __tmp);
+        __hx_arr.set_haxe(__hx_idx, __tmp, move || 0.0);
     };
     println!("{}", {
         let __hx_box_string =
@@ -83,10 +83,10 @@ fn main() {
     {
         let __hx_arr = strings.clone();
         let __hx_idx = 0 as usize;
-        let __current = __hx_arr.get_unchecked(__hx_idx);
+        let __current = __hx_arr.get(__hx_idx).unwrap_or_default();
         let __rhs = hxrt::string::HxString::from("-b");
         let __tmp = hxrt::string::HxString::from(format!("{}{}", __current, __rhs));
-        __hx_arr.set(__hx_idx, __tmp);
+        __hx_arr.set_haxe(__hx_idx, __tmp, move || hxrt::string::HxString::null());
     }
     println!("{}", {
         let __hx_box_string =
@@ -100,10 +100,12 @@ fn main() {
     let appended: hxrt::string::HxString = hxrt::string::HxString::from({
         let __hx_arr = strings;
         let __hx_idx = 0 as usize;
-        let __current = __hx_arr.get_unchecked(__hx_idx);
+        let __current = __hx_arr.get(__hx_idx).unwrap_or_default();
         let __rhs = hxrt::string::HxString::from("-c");
         let __tmp = hxrt::string::HxString::from(format!("{}{}", __current, __rhs));
-        __hx_arr.set(__hx_idx, __tmp.clone());
+        __hx_arr.set_haxe(__hx_idx, __tmp.clone(), move || {
+            hxrt::string::HxString::null()
+        });
         __tmp
     });
     println!("{}", {

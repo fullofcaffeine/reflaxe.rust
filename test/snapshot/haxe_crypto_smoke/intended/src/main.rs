@@ -207,10 +207,15 @@ fn main() {
                 let mut out: i32 = -1;
                 let mut i: i32 = 0;
                 while i < (keys.len() as i32) {
-                    if keys.get_unchecked(i as usize) == hxrt::string::HxString::from("a") {
+                    if keys.get(i as usize).unwrap_or_default() == hxrt::string::HxString::from("a")
+                    {
                         out = {
                             let _g_2: crate::haxe_json_value::Value =
-                                values.get_unchecked(i as usize);
+                                values.get(i as usize).unwrap_or_else(|| {
+                                    hxrt::exception::throw(hxrt::dynamic::from(String::from(
+                                        "Null Access",
+                                    )))
+                                });
                             if (match _g_2.clone() {
                                 crate::haxe_json_value::Value::JString(__p) => 3,
                                 crate::haxe_json_value::Value::JObject(__p0, __p1) => 4,

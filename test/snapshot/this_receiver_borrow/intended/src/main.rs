@@ -48,7 +48,10 @@ fn main() {
     crate::point::Point::register(&*p, all.clone());
     println!(
         "{}",
-        hxrt::dynamic::from(hxrt::hxref::ptr_eq(&all.get_unchecked(0 as usize), &p))
+        hxrt::dynamic::from(hxrt::hxref::ptr_eq(
+            &all.get(0 as usize).unwrap_or_default(),
+            &p
+        ))
     );
     println!("{}", {
         let __hx_box_string = crate::point::Point::describe(&*p);

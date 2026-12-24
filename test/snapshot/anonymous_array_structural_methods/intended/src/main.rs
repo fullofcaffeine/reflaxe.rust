@@ -93,7 +93,8 @@ fn main() {
             }
             __hx_array_output
         })
-        .get_unchecked(0 as usize),
+        .get(0 as usize)
+        .unwrap_or_default(),
     );
     let map_source: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1]);
     let live_mapped: hxrt::array::Array<i32> = {
@@ -144,9 +145,10 @@ fn main() {
         __hx_array_output
     };
     crate::sys::Sys::println(hxrt::dynamic::from(hxrt::string::HxString::from({
-        let __hx_concat_5 = hxrt::dynamic::from(mapped.get_unchecked(0 as usize)).to_haxe_string();
+        let __hx_concat_5 =
+            hxrt::dynamic::from(mapped.get(0 as usize).unwrap_or_default()).to_haxe_string();
         let __hx_concat_7 =
-            hxrt::dynamic::from(filtered.get_unchecked(0 as usize)).to_haxe_string();
+            hxrt::dynamic::from(filtered.get(0 as usize).unwrap_or_default()).to_haxe_string();
         let __hx_concat_13 = live_mapped.join(hxrt::string::HxString::from(","));
         format!(
             "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",

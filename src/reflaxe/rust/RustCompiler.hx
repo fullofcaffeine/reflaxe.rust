@@ -9730,6 +9730,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustCrateExpr(["HxRef", "null"]), []);
 		}
 
+		// A typedef or an abstract over one of these types, and a function: the same answer as a read there.
+		if (missingElementIsDefault(t, pos))
+			return ECall(rustRelativeExpr(["Default", "default"]), []);
+
 		// For types that don't have a null representation today (enums, trait objects, etc.),
 		// fall back to throwing when/if an out-of-bounds write requires a fill value.
 		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
@@ -14635,8 +14639,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		Why / What / How
 		- An owned local is a plain `Vec<T>`, so each admitted use has a direct Rust form: an index read
-		  (`v[i as usize]`, cloned for non-`Copy` elements; out of range panics, as the runtime array's
-		  unchecked read does), a `length` read (`v.len() as i32`), and `push(x)` (`{ v.push(x); v.len() as i32 }`,
+		  (`v.get(i as usize)`, copied or cloned; outside the array it gives what `arrayElementOrMissing` says), a `length` read (`v.len() as i32`), and `push(x)` (`{ v.push(x); v.len() as i32 }`,
 		  since Haxe returns the new length). The comprehension temporary's move out of its block is the
 		  bare local. Index assignment is handled by `compileArrayIndexAssign`.
 		- Any other appearance of an owned local is a use the analysis should have rejected. It stops the
@@ -14654,9 +14657,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					e.pos);
 				#end
 				throw "owned local array reached an unadmitted use";
+			case TArray(array, index) if (e == writtenStructElement && isOwnedArrayLocal(array)):
+				return EIndex(ownedArrayRef(array), compileArrayIndex(index));
 			case TArray(array, index) if (isOwnedArrayLocal(array)):
-				var read = EIndex(ownedArrayRef(array), ECast(compileExpr(index), rustNamedType("usize")));
-				return isCopyType(arrayElementType(array.t)) ? read : ECall(rustField(read, "clone"), []);
+				var element = arrayElementType(array.t);
+				var found = ECall(rustField(ownedArrayRef(array), "get"), [compileArrayIndex(index)]);
+				var copied = ECall(rustField(found, isCopyType(element) ? "copied" : "cloned"), []);
+				return arrayElementOrMissing(copied, element, e.pos);
 			case TField(owner, FInstance(_, _, field)) if (isOwnedArrayLocal(owner) && field.get().name == "length"):
 				return ECast(ECall(rustField(ownedArrayRef(owner), "len"), []), rustNamedType("i32"));
 			case TCall(callee, [value]):
@@ -14996,6 +15003,79 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
+	/**
+		The Rust position for a Haxe array index.
+
+		A negative Haxe index becomes a huge position, which is never inside an array. A constant such as
+		`-1` needs its `i32` type first, because Rust does not negate a `usize`.
+	**/
+	function compileArrayIndex(index:TypedExpr):RustExpr {
+		var value = compileExpr(index);
+		return ECast(switch (value) {
+			case ELitInt(constant) if (constant < 0): ECast(value, rustNamedType("i32"));
+			case EUnary("-", ELitInt(_)): ECast(value, rustNamedType("i32"));
+			case _: value;
+		}, rustNamedType("usize"));
+	}
+
+	/**
+		Finishes `found` (an `Option` of the element) as a Haxe array read (haxe_rust-t5b4).
+
+		Why
+		- Haxe guarantees that array access never throws. Indexing the Rust storage directly ended the
+		  program for a position outside the array, and `catch` could not receive it.
+
+		What
+		- Outside the array, a type whose Rust form has null reads as null, and Int, Float, Bool and Int64
+		  read as zero or false, as on other static targets and as in the gap that a later write fills.
+		- An enum, a value struct, a Rust `String` or a type parameter has no such value: the read throws a
+		  "Null Access" that `catch` receives.
+
+		How
+		- All the types with an answer have it as their Rust `Default`, so the read is
+		  `unwrap_or_default()`. A Rust `String` also has a `Default`, but that is `""`, not null.
+		- `rust_no_hxrt` programs have no Haxe arrays, so throwing through hxrt is always possible here.
+	**/
+	function arrayElementOrMissing(found:RustExpr, element:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		if (missingElementIsDefault(element, pos))
+			return ECall(rustField(found, "unwrap_or_default"), []);
+		return ECall(rustField(found, "unwrap_or_else"), [EClosure([], {stmts: [], tail: structuralNullAccessThrow()}, false)]);
+	}
+
+	/**
+		Whether the Rust `Default` of the stored element is what Haxe reads where no element exists.
+
+		Asks the Rust type, not the Haxe type, so a typedef or an abstract over `Int` answers like `Int`.
+		`u32` is a `Class<T>` or `Enum<T>` handle, whose null is 0. An `Option` counts only when it stands
+		for `Null<T>`: the enum `haxe.ds.Option` is a Rust `Option` too, and its `None` is a real value.
+	**/
+	function missingElementIsDefault(element:Type, pos:haxe.macro.Expr.Position):Bool {
+		var stored = toRustType(element, pos);
+		return switch (stored) {
+			case RBool | RI32 | RF64: true;
+			case _:
+				rustTypeIsRelativePath(stored, ["i64"])
+				|| rustTypeIsRelativePath(stored, ["u32"])
+				|| (rustTypeIsOption(stored) && isNullOptionType(element, pos))
+				|| rustTypeIsDynamicCarrier(stored)
+				|| rustTypeIsNullableStringCarrier(stored)
+				|| rustTypeIsHxRef(stored)
+				|| rustTypeIsArrayCarrier(stored)
+				|| rustTypeIsDynRefCarrier(stored);
+		}
+	}
+
+	/** Reads the element that `a[i] += v` or `a[i]++` updates; the array and index are bound locals. **/
+	function compileArrayUpdateRead(arrayName:String, indexName:String, element:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		return arrayElementOrMissing(ECall(rustField(rustSingleExpr(arrayName), "get"), [rustSingleExpr(indexName)]), element, pos);
+	}
+
+	/** Stores the updated element. Like a plain index write, it extends the array when the index is past the end. **/
+	function compileArrayUpdateWrite(arrayName:String, indexName:String, value:RustExpr, element:Type, pos:haxe.macro.Expr.Position):RustStmt {
+		var fill = EClosure([], {stmts: [], tail: nullFillExprForType(element, pos)}, true);
+		return RSemi(ECall(rustField(rustSingleExpr(arrayName), "set_haxe"), [rustSingleExpr(indexName), value, fill]));
+	}
+
 	function ownedArrayRef(array:TypedExpr):RustExpr {
 		return switch (unwrapMetaParen(array).expr) {
 			case TLocal(v): rustSingleExpr(rustLocalRefIdent(v));
@@ -15017,7 +15097,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var stmts:Array<RustStmt> = [];
 		var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(rhs, elementType), rhs);
 		stmts.push(RLet("__tmp", false, null, rhsExpr));
-		stmts.push(RLet("__hx_index", false, null, ECast(compileExpr(index), rustNamedType("usize"))));
+		stmts.push(RLet("__hx_index", false, null, compileArrayIndex(index)));
 		var value:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 		value = coerceExprToExpected(value, rhs, elementType);
 		var at = rustSingleExpr("__hx_index");
@@ -15695,7 +15775,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return coerceDynToExpected(ECall(rustRelativeExpr(["hxrt", "dynamic", "index_get_dyn"]), [EUnary("&", recv), EUnary("&", idxExpr)]));
 					}
 
-					var idx = ECast(compileExpr(index), rustNamedType("usize"));
+					var idx = compileArrayIndex(index);
 					// If the expression is typed as `Null<T>`, represent array access as `Option<T>`.
 					// This avoids Rust panics on out-of-bounds and matches Haxe’s “nullable access” typing.
 					if (isNullOptionType(e.t, e.pos)) {
@@ -15713,7 +15793,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 						getCall;
 					} else {
-						ECall(rustField(compileExpr(arr), "get_unchecked"), [idx]);
+						arrayElementOrMissing(ECall(rustField(compileExpr(arr), "get"), [idx]), arrayElementType(arr.t), e.pos);
 					}
 				}
 
@@ -23918,7 +23998,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				base == null ? null : rustField(base, rustFieldName(ownerRef.get(), fieldRef.get()));
 			case TArray(array, index) if (isOwnedArrayLocal(array)):
 				// An element of a local array that stays a plain `Vec`, read like `compileOwnedArrayUse` does.
-				EIndex(ownedArrayRef(array), ECast(compileExpr(index), rustNamedType("usize")));
+				EIndex(ownedArrayRef(array), compileArrayIndex(index));
 			case _: null;
 		};
 	}
@@ -24109,7 +24189,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TLocal(v) if (v != null && RustStructPolicy.isRustStructType(v.t) && !isCapturedCellLocal(v)):
 				return rustSingleExpr(rustLocalRefIdent(v));
 			case TArray(array, index) if (isOwnedArrayLocal(array)):
-				var at:RustExpr = ECast(compileExpr(index), rustNamedType("usize"));
+				var at:RustExpr = compileArrayIndex(index);
 				if (!isStableStructPlaceIndex(index, later)) {
 					prelude.push(RLet("__hx_place_index", false, null, at));
 					at = rustSingleExpr("__hx_place_index");
@@ -24173,6 +24253,29 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return finishStructFieldWrite(prelude, place, value, resultRequired);
 	}
 
+	/** The array element that a struct field update writes, while its current value is compiled. **/
+	var writtenStructElement:Null<TypedExpr> = null;
+
+	/**
+		Compiles the current value of a struct field update such as `ps[i].x += 1`.
+
+		The update writes `ps[i].x` in place, and a write outside the array already stops there. A read that also
+		checks the index, for Haxe's "read outside the array" rule, would copy the element and test it twice.
+	**/
+	function readingStructPlace(target:TypedExpr, compile:() -> RustExpr):RustExpr {
+		var element = unwrapMetaParen(target);
+		while (true)
+			switch (element.expr) {
+				case TField(receiver, _): element = unwrapMetaParen(receiver);
+				case _: break;
+			}
+		var outer = writtenStructElement;
+		writtenStructElement = element.expr.match(TArray(_, _)) ? element : null;
+		var value = compile();
+		writtenStructElement = outer;
+		return value;
+	}
+
 	/**
 		`place.field <op>= rhs` for a `@:rustStruct` field (haxe_rust-pfb4). The new value is lowered as the
 		ordinary binary operation `place.field <op> rhs`, so Int wrapping, Float widening, and evaluation
@@ -24183,7 +24286,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var prelude:Array<RustStmt> = [];
 		var place = compileStructPlace(target, prelude, [rhs]);
 		var update:TypedExpr = {expr: TBinop(inner, target, rhs), t: target.t, pos: fullExpr.pos};
-		var value = coerceExprToExpected(compileExpr(update), update, target.t);
+		var value = readingStructPlace(target, () -> coerceExprToExpected(compileExpr(update), update, target.t));
 		return finishStructFieldWrite(prelude, place, value, resultRequired);
 	}
 
@@ -24193,9 +24296,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var update:TypedExpr = {expr: TBinop(op == OpIncrement ? OpAdd : OpSub, target, one), t: target.t, pos: fullExpr.pos};
 		var prelude:Array<RustStmt> = [];
 		var place = compileStructPlace(target, prelude);
-		var value = coerceExprToExpected(compileExpr(update), update, target.t);
+		var value = readingStructPlace(target, () -> coerceExprToExpected(compileExpr(update), update, target.t));
 		if (postFix && resultRequired) {
-			prelude.push(RLet("__old", false, null, compileExpr(target)));
+			prelude.push(RLet("__old", false, null, readingStructPlace(target, () -> compileExpr(target))));
 			prelude.push(RSemi(EAssign(place, value)));
 			return EBlock({stmts: prelude, tail: rustSingleExpr("__old")});
 		}
@@ -24543,7 +24646,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		rhsExpr = maybeCloneForReuseValue(rhsExpr, rhs);
 		stmts.push(RLet("__tmp", false, null, rhsExpr));
 
-		var idx = ECast(compileExpr(index), rustNamedType("usize"));
+		var idx = compileArrayIndex(index);
 		var rhsVal:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 		rhsVal = coerceExprToExpected(rhsVal, rhs, elementType);
 		var fill = nullFillExprForType(elementType, rhs.pos);
@@ -27224,8 +27327,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var updatedName = "__tmp";
 		var stmts:Array<RustStmt> = [
 			RLet(arrayName, false, null, maybeCloneForReuseValue(compileExpr(arrayExpr), arrayExpr)),
-			RLet(indexName, false, null, ECast(compileExpr(indexExpr), rustNamedType("usize"))),
-			RLet(currentName, false, null, ECall(rustField(rustSingleExpr(arrayName), "get_unchecked"), [rustSingleExpr(indexName)]))
+			RLet(indexName, false, null, compileArrayIndex(indexExpr)),
+			RLet(currentName, false, null, compileArrayUpdateRead(arrayName, indexName, arrayElementType(arrayExpr.t), arrayExpr.pos))
 		];
 
 		var rhsIsString = isStringType(followType(rhsExpr.t));
@@ -27241,7 +27344,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		stmts.push(RLet(updatedName, false, null, updated));
 
 		var storedValue:RustExpr = stringy && preserveResult ? ECall(rustField(rustSingleExpr(updatedName), "clone"), []) : rustSingleExpr(updatedName);
-		stmts.push(RSemi(ECall(rustField(rustSingleExpr(arrayName), "set"), [rustSingleExpr(indexName), storedValue])));
+		stmts.push(compileArrayUpdateWrite(arrayName, indexName, storedValue, arrayElementType(arrayExpr.t), arrayExpr.pos));
 		return EBlock({stmts: stmts, tail: preserveResult ? rustSingleExpr(updatedName) : null});
 	}
 
@@ -28818,17 +28921,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var delta:RustExpr = stepOf(expr);
 						var stmts:Array<RustStmt> = [
 							RLet(arrName, false, null, maybeCloneForReuseValue(compileExpr(arr), arr)),
-							RLet(idxName, false, null, ECast(compileExpr(index), rustNamedType("usize")))
+							RLet(idxName, false, null, compileArrayIndex(index))
 						];
-						var read = ECall(rustField(rustSingleExpr(arrName), "get_unchecked"), [rustSingleExpr(idxName)]);
+						var element = arrayElementType(arr.t);
+						var read = compileArrayUpdateRead(arrName, idxName, element, expr.pos);
 						if (postFix) {
 							stmts.push(RLet("__old", false, null, read));
 							stmts.push(RLet("__new", false, null, steppedNumber(op, expr, rustSingleExpr("__old"), delta)));
-							stmts.push(RSemi(ECall(rustField(rustSingleExpr(arrName), "set"), [rustSingleExpr(idxName), rustSingleExpr("__new")])));
+							stmts.push(compileArrayUpdateWrite(arrName, idxName, rustSingleExpr("__new"), element, expr.pos));
 							return EBlock({stmts: stmts, tail: rustSingleExpr("__old")});
 						}
 						stmts.push(RLet("__new", false, null, steppedNumber(op, expr, read, delta)));
-						stmts.push(RSemi(ECall(rustField(rustSingleExpr(arrName), "set"), [rustSingleExpr(idxName), rustSingleExpr("__new")])));
+						stmts.push(compileArrayUpdateWrite(arrName, idxName, rustSingleExpr("__new"), element, expr.pos));
 						return EBlock({stmts: stmts, tail: rustSingleExpr("__new")});
 					}
 

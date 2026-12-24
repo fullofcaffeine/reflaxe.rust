@@ -36,5 +36,7 @@ fn main() {
             0,
             Some(1),
         ));
-    crate::sys::Sys::println(hxrt::dynamic::from(values.get_unchecked(0 as usize)));
+    crate::sys::Sys::println(hxrt::dynamic::from(
+        values.get(0 as usize).unwrap_or_default(),
+    ));
 }

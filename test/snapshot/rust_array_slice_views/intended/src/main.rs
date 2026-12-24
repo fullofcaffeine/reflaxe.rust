@@ -54,5 +54,5 @@ fn main() {
             });
         crate::HxDynRef::new(__rc)
     });
-    crate::sys::Sys::println(hxrt::dynamic::from(xs.get_unchecked(1 as usize)));
+    crate::sys::Sys::println(hxrt::dynamic::from(xs.get(1 as usize).unwrap_or_default()));
 }

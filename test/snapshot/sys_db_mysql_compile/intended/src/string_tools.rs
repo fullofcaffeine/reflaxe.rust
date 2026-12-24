@@ -208,7 +208,7 @@ impl StringTools {
                     std::mem::replace(&mut _g_2, __next)
                 };
                 out.borrow_mut()
-                    .set(index, bytes.get_unchecked(index as usize));
+                    .set(index, bytes.get(index as usize).unwrap_or_default());
             }
         }
         return hxrt::string::HxString::from(out.borrow().to_string());

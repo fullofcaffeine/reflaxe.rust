@@ -208,8 +208,9 @@ fn main() {
     };
     crate::sys::Sys::println(hxrt::dynamic::from({
         let __hx_concat_1 = hxrt::dynamic::from(vec.len() as i32).to_haxe_string();
-        let __hx_concat_3 =
-            crate::haxe_int64_int64_impl_::Int64Impl::to_string(vec.get_unchecked(0 as usize));
+        let __hx_concat_3 = crate::haxe_int64_int64_impl_::Int64Impl::to_string(
+            vec.get(0 as usize).unwrap_or_default(),
+        );
         format!(
             "{}{}{}{}{}{}",
             "vector ",
@@ -217,7 +218,9 @@ fn main() {
             " ",
             &__hx_concat_3,
             " ",
-            crate::haxe_int64_int64_impl_::Int64Impl::to_string(vec.get_unchecked(1 as usize))
+            crate::haxe_int64_int64_impl_::Int64Impl::to_string(
+                vec.get(1 as usize).unwrap_or_default()
+            )
         )
     }));
     let mut holes: Vec<i64> = Vec::<i64>::new();
@@ -241,7 +244,9 @@ fn main() {
             "holes ",
             &__hx_concat_1,
             " ",
-            crate::haxe_int64_int64_impl_::Int64Impl::to_string(holes[0 as usize].clone())
+            crate::haxe_int64_int64_impl_::Int64Impl::to_string(
+                holes.get(0 as usize).cloned().unwrap_or_default()
+            )
         )
     }));
     let bytes: crate::HxRef<hxrt::bytes::Bytes> = crate::HxRef::new(hxrt::bytes::of_hex(

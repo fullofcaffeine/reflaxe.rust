@@ -192,7 +192,8 @@ impl Serializer {
                         let __b = self_.borrow();
                         __b.cache.clone()
                     })
-                    .get_unchecked(i as usize),
+                    .get(i as usize)
+                    .unwrap_or_default(),
                     &v,
                 ) {
                     crate::string_buf::StringBuf::add(

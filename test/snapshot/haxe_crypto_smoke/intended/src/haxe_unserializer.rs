@@ -679,7 +679,8 @@ impl Unserializer {
                             let __b = __hx_this.borrow();
                             __b.scache.clone()
                         })
-                        .get_unchecked(n as usize);
+                        .get(n as usize)
+                        .unwrap_or_default();
                         if __hx_box_string.is_null() {
                             hxrt::dynamic::Dynamic::null()
                         } else {
@@ -941,7 +942,9 @@ impl Unserializer {
                     let index: i32 =
                         crate::haxe_unserializer::Unserializer::read_digits(&*__hx_this);
                     let tag: hxrt::string::HxString = hxrt::string::HxString::from(
-                        crate::__hx_enum_constructs(edecl).get_unchecked(index as usize),
+                        crate::__hx_enum_constructs(edecl)
+                            .get(index as usize)
+                            .unwrap_or_default(),
                     );
                     if tag == hxrt::string::HxString::null() {
                         hxrt::exception::throw(hxrt::dynamic::from(hxrt::string::HxString::from(
@@ -1111,7 +1114,8 @@ impl Unserializer {
                         let __b = __hx_this.borrow();
                         __b.cache.clone()
                     })
-                    .get_unchecked(n_3 as usize);
+                    .get(n_3 as usize)
+                    .unwrap_or_default();
                 }
                 115 => {
                     let len: i32 = crate::haxe_unserializer::Unserializer::read_digits(&*__hx_this);
@@ -1163,22 +1167,24 @@ impl Unserializer {
                         crate::HxRef::new(hxrt::bytes::Bytes::alloc(size as usize));
                     let mut bpos: i32 = 0;
                     while i_2 < max {
-                        let c1: i32 =
-                            codes.get_unchecked(crate::string_tools::StringTools::fast_code_at(
+                        let c1: i32 = codes
+                            .get(crate::string_tools::StringTools::fast_code_at(
                                 hxrt::string::HxString::from(buf_6.clone()),
                                 {
                                     let __next = i_2 + 1;
                                     std::mem::replace(&mut i_2, __next)
                                 },
-                            ) as usize);
-                        let c2: i32 =
-                            codes.get_unchecked(crate::string_tools::StringTools::fast_code_at(
+                            ) as usize)
+                            .unwrap_or_default();
+                        let c2: i32 = codes
+                            .get(crate::string_tools::StringTools::fast_code_at(
                                 hxrt::string::HxString::from(buf_6.clone()),
                                 {
                                     let __next = i_2 + 1;
                                     std::mem::replace(&mut i_2, __next)
                                 },
-                            ) as usize);
+                            ) as usize)
+                            .unwrap_or_default();
                         bytes.borrow_mut().set(
                             {
                                 let __next = bpos + 1;
@@ -1186,14 +1192,15 @@ impl Unserializer {
                             },
                             c1 << 2 | c2 >> 4,
                         );
-                        let c3: i32 =
-                            codes.get_unchecked(crate::string_tools::StringTools::fast_code_at(
+                        let c3: i32 = codes
+                            .get(crate::string_tools::StringTools::fast_code_at(
                                 hxrt::string::HxString::from(buf_6.clone()),
                                 {
                                     let __next = i_2 + 1;
                                     std::mem::replace(&mut i_2, __next)
                                 },
-                            ) as usize);
+                            ) as usize)
+                            .unwrap_or_default();
                         bytes.borrow_mut().set(
                             {
                                 let __next = bpos + 1;
@@ -1201,14 +1208,15 @@ impl Unserializer {
                             },
                             c2 << 4 | c3 >> 2,
                         );
-                        let c4: i32 =
-                            codes.get_unchecked(crate::string_tools::StringTools::fast_code_at(
+                        let c4: i32 = codes
+                            .get(crate::string_tools::StringTools::fast_code_at(
                                 hxrt::string::HxString::from(buf_6.clone()),
                                 {
                                     let __next = i_2 + 1;
                                     std::mem::replace(&mut i_2, __next)
                                 },
-                            ) as usize);
+                            ) as usize)
+                            .unwrap_or_default();
                         bytes.borrow_mut().set(
                             {
                                 let __next = bpos + 1;
@@ -1218,22 +1226,24 @@ impl Unserializer {
                         );
                     }
                     if rest >= 2 {
-                        let c1_2: i32 =
-                            codes.get_unchecked(crate::string_tools::StringTools::fast_code_at(
+                        let c1_2: i32 = codes
+                            .get(crate::string_tools::StringTools::fast_code_at(
                                 hxrt::string::HxString::from(buf_6.clone()),
                                 {
                                     let __next = i_2 + 1;
                                     std::mem::replace(&mut i_2, __next)
                                 },
-                            ) as usize);
-                        let c2_2: i32 =
-                            codes.get_unchecked(crate::string_tools::StringTools::fast_code_at(
+                            ) as usize)
+                            .unwrap_or_default();
+                        let c2_2: i32 = codes
+                            .get(crate::string_tools::StringTools::fast_code_at(
                                 hxrt::string::HxString::from(buf_6.clone()),
                                 {
                                     let __next = i_2 + 1;
                                     std::mem::replace(&mut i_2, __next)
                                 },
-                            ) as usize);
+                            ) as usize)
+                            .unwrap_or_default();
                         bytes.borrow_mut().set(
                             {
                                 let __next = bpos + 1;
@@ -1242,15 +1252,15 @@ impl Unserializer {
                             c1_2 << 2 | c2_2 >> 4,
                         );
                         if rest == 3 {
-                            let c3_2: i32 = codes.get_unchecked(
-                                crate::string_tools::StringTools::fast_code_at(
+                            let c3_2: i32 = codes
+                                .get(crate::string_tools::StringTools::fast_code_at(
                                     hxrt::string::HxString::from(buf_6.clone()),
                                     {
                                         let __next = i_2 + 1;
                                         std::mem::replace(&mut i_2, __next)
                                     },
-                                ) as usize,
-                            );
+                                ) as usize)
+                                .unwrap_or_default();
                             bytes.borrow_mut().set(
                                 {
                                     let __next = bpos + 1;

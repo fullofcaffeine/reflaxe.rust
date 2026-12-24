@@ -113,7 +113,13 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(crate::vec2::Vec2::to_string(sum(
         pts.clone()
     ))));
-    crate::sys::Sys::println(hxrt::dynamic::from(pts.get_unchecked(2 as usize).y));
+    crate::sys::Sys::println(hxrt::dynamic::from(
+        pts.get(2 as usize)
+            .unwrap_or_else(|| {
+                hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+            })
+            .y,
+    ));
     crate::sys::Sys::println(hxrt::dynamic::from(pts.len() as i32));
     let halves: Vec<crate::vec2::Vec2> = {
         let mut _g_2: Vec<crate::vec2::Vec2> = Vec::<crate::vec2::Vec2>::new();
@@ -126,7 +132,9 @@ fn main() {
         _g_2
     };
     crate::sys::Sys::println(hxrt::dynamic::from(crate::vec2::Vec2::to_string(
-        halves[4 as usize],
+        halves.get(4 as usize).copied().unwrap_or_else(|| {
+            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+        }),
     )));
     let particle: crate::HxRef<crate::particle::Particle> = crate::particle::Particle::new(
         crate::__hx_static_get_origin(),
@@ -188,7 +196,10 @@ fn main() {
                 _g_3
             }
         })
-        .get_unchecked(4 as usize),
+        .get(4 as usize)
+        .unwrap_or_else(|| {
+            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+        }),
     )));
     let half: crate::ratio::Ratio = crate::ratio::Ratio::new(1, 2);
     crate::sys::Sys::println(hxrt::dynamic::from({

@@ -59,7 +59,9 @@ impl CallStackImpl {
         this1: hxrt::array::Array<crate::haxe_stack_item::StackItem>,
         index: i32,
     ) -> crate::haxe_stack_item::StackItem {
-        this1.get_unchecked(index as usize)
+        this1.get(index as usize).unwrap_or_else(|| {
+            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+        })
     }
 
     fn as_array(

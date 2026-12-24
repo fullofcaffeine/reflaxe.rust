@@ -38,8 +38,8 @@ impl Sys {
                 }
                 crate::haxe_ds_string_map::StringMap::set(
                     &*out,
-                    hxrt::string::HxString::from(entry.get_unchecked(0 as usize)),
-                    hxrt::string::HxString::from(entry.get_unchecked(1 as usize)),
+                    hxrt::string::HxString::from(entry.get(0 as usize).unwrap_or_default()),
+                    hxrt::string::HxString::from(entry.get(1 as usize).unwrap_or_default()),
                 );
             }
         }

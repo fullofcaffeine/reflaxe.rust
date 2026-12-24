@@ -23,7 +23,8 @@ impl LabelGroupOwner {
                 let __b = self_.borrow();
                 __b.providers.clone()
             })
-            .get_unchecked(0 as usize),
+            .get(0 as usize)
+            .unwrap_or_default(),
         ))
     }
 }

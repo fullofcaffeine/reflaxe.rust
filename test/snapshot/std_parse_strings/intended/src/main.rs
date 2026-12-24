@@ -155,7 +155,7 @@ fn main() {
         ({
             let __hx_opt = hxrt::string::parse_int_nullable(
                 ({
-                    let __hx_recv = readings[0 as usize].clone();
+                    let __hx_recv = readings.get(0 as usize).cloned().unwrap_or_default();
                     let __b = __hx_recv.borrow();
                     __b.label.clone()
                 })

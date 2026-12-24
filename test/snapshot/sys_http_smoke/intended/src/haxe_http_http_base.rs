@@ -113,7 +113,8 @@ impl HttpBase {
                         let __b = self_.borrow();
                         __b.params.clone()
                     })
-                    .get_unchecked(i as usize)
+                    .get(i as usize)
+                    .unwrap_or_default()
                     .borrow()
                     .get::<hxrt::string::HxString>("name");
                     __hx_value

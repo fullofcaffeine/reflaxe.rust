@@ -52,12 +52,14 @@ fn main() {
             let mut _g_current: i32 = 0;
             let _g_array: hxrt::array::Array<i32> = a.clone();
             while _g_current < (_g_array.len() as i32) {
-                let x: i32 = _g_array.get_unchecked(
-                    ({
-                        let __next = _g_current + 1;
-                        std::mem::replace(&mut _g_current, __next)
-                    }) as usize,
-                );
+                let x: i32 = _g_array
+                    .get(
+                        ({
+                            let __next = _g_current + 1;
+                            std::mem::replace(&mut _g_current, __next)
+                        }) as usize,
+                    )
+                    .unwrap_or_default();
                 first = first + x;
             }
         }
@@ -71,24 +73,28 @@ fn main() {
             let mut _g_current_2: i32 = 0;
             let _g_array_2: hxrt::array::Array<i32> = a.clone();
             while _g_current_2 < (_g_array_2.len() as i32) {
-                let _ = _g_array_2.get_unchecked(
-                    ({
-                        let __next = _g_current_2 + 1;
-                        std::mem::replace(&mut _g_current_2, __next)
-                    }) as usize,
-                );
+                let _ = _g_array_2
+                    .get(
+                        ({
+                            let __next = _g_current_2 + 1;
+                            std::mem::replace(&mut _g_current_2, __next)
+                        }) as usize,
+                    )
+                    .unwrap_or_default();
                 n = n + 1;
             }
         } else {
             let mut _g_current_3: i32 = 0;
             let _g_array_3: hxrt::array::Array<i32> = a.clone();
             while _g_current_3 < (_g_array_3.len() as i32) {
-                let x_2: i32 = _g_array_3.get_unchecked(
-                    ({
-                        let __next = _g_current_3 + 1;
-                        std::mem::replace(&mut _g_current_3, __next)
-                    }) as usize,
-                );
+                let x_2: i32 = _g_array_3
+                    .get(
+                        ({
+                            let __next = _g_current_3 + 1;
+                            std::mem::replace(&mut _g_current_3, __next)
+                        }) as usize,
+                    )
+                    .unwrap_or_default();
                 if pred(x_2) {
                     n = n + 1;
                 }
@@ -102,12 +108,14 @@ fn main() {
             let mut _g_current_4: i32 = 0;
             let _g_array_4: hxrt::array::Array<i32> = a.clone();
             while _g_current_4 < (_g_array_4.len() as i32) {
-                let x_3: i32 = _g_array_4.get_unchecked(
-                    ({
-                        let __next = _g_current_4 + 1;
-                        std::mem::replace(&mut _g_current_4, __next)
-                    }) as usize,
-                );
+                let x_3: i32 = _g_array_4
+                    .get(
+                        ({
+                            let __next = _g_current_4 + 1;
+                            std::mem::replace(&mut _g_current_4, __next)
+                        }) as usize,
+                    )
+                    .unwrap_or_default();
                 if x_3 == 3 {
                     found = true;
                     break;
@@ -122,12 +130,14 @@ fn main() {
             let mut _g_current_5: i32 = 0;
             let _g_array_5: hxrt::array::Array<i32> = a;
             while _g_current_5 < (_g_array_5.len() as i32) {
-                let x_4: i32 = _g_array_5.get_unchecked(
-                    ({
-                        let __next = _g_current_5 + 1;
-                        std::mem::replace(&mut _g_current_5, __next)
-                    }) as usize,
-                );
+                let x_4: i32 = _g_array_5
+                    .get(
+                        ({
+                            let __next = _g_current_5 + 1;
+                            std::mem::replace(&mut _g_current_5, __next)
+                        }) as usize,
+                    )
+                    .unwrap_or_default();
                 if x_4 == 4 {
                     found_2 = true;
                     break;

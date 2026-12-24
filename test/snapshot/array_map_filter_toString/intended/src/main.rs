@@ -77,12 +77,14 @@ fn main() {
     let mut sum: i32 = 0;
     while it_current < (it_array.len() as i32) {
         sum = sum
-            + it_array.get_unchecked(
-                ({
-                    let __next = it_current + 1;
-                    std::mem::replace(&mut it_current, __next)
-                }) as usize,
-            );
+            + it_array
+                .get(
+                    ({
+                        let __next = it_current + 1;
+                        std::mem::replace(&mut it_current, __next)
+                    }) as usize,
+                )
+                .unwrap_or_default();
     }
     crate::sys::Sys::println(hxrt::dynamic::from(sum));
 }

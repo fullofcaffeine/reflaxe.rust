@@ -611,7 +611,7 @@ fn main() {
         }
     };
     crate::sys::Sys::println({
-        let __hx_box_string = parts.get_unchecked(1 as usize);
+        let __hx_box_string = parts.get(1 as usize).unwrap_or_default();
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
         } else {

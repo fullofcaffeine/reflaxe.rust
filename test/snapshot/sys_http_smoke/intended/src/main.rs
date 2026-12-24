@@ -248,7 +248,7 @@ fn read_request(
         hxrt::string::HxString::from(" ").as_str(),
     );
     let method: hxrt::string::HxString =
-        hxrt::string::HxString::from(request_parts.get_unchecked(0 as usize));
+        hxrt::string::HxString::from(request_parts.get(0 as usize).unwrap_or_default());
     let mut content_length: i32 = 0;
     let mut content_type: hxrt::string::HxString = hxrt::string::HxString::null();
     loop {

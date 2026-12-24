@@ -42,9 +42,17 @@ impl<T> RcPtrEq for HxRef<T> {
 /// - Mutation is performed through interior mutability (`HxCell`), so methods can take `&self`.
 /// - Indexing helpers return owned `T` values by cloning, which aligns with how the backend models
 ///   Haxe "reusable values" semantics.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Array<T> {
     inner: HxRef<Vec<T>>,
+}
+
+/// The default array is null, for every element type: a read outside an array of arrays gives it.
+impl<T> Default for Array<T> {
+    #[inline]
+    fn default() -> Self {
+        Array::null()
+    }
 }
 
 // Haxe array equality (`==`) is reference equality, not deep equality. Implement `PartialEq`
@@ -185,25 +193,46 @@ impl<T> Array<T> {
     ///   without paying to construct it for in-bounds writes.
     ///
     /// How
+    /// - An index inside the array comes first, because loops that update elements take it.
     /// - When `index == len`, this is an append (no fill value needed).
     /// - When `index > len`, extend to `index` with `fill()` and then push `value`.
+    #[inline]
     pub fn set_haxe<F>(&self, index: usize, value: T, fill: F)
     where
         T: Clone,
         F: Fn() -> T,
     {
         let mut inner = self.inner.borrow_mut();
-        if index == inner.len() {
-            inner.push(value);
+        if let Some(slot) = inner.get_mut(index) {
+            *slot = value;
+            return;
+        }
+        drop(inner);
+        self.extend_to(index, value, fill);
+    }
+
+    /// The rare part of `set_haxe`: the index is at or past the end. Kept apart so loops that update
+    /// elements inline only the common part.
+    #[cold]
+    fn extend_to<F>(&self, index: usize, value: T, fill: F)
+    where
+        T: Clone,
+        F: Fn() -> T,
+    {
+        // A negative Haxe index arrives as a huge position. Growing that far would end the program.
+        if index > i32::MAX as usize {
+            crate::exception::throw(crate::dynamic::from(String::from("Invalid array index")));
+        }
+        let mut inner = self.inner.borrow_mut();
+        // Another thread may have extended the array since `set_haxe` looked.
+        if let Some(slot) = inner.get_mut(index) {
+            *slot = value;
             return;
         }
         if index > inner.len() {
-            let fill_value = fill();
-            inner.resize(index, fill_value);
-            inner.push(value);
-            return;
+            inner.resize(index, fill());
         }
-        inner[index] = value;
+        inner.push(value);
     }
 
     pub fn get(&self, index: usize) -> Option<T>

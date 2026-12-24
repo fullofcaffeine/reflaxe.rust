@@ -38,7 +38,7 @@ fn empty_then_push() -> i32 {
         values.push(5);
         values.len() as i32
     };
-    new_length + values[1 as usize]
+    new_length + values.get(1 as usize).copied().unwrap_or_default()
 }
 
 fn comprehension_and_loop() -> i32 {
@@ -76,7 +76,7 @@ fn write_past_end() -> i32 {
         };
         __tmp
     };
-    values.len() as i32 + values[3 as usize]
+    values.len() as i32 + values.get(3 as usize).copied().unwrap_or_default()
 }
 
 fn push_while_iterating() -> i32 {
@@ -85,7 +85,7 @@ fn push_while_iterating() -> i32 {
     {
         let mut _g: i32 = 0;
         while _g < (values.len() as i32) {
-            let value: i32 = values[_g as usize];
+            let value: i32 = values.get(_g as usize).copied().unwrap_or_default();
             {
                 _g = _g + 1;
             };
@@ -108,8 +108,8 @@ fn string_elements() -> hxrt::string::HxString {
     words.push(hxrt::string::HxString::from("c"));
     hxrt::string::HxString::from(format!(
         "{}{}",
-        words[0 as usize].clone(),
-        words[2 as usize].clone()
+        words.get(0 as usize).cloned().unwrap_or_default(),
+        words.get(2 as usize).cloned().unwrap_or_default()
     ))
 }
 

@@ -14,6 +14,7 @@ impl PairImpl {
     pub fn total(this1: i32) -> i32 {
         let mut values: Vec<i32> = vec![this1];
         values.push(this1 * 2);
-        values[0 as usize] + values[1 as usize]
+        values.get(0 as usize).copied().unwrap_or_default()
+            + values.get(1 as usize).copied().unwrap_or_default()
     }
 }

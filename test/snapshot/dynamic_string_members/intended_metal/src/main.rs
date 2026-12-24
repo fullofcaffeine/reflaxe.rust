@@ -598,7 +598,9 @@ fn main() {
                 .clone()
         }
     };
-    crate::sys::Sys::println(hxrt::dynamic::from(parts.get_unchecked(1 as usize)));
+    crate::sys::Sys::println(hxrt::dynamic::from(parts.get(1 as usize).unwrap_or_else(
+        || hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))),
+    )));
     crate::sys::Sys::println(hxrt::dynamic::index_get_i32(
         &({
             let __hx_recv = d.clone();

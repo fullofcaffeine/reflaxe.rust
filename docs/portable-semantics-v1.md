@@ -116,6 +116,12 @@ Conformance fixtures:
 18. A class with subclasses and an interface hold null wherever a class without subclasses does: in a
    field before its first assignment, a static, a local, an argument, a result, a container and generic
    code. Comparing with null gives the real answer, and using null throws an error that `catch` receives.
+19. Reading an array outside its bounds, also with a negative index, does not end the program. A type
+   that has null reads as null. `Int`, `Float`, `Bool` and `haxe.Int64` read as zero or false, as on
+   other static targets, while the interpreter gives null. An enum value, a value struct or a type
+   parameter has no such value in Rust, so the read throws an error that `catch` receives. `a[i] += v`
+   and `a[i]++` past the end extend the array. A negative write index throws; Haxe leaves it open.
+   Known gaps are listed in `haxe_rust-lorx`.
 
 Conformance fixtures:
 
@@ -123,6 +129,8 @@ Conformance fixtures:
 - `test/semantic_diff/class_ancestor_upcast`
 - `test/semantic_diff/null_polymorphic_values`
 - `test/semantic_diff/null_polymorphic_boundaries`
+- `test/semantic_diff/array_read_outside`
+- `test/snapshot/array_read_outside_basic`
 - `test/semantic_diff/covariant_override_polymorphic`
 - `test/semantic_diff/generic_base_specialization`
 - `test/semantic_diff/generic_interface_specialization`

@@ -30,7 +30,7 @@ fn count_if(
     if pred.is_null() {
         let mut _g: i32 = 0;
         while _g < (it.len() as i32) {
-            let _ = it.get_unchecked(_g as usize);
+            let _ = it.get(_g as usize).unwrap_or_default();
             {
                 _g = _g + 1;
             };
@@ -39,7 +39,7 @@ fn count_if(
     } else {
         let mut _g_2: i32 = 0;
         while _g_2 < (it.len() as i32) {
-            let x: i32 = it.get_unchecked(_g_2 as usize);
+            let x: i32 = it.get(_g_2 as usize).unwrap_or_default();
             {
                 _g_2 = _g_2 + 1;
             };
@@ -87,24 +87,28 @@ fn main() {
             let mut _g_current: i32 = 0;
             let _g_array: hxrt::array::Array<i32> = a.clone();
             while _g_current < (_g_array.len() as i32) {
-                let _ = _g_array.get_unchecked(
-                    ({
-                        let __next = _g_current + 1;
-                        std::mem::replace(&mut _g_current, __next)
-                    }) as usize,
-                );
+                let _ = _g_array
+                    .get(
+                        ({
+                            let __next = _g_current + 1;
+                            std::mem::replace(&mut _g_current, __next)
+                        }) as usize,
+                    )
+                    .unwrap_or_default();
                 n = n + 1;
             }
         } else {
             let mut _g_current_2: i32 = 0;
             let _g_array_2: hxrt::array::Array<i32> = a.clone();
             while _g_current_2 < (_g_array_2.len() as i32) {
-                let x: i32 = _g_array_2.get_unchecked(
-                    ({
-                        let __next = _g_current_2 + 1;
-                        std::mem::replace(&mut _g_current_2, __next)
-                    }) as usize,
-                );
+                let x: i32 = _g_array_2
+                    .get(
+                        ({
+                            let __next = _g_current_2 + 1;
+                            std::mem::replace(&mut _g_current_2, __next)
+                        }) as usize,
+                    )
+                    .unwrap_or_default();
                 if pred(x) {
                     n = n + 1;
                 }
@@ -118,12 +122,14 @@ fn main() {
             let mut _g_current_3: i32 = 0;
             let _g_array_3: hxrt::array::Array<i32> = a;
             while _g_current_3 < (_g_array_3.len() as i32) {
-                let x_2: i32 = _g_array_3.get_unchecked(
-                    ({
-                        let __next = _g_current_3 + 1;
-                        std::mem::replace(&mut _g_current_3, __next)
-                    }) as usize,
-                );
+                let x_2: i32 = _g_array_3
+                    .get(
+                        ({
+                            let __next = _g_current_3 + 1;
+                            std::mem::replace(&mut _g_current_3, __next)
+                        }) as usize,
+                    )
+                    .unwrap_or_default();
                 if x_2 > 2 {
                     n_2 = n_2 + 1;
                 }

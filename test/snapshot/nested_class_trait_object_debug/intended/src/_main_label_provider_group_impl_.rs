@@ -10,6 +10,6 @@ impl LabelProviderGroupImpl {
         this1: hxrt::array::Array<crate::HxRef<crate::label_provider::LabelProvider>>,
         index: i32,
     ) -> crate::HxRef<crate::label_provider::LabelProvider> {
-        this1.get_unchecked(index as usize)
+        this1.get(index as usize).unwrap_or_default()
     }
 }

@@ -26,7 +26,10 @@ fn main() {
     let mut xs: Vec<i32> = vec![1, 2, 3];
     let i: i32 = 1;
     println!("{}", hxrt::dynamic::from(xs.len() as i32));
-    println!("{}", hxrt::dynamic::from(xs[i as usize]));
+    println!(
+        "{}",
+        hxrt::dynamic::from(xs.get(i as usize).copied().unwrap_or_default())
+    );
     {
         let __tmp = 10;
         let __hx_index = i as usize;
@@ -40,5 +43,8 @@ fn main() {
         };
         __tmp
     };
-    println!("{}", hxrt::dynamic::from(xs[i as usize]));
+    println!(
+        "{}",
+        hxrt::dynamic::from(xs.get(i as usize).copied().unwrap_or_default())
+    );
 }

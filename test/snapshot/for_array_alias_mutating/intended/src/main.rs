@@ -29,7 +29,7 @@ fn main() {
     {
         let mut _g: i32 = 0;
         while _g < (xs.len() as i32) {
-            let x: i32 = xs.get_unchecked(_g as usize);
+            let x: i32 = xs.get(_g as usize).unwrap_or_default();
             {
                 _g = _g + 1;
             };

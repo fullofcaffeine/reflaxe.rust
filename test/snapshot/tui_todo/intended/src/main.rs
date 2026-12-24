@@ -49,7 +49,9 @@ fn main() {
     let mut frame: i32 = 0;
     let mut i: i32 = 0;
     while i < (actions.len() as i32) {
-        let action: crate::action::Action = actions[i as usize].clone();
+        let action: crate::action::Action = actions.get(i as usize).cloned().unwrap_or_else(|| {
+            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+        });
         match action.clone() {
             crate::action::Action::Up => {
                 if selected > 0 {
@@ -62,7 +64,9 @@ fn main() {
                 }
             }
             crate::action::Action::Toggle => {
-                crate::task::Task::toggle(&*tasks[selected as usize].clone());
+                crate::task::Task::toggle(
+                    &*tasks.get(selected as usize).cloned().unwrap_or_default(),
+                );
             }
             crate::action::Action::Quit => {
                 break;
@@ -74,7 +78,10 @@ fn main() {
             lines = hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 &lines,
-                crate::task::Task::line(&*tasks[j as usize].clone(), j == selected),
+                crate::task::Task::line(
+                    &*tasks.get(j as usize).cloned().unwrap_or_default(),
+                    j == selected
+                ),
                 "\n"
             ));
             j = j + 1;

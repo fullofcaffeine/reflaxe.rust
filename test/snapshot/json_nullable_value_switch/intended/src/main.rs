@@ -58,12 +58,16 @@ fn object_fields(
                             let mut __b = __o.borrow_mut();
                             __b.set_dyn(
                                 "name",
-                                hxrt::dynamic::from(keys.get_unchecked(i as usize)),
+                                hxrt::dynamic::from(keys.get(i as usize).unwrap_or_default()),
                             );
                             __b.set_dyn(
                                 "value",
                                 hxrt::dynamic::from_value_with_type_id(
-                                    values.get_unchecked(i as usize),
+                                    values.get(i as usize).unwrap_or_else(|| {
+                                        hxrt::exception::throw(hxrt::dynamic::from(String::from(
+                                            "Null Access",
+                                        )))
+                                    }),
                                     0xad5df524u32,
                                 ),
                             );

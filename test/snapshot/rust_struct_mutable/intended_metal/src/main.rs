@@ -139,14 +139,35 @@ fn array_in_place(count: i32) {
                 std::mem::replace(&mut _g_5, __next)
             };
             {
-                let __hx_arg_0 = ps[i_5 as usize].pos;
+                let __hx_arg_0 = ps
+                    .get(i_5 as usize)
+                    .copied()
+                    .unwrap_or_else(|| {
+                        hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+                    })
+                    .pos;
                 crate::vec2::Vec2::add_in_place(&mut sum, __hx_arg_0)
             };
         }
     }
     crate::sys::Sys::println(hxrt::dynamic::from({
-        let __hx_concat_1 = crate::vec2::Vec2::to_string(ps[0 as usize].pos);
-        let __hx_concat_3 = hxrt::dynamic::from(ps[0 as usize].steps).to_haxe_string();
+        let __hx_concat_1 = crate::vec2::Vec2::to_string(
+            ps.get(0 as usize)
+                .copied()
+                .unwrap_or_else(|| {
+                    hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+                })
+                .pos,
+        );
+        let __hx_concat_3 = hxrt::dynamic::from(
+            ps.get(0 as usize)
+                .copied()
+                .unwrap_or_else(|| {
+                    hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+                })
+                .steps,
+        )
+        .to_haxe_string();
         format!(
             "{}{}{}{}{}{}",
             "array first=",
@@ -245,9 +266,31 @@ fn holders_and_order(count: i32) {
     };
     crate::sys::Sys::println(hxrt::dynamic::from({
         let __hx_concat_1 = crate::vec2::Vec2::to_string(p.pos);
-        let __hx_concat_3 = crate::vec2::Vec2::to_string(ps[1 as usize].pos);
-        let __hx_concat_5 = hxrt::dynamic::from(ps[1 as usize].steps).to_haxe_string();
-        let __hx_concat_7 = crate::vec2::Vec2::to_string(ps[0 as usize].vel);
+        let __hx_concat_3 = crate::vec2::Vec2::to_string(
+            ps.get(1 as usize)
+                .copied()
+                .unwrap_or_else(|| {
+                    hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+                })
+                .pos,
+        );
+        let __hx_concat_5 = hxrt::dynamic::from(
+            ps.get(1 as usize)
+                .copied()
+                .unwrap_or_else(|| {
+                    hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+                })
+                .steps,
+        )
+        .to_haxe_string();
+        let __hx_concat_7 = crate::vec2::Vec2::to_string(
+            ps.get(0 as usize)
+                .copied()
+                .unwrap_or_else(|| {
+                    hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+                })
+                .vel,
+        );
         format!(
             "{}{}{}{}{}{}{}{}{}{}{}{}",
             "holders p=",

@@ -111,8 +111,10 @@ fn optional_field(
             {
                 let mut i: i32 = 0;
                 while i < (keys.len() as i32) {
-                    if keys.get_unchecked(i as usize) == name {
-                        return values.get_unchecked(i as usize);
+                    if keys.get(i as usize).unwrap_or_default() == name {
+                        return values.get(i as usize).unwrap_or_else(|| {
+                            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+                        });
                     }
                     i = i + 1;
                 }
