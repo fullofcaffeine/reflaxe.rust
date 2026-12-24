@@ -407,7 +407,8 @@ class RepresentationDecisionAnalyzer {
 		/** Saves what reading a record field asks of the type parameters in its type (haxe_rust-f94f). **/
 		function addRecordReadNeeds(field:ClassField, pos:haxe.macro.Expr.Position):Void {
 			// A method of a record is a stored function, except those of a native iterator.
-			if (field.name != "hasNext" && field.name != "next" && RepresentationTypeAnalyzer.containsTypeParameter(field.type))
+			var isIteratorMethod = (field.name == "hasNext" || field.name == "next") && field.kind.match(FMethod(_));
+			if (!isIteratorMethod && RepresentationTypeAnalyzer.containsTypeParameter(field.type))
 				for (seed in GenericNeedAnalyzer.recordReadSeedsOf(field.type, pos))
 					current.genericNeedSeeds.push(seed);
 		}
@@ -471,6 +472,38 @@ class RepresentationDecisionAnalyzer {
 			}
 			for (field in fields)
 				current.addObjectTarget(RepresentationTypeAnalyzer.VIEWED_FIELD + field);
+		}
+
+		/** Whether both record types have methods, or both have variables: only the first kind is a native iterator. **/
+		function sameRecordKind(left:Type, right:Type):Bool {
+			function hasMethods(type:Type):Bool
+				return switch (OpenMapValue.follow(type)) {
+					case TAnonymous(record): Lambda.exists(record.get().fields, field -> field.kind.match(FMethod(_)));
+					case _: false;
+				};
+			return hasMethods(left) == hasMethods(right);
+		}
+
+		/**
+			Saves what an object asks of its type parameters when a record type takes its methods, as in
+			`function lazy<T>(v:T):Iterator<T> return new Repeat(v)`: the record keeps the object in its functions.
+		**/
+		function addProtocolNeeds(actual:TypedExpr, expected:Type):Void {
+			if (!OpenMapValue.follow(expected).match(TAnonymous(_)))
+				return;
+			switch (OpenMapValue.follow(actual.t)) {
+				case TInst(classRef, _) if (!classRef.get().kind.match(KTypeParameter(_))):
+					// The runtime's own iterator over an array only copies elements.
+					var need = classRef.get().module == "haxe.iterators.ArrayIterator" ? GenericNeed.Clone : GenericNeed.Own;
+					for (seed in GenericNeedAnalyzer.needSeedsOf(actual.t, need, actual.pos))
+						current.genericNeedSeeds.push(seed);
+				case TAnonymous(_):
+					// A record that becomes an iterator is kept in the iterator's functions.
+					for (seed in GenericNeedAnalyzer.needSeedsOf(expected, GenericNeed.Own, actual.pos))
+						if (!sameRecordKind(actual.t, expected))
+							current.genericNeedSeeds.push(seed);
+				case _:
+			}
 		}
 
 		var noHxrt = Context.defined("rust_no_hxrt");
@@ -548,6 +581,7 @@ class RepresentationDecisionAnalyzer {
 				return;
 			addObjectTarget(actual.t, expected);
 			addRecordView(actual, expected);
+			addProtocolNeeds(actual, expected);
 			// `var f = untyped; f(1)`: Haxe gives `f` a function type.
 			if (TypeTools.follow(expected).match(TFun(_, _))
 				&& RepresentationTypeAnalyzer.classify(actual.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic)

@@ -15539,22 +15539,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _: throw "Iterator is a typedef";
 		};
 
-	/** An iterator over the elements that `array` has now. **/
+	/** `array.iterator()`, which reads the array at each step as Haxe does. **/
 	function arrayValueIterator(array:RustExpr, element:Type, pos:haxe.macro.Expr.Position):RustExpr
-		return ECall(rustIterMemberExpr(toRustType(element, pos), "from_vec"), [ECall(rustField(array, "to_vec"), [])]);
+		return ECall(rustIterMemberExpr(toRustType(element, pos), "from_array"), [array]);
 
-	/** An iterator over `{key, value}` records of the elements that `array` has now. **/
-	function arrayKeyValueIterator(array:RustExpr):RustExpr {
-		var enumerated = ECall(rustField(ECall(rustField(ECall(rustField(array, "to_vec"), []), "into_iter"), []), "enumerate"), []);
-		var record = ECall(rustRelativeExpr(["hxrt", "iter", "key_value"]), [ECast(rustSingleExpr("__hx_key"), RI32), rustSingleExpr("__hx_value")]);
-		var mapped = ECall(rustField(enumerated, "map"), [
-			EClosure([
-				RustClosureParameter.pattern(PTuple([PBind("__hx_key"), PBind("__hx_value")]))
-			], {stmts: [], tail: record}, false)
-		]);
-		var records = ECall(rustGenericField(mapped, "collect", [GenericType(RNamed(rustRelativePath(["Vec"], [GenericInfer])))]), []);
-		return ECall(rustIterMemberExpr(rustHxRefType(rustRelativeType(["hxrt", "anon", "Anon"])), "from_vec"), [records]);
-	}
+	/** `array.keyValueIterator()`: records of the index and the element. **/
+	function arrayKeyValueIterator(array:RustExpr):RustExpr
+		return ECall(rustIterMemberExpr(rustHxRefType(rustRelativeType(["hxrt", "anon", "Anon"])), "from_array_entries"), [array]);
 
 	function ownedArrayRef(array:TypedExpr):RustExpr {
 		return switch (unwrapMetaParen(array).expr) {
@@ -16352,18 +16343,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// Why: Haxe inlines `Array.iterator()` and `Array.keyValueIterator()` to nominal
 					// classes under `haxe.iterators`. Those upstream std classes are typed but intentionally
 					// not emitted, while their public structural boundaries already map to `hxrt::iter::Iter`.
-					// What: materialize both canonical array-backed iterators directly in the matching backend
+					// What: make both canonical array-backed iterators directly in the matching backend
 					// representation without treating ordinary anonymous `{ key, value }` records specially.
-					// How: clone the array elements once through its typed `to_vec()` primitive. Value iteration
-					// consumes that vector directly; key-value iteration uses Rust's `enumerate`/`map` and the
-					// existing typed anonymous-record constructor. Both retain one shared cursor across aliases.
+					// How: the iterator keeps the shared array and a position, and reads the array at each step, so
+					// it sees later changes as in Haxe. Aliases of the iterator share the position.
 					if (args != null && args.length == 1 && isArrayType(args[0].t)) {
 						switch (haxeArrayIteratorKind(cls)) {
 							case ArrayIteratorValues:
 								var elem = typeParams != null && typeParams.length == 1 ? typeParams[0] : arrayElementType(args[0].t);
-								return arrayValueIterator(compileExpr(args[0]), elem, e.pos);
+								return arrayValueIterator(maybeCloneForReuseValue(compileExpr(args[0]), args[0]), elem, e.pos);
 							case ArrayIteratorKeyValues:
-								return arrayKeyValueIterator(compileExpr(args[0]));
+								return arrayKeyValueIterator(maybeCloneForReuseValue(compileExpr(args[0]), args[0]));
 							case null:
 						}
 					}
@@ -16429,7 +16419,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var appliedDecides = nullOptionInnerType(applied, a.pos) != null || traitObjectRustType(applied, a.pos) != null
 									|| TypeHelper.isFloat(followType(applied));
 								// A function gets an adapter to the signature that this call gives it, such as `Int->String`.
-								var target = followType(p.t).match(TFun(_, _))
+								var target = followType(p.t).match(TFun(_, _) | TAnonymous(_))
 									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : p.t;
 								outArgs.push(openNull != null ? openNull : coerceArgForParam(compiled, a, target));
 							} else if (p.opt) {
@@ -18949,9 +18939,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var actualRust = toRustType(valueExpr.t, valueExpr.pos);
 		if (rustTypesEqual(expectedRust, actualRust))
 			return null;
+		if (isAnonObjectType(valueExpr.t)) {
+			var item = rustTypeSingleGenericArgument(expectedRust);
+			return item == null ? null : ECall(rustIterMemberExpr(item, "from_record"), [maybeCloneForReuseValue(compiled, valueExpr)]);
+		}
 
 		var actualClass = concreteStructuralSourceClass(valueExpr);
-		if (actualClass == null || actualClass.isExtern || actualClass.isInterface)
+		if (actualClass == null || actualClass.isExtern)
 			return null;
 
 		var hasNext = findInstanceMethodInChain(actualClass, "hasNext");
@@ -18982,7 +18976,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var itemRust = toRustType(itemType, valueExpr.pos);
 
+		var original = carrierSource(valueExpr);
+		var isTraitObject = !original.expr.match(TNew(_, _, _) | TConst(TThis)) && (isInterfaceType(original.t) || isPolymorphicClassType(original.t));
 		function callMethod(receiver:String, field:ClassField):RustExpr {
+			if (isTraitObject)
+				return ECall(rustField(rustSingleExpr(receiver), classTraitMethodName(traitObjectReceiverClass(original.t, actualClass), field)), []);
 			var names = rustModuleSegmentsForClass(actualClass);
 			names.push(rustTypeNameForClass(actualClass));
 			names.push(rustMethodName(actualClass, field));
@@ -20715,9 +20713,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 					var source = unwrapStructuralSourceExpr(valueExpr);
 					var call:RustExpr = if (isArrayType(source.t) && haxeName == "iterator") {
-						arrayValueIterator(rustSingleExpr(recvName), arrayElementType(source.t), valueExpr.pos);
+						arrayValueIterator(ECall(rustField(rustSingleExpr(recvName), "clone"), []), arrayElementType(source.t), valueExpr.pos);
 					} else if (isArrayType(source.t) && haxeName == "keyValueIterator") {
-						arrayKeyValueIterator(rustSingleExpr(recvName));
+						arrayKeyValueIterator(ECall(rustField(rustSingleExpr(recvName), "clone"), []));
 					} else if (isExternInstanceType(valueExpr.t)) {
 						ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(actualMethod)), callArgs);
 					} else if (isInterfaceType(valueExpr.t) || isPolymorphicClassType(valueExpr.t)) {
@@ -21704,7 +21702,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ECall(rustRelativeExpr(["hxrt", "dynamic", "call"]), [EUnary("&", compileExpr(callee)), untypedArguments()]);
 		} else {
 			// The object can be a String, an array, a record or a class instance.
-			var object = compileExpr(asUntypedElement(member.object));
+			var receiver = asUntypedElement(member.object);
+			var object = compileExpr(receiver);
+			// A property of a record type calls the accessor of the object that the record is a view of.
+			if (!mapsToRustDynamic(receiver.t, receiver.pos))
+				object = generatedBoxing("untyped-call-receiver", maybeCloneForReuseValue(object, receiver), receiver.t, receiver.pos);
 			ECall(rustRelativeExpr(["hxrt", "dynamic", "call_method"], [GenericType(toRustType(Context.getType("String"), fullExpr.pos))]),
 				[ECall(rustRelativeExpr(["hxrt", "dynamic", "not_null"]), [EUnary("&", object)]), ELitString(member.name), untypedArguments()]);
 		};
@@ -22080,7 +22082,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			var methodName = field.getHaxeName();
 			if (methodName == "iterator" && args.length == 0) {
-				return arrayValueIterator(compileExpr(source), arrayElementType(source.t), fullExpr.pos);
+				return arrayValueIterator(maybeCloneForReuseValue(compileExpr(source), source), arrayElementType(source.t), fullExpr.pos);
 			}
 			if (args.length != 1)
 				return null;
@@ -25144,8 +25146,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case TInst(clsRef, _): clsRef.get();
 						case _: null;
 					};
-					if (owner == null)
-						return unsupported(fullExpr, "closure field (unknown owner)");
+					if (owner == null) {
+						if (!isIteratorStructType(obj.t))
+							return isAnonObjectType(obj.t) ? compileField(obj, FAnon(cfRef), fullExpr) : unsupported(fullExpr, "closure field (unknown owner)");
+						// `iterator.next` as a value keeps the iterator.
+						var result = switch (followType(fullExpr.t)) {
+							case TFun(_, result): result;
+							case _: return unsupported(fullExpr, "iterator member");
+						};
+						return boundFunctionValue(maybeCloneForReuseValue(compileExpr(obj), obj), [], result, fullExpr.pos,
+							_ -> ECall(rustField(rustSingleExpr("__recv"), cf.name == "next" ? "next" : "has_next"), []));
+					}
 					compileInstanceMethodValue(obj, owner, cf, fullExpr);
 				}
 			case FInstance(clsRef, _, cfRef): {

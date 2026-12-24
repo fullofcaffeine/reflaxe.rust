@@ -1,8 +1,12 @@
 use crate::anon::Anon;
-use crate::cell::HxRef;
+use crate::array::Array;
+use crate::cell::{HxDynRef, HxRef};
+use crate::dynamic::Dynamic;
+use crate::hxref::{HxNullRef, HxRefLike};
 use std::any::Any;
 use std::fmt;
 use std::iter::Peekable;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Builds the Haxe anonymous `{ key, value }` record yielded by key-value iterators.
 ///
@@ -38,7 +42,7 @@ where
 ///   (and some user code) still call the manual iterator protocol.
 ///
 /// What
-/// - Owns either the existing fast vector iterator or a pair of lazy protocol callbacks.
+/// - Owns the fast vector iterator, a position in a shared array, or a pair of lazy protocol callbacks.
 /// - Exposes `has_next()` / `next()` as `&self` methods using shared interior mutability.
 ///
 /// How
@@ -53,6 +57,13 @@ pub struct Iter<T> {
 
 enum IterState<T> {
     Values(Peekable<std::vec::IntoIter<T>>),
+    /// `array.iterator()`: each step reads the array as it is then. `read` is `Array::get` for this `T`; only
+    /// the function that makes the iterator knows that `T` can be copied.
+    Elements {
+        array: Array<T>,
+        position: usize,
+        read: fn(&Array<T>, usize) -> Option<T>,
+    },
     Callbacks {
         has_next: Box<dyn Fn() -> bool + Send + Sync>,
         next: Box<dyn Fn() -> T + Send + Sync>,
@@ -66,6 +77,9 @@ where
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Values(values) => formatter.debug_tuple("Values").field(values).finish(),
+            Self::Elements { position, .. } => {
+                formatter.debug_tuple("Elements").field(position).finish()
+            }
             Self::Callbacks { .. } => formatter.write_str("Callbacks(..)"),
         }
     }
@@ -76,6 +90,35 @@ impl<T> Clone for Iter<T> {
         Self {
             iter: self.iter.clone(),
         }
+    }
+}
+
+/// The null iterator, which a field holds until the constructor gives it a value.
+impl<T> Default for Iter<T> {
+    fn default() -> Self {
+        Self {
+            iter: HxRef::null(),
+        }
+    }
+}
+
+impl<T> HxRefLike for Iter<T> {
+    fn ptr_usize(&self) -> usize {
+        self.iter.ptr_usize()
+    }
+}
+
+impl<T: 'static> HxNullRef for Iter<T> {
+    fn hx_null() -> Self {
+        Self::default()
+    }
+
+    /// Untyped code can hold a record `{hasNext: ..., next: ...}` where typed code expects an iterator.
+    fn hx_from_other_form(value: &Dynamic) -> Option<Self> {
+        value
+            .downcast_ref::<HxRef<Anon>>()
+            .cloned()
+            .map(Self::from_record)
     }
 }
 
@@ -122,6 +165,23 @@ impl<T> Iter<T> {
         }
     }
 
+    /// `array.iterator()`. As in Haxe, it sees elements that are changed or added while it runs, and it copies
+    /// no other element than the one it gives.
+    pub fn from_array(array: Array<T>) -> Self
+    where
+        T: Clone,
+    {
+        // Haxe reads the array when it makes the iterator, so a null array fails here and not at `hasNext`.
+        let _ = array.len();
+        Self {
+            iter: HxRef::new(IterState::Elements {
+                array,
+                position: 0,
+                read: Array::get,
+            }),
+        }
+    }
+
     /// Builds a shared Haxe iterator from lazy protocol operations.
     ///
     /// Why
@@ -148,10 +208,39 @@ impl<T> Iter<T> {
         }
     }
 
+    /// The record `{hasNext: ..., next: ...}` as an iterator. Each step reads the record's functions as they
+    /// are then, because Haxe lets the program replace them.
+    pub fn from_record(record: HxRef<Anon>) -> Self
+    where
+        T: 'static,
+    {
+        if record.is_null() {
+            return Self::default();
+        }
+        let source = record.clone();
+        Self::from_callbacks(
+            move || {
+                let has_next = source
+                    .borrow()
+                    .get_ref::<HxDynRef<dyn Fn() -> bool + Send + Sync>>("hasNext");
+                has_next()
+            },
+            move || {
+                let next = record
+                    .borrow()
+                    .get_ref::<HxDynRef<dyn Fn() -> T + Send + Sync>>("next");
+                next()
+            },
+        )
+    }
+
     pub fn has_next(&self) -> bool {
         let mut iter = self.iter.borrow_mut();
         match &mut *iter {
             IterState::Values(values) => values.peek().is_some(),
+            IterState::Elements {
+                array, position, ..
+            } => *position < array.len(),
             IterState::Callbacks { has_next, .. } => has_next(),
         }
     }
@@ -167,8 +256,43 @@ impl<T> Iter<T> {
             IterState::Values(values) => values
                 .next()
                 .expect("hxrt::iter::Iter.next() called when exhausted"),
+            IterState::Elements {
+                array,
+                position,
+                read,
+            } => {
+                let value = read(array, *position);
+                *position += 1;
+                value.unwrap_or_else(|| {
+                    crate::dynamic::throw_text(String::from("The iterator has no more elements"))
+                })
+            }
             IterState::Callbacks { next, .. } => next(),
         }
+    }
+}
+
+impl Iter<HxRef<Anon>> {
+    /// `array.keyValueIterator()`, which reads the array at each step as `from_array` does.
+    pub fn from_array_entries<T>(array: Array<T>) -> Self
+    where
+        T: Any + Clone + Send + Sync + 'static,
+    {
+        let _ = array.len();
+        let position = std::sync::Arc::new(AtomicUsize::new(0));
+        let (source, at) = (array.clone(), position.clone());
+        Self::from_callbacks(
+            move || at.load(Ordering::Relaxed) < source.len(),
+            move || {
+                let index = position.fetch_add(1, Ordering::Relaxed);
+                match array.get(index) {
+                    Some(value) => key_value(index as i32, value),
+                    None => crate::dynamic::throw_text(String::from(
+                        "The iterator has no more elements",
+                    )),
+                }
+            },
+        )
     }
 }
 
