@@ -9463,26 +9463,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 		}
 
-		// Function-typed fields are common in the stdlib (callbacks, handlers).
-		//
-		// Rust trait objects do not implement `Default`, so we must synthesize a valid value.
-		// We use a no-op closure (or a closure returning a default value) and wrap it into our
-		// function-value representation (`HxDynRef<dyn Fn...>`).
+		// A function value starts as null, as in Haxe: calling it before it has a value is a null access.
 		switch (followType(t)) {
-			case TFun(params, ret):
-				{
-					var argNames:Array<RustClosureParameter> = [];
-					for (i in 0...params.length)
-						argNames.push(RustClosureParameter.binding("_a" + i));
-					var closureBody:RustBlock = if (TypeHelper.isVoid(ret)) {
-						{stmts: [], tail: null};
-					} else {
-						{stmts: [], tail: defaultValueExprForType(ret, pos)};
-					}
-					var closure = EClosure(argNames, closureBody, true);
-					var rcExpr = ECall(rustRcMemberExpr("new"), [closure]);
-					return ECall(rustDynRefMemberExpr("new"), [rcExpr]);
-				}
+			case TFun(_, _):
+				var carrier = rustTypeSingleGenericArgument(toRustType(t, pos));
+				if (carrier != null)
+					return ECall(rustDynRefMemberExpr("null", [carrier]), []);
 			case _:
 		}
 
@@ -9503,7 +9489,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (isArrayType(t)) {
 			var elem = arrayElementType(t);
 			var elemRust = toRustType(elem, pos);
-			return ECall(rustArrayMemberExpr(elemRust, "new"), []);
+			return ECall(rustArrayMemberExpr(elemRust, "null"), []);
 		}
 		if (isNullableTraitObject(t) && traitObjectRustType(t, pos) != null)
 			return dynRefNullExprForTraitObject(t, pos);
