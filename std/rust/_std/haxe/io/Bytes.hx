@@ -33,9 +33,8 @@ package haxe.io;
  *   - `bytes.toString()` → `bytes.borrow().to_string()`
  *
  * Current limitations:
- * - `BytesData`-level escape hatches (`getData`, `ofData`, `fastGet`) are still not backed by a
- *   first-class Rust-target representation. The portable std overrides in this repo avoid relying on
- *   them and use `get`/`set`/`blit` instead.
+ * - `getData`, `ofData` and `fastGet` work on `BytesData`, a view of the same buffer. `fastGet` checks the
+ *   index like `get`.
  * - Bounds checks: the current runtime uses Rust indexing and may panic on out-of-bounds access.
  *   This target now throws a catchable Haxe exception payload (via `hxrt::exception`) instead of
  *   panicking, but the exact thrown value is not yet guaranteed to match other targets’ `haxe.io.Error`
@@ -107,4 +106,21 @@ extern class Bytes {
 	public function toHex():String;
 
 	public static function ofHex(s:String):Bytes;
+
+	/** The bytes as `BytesData`: a view of this buffer, not a copy. **/
+	public inline function getData():BytesData
+		return new BytesData(this);
+
+	/** The `Bytes` that `data` is a view of. **/
+	public static inline function ofData(data:BytesData):Bytes
+		return data.owner();
+
+	/** The byte at `pos` of `data`. **/
+	public static inline function fastGet(data:BytesData, pos:Int):Int
+		return data[pos];
+
+	@:deprecated("readString is deprecated, use getString instead")
+	@:noCompletion
+	public inline function readString(pos:Int, len:Int):String
+		return getString(pos, len);
 }

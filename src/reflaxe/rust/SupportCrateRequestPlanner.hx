@@ -561,7 +561,10 @@ class SupportCrateRequestPlanner {
 		}
 	}
 
-	static function rejectTypeParameterPlacements(parameters:Array<TypeParameter>, placement:SupportCratePlacementState):Void {
+	static function rejectTypeParameterPlacements(parameters:Null<Array<TypeParameter>>, placement:SupportCratePlacementState):Void {
+		// Haxe gives no list for some local functions, for example in `haxe.xml.Access`.
+		if (parameters == null)
+			return;
 		for (parameter in parameters) {
 			switch (parameter.t) {
 				case TInst(classRef, _):
@@ -580,7 +583,9 @@ class SupportCrateRequestPlanner {
 		}
 	}
 
-	static function rejectTypeFieldPlacement(type:Type, placement:SupportCratePlacementState):Void {
+	static function rejectTypeFieldPlacement(type:Null<Type>, placement:SupportCratePlacementState):Void {
+		if (type == null)
+			return;
 		switch (type) {
 		case TAnonymous(anonymousRef):
 				var anonymousType = anonymousRef.get();

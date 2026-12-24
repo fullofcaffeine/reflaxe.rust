@@ -16138,6 +16138,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 
 			case TCast(e1, _): {
+					var original = undoneUpcastSource(e1, e);
+					if (original != null)
+						return compileExpr(original);
 					var inner = compileExprWithExpectedFunction(e1, e.t);
 					if (rustExprAlwaysDiverges(inner))
 						return inner;
@@ -16330,16 +16333,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return compiled;
 	}
 
+	/** Compiles the body or a handler of `try`, whose last value becomes a value of `expectedReturn`. **/
 	function compileExprToBlock(e:TypedExpr, expectedReturn:Type):RustBlock {
 		var allowTail = !TypeHelper.isVoid(expectedReturn);
 		return switch (e.expr) {
 			case TBlock(exprs):
-				var block = compileBlock(exprs, allowTail);
+				var block = compileBlock(exprs, allowTail, allowTail && exprs.length > 0
+					&& !sameRustForm(expectedReturn, exprs[exprs.length - 1]) ? expectedReturn : null);
 				block.tail == null ? block : {stmts: block.stmts, tail: functionItemValue(block.tail, exprs[exprs.length - 1])};
 			case _:
 				if (allowTail && !isStmtOnlyExpr(e)) {
 					// `try text catch (..) ..` must not move a local that is read again later (haxe_rust-yyvm).
-					{stmts: [], tail: RustOriginTools.sourceExpression(functionItemValue(maybeCloneForBranchReuseValue(compileExpr(e), e), e), e.pos)};
+					var value = maybeCloneForBranchReuseValue(compileExpr(e), e);
+					value = sameRustForm(expectedReturn, e) ? functionItemValue(value, e) : coerceExprToExpected(value, e, expectedReturn);
+					{stmts: [], tail: RustOriginTools.sourceExpression(value, e.pos)};
 				} else {
 					{stmts: [compileStmt(e)], tail: null};
 				}
@@ -16937,6 +16944,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return false;
 		var source = carrierSource(value);
 		return !rustTypeIsRcCarrier(toRustType(source.t, source.pos)) && rustTypeIsRcCarrier(toRustType(castExpr.t, castExpr.pos));
+	}
+
+	/**
+		The value of a cast to a parent type that `outer` directly casts back, or null for any other cast.
+
+		Why: `map.copy()` is inlined as a cast from `IntMap<V>` to `IMap<Int, V>` and back to `Map<Int, V>`.
+		What / How: when the value already has the Rust type of `outer`, neither cast is emitted.
+	**/
+	function undoneUpcastSource(inner:TypedExpr, outer:TypedExpr):Null<TypedExpr> {
+		var upcast = unwrapMetaParen(inner);
+		return switch (upcast.expr) {
+			case TCast(value, _) if (emittedObjectCast(value, upcast) == ObjectUpcast
+				&& rustTypesEqual(toRustType(value.t, value.pos), toRustType(outer.t, outer.pos))): value;
+			case _: null;
+		}
 	}
 
 	/** Makes a cast to a parent type convert its value when `target` reads or writes a member of it. **/
@@ -20194,9 +20216,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (expressions.length == 0)
 			return null;
 		var tail = expressions[expressions.length - 1];
-		var sameForm = rustTypesEqual(toRustType(block.t, block.pos), toRustType(tail.t, tail.pos))
-			&& mapsToRustDynamic(block.t, block.pos) == mapsToRustDynamic(tail.t, tail.pos);
-		return sameForm ? null : block.t;
+		return sameRustForm(block.t, tail) ? null : block.t;
+	}
+
+	/** Whether `value` already has the Rust form of `expected`, so that no conversion is needed. **/
+	function sameRustForm(expected:Type, value:TypedExpr):Bool {
+		return rustTypesEqual(toRustType(expected, value.pos), toRustType(value.t, value.pos))
+			&& mapsToRustDynamic(expected, value.pos) == mapsToRustDynamic(value.t, value.pos);
 	}
 
 	function compileBranchExpr(e:TypedExpr):RustExpr {

@@ -466,7 +466,7 @@ class RepresentationDecisionAnalyzer {
 			var groupDecision = RepresentationTypeAnalyzer.tryDecideExprCrossing(subject, actual, expected, origin, nullableStringCompat, classHasSubclasses);
 
 			function emissionSites(expression:TypedExpr):Array<TypedExpr> {
-				// Where lowering converts one arm of a Dynamic-valued switch, as `RustCompiler.compileSwitchArmExpr`
+				// Where lowering converts one arm of a Dynamic-valued switch or `try`, as `RustCompiler.compileSwitchArmExpr`
 				// does: a block arm at its final value, which may sit at another position than the block (Haxe
 				// gives an arm that binds enum arguments the arm's position, not its value's); a jump arm nowhere;
 				// any other arm as a whole (haxe_rust-qx3z).
@@ -492,6 +492,11 @@ class RepresentationDecisionAnalyzer {
 								sites = sites.concat(switchArmSites(entry.expr));
 							if (defaultExpr != null)
 								sites = sites.concat(switchArmSites(defaultExpr));
+							sites;
+						case TTry(body, catches):
+							var sites = switchArmSites(body);
+							for (entry in catches)
+								sites = sites.concat(switchArmSites(entry.expr));
 							sites;
 						case TBlock(expressions) if (expressions.length > 0):
 							emissionSites(expressions[expressions.length - 1]);
