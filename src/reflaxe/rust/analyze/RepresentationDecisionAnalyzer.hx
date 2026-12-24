@@ -734,7 +734,7 @@ class RepresentationDecisionAnalyzer {
 			  declaration expression once after its first real use is found.
 			- Later emitted uses reuse that saved action through the compiler's explicit replay context.
 		**/
-		function scanReplayedDefinition(modulePath:String, family:TypedExprReplayFamily, expression:TypedExpr, build:() -> Void):Void {
+		function scanReplayedDefinition(owner:ClassType, modulePath:String, family:TypedExprReplayFamily, expression:TypedExpr, build:() -> Void):Void {
 			var origin = originAt(modulePath, expression.pos);
 			if (origin == null)
 				return;
@@ -750,10 +750,14 @@ class RepresentationDecisionAnalyzer {
 			// Per unit, the definition's findings are a summary of their own, so the merge can take them
 			// once whichever unit reaches the definition first.
 			var outer = current;
+			var outerReported = reported;
 			current = new RepresentationUnitSummary(key);
+			// Every unit that reaches the definition has to find the same, so its own class decides.
+			reported = isReported == null || isReported(owner);
 			unitSummary.definitions.push(current);
 			withReplayFamily(family, build);
 			current = outer;
+			reported = outerReported;
 		}
 
 		/**
@@ -795,6 +799,12 @@ class RepresentationDecisionAnalyzer {
 		function isSourceDynamic(type:Type):Bool {
 			return RepresentationTypeAnalyzer.classify(type, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic;
 		}
+		/** Whether `value` is an `if`, `switch`, `try` or block that Haxe types as untyped: each branch is converted. **/
+		function isUntypedControlValue(value:TypedExpr):Bool {
+			var current = unwrapMetaParen(value);
+			return current.expr.match(TIf(_, _, _) | TSwitch(_, _, _) | TTry(_, _) | TBlock(_)) && isSourceDynamic(current.t);
+		}
+
 
 		/** The index of `target` when it is an element of a value that only the running program knows. **/
 		function dynamicElementIndex(target:TypedExpr):Null<TypedExpr> {
@@ -1017,7 +1027,7 @@ class RepresentationDecisionAnalyzer {
 							if (constantReflectName && (reflectOperation == "field" || writesReflectFieldDirectly(arguments[0], classHasSubclasses)))
 								directReflectField = reflectedVariableField(arguments[0], fieldName);
 						}
-						if (["callMethod", "isFunction", "makeVarArgs", "getProperty", "setProperty"].contains(reflectOperation))
+						if (["callMethod", "isFunction", "compareMethods", "makeVarArgs", "getProperty", "setProperty"].contains(reflectOperation))
 							addUntypedCallNeed();
 						if (reflectOperation == "hasField" && arguments.length >= 2)
 							constantReflectName = switch (unwrapMetaParen(arguments[1]).expr) {
@@ -1084,7 +1094,7 @@ class RepresentationDecisionAnalyzer {
 								declaredCallField, index);
 							var definitionModulePath = moduleName(defaultOwner.module, defaultOwner.pack, defaultOwner.name);
 							var label = superConstructorOwner != null ? "constructor-default-" : "function-default-";
-							scanReplayedDefinition(definitionModulePath, family, defaultExpression, () -> {
+							scanReplayedDefinition(defaultOwner, definitionModulePath, family, defaultExpression, () -> {
 								addCrossing(definitionModulePath, label + index + "-boundary", defaultExpression, defaultType);
 								scanExpr(definitionModulePath, defaultExpression, false);
 							});
@@ -1139,7 +1149,8 @@ class RepresentationDecisionAnalyzer {
 							// `Std.isOfType` is a typed compiler intrinsic: its value and type-token arguments are
 							// inspected directly and never boxed merely because the Haxe signature says Dynamic.
 							var needsSavedCrossing = !stdIsOfTypeCall && !directReflectReceiver && !directReflectValue && (!stdStringCall
-								|| RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(argument.t, nullableStringCompat, classHasSubclasses))
+								|| RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(argument.t, nullableStringCompat, classHasSubclasses)
+								|| isUntypedControlValue(argument))
 								&& !reflectCompare && reflectOperation != "copy"
 								&& !(reflectOperation == "compareMethods" && staticMethodsAreSame(arguments) != null);
 							// `Std.string(obj)` and `trace(obj)` call the value's `toString` directly, so the value is
@@ -1191,7 +1202,7 @@ class RepresentationDecisionAnalyzer {
 								return;
 							var family = TypedExprReplayFamily.constructorDefault(constructedClass, index);
 							var definitionModulePath = moduleName(constructedClass.module, constructedClass.pack, constructedClass.name);
-							scanReplayedDefinition(definitionModulePath, family, defaultExpression, () -> {
+							scanReplayedDefinition(constructedClass, definitionModulePath, family, defaultExpression, () -> {
 								addCrossing(definitionModulePath, "constructor-default-" + index + "-boundary", defaultExpression,
 									expectedArguments[index]);
 								scanExpr(definitionModulePath, defaultExpression, false);
@@ -1231,7 +1242,7 @@ class RepresentationDecisionAnalyzer {
 						if (owner != null && field != null && inlineInitializer != null) {
 							var family = TypedExprReplayFamily.staticReadOnly(owner, field);
 							var definitionModulePath = moduleName(owner.module, owner.pack, owner.name);
-							scanReplayedDefinition(definitionModulePath, family, inlineInitializer, () -> {
+							scanReplayedDefinition(owner, definitionModulePath, family, inlineInitializer, () -> {
 								addCrossing(definitionModulePath, "static-readonly-boundary", inlineInitializer, field.type);
 								scanExpr(definitionModulePath, inlineInitializer, false);
 							});
@@ -1328,7 +1339,9 @@ class RepresentationDecisionAnalyzer {
 					case TThrow(value) if (value != null):
 						addCrossing(modulePath, "throw-boundary", value, Context.getType("Dynamic")); // dynamic-usage-guard: allow Haxe throws a value as Dynamic
 					case TCast(value, _):
-						addCrossing(modulePath, "cast-boundary", value, current.t);
+						// `cast a > b` with nothing that says what it becomes gives an untyped value.
+						var target = TypeTools.follow(current.t).match(TMono(_)) ? Context.getType("Dynamic") : current.t; // dynamic-usage-guard: allow an undecided cast target is untyped
+						addCrossing(modulePath, "cast-boundary", value, target);
 					case TObjectDecl(fields):
 						var declaredFields:Map<String, Type> = [];
 						switch (TypeTools.follow(current.t)) {

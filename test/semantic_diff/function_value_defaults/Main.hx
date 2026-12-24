@@ -51,6 +51,7 @@ class Main {
 		var again = greeter.pad; Sys.println(again("r") + again("r", 2));
 		Sys.println(new Holder<String>((s, n = 8) -> s + n).run("h"));
 		var choice = maybe(1) == null ? Greeter.add : (a, b = 50) -> a - b; Sys.println(choice(1));
+		var kept = local; Sys.println(Reflect.compareMethods(local, kept) + " " + Reflect.compareMethods(add, choice));
 		var list:Array<(?Int) -> Int> = [(v = 1) -> v, (v = 2) -> v * 10]; Sys.println([for (f in list) f() + f(3)].join(","));
 	}
 }

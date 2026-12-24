@@ -10154,6 +10154,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	var currentRustStructCtorFieldLocals:Null<Map<String, String>> = null;
 
+	/**
+		The variables declared without a value (`var n:Int;`) that a `try` body assigns, by `TVar.id`.
+
+		Haxe has checked that such a variable is assigned before it is read. Rust cannot see that through the
+		closure that a `try` body is, so the declaration gets a value that nothing reads.
+	**/
+	final localsAssignedInTry:Map<Int, Bool> = [];
+
+	/** A value of `type` that nothing reads, or null for an enum that has no simple one. **/
+	function placeholderValue(type:Type, pos:Position):Null<RustExpr> {
+		return switch (followType(type)) {
+			case TEnum(enumRef, _) if (nullOptionInnerType(type, pos) == null && RustStructPolicy.zeroConstructor(enumRef.get()) == null): null;
+			case _: structFieldZeroExpr(type, pos);
+		};
+	}
+
 	static inline final RUST_STRUCT_ZEROED = "__hx_zeroed";
 
 	/**
@@ -13518,7 +13534,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					#end
 					var initExpr = init != null ? compileExprWithExpectedFunction(init, v.t) : null;
-					if (initExpr != null) {
+					if (init == null && localsAssignedInTry.exists(v.id))
+						initExpr = placeholderValue(v.t, e.pos);
+					if (init != null) {
 						// Haxe's inliner/desugarer frequently introduces `_g*` temporaries to preserve evaluation
 						// order (e.g. for comprehensions / iterator lowering). For `Array<T>` (mapped to a
 						// shared HXRT array handle), these temporaries should not *move* the original value.
@@ -14535,6 +14553,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						scan(body, loopDepth + 1);
 						return;
 					}
+
+				case TTry(body, _):
+					// The body is a Rust closure, which can only write a variable that already has a value.
+					function markWrites(inner:TypedExpr):Void {
+						switch (inner.expr) {
+							case TBinop(OpAssign, _.expr => TLocal(v), _) if (declaredWithoutInit.exists(v.id)):
+								mutated.set(v.id, true);
+								localsAssignedInTry.set(v.id, true);
+							case TFunction(_): return;
+							case _:
+						}
+						TypedExprTools.iter(inner, markWrites);
+					}
+					markWrites(body);
 
 				case TBlock(statements) if (programHasStructsForOutput()):
 					{
@@ -20156,6 +20188,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (rustExprAlwaysDiverges(compiled))
 			return compiled;
 		var castValue = unwrapMetaParen(valueExpr);
+		// `try { return e(); } catch (error) { throw text; }` ends a function without giving it a value.
+		if (castValue.expr.match(TTry(_, _) | TIf(_, _, _) | TSwitch(_, _, _)) && TypeHelper.isVoid(followType(castValue.t)))
+			return compiled;
 		switch (castValue.expr) {
 			case TCast(value, _) if (isDeferredUpcast(value, castValue)):
 				if (!mapsToRustDynamic(expected, valueExpr.pos))
@@ -23298,7 +23333,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var sameName = RepresentationDecisionAnalyzer.staticMethodsAreSame(args);
 					if (sameName != null)
 						return ELitBool(sameName);
-					return ECall(rustRelativeExpr(["hxrt", "dynamic", "same_function"]), [for (arg in args) EUnary("&", compileExprAsDynamic(arg))]);
+					// Values typed as functions are functions; only untyped ones have to be asked.
+					var typed = Lambda.exists(args, arg -> followType(arg.t).match(TFun(_, _)));
+					return ECall(rustRelativeExpr(typed ? ["hxrt", "hxref", "ptr_eq"] : ["hxrt", "dynamic", "same_function"]),
+						[for (arg in args) EUnary("&", compileExprAsDynamic(arg))]);
 				}
 			case _:
 		}
