@@ -426,6 +426,53 @@ class RepresentationDecisionAnalyzer {
 				current.addObjectTarget(target);
 		}
 
+		/**
+			Saves the fields that a record type reads and writes in an object (haxe_rust-xd1s).
+
+			`var view:{value:Int} = object` is a live view of the object, so the object's class needs generated
+			access to these fields by name. An untyped value can hold such an object too.
+		**/
+		function addRecordView(actual:TypedExpr, expected:Type):Void {
+			var record = switch (OpenMapValue.follow(expected)) {
+				case TAnonymous(anonymous): anonymous.get();
+				case _: return;
+			};
+			var fields = [for (field in record.fields) if (field.kind.match(FVar(_, _))) field.name];
+			if (fields.length == 0)
+				return;
+			// A viewed field is read as an untyped value, which must not hold a copied value struct.
+			var viewed = TDynamic(null);
+			function holdsStruct():Bool
+				return Lambda.exists(record.fields, field -> rejectStructDynamicCrossing(field.type, viewed, actual.pos));
+			switch (OpenMapValue.follow(actual.t)) {
+				case TInst(classRef, _) if (!classRef.get().isExtern && !classRef.get().kind.match(KTypeParameter(_))):
+					if (holdsStruct() || rejectStructDynamicCrossing(actual.t, viewed, actual.pos))
+						return;
+					addGenericNeeds("record-view", actual.t, viewed, actual.pos);
+					// The class reads such a field as an untyped value, and converts one back to write it.
+					var owner = classRef.get();
+					var given = [for (parameter in owner.params) parameter.t];
+					while (owner != null) {
+						for (field in owner.fields.get())
+							if (field.kind.match(FVar(_, _)) && fields.contains(field.name))
+								for (seed in GenericNeedAnalyzer.needSeedsOf(TypeTools.applyTypeParameters(field.type, owner.params, given),
+									cast((GenericNeed.Box : Int) | GenericNeed.Write), actual.pos))
+									current.genericNeedSeeds.push(seed);
+						var parent = owner.superClass;
+						if (parent != null)
+							given = [for (type in parent.params) TypeTools.applyTypeParameters(type, owner.params, given)];
+						owner = parent == null ? null : parent.t.get();
+					}
+				case type if (RepresentationTypeAnalyzer.classify(type, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic):
+					if (holdsStruct())
+						return;
+				case _:
+					return;
+			}
+			for (field in fields)
+				current.addObjectTarget(RepresentationTypeAnalyzer.VIEWED_FIELD + field);
+		}
+
 		var noHxrt = Context.defined("rust_no_hxrt");
 
 		/**
@@ -500,6 +547,7 @@ class RepresentationDecisionAnalyzer {
 			if (actual == null || expected == null)
 				return;
 			addObjectTarget(actual.t, expected);
+			addRecordView(actual, expected);
 			// `var f = untyped; f(1)`: Haxe gives `f` a function type.
 			if (TypeTools.follow(expected).match(TFun(_, _))
 				&& RepresentationTypeAnalyzer.classify(actual.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic)

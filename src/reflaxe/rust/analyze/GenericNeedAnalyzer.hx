@@ -44,6 +44,12 @@ enum abstract GenericNeed(Int) to Int {
 	**/
 	var Call = 128;
 
+	/**
+		A record that is a view of an object writes a field of the type (haxe_rust-xd1s). It gives the parameter
+		`Box` and `Call`, also in a program without untyped calls.
+	**/
+	var Write = 256;
+
 	public static inline var None = 0;
 }
 
@@ -467,7 +473,7 @@ class GenericNeedAnalyzer {
 				case TEnum(_, params):
 					var inner = need & ~(GenericNeed.Null : Int);
 					if (need & GenericNeed.Box != 0)
-						inner = (inner & ~((GenericNeed.Box : Int) | GenericNeed.Read | GenericNeed.Call)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
+						inner = (inner & ~((GenericNeed.Box : Int) | GenericNeed.Read | GenericNeed.Call | GenericNeed.Write)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
 					for (param in params)
 						visit(param, inner);
 				// A function value and a record are shared handles, so copying or comparing one needs nothing from `T`.
@@ -830,7 +836,12 @@ class GenericNeedAnalyzer {
 			}
 			if (seed.textOnly && declared != null && declared & needed != needed)
 				continue;
-			if (needed & GenericNeed.Call != 0) {
+			if (needed & GenericNeed.Write != 0) {
+				needed &= ~(GenericNeed.Write : Int);
+				var converts = (GenericNeed.Box : Int) | GenericNeed.Call;
+				if (declared == null || declared & converts == converts)
+					needed |= converts;
+			} else if (needed & GenericNeed.Call != 0) {
 				// Such a function cannot be called untyped when the author's own bounds leave the conversion out.
 				needed &= ~(GenericNeed.Call : Int);
 				var converts = (GenericNeed.Box : Int) | GenericNeed.Call;

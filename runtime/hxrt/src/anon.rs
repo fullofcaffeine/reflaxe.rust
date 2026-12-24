@@ -27,13 +27,62 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Default)]
 pub struct Anon {
     fields: BTreeMap<String, Dynamic>,
+    /// The class instance that this record is a view of (haxe_rust-xd1s).
+    ///
+    /// `var view:{value:Int} = object` is the object itself in Haxe: a write through `view` is visible in
+    /// `object`, and the other way round. Only the object's own class knows where its fields are, so a field
+    /// that `fields` does not hold is read and written through the object. The compiler puts the methods,
+    /// adapted to the record's function types, into `fields`.
+    object: Option<Box<Dynamic>>,
 }
 
 impl Anon {
     #[inline]
     pub fn new() -> Self {
-        Self {
+        Self::default()
+    }
+
+    /// A record that reads and writes the fields of the class instance `object`. Null stays null.
+    pub fn view(object: Dynamic) -> HxRef<Anon> {
+        if object.is_null() {
+            return HxRef::null();
+        }
+        HxRef::new(Self {
             fields: BTreeMap::new(),
+            object: Some(Box::new(object)),
+        })
+    }
+
+    /// Adds a method of the viewed object, adapted to the record's function type.
+    pub fn set_method<T>(&mut self, key: &str, method: T)
+    where
+        T: Any + Clone + Send + Sync + 'static,
+    {
+        self.fields.insert(key.to_string(), Dynamic::from(method));
+    }
+
+    /// The class instance that this record is a view of.
+    #[inline]
+    pub fn viewed(&self) -> Option<&Dynamic> {
+        self.object.as_deref()
+    }
+
+    /// Gives `read` the value stored as `key`, or nothing when there is no such field.
+    #[inline]
+    fn read<R>(&self, key: &str, read: impl FnOnce(Option<&Dynamic>) -> R) -> R {
+        match (self.fields.get(key), &self.object) {
+            (None, Some(object)) => read(crate::dynamic::object_field(object, key).as_ref()),
+            (stored, _) => read(stored),
+        }
+    }
+
+    #[inline]
+    fn write(&mut self, key: &str, value: Dynamic) {
+        match &self.object {
+            Some(object) => crate::dynamic::field_set(object, key, value),
+            None => {
+                self.fields.insert(key.to_string(), value);
+            }
         }
     }
 
@@ -53,7 +102,7 @@ impl Anon {
             Some(payload) => payload.clone(),
             None => Dynamic::from(value),
         };
-        self.fields.insert(key.to_string(), payload);
+        self.write(key, payload);
     }
 
     #[inline]
@@ -61,14 +110,16 @@ impl Anon {
     where
         T: Any + Clone + Send + Sync + 'static,
     {
-        let v = self.fields.get(key).unwrap_or_else(|| missing_field(key));
-        if let Some(payload) = (v as &dyn Any).downcast_ref::<T>() {
-            return payload.clone();
-        }
-        match v.downcast_ref::<T>() {
-            Some(value) => value.clone(),
-            None => converted(v).unwrap_or_else(|| wrong_type(key, v)),
-        }
+        self.read(key, |stored| {
+            let v = stored.unwrap_or_else(|| missing_field(key));
+            if let Some(payload) = (v as &dyn Any).downcast_ref::<T>() {
+                return payload.clone();
+            }
+            match v.downcast_ref::<T>() {
+                Some(value) => value.clone(),
+                None => converted(v).unwrap_or_else(|| wrong_type(key, v)),
+            }
+        })
     }
 
     /// Reads a field that holds a reference: a class, interface, array, record or function value.
@@ -80,14 +131,16 @@ impl Anon {
     where
         T: crate::hxref::HxNullRef + Any + Clone + Send + Sync + 'static,
     {
-        let v = self.fields.get(key).unwrap_or_else(|| missing_field(key));
-        if v.is_null() {
-            return T::hx_null();
-        }
-        if let Some(value) = v.downcast_ref::<T>() {
-            return value.clone();
-        }
-        T::hx_from_other_form(v).unwrap_or_else(|| wrong_type(key, v))
+        self.read(key, |stored| {
+            let v = stored.unwrap_or_else(|| missing_field(key));
+            if v.is_null() {
+                return T::hx_null();
+            }
+            if let Some(value) = v.downcast_ref::<T>() {
+                return value.clone();
+            }
+            T::hx_from_other_form(v).unwrap_or_else(|| wrong_type(key, v))
+        })
     }
 
     /// Reads a field that may be null and whose Rust type is an `Option`, such as `?color:Color`.
@@ -100,17 +153,19 @@ impl Anon {
     where
         T: Any + Clone + Send + Sync + 'static,
     {
-        let v = self.fields.get(key)?;
-        if v.is_null() {
-            return None;
-        }
-        if let Some(value) = v.downcast_ref::<T>() {
-            return Some(value.clone());
-        }
-        match v.downcast_ref::<Option<T>>() {
-            Some(value) => value.clone(),
-            None => Some(converted(v).unwrap_or_else(|| wrong_type(key, v))),
-        }
+        self.read(key, |stored| {
+            let v = stored?;
+            if v.is_null() {
+                return None;
+            }
+            if let Some(value) = v.downcast_ref::<T>() {
+                return Some(value.clone());
+            }
+            match v.downcast_ref::<Option<T>>() {
+                Some(value) => value.clone(),
+                None => Some(converted(v).unwrap_or_else(|| wrong_type(key, v))),
+            }
+        })
     }
 
     /// Stores a value that may be null in the form that `get_option` describes.
@@ -127,7 +182,7 @@ impl Anon {
 
     #[inline]
     pub fn get_dyn(&self, key: &str) -> Dynamic {
-        self.fields.get(key).cloned().unwrap_or_else(Dynamic::null)
+        self.read(key, |stored| stored.cloned().unwrap_or_else(Dynamic::null))
     }
 
     /// Stores an already-converted field payload.
@@ -136,12 +191,12 @@ impl Anon {
     /// fields retain the exact carrier that `get<T>` will request, such as `Option<bool>`.
     #[inline]
     pub fn set_dyn(&mut self, key: &str, value: Dynamic) {
-        self.fields.insert(key.to_string(), value);
+        self.write(key, value);
     }
 
     #[inline]
     pub fn has_key(&self, key: &str) -> bool {
-        self.fields.contains_key(key)
+        self.read(key, |stored| stored.is_some())
     }
 
     /// Removes the field `key`: whether it was there.

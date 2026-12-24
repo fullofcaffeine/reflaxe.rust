@@ -622,6 +622,12 @@ impl Dynamic {
         if ptr == 0 {
             return Dynamic::null();
         }
+        // A record that is a view of an object is that object. Rust resolves the test for each type.
+        if let Some(record) = (&value as &dyn Any).downcast_ref::<HxRef<crate::anon::Anon>>() {
+            if let Some(object) = record.borrow().viewed() {
+                return object.clone();
+            }
+        }
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, ptr, None)
     }
 
@@ -873,6 +879,11 @@ impl Dynamic {
             (self.1.convert)(payload.as_ref().as_any(), &mut slot);
         }
         slot
+    }
+
+    /// Whether this holds an object of a generated class: the only references boxed with a type id.
+    pub(crate) fn is_class_instance(&self) -> bool {
+        self.2 != 0 && self.3.is_some()
     }
 
     #[inline]
@@ -1551,6 +1562,11 @@ pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
     exception::throw(Dynamic::from(format!(
         "Dynamic field write on unsupported receiver (field: {key})"
     )));
+}
+
+/// The field `key` of the class instance `object`, for a record that is a view of it.
+pub(crate) fn object_field(object: &Dynamic, key: &str) -> Option<Dynamic> {
+    payload_field_get(object, key)
 }
 
 /// The field `key` of a class instance held in `obj`, read through its `PayloadOps`.

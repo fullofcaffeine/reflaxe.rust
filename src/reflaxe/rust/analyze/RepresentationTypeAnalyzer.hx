@@ -1015,6 +1015,9 @@ class RepresentationTypeAnalyzer {
 		}
 	}
 
+	/** Starts an entry of the saved object targets that names a field which a record type reads in an object. **/
+	public static inline final VIEWED_FIELD = "field:";
+
 	/** The key of `objectClassOf(type)`, or null. **/
 	public static function objectTargetKey(type:Type):Null<String> {
 		var target = objectClassOf(type);

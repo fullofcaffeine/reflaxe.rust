@@ -3451,6 +3451,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedRepresentationCoverage = representationSnapshot.coverage();
 		savedCrossingTracker = RustSavedCrossingTracker.of(typedRepresentationCrossings);
 		dynamicObjectTargets = [for (target in representationSnapshot.objectTargets()) target => true];
+		if (cachedDynamicFieldNames != null)
+			addViewedFieldNames();
 		savedOwnedLocalArrays = [for (owned in representationSnapshot.ownedLocalArrays()) owned.key => owned];
 		savedValueStructs = [for (saved in representationSnapshot.valueStructs()) saved.classKey => saved];
 		if (noHxrtEnabled()) {
@@ -8675,9 +8677,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  (`ENUM_VALUE_METHODS`).
 	**/
 	function dynamicFieldAccessNames():Map<String, Bool> {
-		if (cachedDynamicFieldNames == null)
+		if (cachedDynamicFieldNames == null) {
 			scanEmittedBodiesForDynamicUse();
+			addViewedFieldNames();
+		}
 		return cachedDynamicFieldNames;
+	}
+
+	/**
+		Adds the fields that records read and write in objects (haxe_rust-xd1s). The representation analysis finds
+		them, and the inference of value structs asks for the names before it runs.
+	**/
+	function addViewedFieldNames():Void {
+		for (target in dynamicObjectTargets.keys()) {
+			if (!StringTools.startsWith(target, RepresentationTypeAnalyzer.VIEWED_FIELD))
+				continue;
+			cachedDynamicFieldNames.set(target.substr(RepresentationTypeAnalyzer.VIEWED_FIELD.length), true);
+			cachedDynamicFieldValueClasses = null;
+		}
 	}
 
 	/**
@@ -18846,6 +18863,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
+	/** The object `object` as a record that reads and writes its fields (haxe_rust-xd1s). **/
+	function objectView(object:RustExpr, source:TypedExpr, before:Array<RustStmt>):RustExpr {
+		var view = ECall(rustRelativeExpr(["hxrt", "anon", "Anon", "view"]),
+			[convertGenerated("record-view", object, carrierSource(source).t, haxeDynamicBoundaryType(), source.pos)]);
+		return before.length == 0 ? view : EBlock({stmts: before, tail: view});
+	}
+
 	/**
 		Finds the concrete emitted class behind a structural source expression.
 
@@ -18885,6 +18909,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					case _:
 				}
 			}
+			// An interface inherits methods from every interface that it extends.
+			if (current.isInterface)
+				for (parent in current.interfaces) {
+					var inherited = findInstanceMethodInChain(parent.t.get(), haxeName);
+					if (inherited != null)
+						return inherited;
+				}
 			current = current.superClass != null ? current.superClass.t.get() : null;
 		}
 		return null;
@@ -20638,10 +20669,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (expectedAnon != null && expectedAnon.fields != null && actualCls != null) {
 				var stmts:Array<RustStmt> = [];
 				stmts.push(RLet("__hx_src", false, null, maybeCloneForReuseValue(compiled, valueExpr)));
-				stmts.push(RLet("__hx_o", false, null, ECall(rustCrateExpr(["HxRef", "new"]), [ECall(rustRelativeExpr(["hxrt", "anon", "Anon", "new"]), [])])));
+				// A record with variables is a view of the object: reads and writes go to the object (haxe_rust-xd1s).
+				var methods = [for (field in expectedAnon.fields) if (field.kind.match(FMethod(_))) field];
+				var isView = methods.length < expectedAnon.fields.length;
+				if (isView && methods.length == 0)
+					return objectView(rustSingleExpr("__hx_src"), valueExpr, stmts);
+				if (isView)
+					stmts.push(RLet("__hx_o", false, null, objectView(ECall(rustField(rustSingleExpr("__hx_src"), "clone"), []), valueExpr, [])));
+				else
+					stmts.push(RLet("__hx_o", false, null, ECall(rustCrateExpr(["HxRef", "new"]), [ECall(rustRelativeExpr(["hxrt", "anon", "Anon", "new"]), [])])));
 				stmts.push(RLet("__b", true, null, ECall(rustField(rustSingleExpr("__hx_o"), "borrow_mut"), [])));
 
-				for (req in expectedAnon.fields) {
+				for (req in methods) {
 					var haxeName = req.getHaxeName();
 					var actualMethod = findInstanceMethodInChain(actualCls, haxeName);
 					if (actualMethod == null) {
@@ -20712,13 +20751,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						tail: ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__rc")])
 					});
 
-					var setCall = ECall(rustField(rustSingleExpr("__b"), "set"), [ELitString(haxeName), fnVal]);
+					var setCall = ECall(rustField(rustSingleExpr("__b"), isView ? "set_method" : "set"), [ELitString(haxeName), fnVal]);
 					stmts.push(RSemi(setCall));
 				}
 
 				// Drop the borrow before returning the wrapper.
 				stmts.push(RSemi(ECall(rustSingleExpr("drop"), [rustSingleExpr("__b")])));
-				return EBlock({stmts: stmts, tail: rustSingleExpr("__hx_o")});
+				var record = EBlock({stmts: stmts, tail: rustSingleExpr("__hx_o")});
+				// `var view:{function f():Int;} = none` is null when `none` is.
+				var original = carrierSource(valueExpr);
+				if (original.expr.match(TNew(_, _, _) | TConst(TThis)))
+					return record;
+				var carrier = toRustType(original.t, original.pos);
+				if (!rustTypeIsHxRef(carrier) && !rustTypeIsDynRefCarrier(carrier))
+					return record;
+				var first = stmts.shift();
+				return EBlock({stmts: [first], tail: EIf(ECall(rustField(rustSingleExpr("__hx_src"), "is_null"), []), ECall(rustCrateExpr(["HxRef", "null"]), []), record)});
 			}
 		}
 
@@ -26858,8 +26906,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  interpreter reads them), whose run-time name (`cf.name`, which is the `@:native` name when there
 		  is one) the program uses on a `Dynamic` (`dynamicFieldAccessNames`).
 		- A property without storage, a method, or a static is not covered and reads null, as on the
-		  interpreter. A field whose type mentions a type parameter of the class is not covered yet:
-		  boxing it would need `T: 'static` on the generic impl. A field whose type mentions an explicit
+		  interpreter. A field whose type mentions a type parameter of the class is covered when that
+		  parameter has the bounds of boxing it (`GenericNeedAnalyzer`). A field whose type mentions an explicit
 		  `@:rustStruct` is not covered: a struct value has no Dynamic form (`HXRS-RUST-STRUCT-USE`).
 		  Inference never makes such a field's class a value struct (`dynamicFieldTableValueClasses`).
 
@@ -26881,7 +26929,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (!used)
 				continue;
 			var fieldType = specializeAncestorType(classType, spec.owner, spec.field.type);
-			if (typeMentionsTypeParameter(fieldType) || typeMentionsRustStruct(fieldType))
+			if (typeMentionsRustStruct(fieldType) || typeMentionsTypeParameter(fieldType) && !canBoxOpenType(fieldType, spec.field.pos))
 				continue;
 			out.push({
 				key: key,
@@ -27082,7 +27130,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (entry.optionWrapped)
 				slotType = rustOptionType(slotType);
 			var description = ReflectionRegistryPlan.runtimeName(classType.pack, classType.name) + "." + entry.key;
-			var converted = dynamicFieldTableValue(slotType, entry.type, description);
+			var parameter = GenericNeedAnalyzer.openParameter(nullInnerType(entry.type) ?? entry.type);
+			if (parameter != null && genericNeedsOf(parameter) & GenericNeed.Call == 0)
+				continue;
+			var converted = if (parameter != null) {
+				var value = ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", "hx_unbox"]), [ECall(rustField(rustSingleExpr("value"), "clone"), [])]);
+				entry.optionWrapped ? ECall(rustSingleExpr("Some"), [value]) : value;
+			} else dynamicFieldTableValue(slotType, entry.type, description);
 			var slot = rustField(ECall(rustField(rustSingleExpr("this"), "borrow_mut"), []), rustFieldName(classType, entry.field));
 			arms.push({
 				pat: PLitString(entry.key),
