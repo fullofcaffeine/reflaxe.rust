@@ -1,0 +1,1 @@
+class Main { static function show(m:haxe.Constraints.IMap<Int, String>) Sys.println("v=" + m.get(7) + ":" + m.get(8)); static function main() { var ints = new haxe.ds.IntMap<String>(); ints.set(7, "x"); Sys.println("a=" + ints.toString() + ":" + ints.get(7) + ints.get(1)); show(ints); var c = ints.copy(); Sys.println("b=" + c + ":" + c.get(7)); } }
