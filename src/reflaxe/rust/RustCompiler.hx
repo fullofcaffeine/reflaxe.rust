@@ -12483,6 +12483,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	 */
 	function compileFunctionBody(e:TypedExpr, expectedReturn:Null<Type> = null, includeArgRebinds:Bool = false,
 			promoteFinalReturn:Bool = false):RustBlock {
+		e = withConstrainedReceivers(e);
 		var allowTail = true;
 		if (expectedReturn != null && TypeHelper.isVoid(expectedReturn)) {
 			allowTail = false;
@@ -13910,6 +13911,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function withFunctionContextFor<T>(bodyExpr:TypedExpr, argNames:Array<String>, argVars:Null<Array<Null<TVar>>>, expectedReturn:Null<Type>,
 			fn:() -> T, isAsync:Bool = false):T {
+		bodyExpr = withConstrainedReceivers(bodyExpr);
 		var prevMutated = currentMutatedLocals;
 		var prevReadCounts = currentLocalReadCounts;
 		var prevAssigned = currentAssignedLocals;
@@ -16073,6 +16075,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ERaw(RustRawCode.targetCodeInjectionAt(rendered.toString(), e.pos));
 		}
 
+		if (genericNeeds != null && genericNeeds.needsConstraints())
+			e = GenericNeedAnalyzer.withConstrainedReceiver(e);
 		var ownedArrayExpr = compileOwnedArrayUse(e);
 		if (ownedArrayExpr != null)
 			return ownedArrayExpr;
@@ -16081,6 +16085,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return accumulatorExpr;
 
 		return switch (e.expr) {
+			case TCall({expr: TIdent(GenericNeedAnalyzer.AS_CONSTRAINT)}, [value]): constraintValue(compileExpr(value), e.t, e.pos);
 			// A parameter of a closure that only generated code has (`standardFunctionValue`).
 			case TIdent(name) if (generatedCrossingName != null): rustSingleExpr(name);
 			case TConst(c): switch (c) {
@@ -19765,7 +19770,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function rustGenericNeedBounds(parameter:TypeParameter, declared:Array<RustGenericBound>):Array<RustGenericBound> {
 		var classType = GenericNeedAnalyzer.openParameter(parameter.t);
-		return classType == null ? [] : missingGenericNeedBounds(genericNeedsOf(classType), declared);
+		if (classType == null)
+			return [];
+		var needs = genericNeedsOf(classType);
+		var bounds = missingGenericNeedBounds(needs, declared);
+		if (needs & GenericNeed.As != 0)
+			for (constraint in genericNeeds.constraintsOf(classType))
+				bounds.push(GenericTraitBound(rustCratePath([HX_BOX_MODULE, "HxAs"], [GenericType(toRustType(constraint, classType.pos))])));
+		return bounds;
 	}
 
 	/** The type parameter that `type` or `Null<type>` is, when its values are boxed through `HxBox`. **/
@@ -20033,7 +20045,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		keys.sort(compareStrings);
 		for (key in keys)
 			items.push(implementations.get(key).item);
-		items = items.concat(nullTestItems()).concat(nullValueItems()).concat(callTableItems());
+		items = items.concat(nullTestItems()).concat(nullValueItems()).concat(constraintItems()).concat(callTableItems());
 		callTables = null;
 		setExtraFile(OutputPath.fromStr("src/" + HX_BOX_MODULE + ".rs"), RustASTPrinter.printFile({items: items}));
 		FactReadLog.resume();
@@ -20136,6 +20148,117 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var parameter = GenericNeedAnalyzer.openParameter(type);
 		return parameter != null
 			&& genericNeedsOf(parameter) & GenericNeed.NullValue != 0 ? ECall(rustCrateExpr([HX_BOX_MODULE, "HxNullValue", "hx_null"]), []) : null;
+	}
+
+	/** The bodies that `withConstrainedReceivers` has answered, so that every step of one function sees the same nodes. **/
+	var constrainedBodies:ObjectMap<{}, TypedExpr> = new ObjectMap();
+
+	/** A function body with `GenericNeedAnalyzer.withConstrainedReceiver` applied to every expression in it. **/
+	function withConstrainedReceivers(body:TypedExpr):TypedExpr {
+		if (body == null || genericNeeds == null || !genericNeeds.needsConstraints())
+			return body;
+		var known = constrainedBodies.get(body);
+		if (known != null)
+			return known;
+		var changed = false;
+		function rewrite(expression:TypedExpr):TypedExpr {
+			var converted = GenericNeedAnalyzer.withConstrainedReceiver(expression);
+			if (converted != expression)
+				changed = true;
+			return TypedExprTools.map(converted, rewrite);
+		}
+		var rewritten = rewrite(body);
+		var result = changed ? rewritten : body;
+		constrainedBodies.set(body, result);
+		constrainedBodies.set(result, result);
+		return result;
+	}
+
+	/** A value of a type parameter as a value of its constraint. **/
+	function constraintValue(value:RustExpr, constraint:Type, pos:Position):RustExpr
+		return ECall(rustCrateMemberExpr([HX_BOX_MODULE, "HxAs"], [GenericType(toRustType(constraint, pos))], "hx_as"), [EUnary("&", value)]);
+
+	/**
+		The `HxAs` trait and one implementation for each type given for a constrained parameter (haxe_rust-kzci).
+
+		Why: in `class Box<T:Ping>`, `v.ping()` calls a method of `Ping`. An object, a value typed as the interface
+		and a record each reach that method through a different Rust type.
+		What: `hx_as` gives the same object as a value of the constraint's own Rust type, so everything that works on
+		a `Ping` works on a `T`. Rust picks the implementation when it compiles the program.
+		How: an implementation for `Node<Int>` is written once for every `Node<T>`, with the constraint as `Node<T>`
+		implements it, because two implementations for one type may not overlap.
+	**/
+	function constraintItems():Array<RustItem> {
+		if (!genericNeeds.needsConstraints())
+			return [];
+		var target = rustNamedType("C");
+		function method(result:RustType, body:Null<RustExpr>):RustAssociatedItem
+			return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "hx_as", false, RustGenericParameters.empty(),
+				ReceiverBorrowed(false, null), [], result, RustWhereClause.empty(), body == null ? null : {stmts: [], tail: body}));
+		var implementations:Map<String, RustItem> = [];
+		for (argument in genericNeeds.constraintArguments) {
+			var type = followType(argument.type);
+			var constraint = argument.constraint;
+			var generics:Array<RustGenericParameter> = [];
+			switch (type) {
+				case TInst(classRef, arguments) if (arguments.length > 0 && !classRef.get().isExtern):
+					var classType = classRef.get();
+					var declared = rustGenericDeclsForClass(classType);
+					for (index in 0...classType.params.length) {
+						var bounds:Array<RustGenericBound> = switch (index < declared.count ? declared.at(index) : null) {
+							case GenericTypeParam(_, existing, _): existing;
+							case _: [];
+						};
+						generics.push(GenericTypeParam(RustIdentifier.named(classType.params[index].name),
+							bounds.concat(missingGenericNeedBounds(GenericNeed.Own, bounds)), null));
+					}
+					type = TInst(classRef, [for (parameter in classType.params) parameter.t]);
+				case _:
+			}
+			switch [type, followType(constraint)] {
+				case [TInst(classRef, arguments), TInst(wantedRef, wantedArguments)] if (wantedArguments.length > 0):
+					var seen = superTypeArguments(classRef, arguments, wantedRef.get());
+					if (seen != null)
+						constraint = TInst(wantedRef, seen);
+				case _:
+			}
+			var stored = toRustType(type, argument.pos);
+			var wanted = toRustType(constraint, argument.pos);
+			var trait = rustRelativePath(["HxAs"], [GenericType(wanted)]);
+			var key = RustASTPrinter.printTypeSyntax(stored) + " as " + RustASTPrinter.printTypeSyntax(wanted);
+			if (!implementations.exists(key))
+				implementations.set(key,
+					RImpl(RustImpl.traitImplementation(RustGenericParameters.of(generics), trait, stored, RustWhereClause.empty(), [
+						method(wanted, convertGenerated("constrained", ECall(rustField(ESelf, "clone"), []), type, constraint, argument.pos))
+					])));
+		}
+		var keys = [for (key in implementations.keys()) key];
+		keys.sort(compareStrings);
+		return [
+			(RAttributed(RustAttributedItem.of([
+				RustAttribute.stringValue(rustRelativePath(["doc"]), "Gives a value of a constrained type parameter as its constraint.")
+			],
+				RTrait(RustTraitDeclaration.named(VPub, "HxAs", RustGenericParameters.of([GenericTypeParam(RustIdentifier.named("C"), [], null)]), [],
+					RustWhereClause.empty(), [method(target, null)])))) : RustItem)
+		].concat([for (key in keys) implementations.get(key)]);
+	}
+
+	/** The arguments with which a class or interface extends or implements `wanted`, or null when it does not. **/
+	static function superTypeArguments(classRef:Ref<ClassType>, arguments:Array<Type>, wanted:ClassType):Null<Array<Type>> {
+		var classType = classRef.get();
+		if (classType.module == wanted.module && classType.name == wanted.name)
+			return arguments;
+		var parents = classType.interfaces.copy();
+		if (classType.superClass != null)
+			parents.push(classType.superClass);
+		for (parent in parents) {
+			var found = superTypeArguments(parent.t, [
+				for (argument in parent.params) TypeTools.applyTypeParameters(argument, classType.params, arguments)
+			], wanted);
+			if (found != null)
+				return found;
+		}
+		return null;
 	}
 
 	/** Whether `type` is a type parameter whose bounds the compiler finds, so that `Default::default()` is not its null. **/
@@ -20323,6 +20446,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member)): true;
 				case _: false;
 			}
+		}
+
+		var constraint = GenericNeedAnalyzer.constraintFor(valueExpr.t, expected);
+		if (constraint != null && genericNeedsOf(GenericNeedAnalyzer.openParameter(valueExpr.t)) & GenericNeed.As != 0) {
+			return convertGenerated("constrained", constraintValue(compiled, constraint, valueExpr.pos), constraint, expected, valueExpr.pos);
 		}
 
 		// `return null;` in a function that returns `T`.

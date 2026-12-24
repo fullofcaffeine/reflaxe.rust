@@ -547,6 +547,30 @@ class RepresentationDecisionAnalyzer {
 				current.genericNeedSeeds.push(GenericNeedAnalyzer.untypedCallSeed());
 		}
 
+		/** Saves that a value of a type parameter is used as its constraint. **/
+		function addConstraintNeeds(value:TypedExpr):Void {
+			for (seed in GenericNeedAnalyzer.needSeedsOf(value.t, GenericNeed.As, value.pos))
+				current.genericNeedSeeds.push(seed);
+			// A shared object of type `Ranked<T>` holds nothing borrowed.
+			for (constraint in GenericNeedAnalyzer.constraintsOf(GenericNeedAnalyzer.openParameter(value.t)))
+				for (seed in GenericNeedAnalyzer.needSeedsOf(constraint, GenericNeed.Own, value.pos))
+					current.genericNeedSeeds.push(seed);
+		}
+
+		/** Saves the record views of objects given for a parameter such as `T:{name:String}`. **/
+		function addConstraintViews(declared:Null<ClassField>, arguments:Array<TypedExpr>):Void {
+			switch (declared == null ? null : TypeTools.follow(declared.type)) {
+				case TFun(parameters, _):
+					for (index in 0...parameters.length) {
+						var parameter = index < arguments.length ? GenericNeedAnalyzer.openParameter(parameters[index].t) : null;
+						if (parameter != null)
+							for (constraint in GenericNeedAnalyzer.constraintsOf(parameter))
+								addRecordView(arguments[index], constraint);
+					}
+				case _:
+			}
+		}
+
 		function addBoxNeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
 			for (seed in GenericNeedAnalyzer.seedsOf(type, pos))
 				current.genericNeedSeeds.push(seed);
@@ -587,6 +611,8 @@ class RepresentationDecisionAnalyzer {
 			addObjectTarget(actual.t, expected);
 			addRecordView(actual, expected);
 			addProtocolNeeds(actual, expected);
+			if (GenericNeedAnalyzer.constraintFor(actual.t, expected) != null)
+				addConstraintNeeds(actual);
 			if (GenericNeedAnalyzer.openParameter(expected) != null
 				&& (GenericNeedAnalyzer.nullableParameter(actual.t) != null || isNullConstant(actual)))
 				for (seed in GenericNeedAnalyzer.needSeedsOf(expected, GenericNeed.NullValue, actual.pos))
@@ -984,6 +1010,7 @@ class RepresentationDecisionAnalyzer {
 								declaredCallField = fieldRef.get();
 							case _:
 						}
+						addConstraintViews(declaredCallField, arguments);
 						var stdStringCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.length == 0
 							&& intrinsicOwner.name == "Std" && intrinsicField.name == "string";
 						var stdIsOfTypeCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.length == 0
@@ -1194,6 +1221,8 @@ class RepresentationDecisionAnalyzer {
 						}
 						return;
 					case TNew(classRef, typeParameters, arguments):
+						if (classRef.get().constructor != null)
+							addConstraintViews(classRef.get().constructor.get(), arguments);
 						if (isTraitObject(current.t))
 							addSharedObjectNeeds(current.t, current.pos);
 						var expectedArguments = constructorArgumentTypes(classRef, typeParameters);
@@ -1270,6 +1299,8 @@ class RepresentationDecisionAnalyzer {
 						var directStringIndex = isStringFamily(uncastIndex.t) || isStringFamily(index.t);
 						if (!directStringIndex && !TypeHelper.isInt(TypeTools.follow(index.t)))
 							addCrossing(modulePath, "dynamic-index-boundary", index, Context.getType("Dynamic")); // dynamic-usage-guard: allow indexing a Dynamic value passes the index as Dynamic
+					case TField(receiver, _) if (GenericNeedAnalyzer.withConstrainedReceiver(current) != current):
+						addConstraintNeeds(receiver);
 					case TField(_, FAnon(fieldRef)):
 						addRecordReadNeeds(fieldRef.get(), current.pos);
 					case TBinop(OpAssign, left, right):

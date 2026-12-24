@@ -56,6 +56,15 @@ enum abstract GenericNeed(Int) to Int {
 	**/
 	var NullValue = 512;
 
+	/**
+		`crate::hx_box::HxAs<C>` for each constraint of the parameter: a value of `T:Ping` is used as a `Ping`
+		(haxe_rust-kzci).
+	**/
+	var As = 1024;
+
+	/** The needs that say something about the value itself, not about what it holds. **/
+	var ValueOnly = 64 | 512 | 1024;
+
 	public static inline var None = 0;
 }
 
@@ -109,6 +118,13 @@ typedef GenericBoxArgument = {
 	var place:String;
 }
 
+/** A type given for a parameter whose values are used as its constraint. **/
+typedef GenericConstraintArgument = {
+	var type:Type;
+	var pos:Position;
+	var constraint:Type;
+}
+
 /** A type argument that cannot satisfy a need. **/
 typedef GenericNeedFailure = {
 	var message:String;
@@ -132,6 +148,17 @@ class GenericNeeds {
 
 	/** The closed types given for parameters with the `NullValue` need. **/
 	public var nullValueArguments:Array<GenericBoxArgument> = [];
+
+	/** The constraints that a parameter with the `As` need must convert to, by `parameterId`. **/
+	public final constraints:Map<String, Array<Type>> = [];
+
+	public function constraintsOf(parameter:ClassType):Array<Type> {
+		var found = constraints.get(GenericNeedAnalyzer.parameterId(parameter));
+		return found == null ? [] : found;
+	}
+
+	/** The closed types given for parameters with the `As` need, once for each constraint. **/
+	public var constraintArguments:Array<GenericConstraintArgument> = [];
 
 	public final failures:Array<GenericNeedFailure>;
 
@@ -178,7 +205,11 @@ class GenericNeeds {
 
 	/** Whether any parameter needs a trait of the crate's `hx_box` module. **/
 	public function needsBoxModule():Bool
-		return needsBoxing() || needsNullTests() || needsNullValues();
+		return needsBoxing() || needsNullTests() || needsNullValues() || needsConstraints();
+
+	/** Whether any parameter needs `HxAs`. **/
+	public function needsConstraints():Bool
+		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.As != 0);
 
 	/** Whether any parameter needs `HxNullValue`. **/
 	public function needsNullValues():Bool
@@ -274,7 +305,7 @@ class GenericNeeds {
 **/
 class GenericNeedAnalyzer {
 	/** The needs that a value satisfies without being stored as a runtime payload. **/
-	static inline final COPY_OR_COMPARE:Int = 512 | 64 | 16 | 8;
+	static inline final COPY_OR_COMPARE:Int = 1024 | 512 | 64 | 16 | 8;
 
 	final hasHaxeText:(Type, Position) -> Bool;
 	final hasNull:(Type, Position) -> Bool;
@@ -374,6 +405,87 @@ class GenericNeedAnalyzer {
 				parameter == null ? nullableParameter(inner) : parameter;
 			case _: null;
 		};
+	}
+
+	/** The classes, interfaces and records that a type parameter's declaration requires (`T:Ping`). **/
+	public static function constraintsOf(parameter:ClassType):Array<Type> {
+		return switch (parameter.kind) {
+			case KTypeParameter(constraints):
+				[for (constraint in constraints) if (switch (TypeTools.follow(constraint)) {
+					case TInst(classRef, _): !classRef.get().isExtern && !classRef.get().kind.match(KTypeParameter(_));
+					case TAnonymous(anonymous): anonymous.get().fields.length > 0;
+					case _: false;
+				}) constraint];
+			case _: [];
+		};
+	}
+
+	/** The constraint through which a value of the open type `type` is used as a `wanted`, or null. **/
+	public static function constraintFor(type:Type, wanted:Type):Null<Type> {
+		var parameter = openParameter(type);
+		return parameter == null
+			|| openParameter(wanted) != null ? null : Lambda.find(constraintsOf(parameter), constraint -> TypeTools.unify(constraint, wanted));
+	}
+
+	/** The callee of a generated call that gives a value of a type parameter as its constraint. **/
+	public static inline final AS_CONSTRAINT = "__hx_as";
+
+	/**
+		The same expression with a receiver of a constrained type parameter converted to the constraint that declares
+		the field: `v.ping()` becomes `__hx_as(v).ping()`. Returns `expression` itself when nothing changes. The
+		conversion is a call, not a cast, because lowering looks through casts.
+	**/
+	public static function withConstrainedReceiver(expression:TypedExpr):TypedExpr {
+		function field(target:TypedExpr):TypedExpr {
+			switch (target.expr) {
+				case TField(receiver, access):
+					var parameter = openParameter(receiver.t);
+					if (parameter == null)
+						return target;
+					var name = switch (access) {
+						case FInstance(_, _, fieldRef) | FAnon(fieldRef) | FClosure(_, fieldRef): fieldRef.get().name;
+						case _: return target;
+					};
+					for (constraint in constraintsOf(parameter)) {
+						var declares = switch (TypeTools.follow(constraint)) {
+							case TInst(classRef, _): declaresField(classRef.get(), name);
+							case TAnonymous(anonymous): Lambda.exists(anonymous.get().fields, found -> found.name == name);
+							case _: false;
+						};
+						if (declares)
+							return {expr: TField(asConstraint(receiver, constraint), access), pos: target.pos, t: target.t};
+					}
+					return target;
+				case TParenthesis(inner):
+					var changed = field(inner);
+					return changed == inner ? target : changed;
+				case _:
+					return target;
+			}
+		}
+		return switch (expression.expr) {
+			case TField(_, _): field(expression);
+			case TCall(callee, arguments):
+				var changed = field(callee);
+				changed == callee ? expression : {expr: TCall(changed, arguments), pos: expression.pos, t: expression.t};
+			case TBinop(op = OpAssign | OpAssignOp(_), left, right):
+				var changed = field(left);
+				changed == left ? expression : {expr: TBinop(op, changed, right), pos: expression.pos, t: expression.t};
+			case TUnop(op = OpIncrement | OpDecrement, postFix, operand):
+				var changed = field(operand);
+				changed == operand ? expression : {expr: TUnop(op, postFix, changed), pos: expression.pos, t: expression.t};
+			case _: expression;
+		};
+	}
+
+	static function asConstraint(value:TypedExpr, constraint:Type):TypedExpr {
+		var callee:TypedExpr = {expr: TIdent(AS_CONSTRAINT), pos: value.pos, t: TFun([{name: "value", opt: false, t: value.t}], constraint)};
+		return {expr: TCall(callee, [value]), pos: value.pos, t: constraint};
+	}
+
+	static function declaresField(classType:ClassType, name:String):Bool {
+		return TypeTools.findField(classType, name) != null
+			|| Lambda.exists(classType.interfaces, implemented -> declaresField(implemented.t.get(), name));
 	}
 
 	/** The seeds that `wanted` on one value of `type` gives its type parameters. **/
@@ -480,11 +592,11 @@ class GenericNeedAnalyzer {
 					}
 					// Objects are compared by identity, which asks nothing of their type arguments. Nor does
 					// their own null.
-					var held = need & ~((GenericNeed.Eq : Int) | GenericNeed.Null | GenericNeed.NullValue);
+					var held = need & ~((GenericNeed.Eq : Int) | GenericNeed.ValueOnly);
 					for (param in params)
 						visit(param, held == 0 ? 0 : inside(held));
 				case TEnum(_, params):
-					var inner = need & ~((GenericNeed.Null : Int) | GenericNeed.NullValue);
+					var inner = need & ~(GenericNeed.ValueOnly : Int);
 					if (need & GenericNeed.Box != 0)
 						inner = (inner & ~((GenericNeed.Box : Int) | GenericNeed.Read | GenericNeed.Call | GenericNeed.Write)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
 					for (param in params)
@@ -503,11 +615,11 @@ class GenericNeedAnalyzer {
 				case TAbstract(abstractRef, params):
 					var abstractType = abstractRef.get();
 					if (isNullAbstract(abstractType)) {
-						visit(params[0], need & ~(GenericNeed.NullValue : Int));
+						visit(params[0], need & ~((GenericNeed.NullValue : Int) | GenericNeed.As));
 						return;
 					}
 					if (abstractType.meta.has(":coreType")) {
-						var held = need & ~((GenericNeed.Null : Int) | GenericNeed.NullValue);
+						var held = need & ~(GenericNeed.ValueOnly : Int);
 						for (param in params)
 							visit(param, held == 0 ? 0 : inside(held));
 						return;
@@ -890,7 +1002,7 @@ class GenericNeedAnalyzer {
 			if (needs.get(use.parameter) & GenericNeed.NullValue != 0)
 				nullValueArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
 			// Copying and null values ask nothing of a closed type that this analysis could reject.
-			var needed = needs.get(use.parameter) & ~((GenericNeed.Clone : Int) | GenericNeed.Null | GenericNeed.NullValue);
+			var needed = needs.get(use.parameter) & ~((GenericNeed.Clone : Int) | GenericNeed.ValueOnly);
 			if (needed == 0)
 				continue;
 			var owner = owners.get(use.parameter);
@@ -934,7 +1046,41 @@ class GenericNeedAnalyzer {
 		var solved = new GenericNeeds(needs, places, [for (id in ownerOrder) if (needs.exists(id)) owners.get(id)], boxArguments, nullArguments, failures, structs);
 		solved.untypedCalls = untypedCalls;
 		solved.nullValueArguments = nullValueArguments;
+		addConstraints(solved);
 		return solved;
+	}
+
+	/**
+		Finds what each parameter with the `As` need converts to: its own constraints, and those of a parameter it is
+		given for. In `function pass<T:Loud>(v:T) call(v)` with `call<U:Ping>`, `T` must also convert to `Ping`.
+	**/
+	function addConstraints(solved:GenericNeeds):Void {
+		for (id => needed in needs)
+			if (needed & GenericNeed.As != 0 && owners.exists(id))
+				solved.constraints.set(id, constraintsOf(owners.get(id).parameter));
+		var changed = true;
+		while (changed) {
+			changed = false;
+			for (use in uses) {
+				var open = openParameter(use.argument);
+				var given = open == null ? null : solved.constraints.get(parameterId(open));
+				var wanted = solved.constraints.get(use.parameter);
+				if (given == null || wanted == null)
+					continue;
+				for (constraint in wanted) {
+					// One that mentions a parameter names the callee's own; the same constraint on `open` covers it.
+					if (RepresentationTypeAnalyzer.containsTypeParameter(constraint)
+						|| Lambda.exists(given, own -> TypeTools.toString(own) == TypeTools.toString(constraint)))
+						continue;
+					given.push(constraint);
+					changed = true;
+				}
+			}
+		}
+		for (use in uses)
+			if (solved.constraints.exists(use.parameter) && openParameter(use.argument) == null)
+				for (constraint in solved.constraints.get(use.parameter))
+					solved.constraintArguments.push({type: use.argument, pos: use.pos, constraint: constraint});
 	}
 
 	/**
