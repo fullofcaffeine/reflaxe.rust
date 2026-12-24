@@ -20,8 +20,9 @@ This document is the source of truth for intentional `Dynamic` usage in `reflaxe
   - compiler lowering and analyzers route dynamic-boundary naming/path decisions through
     `DynamicBoundary.typeName()` and `DynamicBoundary.runtimeNamespace()`.
   - avoids scattered diagnostics/comparison literals across files, keeping allowlist churn minimal.
-- Guardrail: unresolved monomorph and unmapped `@:coreType` fallback now errors in user/project code
-  by default (fallback remains only for framework/upstream std compatibility).
+- Guardrail: in metal, a type that Haxe left open is an error in user/project code by default. Portable accepts
+  it, because its values are only null or an empty array (`f(null)`, `{a: null}`). An unmapped `@:coreType`
+  is an error in user/project code in both profiles.
 - Status: line-scoped entries are generated from non-comment `Dynamic` usage lines
   (comment-only/doc-text mentions are ignored by the guard).
 - Exit criteria: remove this entry only if upstream/runtime contracts no longer require a dynamic

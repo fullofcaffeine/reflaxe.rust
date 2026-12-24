@@ -45,7 +45,11 @@ private final class SupportCratePlacementState {
 	**/
 	public final ordinaryClassPaths:Map<String, Bool> = [];
 
-	public function new() {}
+	/** Sees every expression of the walk, or null. **/
+	public final visitor:Null<TypedExpr->Void>;
+
+	public function new(visitor:Null<TypedExpr->Void>)
+		this.visitor = visitor;
 }
 
 /**
@@ -73,9 +77,10 @@ private final class SupportCratePlacementState {
 class SupportCrateRequestPlanner {
 	static inline final MAX_SOURCE_ROOT_SEGMENTS = 32;
 	static inline final MAX_SOURCE_ROOT_SEGMENT_BYTES = 255;
-	public static function build(moduleTypes:Array<ModuleType>, rustTarget:Null<String>):SupportCrateRequestPlan {
+	/** `visitor` sees every typed expression of the modules, so that another check needs no second walk. **/
+	public static function build(moduleTypes:Array<ModuleType>, rustTarget:Null<String>, ?visitor:TypedExpr->Void):SupportCrateRequestPlan {
 		var requests:Array<SupportCrateRequest> = [];
-		var placement = new SupportCratePlacementState();
+		var placement = new SupportCratePlacementState(visitor);
 		for (moduleType in moduleTypes) {
 			switch (moduleType) {
 				case TClassDecl(classRef):
@@ -534,6 +539,8 @@ class SupportCrateRequestPlanner {
 	static function rejectExpressionPlacementInner(expression:TypedExpr, placement:SupportCratePlacementState,
 		visitedVariables:Map<Int, Bool>):Void {
 		rejectTypeFieldPlacement(expression.t, placement);
+		if (placement.visitor != null)
+			placement.visitor(expression);
 		switch (expression.expr) {
 			case TVar(variable, _):
 				rejectVariablePlacement(variable, placement, visitedVariables);

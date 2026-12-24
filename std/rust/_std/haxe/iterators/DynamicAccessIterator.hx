@@ -24,7 +24,7 @@ import haxe.DynamicAccess;
 	  iterator ABI, the compiler may use the generic callback-backed `Iter<T>` bridge; this class adds
 	  no target injection, native facade, or DynamicAccess-specific runtime helper.
 **/
-@:rustGeneric("T: Clone + Send + Sync + 'static + std::fmt::Debug")
+@:rustGeneric("T: Clone + Send + Sync + 'static")
 class DynamicAccessIterator<T> {
 	final access:DynamicAccess<T>;
 	final keys:Array<String>;

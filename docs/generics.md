@@ -50,6 +50,22 @@ Notes:
 - The compiler infers a small set of operation-specific bounds from typed method bodies:
   - Copy-like array operations add `Clone` when they reuse an open method parameter.
   - Direct `==` and `!=` operations add `PartialEq` when they compare an open method parameter.
+- Comparing two values of `T` with `==` or `!=` needs `PartialEq`. The compiler adds it to the method or class
+  and to every generic caller. Numbers, booleans and strings compare by value; objects, arrays, records and
+  functions compare by identity, as outside generic code (`test/semantic_diff/generic_equality`).
+  An enum value compares its constructor and arguments with `==`, like `Type.enumEq`, inside and outside generic
+  code. Haxe leaves this to each target: on JavaScript, two separately made values with arguments are not equal.
+- A `Null<T>` is null when it holds no value, and also when it holds a value that is null itself, such as a null
+  String, object or `Null<Int>`. If the program gives `T` such a type, the compiler adds the bound
+  `T: crate::hx_box::HxNull` and asks the value (`test/semantic_diff/generic_null_values`). Otherwise a null test
+  stays `is_none()`.
+- Reading, iterating or copying an `Array<T>` needs `Clone`, and `contains`, `remove` and `indexOf` need
+  `PartialEq`. The compiler adds these bounds to the function and to its generic callers
+  (`test/semantic_diff/generic_array_operations`).
+- A generic result typed `Null<T>` is one null, also when `T` is itself nullable: `Map<String, Null<Int>>.get`
+  gives null for a missing key and for a stored null (`test/semantic_diff/nullable_in_generics`).
+- A framework class written in ordinary Haxe can carry `@:rustInferBounds`. Its bounds then follow from the
+  methods that the program keeps, as for application classes. `haxe.ds.List` uses it.
 - Storing a value of `T` in `Dynamic` or an anonymous record, or turning it into text, needs the bound
   `T: crate::hx_box::HxBox`. The compiler finds these uses, follows them through generic calls and
   classes, and writes the trait to `src/hx_box.rs` with one implementation for each type the program

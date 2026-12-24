@@ -44,5 +44,7 @@ pub mod string;
 pub mod sys;
 #[cfg(feature = "thread")]
 pub mod thread;
+#[cfg(feature = "core")]
+pub mod untyped_array;
 
 pub fn init() {}

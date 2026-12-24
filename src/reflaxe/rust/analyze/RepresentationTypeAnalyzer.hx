@@ -519,6 +519,7 @@ class RepresentationTypeAnalyzer {
 		  conservatively.
 	**/
 	@:allow(reflaxe.rust.analyze.BorrowRegionAnalyzer)
+	@:allow(reflaxe.rust.RustCompiler)
 	static function containsBorrowOnlyType(type:Type):Bool {
 		return containsBorrowOnlyTypeRecursive(type, new RustTypeTraversalState());
 	}
@@ -745,7 +746,7 @@ class RepresentationTypeAnalyzer {
 		return TypeHelper.isInt(followed) || TypeHelper.isFloat(followed);
 	}
 
-	static function isNullWrapper(type:Type):Bool {
+	public static function isNullWrapper(type:Type):Bool {
 		return switch (type) {
 			case TAbstract(absRef, params):
 				params.length == 1 && DeclarationPaths.isStdNull(absRef);
@@ -999,6 +1000,9 @@ class RepresentationTypeAnalyzer {
 			switch (target) {
 				case TAbstract(abstractRef, [inner]) if (abstractRef.toString() == "Null"):
 					target = TypeTools.follow(inner);
+				case TAbstract(abstractRef, _) if (abstractRef.toString() == "haxe.ds.Map"):
+					// Its declaration names only the interface; the key type decides the class.
+					target = OpenMapValue.follow(target);
 				case TAbstract(abstractRef, arguments) if (!abstractRef.get().meta.has(":coreType")):
 					var wrapper = abstractRef.get();
 					target = TypeTools.follow(TypeTools.applyTypeParameters(wrapper.type, wrapper.params, arguments));
@@ -1125,7 +1129,12 @@ class RepresentationTypeAnalyzer {
 				}
 				var path = typePath(abstractType.pack, abstractType.name);
 				switch (path) {
-					case "Map" | "haxe.ds.Map": return SourceClassReference;
+					case "Map" | "haxe.ds.Map":
+						// Haxe names no implementation for a key type that only the caller knows: `Map<K, V>` is `IMap<K, V>`.
+						return switch (OpenMapValue.follow(type)) {
+							case TInst(_.get() => {isInterface: true}, _): SourcePolymorphicReference;
+							case _: SourceClassReference;
+						};
 					case "rust.Ref" if (parameters.length == 1): return SourceBorrowedRef;
 					case "rust.MutRef" if (parameters.length == 1): return SourceBorrowedMutRef;
 					case "rust.Str" if (parameters.length == 0): return SourceBorrowedStr;
@@ -1414,7 +1423,8 @@ class RepresentationTypeAnalyzer {
 				if (!state.enterNode(type))
 					return StoredUnsupportedRecursive;
 				var resolved = monomorphRef.get();
-				var result = resolved == null ? StoredUnsupportedRecursive : inspectStoredBorrow(resolved, state);
+				// Haxe left the type open, as for `{a: null}`: the field only ever holds null.
+				var result = resolved == null ? StoredOwned : inspectStoredBorrow(resolved, state);
 				state.leaveNode(type);
 				result;
 			case TLazy(resolve):

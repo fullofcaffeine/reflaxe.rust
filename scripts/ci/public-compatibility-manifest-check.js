@@ -57,6 +57,7 @@ const metadataPolicies = {
   rustExtraSrc: ['one compile-time constant repository-relative source path', 'absent'],
   rustExtraSrcDir: ['one compile-time constant repository-relative directory path', 'absent'],
   rustGeneric: ['one compile-time string or string-array Rust-bound declaration', 'absent'],
+  rustInferBounds: ['marker on a framework class written in ordinary Haxe; ignored elsewhere', 'absent'],
   rustImpl: ['marker-only trait path, body-string form, or documented object/forType form', 'absent'],
   rustMetal: ['marker on a type or field; no arguments', 'absent'],
   rustMutating: ['compiler-recognized marker; no arguments', 'absent'],

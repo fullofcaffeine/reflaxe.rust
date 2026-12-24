@@ -11,8 +11,8 @@ import haxe.ds.List;
 
 	What:
 	- A *compile-time* (inline) `Lambda` implementation that expands into plain Haxe loops.
-	- This file is intentionally treated as **non-emitted** by the Rust backend (see compiler rule
-	  in `src/reflaxe/rust/RustCompiler.hx`), so calls must inline successfully.
+	- The functions are also generated when a program uses one as a value (`var f = Lambda.count;`), with the
+	  type-parameter bounds that their bodies need (`@:rustInferBounds`).
 
 	How:
 	- All helpers are `inline` and written in an “inline-safe” style:
@@ -20,11 +20,8 @@ import haxe.ds.List;
 	  - use flags + `break` instead
 	- The resulting inlined code relies only on `for (...)` and basic Array operations, which the
 	  backend already supports well.
-
-	Notes:
-	- Helpers that produce `List<T>` are provided for macro-time compatibility, but `haxe.ds.List`
-	  itself is not yet part of the Rust std surface. Prefer `Array<T>` results in Rust-targeted code.
 **/
+@:rustInferBounds
 class Lambda {
 	public static inline function array<A>(it:Iterable<A>):Array<A> {
 		var a:Array<A> = [];

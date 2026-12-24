@@ -572,7 +572,8 @@ A change that makes compilation or generated programs slower needs a measured re
   - Dynamic-runtime gotcha: prefer typed `std/hxrt/*` extern wrappers over raw `untyped __rust__` for runtime APIs returning `Dynamic`
     (example: `haxe.Json.parse`, `sys.thread.Thread.readMessage`) to avoid unresolved monomorph warnings.
   - Unresolved-monomorph fallback policy:
-    - User/project code now **errors by default** on unresolved monomorphs (avoid silent runtime-dynamic degradation).
+    - Portable accepts a type that Haxe left open: its values are only null or an empty array (`f(null)`, `{a: null}`).
+    - Metal code **errors by default** on unresolved monomorphs (avoid silent runtime-dynamic degradation).
     - Framework/upstream stdlib internals may still fall back to `Dynamic` as a compatibility bridge.
     - Escape hatch: `-D rust_allow_unresolved_monomorph_dynamic`.
     - Std warning audit switch remains: `-D rust_warn_unresolved_monomorph_std`.

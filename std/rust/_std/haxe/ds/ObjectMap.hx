@@ -1,6 +1,10 @@
 package haxe.ds;
 
 import haxe.Constraints.IMap;
+import rust.HashMap;
+import rust.HashMapTools;
+import rust.OptionTools;
+import rust.Ref;
 
 /**
 	ObjectMap (Rust target)
@@ -25,120 +29,81 @@ import haxe.Constraints.IMap;
 	  - Value-returning operations clone (`K: Clone`, `V: Clone`) for Haxe-like reuse semantics.
 **/
 @:rustGeneric([
-	"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug",
-	"V: Clone + Send + Sync + 'static + std::fmt::Debug"
+	"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static",
+	"V: Clone + Send + Sync + 'static"
 ])
+@:rustInferBounds
 class ObjectMap<K:{}, V> implements IMap<K, V> {
-	/**
-		Storage backing for Rust target object-keyed map operations.
+	/** The keys by their identity. **/
+	final keysById:HashMap<String, K>;
 
-		Why public
-		- `rust._internal.ObjectMapStorageTools` centralizes unavoidable Rust-boundary map storage operations.
-		- Generated helper modules currently require direct field visibility.
-		- Keeping these private would force repeated raw fallback inside each `ObjectMap` method.
-
-		How
-		- Treat these fields as framework-internal storage.
-		- Callers should use the `IMap` API (`set/get/exists/...`) instead of direct storage access.
-	**/
-	public var keysMap:rust.HashMap<String, K>;
-
-	public var valuesMap:rust.HashMap<String, V>;
+	/** The values by the identity of their key. **/
+	final valuesById:HashMap<String, V>;
 
 	public function new():Void {
-		keysMap = new rust.HashMap();
-		valuesMap = new rust.HashMap();
-	}
-
-	inline function keyId(key:K):String {
-		#if macro
-		return "";
-		#else
-		return rust._internal.ObjectMapStorageTools.objectMapKeyId(key);
-		#end
+		keysById = new HashMap();
+		valuesById = new HashMap();
 	}
 
 	public function set(key:K, value:V):Void {
-		var id = keyId(key);
-		#if macro
-		#else
-		rust._internal.ObjectMapStorageTools.objectMapSet(this, id, key, value);
-		#end
+		var id = ObjectIdentity.of(key);
+		keysById.insert(id, key);
+		valuesById.insert(id, value);
 	}
 
 	@:rustReturn("Option<V>")
 	public function get(key:K):Null<V> {
-		var id = keyId(key);
-		#if macro
-		return null;
-		#else
-		return rust._internal.ObjectMapStorageTools.objectMapGetCloned(this, id);
-		#end
+		var id = ObjectIdentity.of(key);
+		return HashMapTools.getCloned(valuesById, id);
 	}
 
 	public function exists(key:K):Bool {
-		var id = keyId(key);
-		#if macro
-		return false;
-		#else
-		return rust._internal.ObjectMapStorageTools.objectMapExists(this, id);
-		#end
+		var id = ObjectIdentity.of(key);
+		return keysById.containsKey(id);
 	}
 
 	public function remove(key:K):Bool {
-		var id = keyId(key);
-		#if macro
-		return false;
-		#else
-		return rust._internal.ObjectMapStorageTools.objectMapRemoveExists(this, id);
-		#end
+		var id = ObjectIdentity.of(key);
+		valuesById.remove(id);
+		return OptionTools.isSome(keysById.remove(id));
 	}
 
-	public function keys():Iterator<K> {
-		#if macro
-		return [].iterator();
-		#else
-		return rust._internal.ObjectMapStorageTools.objectMapKeysOwned(this);
-		#end
-	}
+	public function keys():Iterator<K>
+		return HashMapTools.valuesOwned(keysById);
 
-	public function iterator():Iterator<V> {
-		#if macro
-		return [].iterator();
-		#else
-		return rust._internal.ObjectMapStorageTools.objectMapValuesOwned(this);
-		#end
-	}
+	public function iterator():Iterator<V>
+		return HashMapTools.valuesOwned(valuesById);
 
-	public function keyValueIterator():KeyValueIterator<K, V> {
-		#if macro
-		return [].iterator();
-		#else
-		return rust._internal.ObjectMapStorageTools.objectMapKeyValuesOwned(this);
-		#end
-	}
+	public function keyValueIterator():KeyValueIterator<K, V>
+		return new haxe.iterators.MapKeyValueIterator(this);
 
 	public function copy():ObjectMap<K, V> {
-		var out = new ObjectMap<K, V>();
-		#if macro
-		#else
-		rust._internal.ObjectMapStorageTools.objectMapCloneInto(out, this);
-		#end
-		return out;
+		var copied = new ObjectMap<K, V>();
+		for (key => value in this)
+			copied.set(key, value);
+		return copied;
 	}
 
+	/** Haxe's text of a map: `[key => value, ...]`. **/
 	public function toString():String {
-		#if macro
-		return "{}";
-		#else
-		return rust._internal.ObjectMapStorageTools.objectMapDebugString(this);
-		#end
+		var text = "[";
+		var separator = "";
+		for (key => value in this) {
+			text += separator + Std.string(key) + " => " + Std.string(value);
+			separator = ", ";
+		}
+		return text + "]";
 	}
 
 	public function clear():Void {
-		#if macro
-		#else
-		rust._internal.ObjectMapStorageTools.objectMapClear(this);
-		#end
+		keysById.clear();
+		valuesById.clear();
 	}
+}
+
+/** The runtime's text for the identity of an object, which no two live objects share. **/
+@:native("hxrt::hxref")
+private extern class ObjectIdentity {
+	@:rustGeneric("K: hxrt::hxref::HxRefLike")
+	@:native("ptr_id") static function of<K>(key:Ref<K>):String;
 }

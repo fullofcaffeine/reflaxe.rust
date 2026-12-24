@@ -21,6 +21,8 @@ private typedef TakenLocals = Map<Int, Bool>;
 	What
 	- Looks at locals and parameters of type `T` or `Null<T>`, where `T` belongs to the method. A class's
 	  own parameters always have `Clone`.
+	- Reading an element of an `Array<T>`, iterating over it, or calling a method that copies elements needs
+	  the same bound, because the array keeps its elements (haxe_rust-q7m8).
 	- A read takes the value unless it only looks at it: a comparison, the receiver of a field or method, or
 	  a conversion to `rust.Ref` or `rust.MutRef`.
 
@@ -31,6 +33,9 @@ private typedef TakenLocals = Map<Int, Bool>;
 	  counts as several. A new assignment gives the local a fresh value.
 **/
 class GenericReuseAnalyzer {
+	/** The `Array` methods that copy elements out of the array. **/
+	static final COPYING_ARRAY_METHODS = ["concat", "copy", "slice", "iterator", "keyValueIterator", "map", "filter", "sort", "resize"];
+
 	/** The `Clone` seeds of `body`, for a field that declares `parameters`. **/
 	public static function seedsOf(parameters:Array<TypeParameter>, body:TypedExpr):Array<GenericNeedSeed> {
 		var own:Map<String, Bool> = [];
@@ -48,6 +53,14 @@ class GenericReuseAnalyzer {
 		function ownParameter(type:Type):Null<ClassType> {
 			var parameter = GenericNeedAnalyzer.openParameter(withoutNull(type));
 			return parameter != null && own.exists(GenericNeedAnalyzer.parameterId(parameter)) ? parameter : null;
+		}
+
+		function addSeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
+			for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Clone, pos))
+				if (own.exists(seed.parameter) && !seeded.exists(seed.parameter)) {
+					seeded.set(seed.parameter, true);
+					seeds.push(seed);
+				}
 		}
 
 		// `depth` counts the loops and function literals around an expression.
@@ -71,18 +84,22 @@ class GenericReuseAnalyzer {
 					var parameter = takes ? ownParameter(local.t) : null;
 					if (parameter == null)
 						return;
-					var id = GenericNeedAnalyzer.parameterId(parameter);
 					var declared = declaredAt.exists(local.id) ? declaredAt.get(local.id) : 0;
-					if ((taken.exists(local.id) || depth > declared) && !seeded.exists(id)) {
-						seeded.set(id, true);
-						for (seed in GenericNeedAnalyzer.needSeedsOf(local.t, GenericNeed.Clone, expression.pos))
-							seeds.push(seed);
-					}
+					if (taken.exists(local.id) || depth > declared)
+						addSeeds(local.t, expression.pos);
 					taken.set(local.id, true);
 				case TParenthesis(inner) | TMeta(_, inner):
 					walk(inner, taken, depth, takes);
 				case TCast(inner, _):
 					walk(inner, taken, depth, takes && !isRustBorrow(expression.t));
+				case TArray(array, _):
+					if (GenericNeedAnalyzer.arrayElement(array.t) != null)
+						addSeeds(array.t, expression.pos);
+					TypedExprTools.iter(expression, each);
+				case TCall({expr: TField(array, FInstance(_, _, fieldRef))}, _)
+					if (COPYING_ARRAY_METHODS.contains(fieldRef.get().name) && GenericNeedAnalyzer.arrayElement(array.t) != null):
+					addSeeds(array.t, expression.pos);
+					TypedExprTools.iter(expression, each);
 				case TCall({expr: TField(_, FStatic(_, fieldRef))}, [value]) if (fieldRef.get().name == "fromValue" && isRustBorrow(expression.t)):
 					walk(value, taken, depth, false);
 				case TVar(local, value):
@@ -122,6 +139,8 @@ class GenericReuseAnalyzer {
 					walk(loopBody, taken, depth + 1, true);
 				case TFor(local, iterated, loopBody):
 					walk(iterated, taken, depth, true);
+					if (GenericNeedAnalyzer.arrayElement(iterated.t) != null)
+						addSeeds(iterated.t, expression.pos);
 					declaredAt.set(local.id, depth + 1);
 					walk(loopBody, taken, depth + 1, true);
 				case TFunction(fn):

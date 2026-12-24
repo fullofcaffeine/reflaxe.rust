@@ -279,11 +279,20 @@ class TypedExprControlFlow {
 		return exits;
 	}
 
+	/** Whether Haxe marked the subject of a switch that names every value. Such a switch throws for null here. **/
+	static function markedExhaustive(subject:TypedExpr):Bool {
+		return switch (subject.expr) {
+			case TMeta({name: ":exhaustive"}, _): true;
+			case TMeta(_, inner) | TParenthesis(inner): markedExhaustive(inner);
+			case _: false;
+		};
+	}
+
 	/** Returns true only when every possible typed Bool/enum value has an unguarded case. */
 	public static function switchIsExhaustive(subject:TypedExpr, cases:Array<TypedSwitchCase>, defaultExpression:Null<TypedExpr>):Bool {
 		if (defaultExpression != null)
 			return true;
-		if (subject == null || cases == null || cases.length == 0 || isNullable(subject.t))
+		if (subject == null || cases == null || cases.length == 0 || isNullable(subject.t) && !markedExhaustive(subject))
 			return false;
 		for (entry in cases)
 			if (entry == null)
@@ -353,6 +362,7 @@ class TypedExprControlFlow {
 					for (field in abstractRef.get().impl.get().statics.get())
 						if (field.meta.has(":enum") && field.meta.has(":impl")) constantKey(field.expr())
 				];
+			case TAbstract(nullRef, [inner]) if (nullRef.get().name == "Null" && nullRef.get().pack.length == 0): enumAbstractValues(inner);
 			case TType(_, _) | TLazy(_): enumAbstractValues(TypeTools.follow(type, true));
 			case TMono(ref): ref.get() == null ? null : enumAbstractValues(ref.get());
 			case _: null;

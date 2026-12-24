@@ -25,10 +25,7 @@ import haxe.Constraints.IMap;
 	- The value lookup is cast back to `V`, matching upstream assumptions that a key produced by
 	  `keys()` refers to an existing entry.
 **/
-@:rustGeneric([
-	"K: Clone + Send + Sync + 'static + std::fmt::Debug",
-	"V: Clone + Send + Sync + 'static + std::fmt::Debug"
-])
+@:rustInferBounds
 class MapKeyValueIterator<K, V> {
 	final map:IMap<K, V>;
 	final keys:Iterator<K>;
@@ -44,7 +41,7 @@ class MapKeyValueIterator<K, V> {
 
 	public inline function next():{key:K, value:V} {
 		var key = keys.next();
-		var value:V = cast map.get(rust.RefTools.toOwned(key));
+		var value:V = cast map.get(key);
 		return {key: key, value: value};
 	}
 }

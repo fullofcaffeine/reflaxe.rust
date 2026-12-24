@@ -39,6 +39,24 @@ class TypedCallableTarget {
 		return current;
 	}
 
+	/**
+		The object and the name in `object.name(...)` when only the running program knows what `object` is, else null.
+
+		Haxe gives an element of an untyped array the type that its use needs: in `untyped[0].push(4)` the element
+		is a record with a `push` function. The element can still be any value, such as an array.
+	**/
+	public static function untypedMember(callee:TypedExpr):Null<{object:TypedExpr, name:String}> {
+		return switch (transparent(callee).expr) {
+			case TField(object, FDynamic(name)): {object: object, name: name};
+			case TField(object, FAnon(field)):
+				switch (transparent(object).expr) {
+					case TArray(array, _) if (TypeTools.follow(array.t).match(TDynamic(_))): {object: object, name: field.get().name};
+					case _: null;
+				}
+			case _: null;
+		}
+	}
+
 	static function sameFunctionType(outer:Type, inner:Type):Bool {
 		if (outer == null || inner == null)
 			return false;

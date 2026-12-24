@@ -23,7 +23,7 @@ import haxe.DynamicAccess;
 	  owns any required ABI adaptation; this class adds no raw Rust, native facade, or
 	  DynamicAccess-specific runtime helper.
 **/
-@:rustGeneric("T: Clone + Send + Sync + 'static + std::fmt::Debug")
+@:rustGeneric("T: Clone + Send + Sync + 'static")
 class DynamicAccessKeyValueIterator<T> {
 	final access:DynamicAccess<T>;
 	final keys:Array<String>;

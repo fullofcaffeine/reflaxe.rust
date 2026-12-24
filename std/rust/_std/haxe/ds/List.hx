@@ -4,49 +4,144 @@ package haxe.ds;
 	`haxe.ds.List<T>` (reflaxe.rust)
 
 	Why:
-	- Haxe’s macro stdlib and some user code use `haxe.ds.List` as a simple growable collection.
-	- The Rust target needs a small, predictable implementation to support common patterns without
-	  depending on target-specific behavior.
+	- Haxe programs use `List` as a queue (`add` and `pop`) or as a stack (`push` and `pop`), so both ends
+	  must be fast. Haxe's own implementation is a chain of nodes. In Rust, freeing a long chain of
+	  references recurses once for each node and can overflow the stack.
 
 	What:
-	- A **minimal** `List<T>` implementation backed by an `Array<T>`.
-	- Provides the core surface needed by most code:
-	  - `new()`
-	  - `add(x)` (append)
-	  - `iterator()`
-	  - `length`
+	- Haxe's complete `List` API with the same results.
 
 	How:
-	- Internally stores items in `items:Array<T>`.
-	- `length` is maintained explicitly to match the Haxe API and keep codegen straightforward.
-
-	Tradeoffs:
-	- This is **not** a linked list; it is intentionally a compact representation that maps well to
-	  Rust’s `Vec<T>`.
-	- As a result, some algorithms that assume O(1) list appends + cheap node splicing may behave
-	  differently; for Rust-targeted code, prefer `Array<T>` for most use-cases.
+	- Two arrays hold the elements: `front`, in reverse order, takes `push`, and `back` takes `add`. The
+	  list is `front` from its end to its start, followed by `back` from index `start`.
+	- `pop` takes from the end of `front`, or moves `start` forward. The slots before `start` are removed
+	  when they are at least half of `back`, so a queue moves each element at most a few times.
+	- An iterator goes over the elements that the list had when the loop began. Removing elements inside
+	  the loop is safe. An element added inside the loop is not visited, which Haxe's own version does.
+	- `@:rustInferBounds` lets the compiler find what `T` must be able to do. Only a program that calls
+	  `remove` needs elements that can be compared.
 **/
+@:rustInferBounds
 class List<T> {
 	public var length(default, null):Int;
 
-	var items:Array<T>;
+	var front:Array<T>;
+	var back:Array<T>;
+	var start:Int;
 
 	public function new() {
-		items = [];
+		front = [];
+		back = [];
+		start = 0;
 		length = 0;
 	}
 
-	public function add(x:T):Void {
-		items.push(x);
+	public function add(item:T):Void {
+		back.push(item);
 		length = length + 1;
+	}
+
+	public function push(item:T):Void {
+		front.push(item);
+		length = length + 1;
+	}
+
+	public function first():Null<T> {
+		if (length == 0)
+			return null;
+		return front.length > 0 ? front[front.length - 1] : back[start];
+	}
+
+	public function last():Null<T> {
+		if (length == 0)
+			return null;
+		return back.length > start ? back[back.length - 1] : front[0];
+	}
+
+	public function pop():Null<T> {
+		if (length == 0)
+			return null;
+		length = length - 1;
+		if (front.length > 0)
+			return front.pop();
+		var item = back[start];
+		start = start + 1;
+		if (start * 2 >= back.length) {
+			back.splice(0, start);
+			start = 0;
+		}
+		return item;
+	}
+
+	public function isEmpty():Bool
+		return length == 0;
+
+	public function clear():Void {
+		front = [];
+		back = [];
+		start = 0;
+		length = 0;
+	}
+
+	public function remove(v:T):Bool {
+		var index = front.length - 1;
+		while (index >= 0) {
+			if (front[index] == v) {
+				front.splice(index, 1);
+				length = length - 1;
+				return true;
+			}
+			index = index - 1;
+		}
+		index = start;
+		while (index < back.length) {
+			if (back[index] == v) {
+				back.splice(index, 1);
+				length = length - 1;
+				return true;
+			}
+			index = index + 1;
+		}
+		return false;
 	}
 
 	public function iterator():Iterator<T> {
 		#if macro
 		return [].iterator();
 		#else
-		return ListNative.iterator(items);
+		return ListNative.iterator(elements());
 		#end
+	}
+
+	public function keyValueIterator():KeyValueIterator<Int, T>
+		return elements().keyValueIterator();
+
+	public function toString():String
+		return "{" + elements().join(", ") + "}";
+
+	public function join(sep:String):String
+		return elements().join(sep);
+
+	public function filter(f:T->Bool):List<T> {
+		var kept = new List<T>();
+		for (item in elements())
+			if (f(item))
+				kept.add(item);
+		return kept;
+	}
+
+	public function map<X>(f:T->X):List<X> {
+		var mapped = new List<X>();
+		for (item in elements())
+			mapped.add(f(item));
+		return mapped;
+	}
+
+	/** The elements in order, in a new array. **/
+	function elements():Array<T> {
+		var all = front.copy();
+		all.reverse();
+		return all.concat(start == 0 ? back : back.slice(start));
 	}
 }
 

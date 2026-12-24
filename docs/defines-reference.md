@@ -217,7 +217,8 @@ control live in the [public compatibility manifest](public-compatibility-manifes
 - `rust_emit_upstream_std`
   - Generate the used modules of Haxe's own standard library even with `rust_no_hxrt`.
 - `rust_allow_unresolved_monomorph_dynamic`
-  - Escape hatch that allows unresolved monomorph fallbacks to degrade to `Dynamic`.
+  - Escape hatch for metal that lets a type which Haxe left open become `Dynamic`. Portable always does this,
+    because such a value is only null or an empty array.
   - Not allowed in `metal` clean mode (unless fallback is explicitly enabled).
 - `rust_allow_unmapped_coretype_dynamic`
   - Escape hatch that allows unmapped `@:coreType` values to degrade to `Dynamic`.

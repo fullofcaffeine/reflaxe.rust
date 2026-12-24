@@ -176,8 +176,8 @@ run_main_scaffolding_retention_case() {
 }
 
 run_internal_helper_boundary_cases() {
-	run_negative_case "test/negative/internal_rust_helper_import" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `rust\._internal\.StringMapStorageTools`' \
-		'internal Rust helper import rejection' '^Main\.hx:'
+	run_negative_case "test/negative/internal_rust_helper_import" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `rust\._internal' \
+		'internal Rust helper package rejection' '^(\./)?(Main|rust/_internal/Sample)\.hx:'
 	run_negative_case "test/negative/internal_hxrt_helper_import" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `hxrt\.sys\.NativeSys`' \
 		'internal hxrt helper import rejection' '^Main\.hx:'
 	run_negative_case "test/negative/internal_hxrt_helper_typed" '\[HXRS-INTERNAL-HELPER-IMPORT\] application code cannot import internal framework helper `hxrt\.sys\.NativeSys`' \

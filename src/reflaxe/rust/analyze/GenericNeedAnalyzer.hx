@@ -20,7 +20,10 @@ enum abstract GenericNeed(Int) to Int {
 	/** `hxrt::dynamic::HxToString`: an enum value holding the parameter keeps its Haxe text when boxed. **/
 	var Text = 4;
 
-	/** `PartialEq`: an enum value holding the parameter keeps its equality when boxed. **/
+	/**
+		`PartialEq`: two values of the parameter are compared with `==` or `!=` (haxe_rust-72j8), or an enum
+		value holding the parameter keeps its equality when boxed.
+	**/
 	var Eq = 8;
 
 	/** `Clone`: a value of the parameter is taken more than once (`GenericReuseAnalyzer`). **/
@@ -28,6 +31,18 @@ enum abstract GenericNeed(Int) to Int {
 
 	/** `HxBox` with its `hx_read` function: a record field of the parameter's own type is read (haxe_rust-f94f). **/
 	var Read = 32;
+
+	/**
+		`crate::hx_box::HxNull`: a `Null<T>` is tested for null, and some program type given for `T` has a null of
+		its own, such as `Null<Int>` or an object (haxe_rust-m4yf).
+	**/
+	var Null = 64;
+
+	/**
+		`HxBox` with its `hx_unbox` function: an untyped call passes or returns a value of the parameter to or from
+		a function in a Dynamic (haxe_rust-wbdt). // dynamic-usage-guard: allow doc text names the Haxe type
+	**/
+	var Call = 128;
 
 	public static inline var None = 0;
 }
@@ -100,6 +115,9 @@ class GenericNeeds {
 	/** Every type argument that reaches a parameter with the `Box` need, in program order. **/
 	public final boxArguments:Array<GenericBoxArgument>;
 
+	/** Every type argument that reaches a parameter with the `Null` need, in program order. **/
+	public final nullArguments:Array<GenericBoxArgument>;
+
 	public final failures:Array<GenericNeedFailure>;
 
 	/** The parameters with needs, for checking explicit `@:rustGeneric` bounds. **/
@@ -108,13 +126,18 @@ class GenericNeeds {
 	/** Inferred value structs that reach a needing parameter; the caller must keep them ordinary classes. **/
 	public final structs:Array<{classes:Array<ClassType>, pos:Position}>;
 
+	/** Whether the program calls untyped functions or gives an untyped value a function type. **/
+	@:allow(reflaxe.rust.analyze.GenericNeedAnalyzer)
+	public var untypedCalls(default, null):Bool = false;
+
 	@:allow(reflaxe.rust.analyze.GenericNeedAnalyzer)
 	private function new(needs:Map<String, Int>, places:Map<String, String>, owners:Array<GenericParameterOwner>,
-			boxArguments:Array<GenericBoxArgument>, failures:Array<GenericNeedFailure>, structs:Array<{classes:Array<ClassType>, pos:Position}>) {
+			boxArguments:Array<GenericBoxArgument>, nullArguments:Array<GenericBoxArgument>, failures:Array<GenericNeedFailure>, structs:Array<{classes:Array<ClassType>, pos:Position}>) {
 		this.needs = needs;
 		this.places = places;
 		this.owners = owners;
 		this.boxArguments = boxArguments;
+		this.nullArguments = nullArguments;
 		this.failures = failures;
 		this.structs = structs;
 		answers = [];
@@ -132,19 +155,31 @@ class GenericNeeds {
 	}
 
 	public static function none():GenericNeeds
-		return new GenericNeeds([], [], [], [], [], []);
+		return new GenericNeeds([], [], [], [], [], [], []);
 
 	/** Whether any parameter needs anything. **/
 	public inline function isEmpty():Bool
 		return owners.length == 0;
 
-	/** Whether any parameter needs `HxBox`, so the crate gets its `hx_box` module. **/
+	/** Whether any parameter needs `HxBox` or `HxNull`, so the crate gets its `hx_box` module. **/
 	public function needsBoxModule():Bool
+		return needsBoxing() || needsNullTests();
+
+	/** Whether any parameter needs `HxBox`. **/
+	public function needsBoxing():Bool
 		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Box != 0);
+
+	/** Whether any parameter needs `HxNull`. **/
+	public function needsNullTests():Bool
+		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Null != 0);
 
 	/** Whether any parameter needs `HxBox.hx_read`. **/
 	public function needsRecordReads():Bool
 		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Read != 0);
+
+	/** Whether any parameter needs `HxBox.hx_unbox`. **/
+	public function needsUnboxing():Bool
+		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Call != 0);
 
 	/** The `GenericNeed` flags of a type parameter (its `KTypeParameter` class). **/
 	public function needsOf(parameter:ClassType):Int {
@@ -197,7 +232,10 @@ class GenericNeeds {
 	  crosses into Dynamic (`seedsOf`), and the typed program.
 	- Output (`GenericNeeds`): the needs of each parameter, the type arguments that must implement `HxBox`,
 	  and the arguments that cannot satisfy a need, with the Haxe position that supplied them.
-	- A program without seeds is not walked at all.
+	- A type parameter also needs the bounds that a class or method with `@:rustGeneric` metadata states, when
+	  it is an argument there: `class Holder<T> { var map:Map<String, T>; }` gives `T` the bounds of a map
+	  value (haxe_rust-eiyu).
+	- A program without seeds and without generic code is not walked at all.
 
 	How
 	- `spread` says what a need on a type asks of the type parameters inside it. Boxing `T` needs `Box` on
@@ -212,11 +250,15 @@ class GenericNeeds {
 	- A parameter is identified by its declaration position, because two methods named `box` in one module
 	  can both declare a `T`. The read-log key leaves the position out (`parameterKey`), so it survives an
 	  edit that only moves code; parameters that share a key are answered together.
-	- The body of a `@:generic` class or method is a template that is never emitted, so it is left out; its
-	  instances have concrete types.
+	- The body of a `@:generic` method is a template that is never emitted, so it is left out; its instances
+	  have concrete types. The template of a `@:generic` class is emitted, so it gets its bounds.
 **/
 class GenericNeedAnalyzer {
+	/** The needs that a value satisfies without being stored as a runtime payload. **/
+	static inline final COPY_OR_COMPARE:Int = 64 | 16 | 8;
+
 	final hasHaxeText:(Type, Position) -> Bool;
+	final hasNull:(Type, Position) -> Bool;
 	final typeProblem:Type->Null<String>;
 	final isKept:ClassType->Bool;
 	final declaredNeeds:GenericParameterOwner->Null<Int>;
@@ -228,10 +270,11 @@ class GenericNeedAnalyzer {
 	final needs:Map<String, Int> = [];
 	final places:Map<String, String> = [];
 
-	function new(hasHaxeText:(Type, Position) -> Bool, typeProblem:Type->Null<String>, isKept:ClassType->Bool,
+	function new(hasHaxeText:(Type, Position) -> Bool, hasNull:(Type, Position) -> Bool, typeProblem:Type->Null<String>, isKept:ClassType->Bool,
 			declaredNeeds:GenericParameterOwner->Null<Int>) {
 		this.declaredNeeds = declaredNeeds;
 		this.hasHaxeText = hasHaxeText;
+		this.hasNull = hasNull;
 		this.typeProblem = typeProblem;
 		this.isKept = isKept;
 	}
@@ -240,24 +283,79 @@ class GenericNeedAnalyzer {
 		Computes the needs of the program.
 
 		- `hasHaxeText` says whether a closed type prints its Haxe text through hxrt.
+		- `hasNull` says whether a closed type holds null in its own Rust form.
 		- `typeProblem` says why a closed type cannot be stored as a payload, or null when it can.
 		- `isKept` says whether dead-code elimination kept a class.
 		- `declaredNeeds` says which needs an owner's explicit `@:rustGeneric` bounds satisfy, or null when it
 		  has none.
 	**/
 	public static function analyze(seeds:Array<GenericNeedSeed>, moduleTypes:Array<ModuleType>, hasHaxeText:(Type, Position) -> Bool,
-			typeProblem:Type->Null<String>, isKept:ClassType->Bool, declaredNeeds:GenericParameterOwner->Null<Int>):GenericNeeds {
-		if (seeds.length == 0)
+			hasNull:(Type, Position) -> Bool, typeProblem:Type->Null<String>, isKept:ClassType->Bool, declaredNeeds:GenericParameterOwner->Null<Int>):GenericNeeds {
+		if (seeds.length == 0 && !Lambda.exists(moduleTypes, declaresParameters))
 			return GenericNeeds.none();
-		var analyzer = new GenericNeedAnalyzer(hasHaxeText, typeProblem, isKept, declaredNeeds);
+		var analyzer = new GenericNeedAnalyzer(hasHaxeText, hasNull, typeProblem, isKept, declaredNeeds);
 		for (moduleType in moduleTypes)
 			analyzer.collectModuleType(moduleType);
 		return analyzer.solve(seeds);
 	}
 
+	static function declaresParameters(moduleType:ModuleType):Bool {
+		return switch (moduleType) {
+			case TClassDecl(classRef):
+				var classType = classRef.get();
+				classType.params.length > 0
+				|| Lambda.exists(classType.fields.get(), field -> field.params.length > 0)
+				|| Lambda.exists(classType.statics.get(), field -> field.params.length > 0);
+			case _: false;
+		}
+	}
+
+	/** The seed of a program that calls untyped functions. Without it, `Call` needs are dropped. **/
+	public static function untypedCallSeed():GenericNeedSeed
+		return {parameter: UNTYPED_CALL, needs: GenericNeed.Call, place: "", textOnly: false};
+
+	static inline final UNTYPED_CALL = "@call";
+
 	/** The seeds of one value of `type` that is converted to Dynamic at `pos`. **/
 	public static function seedsOf(type:Type, pos:Position, textOnly:Bool = false):Array<GenericNeedSeed>
 		return needSeedsOf(type, GenericNeed.Box, pos, textOnly);
+
+	/**
+		The seeds of comparing two operands with `==` or `!=` at `pos` (haxe_rust-72j8).
+
+		A test against `null` asks the value itself, and hxrt compares a value whose other side is not generic.
+		An enum value compares its arguments, so `Wrap<T>` needs the same as `T`.
+	**/
+	public static function equalitySeedsOf(left:Type, right:Type, pos:Position):Array<GenericNeedSeed> {
+		var seeds = needSeedsOf(left, GenericNeed.Eq, pos);
+		return seeds.length == 0 || needSeedsOf(right, GenericNeed.Eq, pos).length == 0 ? [] : seeds;
+	}
+
+	/** The element type when `type` is an `Array`, else null. **/
+	public static function arrayElement(type:Type):Null<Type> {
+		return switch (TypeTools.follow(type)) {
+			case TInst(classRef, [element]) if (classRef.get().pack.length == 0 && classRef.get().name == "Array"): element;
+			case _: null;
+		};
+	}
+
+	/** The seed of testing a value of `type` for null at `pos`: only for `Null<T>` of a type parameter. **/
+	public static function nullTestSeedsOf(type:Type, pos:Position):Array<GenericNeedSeed>
+		return nullableParameter(type) == null ? [] : needSeedsOf(type, GenericNeed.Null, pos);
+
+	/** The type parameter `T` when `type` is `Null<T>`, else null. **/
+	public static function nullableParameter(type:Null<Type>):Null<ClassType> {
+		return switch (type) {
+			case null: null;
+			case TLazy(force): nullableParameter(force());
+			case TMono(ref): nullableParameter(ref.get());
+			case TType(_, _): nullableParameter(TypeTools.follow(type, true));
+			case TAbstract(abstractRef, [inner]) if (isNullAbstract(abstractRef.get())):
+				var parameter = openParameter(inner);
+				parameter == null ? nullableParameter(inner) : parameter;
+			case _: null;
+		};
+	}
 
 	/** The seeds that `wanted` on one value of `type` gives its type parameters. **/
 	public static function needSeedsOf(type:Type, wanted:GenericNeed, pos:Position, textOnly:Bool = false):Array<GenericNeedSeed> {
@@ -321,7 +419,8 @@ class GenericNeedAnalyzer {
 
 	/** `type` with every type parameter replaced by Dynamic, so closed-type questions can be asked about it. **/
 	static function closed(type:Type):Type {
-		return openParameter(type) != null ? TDynamic(null) : TypeTools.map(type, closed);
+		// `TypeTools.map` fails on a plain Dynamic, whose inner type is null.
+		return type.match(TDynamic(_)) || openParameter(type) != null ? TDynamic(null) : TypeTools.map(type, closed);
 	}
 
 	static function isNullAbstract(abstractType:AbstractType):Bool
@@ -337,7 +436,7 @@ class GenericNeedAnalyzer {
 		var active:Map<String, Bool> = [];
 		// What a value inside a payload needs. Copying the payload copies what it holds.
 		inline function inside(need:Int):Int
-			return need == GenericNeed.Clone ? GenericNeed.Clone : GenericNeed.Own;
+			return need & ~COPY_OR_COMPARE == 0 ? need : GenericNeed.Own;
 		function visit(current:Null<Type>, need:Int):Void {
 			if (current == null || need == 0)
 				return;
@@ -360,21 +459,23 @@ class GenericNeedAnalyzer {
 						onParameter(classType, need);
 						return;
 					}
-					if (need != GenericNeed.Eq)
-						for (param in params)
-							visit(param, inside(need));
+					// Objects are compared by identity, which asks nothing of their type arguments. Nor does
+					// their own null.
+					var held = need & ~((GenericNeed.Eq : Int) | GenericNeed.Null);
+					for (param in params)
+						visit(param, held == 0 ? 0 : inside(held));
 				case TEnum(_, params):
-					var inner = need;
+					var inner = need & ~(GenericNeed.Null : Int);
 					if (need & GenericNeed.Box != 0)
-						inner = (need & ~((GenericNeed.Box : Int) | GenericNeed.Read)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
+						inner = (inner & ~((GenericNeed.Box : Int) | GenericNeed.Read | GenericNeed.Call)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
 					for (param in params)
 						visit(param, inner);
-				// A function value and a record are shared handles, so copying one needs nothing from `T`.
-				case TFun(_, _) | TAnonymous(_) if (need == GenericNeed.Clone):
+				// A function value and a record are shared handles, so copying or comparing one needs nothing from `T`.
+				case TFun(_, _) | TAnonymous(_) if (need & ~COPY_OR_COMPARE == 0):
 				case TFun(args, ret):
-					for (arg in args)
-						visit(arg.t, GenericNeed.Own);
-					visit(ret, GenericNeed.Own);
+					// An untyped call converts the arguments and the result.
+					for (part in [for (arg in args) arg.t].concat([ret]))
+						visit(part, need & GenericNeed.Box != 0 && openParameter(withoutNull(part)) != null ? (GenericNeed.Own : Int) | GenericNeed.Call : GenericNeed.Own);
 				case TAnonymous(anonymous):
 					var fields = anonymous.get().fields;
 					if (Lambda.exists(fields, field -> field.kind.match(FMethod(_))))
@@ -387,8 +488,9 @@ class GenericNeedAnalyzer {
 						return;
 					}
 					if (abstractType.meta.has(":coreType")) {
+						var held = need & ~(GenericNeed.Null : Int);
 						for (param in params)
-							visit(param, inside(need));
+							visit(param, held == 0 ? 0 : inside(held));
 						return;
 					}
 					// An abstract over a type that mentions the abstract again would never end.
@@ -442,6 +544,25 @@ class GenericNeedAnalyzer {
 				addUse(parameter, arguments[index], pos);
 		}
 	}
+
+	/** The needs that `@:rustGeneric` metadata states for the parameters of a used class or method. **/
+	final stated:Map<String, Int> = [];
+
+	/** Remembers the bounds that `meta` states for `parameters`. **/
+	function addStated(parameters:Array<TypeParameter>, meta:MetaAccess, pos:Position):Void {
+		if (parameters.length == 0 || !meta.has(":rustGeneric") || meta.has(":rustInferBounds"))
+			return;
+		for (parameter in parameters) {
+			var classType = openParameter(parameter.t);
+			if (classType == null || stated.exists(parameterId(classType)))
+				continue;
+			var needs = declaredNeeds({parameter: classType, owner: "", meta: meta, pos: pos});
+			stated.set(parameterId(classType), needs == null ? 0 : needs & STATED);
+		}
+	}
+
+	/** The stated bounds that a caller's own type parameter must repeat. **/
+	static inline final STATED = (GenericNeed.Own : Int) | GenericNeed.Clone | GenericNeed.Eq | GenericNeed.Text;
 
 	/** The typedef comparisons that `matchTypes` is inside. **/
 	final openedPairs:Map<String, Bool> = [];
@@ -551,6 +672,7 @@ class GenericNeedAnalyzer {
 					collectType(target, pos);
 			case TInst(classRef, params):
 				if (params.length > 0) {
+					addStated(classRef.get().params, classRef.get().meta, pos);
 					addUses(classRef.get().params, params, pos);
 					for (param in params)
 						collectType(param, pos);
@@ -585,7 +707,7 @@ class GenericNeedAnalyzer {
 					case _: false;
 				};
 				// An abstract's implementation class cannot always be found by its key; elimination empties it.
-				if (classType.isExtern || (!implementation && !isKept(classType)) || (classType.params.length > 0 && classType.meta.has(":generic")))
+				if (classType.isExtern || (!implementation && !isKept(classType)))
 					return;
 				collectClass(classType);
 			case TEnumDecl(enumRef):
@@ -642,8 +764,11 @@ class GenericNeedAnalyzer {
 	function collectExpr(expr:TypedExpr):Void {
 		switch (expr.expr) {
 			case TField(_, FStatic(_, fieldRef)):
+				addStated(fieldRef.get().params, fieldRef.get().meta, expr.pos);
 				matchTypes(fieldRef.get().type, expr.t, expr.pos);
 			case TField(_, FInstance(classRef, params, fieldRef)):
+				addStated(classRef.get().params, classRef.get().meta, expr.pos);
+				addStated(fieldRef.get().params, fieldRef.get().meta, expr.pos);
 				addUses(classRef.get().params, params, expr.pos);
 				matchTypes(fieldRef.get().type, expr.t, expr.pos);
 			case TField(_, FClosure(owner, fieldRef)):
@@ -651,6 +776,7 @@ class GenericNeedAnalyzer {
 					addUses(owner.c.get().params, owner.params, expr.pos);
 				matchTypes(fieldRef.get().type, expr.t, expr.pos);
 			case TNew(classRef, params, _):
+				addStated(classRef.get().params, classRef.get().meta, expr.pos);
 				addUses(classRef.get().params, params, expr.pos);
 				for (param in params)
 					collectType(param, expr.pos);
@@ -679,6 +805,8 @@ class GenericNeedAnalyzer {
 				places.set(id, place);
 			pending.push(id);
 		}
+		var holdsNull:Map<String, Bool> = Lambda.exists(seeds, seed -> seed.needs == GenericNeed.Null) ? parametersWithNull() : [];
+		var untypedCalls = Lambda.exists(seeds, seed -> seed.parameter == UNTYPED_CALL);
 		for (seed in seeds) {
 			var needed = seed.needs;
 			// An enum value boxes without text and equality when the author's own bounds do not promise both,
@@ -691,29 +819,51 @@ class GenericNeedAnalyzer {
 					add(seed.parameter, needed, seed.place);
 				continue;
 			}
+			if (needed == GenericNeed.Null) {
+				if (holdsNull.exists(seed.parameter) && (declared == null || declared & needed == needed))
+					add(seed.parameter, needed, seed.place);
+				continue;
+			}
+			if (needed == GenericNeed.Eq) {
+				add(seed.parameter, needed, seed.place);
+				continue;
+			}
 			if (seed.textOnly && declared != null && declared & needed != needed)
 				continue;
+			if (needed & GenericNeed.Call != 0) {
+				// Such a function cannot be called untyped when the author's own bounds leave the conversion out.
+				needed &= ~(GenericNeed.Call : Int);
+				var converts = (GenericNeed.Box : Int) | GenericNeed.Call;
+				if (untypedCalls && (declared == null || declared & converts == converts))
+					needed |= converts;
+			}
 			var enumNeeds = (GenericNeed.Text : Int) | GenericNeed.Eq;
 			if (declared != null && declared & enumNeeds != enumNeeds)
 				needed &= ~enumNeeds;
 			add(seed.parameter, needed, seed.place);
 		}
-		while (pending.length > 0) {
-			var id = pending.shift();
-			var found = usesByParameter.get(id);
-			if (found != null)
-				for (use in found)
-					spread(use.argument, needs.get(id), (parameter, needed) -> add(parameterId(parameter), needed, places.get(id)));
+		function propagate():Void {
+			while (pending.length > 0) {
+				var id = pending.shift();
+				var found = usesByParameter.get(id);
+				if (found != null)
+					for (use in found)
+						spread(use.argument, needs.get(id), (parameter, needed) -> add(parameterId(parameter), needed, places.get(id)));
+			}
 		}
+		propagate();
 
 		var boxArguments:Array<GenericBoxArgument> = [];
+		var nullArguments:Array<GenericBoxArgument> = [];
 		var failures:Array<GenericNeedFailure> = [];
 		var structs:Array<{classes:Array<ClassType>, pos:Position}> = [];
 		for (use in uses) {
 			if (!needs.exists(use.parameter) || openParameter(use.argument) != null)
 				continue;
-			// Copying asks nothing of a closed type that this analysis could reject.
-			var needed = needs.get(use.parameter) & ~(GenericNeed.Clone : Int);
+			if (needs.get(use.parameter) & GenericNeed.Null != 0)
+				nullArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
+			// Copying and null tests ask nothing of a closed type that this analysis could reject.
+			var needed = needs.get(use.parameter) & ~((GenericNeed.Clone : Int) | GenericNeed.Null);
 			if (needed == 0)
 				continue;
 			var owner = owners.get(use.parameter);
@@ -721,6 +871,17 @@ class GenericNeedAnalyzer {
 			var structClasses = RustStructPolicy.mentionedStructClasses(use.argument);
 			if (structClasses.length > 0 && !Lambda.exists(structClasses, RustStructPolicy.isExplicitRustStruct)) {
 				structs.push({classes: structClasses, pos: use.pos});
+				continue;
+			}
+			if (needed == GenericNeed.Eq) {
+				// Every other type compares as it does outside generic code, without being stored.
+				if (structClasses.length > 0)
+					failures.push({
+						message: "`" + TypeTools.toString(use.argument) + "` cannot be the type parameter `" + owner.parameter.name + "` of `" + owner.owner
+						+ "`, because two values of `" + owner.parameter.name + "` are compared at " + place
+						+ ": a copy of a `@:rustStruct` value has no identity to compare",
+						pos: use.pos
+					});
 				continue;
 			}
 			var problem = structClasses.length > 0 ? "each copy of a `@:rustStruct` value would become a separate runtime object with its own identity" : argumentProblem(use.argument,
@@ -736,7 +897,38 @@ class GenericNeedAnalyzer {
 			if (needed & GenericNeed.Box != 0)
 				boxArguments.push({type: use.argument, pos: use.pos, place: place});
 		}
-		return new GenericNeeds(needs, places, [for (id in ownerOrder) if (needs.exists(id)) owners.get(id)], boxArguments, failures, structs);
+		// The checks above are about conversions to untyped values. A stated bound converts nothing: rustc checks
+		// the closed types, and the open ones repeat the bound here.
+		for (id => needed in stated)
+			for (use in (usesByParameter.exists(id) ? usesByParameter.get(id) : []))
+				if (needed != 0)
+					spread(use.argument, cast needed, (parameter, asked) -> add(parameterId(parameter), asked, places.exists(id) ? places.get(id) : ""));
+		propagate();
+		var solved = new GenericNeeds(needs, places, [for (id in ownerOrder) if (needs.exists(id)) owners.get(id)], boxArguments, nullArguments, failures, structs);
+		solved.untypedCalls = untypedCalls;
+		return solved;
+	}
+
+	/**
+		The type parameters that some use gives a type with a null of its own. Without such a use, a `Null<T>` is
+		null only when it holds no value, and plain `is_none()` answers a null test.
+	**/
+	function parametersWithNull():Map<String, Bool> {
+		var found:Map<String, Bool> = [];
+		var changed = true;
+		while (changed) {
+			changed = false;
+			for (use in uses) {
+				if (found.exists(use.parameter))
+					continue;
+				var open = openParameter(use.argument);
+				if (open == null ? hasNull(closed(use.argument), use.pos) : found.exists(parameterId(open))) {
+					found.set(use.parameter, true);
+					changed = true;
+				}
+			}
+		}
+		return found;
 	}
 
 	static function withoutNull(type:Type):Type {

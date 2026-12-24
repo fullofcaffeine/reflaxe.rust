@@ -885,14 +885,15 @@ class RustASTPrinter {
 			case ERaw(fragment): recordSourceMap(RustSourceMapNodeKind.Expression, fragment.origin, fragment.code);
 			case ESelf: "self";
 			case ELitUnit: "()";
-			case ELitInt(v): Std.string(v);
+			case ELitInt(v): wrapIfNeeded(Std.string(v), v < 0 ? PREC_UNARY : PREC_PRIMARY, ctxPrec);
 			case ELitUInt32(bits): "0x" + StringTools.hex(bits, 8).toLowerCase() + "u32";
 			case ELitFloat(v): {
 					// Rust requires a decimal point for float literals in some contexts (e.g. `1.`).
 					var s = Std.string(v);
 					if (s.indexOf(".") == -1 && s.indexOf("e") == -1 && s.indexOf("E") == -1)
 						s += ".0";
-					s;
+					// Rust reads `-1.5.abs()` as `-(1.5.abs())`.
+					wrapIfNeeded(s, StringTools.startsWith(s, "-") ? PREC_UNARY : PREC_PRIMARY, ctxPrec);
 				}
 			case ELitBool(v): v ? "true" : "false";
 			case ELitString(v): '"' + escapeStringLiteral(v) + '"';

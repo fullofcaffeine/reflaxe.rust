@@ -1,6 +1,9 @@
 package haxe.ds;
 
 import haxe.Constraints.IMap;
+import rust.HashMap;
+import rust.HashMapTools;
+import rust.OptionTools;
 
 /**
 	StringMap (Rust target)
@@ -25,103 +28,54 @@ import haxe.Constraints.IMap;
 	  (`Vec<_>.into_iter()`), and the compiler lowers Haxe `for` loops to Rust `for` loops over these iterators.
 	  Manual `.hasNext()` / `.next()` usage is not guaranteed to work yet.
 **/
-@:rustGeneric("T: Clone + Send + Sync + 'static + std::fmt::Debug")
+@:rustInferBounds
 class StringMap<T> implements IMap<String, T> {
-	/**
-		Storage backing for Rust target map operations.
+	/** The entries. **/
+	final h:HashMap<String, T>;
 
-		Why public
-		- `rust._internal.StringMapStorageTools` hosts shared typed boundary helpers in a separate module.
-		- Generated helper modules currently require direct field visibility in emitted Rust.
-		- Keeping this private would force repeated raw fallback in each map method until the compiler
-		  supports friend-style visibility for this cross-module pattern.
+	public function new():Void
+		h = new HashMap();
 
-		How
-		- User code should use map APIs (`set/get/...`) instead of touching storage directly.
-	**/
-	public var h:rust.HashMap<String, T>;
-
-	public function new():Void {
-		h = new rust.HashMap();
-	}
-
-	public function set(key:String, value:T):Void {
-		#if macro
-		#else
-		rust._internal.StringMapStorageTools.stringMapSet(this, key, value);
-		#end
-	}
+	public function set(key:String, value:T):Void
+		h.insert(key, value);
 
 	@:rustReturn("Option<T>")
-	public function get(key:String):Null<T> {
-		#if macro
-		return null;
-		#else
-		return rust._internal.StringMapStorageTools.stringMapGetCloned(this, key);
-		#end
-	}
+	public function get(key:String):Null<T>
+		return HashMapTools.getCloned(h, key);
 
-	public function exists(key:String):Bool {
-		#if macro
-		return false;
-		#else
-		return rust._internal.StringMapStorageTools.stringMapExists(this, key);
-		#end
-	}
+	public function exists(key:String):Bool
+		return h.containsKey(key);
 
-	public function remove(key:String):Bool {
-		#if macro
-		return false;
-		#else
-		return rust._internal.StringMapStorageTools.stringMapRemoveExists(this, key);
-		#end
-	}
+	public function remove(key:String):Bool
+		return OptionTools.isSome(h.remove(key));
 
-	public function keys():Iterator<String> {
-		#if macro
-		return [].iterator();
-		#else
-		return rust._internal.StringMapStorageTools.stringMapKeysOwned(this);
-		#end
-	}
+	public function keys():Iterator<String>
+		return HashMapTools.keysOwned(h);
 
-	public function iterator():Iterator<T> {
-		#if macro
-		return [].iterator();
-		#else
-		return rust._internal.StringMapStorageTools.stringMapValuesOwned(this);
-		#end
-	}
+	public function iterator():Iterator<T>
+		return HashMapTools.valuesOwned(h);
 
-	public function keyValueIterator():KeyValueIterator<String, T> {
-		#if macro
-		return [].iterator();
-		#else
-		return rust._internal.StringMapStorageTools.stringMapKeyValuesOwned(this);
-		#end
-	}
+	public function keyValueIterator():KeyValueIterator<String, T>
+		return HashMapTools.keyValuesOwned(h);
 
 	public function copy():StringMap<T> {
-		var out = new StringMap<T>();
-		#if macro
-		#else
-		rust._internal.StringMapStorageTools.stringMapCloneInto(out, this);
-		#end
-		return out;
+		var copied = new StringMap<T>();
+		for (key => value in this)
+			copied.set(key, value);
+		return copied;
 	}
 
+	/** Haxe's text of a map: `[key => value, ...]`. **/
 	public function toString():String {
-		#if macro
-		return "{}";
-		#else
-		return rust._internal.StringMapStorageTools.stringMapDebugString(this);
-		#end
+		var text = "[";
+		var separator = "";
+		for (key in HashMapTools.keysOwned(h)) {
+			text += separator + key + " => " + Std.string(get(key));
+			separator = ", ";
+		}
+		return text + "]";
 	}
 
-	public function clear():Void {
-		#if macro
-		#else
-		rust._internal.StringMapStorageTools.stringMapClear(this);
-		#end
-	}
+	public function clear():Void
+		h.clear();
 }

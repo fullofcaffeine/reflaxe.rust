@@ -1,6 +1,9 @@
 package haxe.ds;
 
 import haxe.Constraints.IMap;
+import rust.HashMap;
+import rust.HashMapTools;
+import rust.OptionTools;
 
 /**
 	IntMap (Rust target)
@@ -18,103 +21,54 @@ import haxe.Constraints.IMap;
 	- Value-returning operations clone (`T: Clone`).
 	- Iterators are returned as owned Rust iterators (`Vec<_>.into_iter()`), intended for `for` loops.
 **/
-@:rustGeneric("T: Clone + Send + Sync + 'static + std::fmt::Debug")
+@:rustInferBounds
 class IntMap<T> implements IMap<Int, T> {
-	/**
-		Storage backing for Rust target map operations.
+	/** The entries. **/
+	final h:HashMap<Int, T>;
 
-		Why public
-		- `rust._internal.IntMapStorageTools` centralizes typed boundary helpers for map operations in another module.
-		- Generated Rust helper modules currently require direct field visibility.
-		- Keeping this private would re-introduce per-method raw fallback until the compiler can emit
-		  friend-style visibility for this pattern.
+	public function new():Void
+		h = new HashMap();
 
-		How
-		- Consumers should use the `IMap` API surface.
-	**/
-	public var h:rust.HashMap<Int, T>;
-
-	public function new():Void {
-		h = new rust.HashMap();
-	}
-
-	public function set(key:Int, value:T):Void {
-		#if macro
-		#else
-		rust._internal.IntMapStorageTools.intMapSet(this, key, value);
-		#end
-	}
+	public function set(key:Int, value:T):Void
+		h.insert(key, value);
 
 	@:rustReturn("Option<T>")
-	public function get(key:Int):Null<T> {
-		#if macro
-		return null;
-		#else
-		return rust._internal.IntMapStorageTools.intMapGetCloned(this, key);
-		#end
-	}
+	public function get(key:Int):Null<T>
+		return HashMapTools.getCloned(h, key);
 
-	public function exists(key:Int):Bool {
-		#if macro
-		return false;
-		#else
-		return rust._internal.IntMapStorageTools.intMapExists(this, key);
-		#end
-	}
+	public function exists(key:Int):Bool
+		return h.containsKey(key);
 
-	public function remove(key:Int):Bool {
-		#if macro
-		return false;
-		#else
-		return rust._internal.IntMapStorageTools.intMapRemoveExists(this, key);
-		#end
-	}
+	public function remove(key:Int):Bool
+		return OptionTools.isSome(h.remove(key));
 
-	public function keys():Iterator<Int> {
-		#if macro
-		return [].iterator();
-		#else
-		return rust._internal.IntMapStorageTools.intMapKeysOwned(this);
-		#end
-	}
+	public function keys():Iterator<Int>
+		return HashMapTools.keysOwned(h);
 
-	public function iterator():Iterator<T> {
-		#if macro
-		return [].iterator();
-		#else
-		return rust._internal.IntMapStorageTools.intMapValuesOwned(this);
-		#end
-	}
+	public function iterator():Iterator<T>
+		return HashMapTools.valuesOwned(h);
 
-	public function keyValueIterator():KeyValueIterator<Int, T> {
-		#if macro
-		return [].iterator();
-		#else
-		return rust._internal.IntMapStorageTools.intMapKeyValuesOwned(this);
-		#end
-	}
+	public function keyValueIterator():KeyValueIterator<Int, T>
+		return HashMapTools.keyValuesOwned(h);
 
 	public function copy():IntMap<T> {
-		var out = new IntMap<T>();
-		#if macro
-		#else
-		rust._internal.IntMapStorageTools.intMapCloneInto(out, this);
-		#end
-		return out;
+		var copied = new IntMap<T>();
+		for (key => value in this)
+			copied.set(key, value);
+		return copied;
 	}
 
+	/** Haxe's text of a map: `[key => value, ...]`. **/
 	public function toString():String {
-		#if macro
-		return "{}";
-		#else
-		return rust._internal.IntMapStorageTools.intMapDebugString(this);
-		#end
+		var text = "[";
+		var separator = "";
+		for (key in HashMapTools.keysOwned(h)) {
+			text += separator + key + " => " + Std.string(get(key));
+			separator = ", ";
+		}
+		return text + "]";
 	}
 
-	public function clear():Void {
-		#if macro
-		#else
-		rust._internal.IntMapStorageTools.intMapClear(this);
-		#end
-	}
+	public function clear():Void
+		h.clear();
 }

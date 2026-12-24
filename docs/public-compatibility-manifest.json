@@ -2293,53 +2293,23 @@
       "name": "haxe.ds.EnumValueMap",
       "source": "std/rust/_std/haxe/ds/EnumValueMap.hx",
       "kind": "class",
-      "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) class EnumValueMap < K : EnumValue, V > implements IMap < K, V >",
+      "signature": "@:rustInferBounds class EnumValueMap < K : EnumValue, V > implements haxe.Constraints.IMap < K, V >",
       "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
       "directTypeReferences": [
-        "haxe.Constraints.IMap",
-        "rust.HashMap"
+        "haxe.Constraints.IMap"
       ],
       "transitiveTypeReferences": [
-        "haxe.Constraints.IMap",
-        "rust.HashMap",
-        "rust.Option",
-        "rust.Ref"
+        "haxe.Constraints.IMap"
       ],
       "operations": [
-        {
-          "id": "field:keysMap",
-          "kind": "field",
-          "name": "keysMap",
-          "signature": "public var keysMap : rust.HashMap < String, K >",
-          "contract": "portable-reference-collections",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "rust.HashMap"
-          ]
-        },
-        {
-          "id": "field:valuesMap",
-          "kind": "field",
-          "name": "valuesMap",
-          "signature": "public var valuesMap : rust.HashMap < String, V >",
-          "contract": "portable-reference-collections",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "rust.HashMap"
-          ]
-        },
         {
           "id": "constructor:new",
           "kind": "constructor",
           "name": "new",
-          "signature": "public function new () : Void",
+          "signature": "public function new ()",
           "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
@@ -2361,7 +2331,7 @@
           "id": "function:get",
           "kind": "function",
           "name": "get",
-          "signature": "@:rustReturn (\"Option<V>\") public function get (key : K) : Null < V >",
+          "signature": "public function get (key : K) : Null < V >",
           "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
@@ -2462,7 +2432,7 @@
       "name": "haxe.ds.IntMap",
       "source": "std/rust/_std/haxe/ds/IntMap.hx",
       "kind": "class",
-      "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static + std::fmt::Debug\") class IntMap < T > implements IMap < Int, T >",
+      "signature": "@:rustInferBounds class IntMap < T > implements IMap < Int, T >",
       "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
@@ -2479,10 +2449,10 @@
       ],
       "operations": [
         {
-          "id": "field:h",
-          "kind": "field",
-          "name": "h",
-          "signature": "public var h : rust.HashMap < Int, T >",
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new () : Void h = new HashMap ()",
           "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
@@ -2492,21 +2462,10 @@
           ]
         },
         {
-          "id": "constructor:new",
-          "kind": "constructor",
-          "name": "new",
-          "signature": "public function new () : Void",
-          "contract": "portable-reference-collections",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": []
-        },
-        {
           "id": "function:set",
           "kind": "function",
           "name": "set",
-          "signature": "public function set (key : Int, value : T) : Void",
+          "signature": "public function set (key : Int, value : T) : Void h.insert (key, value)",
           "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
@@ -2605,7 +2564,7 @@
           "id": "function:clear",
           "kind": "function",
           "name": "clear",
-          "signature": "public function clear () : Void",
+          "signature": "public function clear () : Void h.clear ()",
           "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
@@ -2618,7 +2577,7 @@
       "name": "haxe.ds.List",
       "source": "std/rust/_std/haxe/ds/List.hx",
       "kind": "class",
-      "signature": "class List < T >",
+      "signature": "@:rustInferBounds class List < T >",
       "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
@@ -2652,7 +2611,84 @@
           "id": "function:add",
           "kind": "function",
           "name": "add",
-          "signature": "public function add (x : T) : Void",
+          "signature": "public function add (item : T) : Void",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:push",
+          "kind": "function",
+          "name": "push",
+          "signature": "public function push (item : T) : Void",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:first",
+          "kind": "function",
+          "name": "first",
+          "signature": "public function first () : Null < T >",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:last",
+          "kind": "function",
+          "name": "last",
+          "signature": "public function last () : Null < T >",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:pop",
+          "kind": "function",
+          "name": "pop",
+          "signature": "public function pop () : Null < T >",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isEmpty",
+          "kind": "function",
+          "name": "isEmpty",
+          "signature": "public function isEmpty () : Bool",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:clear",
+          "kind": "function",
+          "name": "clear",
+          "signature": "public function clear () : Void",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:remove",
+          "kind": "function",
+          "name": "remove",
+          "signature": "public function remove (v : T) : Bool",
           "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
@@ -2669,6 +2705,61 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:keyValueIterator",
+          "kind": "function",
+          "name": "keyValueIterator",
+          "signature": "public function keyValueIterator () : KeyValueIterator < Int, T >",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:toString",
+          "kind": "function",
+          "name": "toString",
+          "signature": "public function toString () : String",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:join",
+          "kind": "function",
+          "name": "join",
+          "signature": "public function join (sep : String) : String",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:filter",
+          "kind": "function",
+          "name": "filter",
+          "signature": "public function filter (f : T -> Bool) : List < T >",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:map",
+          "kind": "function",
+          "name": "map",
+          "signature": "public function map < X > (f : T -> X) : List < X >",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -2676,48 +2767,18 @@
       "name": "haxe.ds.ObjectMap",
       "source": "std/rust/_std/haxe/ds/ObjectMap.hx",
       "kind": "class",
-      "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) class ObjectMap < K : {}, V > implements IMap < K, V >",
+      "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static\", \"V: Clone + Send + Sync + 'static\"]) @:rustInferBounds class ObjectMap < K : {}, V > implements IMap < K, V >",
       "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
       ],
       "directTypeReferences": [
-        "haxe.Constraints.IMap",
-        "rust.HashMap"
+        "haxe.Constraints.IMap"
       ],
       "transitiveTypeReferences": [
-        "haxe.Constraints.IMap",
-        "rust.HashMap",
-        "rust.Option",
-        "rust.Ref"
+        "haxe.Constraints.IMap"
       ],
       "operations": [
-        {
-          "id": "field:keysMap",
-          "kind": "field",
-          "name": "keysMap",
-          "signature": "public var keysMap : rust.HashMap < String, K >",
-          "contract": "portable-reference-collections",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "rust.HashMap"
-          ]
-        },
-        {
-          "id": "field:valuesMap",
-          "kind": "field",
-          "name": "valuesMap",
-          "signature": "public var valuesMap : rust.HashMap < String, V >",
-          "contract": "portable-reference-collections",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "rust.HashMap"
-          ]
-        },
         {
           "id": "constructor:new",
           "kind": "constructor",
@@ -2845,7 +2906,7 @@
       "name": "haxe.ds.StringMap",
       "source": "std/rust/_std/haxe/ds/StringMap.hx",
       "kind": "class",
-      "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static + std::fmt::Debug\") class StringMap < T > implements IMap < String, T >",
+      "signature": "@:rustInferBounds class StringMap < T > implements IMap < String, T >",
       "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
@@ -2862,10 +2923,10 @@
       ],
       "operations": [
         {
-          "id": "field:h",
-          "kind": "field",
-          "name": "h",
-          "signature": "public var h : rust.HashMap < String, T >",
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new () : Void h = new HashMap ()",
           "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
@@ -2875,21 +2936,10 @@
           ]
         },
         {
-          "id": "constructor:new",
-          "kind": "constructor",
-          "name": "new",
-          "signature": "public function new () : Void",
-          "contract": "portable-reference-collections",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": []
-        },
-        {
           "id": "function:set",
           "kind": "function",
           "name": "set",
-          "signature": "public function set (key : String, value : T) : Void",
+          "signature": "public function set (key : String, value : T) : Void h.insert (key, value)",
           "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
@@ -2988,7 +3038,7 @@
           "id": "function:clear",
           "kind": "function",
           "name": "clear",
-          "signature": "public function clear () : Void",
+          "signature": "public function clear () : Void h.clear ()",
           "contract": "portable-reference-collections",
           "evidenceIds": [
             "test:public-compatibility"
@@ -5231,7 +5281,7 @@
       "name": "haxe.iterators.DynamicAccessIterator",
       "source": "std/rust/_std/haxe/iterators/DynamicAccessIterator.hx",
       "kind": "class",
-      "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static + std::fmt::Debug\") class DynamicAccessIterator < T >",
+      "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static\") class DynamicAccessIterator < T >",
       "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
@@ -5278,7 +5328,7 @@
       "name": "haxe.iterators.DynamicAccessKeyValueIterator",
       "source": "std/rust/_std/haxe/iterators/DynamicAccessKeyValueIterator.hx",
       "kind": "class",
-      "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static + std::fmt::Debug\") class DynamicAccessKeyValueIterator < T >",
+      "signature": "@:rustGeneric (\"T: Clone + Send + Sync + 'static\") class DynamicAccessKeyValueIterator < T >",
       "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
@@ -5325,7 +5375,7 @@
       "name": "haxe.iterators.MapKeyValueIterator",
       "source": "std/rust/_std/haxe/iterators/MapKeyValueIterator.hx",
       "kind": "class",
-      "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) class MapKeyValueIterator < K, V >",
+      "signature": "@:rustInferBounds class MapKeyValueIterator < K, V >",
       "contract": "portable-reference-collections",
       "evidenceIds": [
         "test:public-compatibility"
@@ -8173,7 +8223,7 @@
       "name": "Lambda",
       "source": "std/rust/_std/Lambda.hx",
       "kind": "class",
-      "signature": "class Lambda",
+      "signature": "@:rustInferBounds class Lambda",
       "contract": "portable-core",
       "evidenceIds": [
         "test:public-compatibility"
@@ -8567,31 +8617,6 @@
       ]
     },
     {
-      "name": "reflaxe.rust.analyze.DynamicBuiltinMethodPolicy",
-      "source": "src/reflaxe/rust/analyze/DynamicBuiltinMethodPolicy.hx",
-      "kind": "class",
-      "signature": "class DynamicBuiltinMethodPolicy",
-      "contract": "internal-helper",
-      "evidenceIds": [
-        "test:public-compatibility"
-      ],
-      "directTypeReferences": [],
-      "transitiveTypeReferences": [],
-      "operations": [
-        {
-          "id": "function:isStringMethod",
-          "kind": "function",
-          "name": "isStringMethod",
-          "signature": "public static function isStringMethod (name : String) : Bool",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": []
-        }
-      ]
-    },
-    {
       "name": "reflaxe.rust.analyze.EnumValueArgument",
       "source": "src/reflaxe/rust/analyze/EnumValueArgument.hx",
       "kind": "class",
@@ -8666,7 +8691,7 @@
           "id": "function:analyze",
           "kind": "function",
           "name": "analyze",
-          "signature": "public static function analyze (seeds : Array < GenericNeedSeed >, moduleTypes : Array < ModuleType >, hasHaxeText : (Type, Position) -> Bool, typeProblem : Type -> Null < String >, isKept : ClassType -> Bool, declaredNeeds : GenericParameterOwner -> Null < Int >) : GenericNeeds",
+          "signature": "public static function analyze (seeds : Array < GenericNeedSeed >, moduleTypes : Array < ModuleType >, hasHaxeText : (Type, Position) -> Bool, hasNull : (Type, Position) -> Bool, typeProblem : Type -> Null < String >, isKept : ClassType -> Bool, declaredNeeds : GenericParameterOwner -> Null < Int >) : GenericNeeds",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -8675,6 +8700,19 @@
             "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
             "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds",
             "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
+          ]
+        },
+        {
+          "id": "function:untypedCallSeed",
+          "kind": "function",
+          "name": "untypedCallSeed",
+          "signature": "public static function untypedCallSeed () : GenericNeedSeed",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
           ]
         },
         {
@@ -8689,6 +8727,54 @@
           "typeReferences": [
             "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
           ]
+        },
+        {
+          "id": "function:equalitySeedsOf",
+          "kind": "function",
+          "name": "equalitySeedsOf",
+          "signature": "public static function equalitySeedsOf (left : Type, right : Type, pos : Position) : Array < GenericNeedSeed >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
+          ]
+        },
+        {
+          "id": "function:arrayElement",
+          "kind": "function",
+          "name": "arrayElement",
+          "signature": "public static function arrayElement (type : Type) : Null < Type >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:nullTestSeedsOf",
+          "kind": "function",
+          "name": "nullTestSeedsOf",
+          "signature": "public static function nullTestSeedsOf (type : Type, pos : Position) : Array < GenericNeedSeed >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
+          ]
+        },
+        {
+          "id": "function:nullableParameter",
+          "kind": "function",
+          "name": "nullableParameter",
+          "signature": "public static function nullableParameter (type : Null < Type >) : Null < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         },
         {
           "id": "function:needSeedsOf",
@@ -8889,6 +8975,28 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:Null",
+          "kind": "enum-value",
+          "name": "Null",
+          "signature": "var Null = 64",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Call",
+          "kind": "enum-value",
+          "name": "Call",
+          "signature": "var Call = 128",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:None",
           "kind": "enum-value",
           "name": "None",
@@ -8947,13 +9055,17 @@
         "test:public-compatibility"
       ],
       "directTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
       ],
       "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.GenericNeedAnalyzer",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
       ],
       "operations": [
@@ -8962,6 +9074,19 @@
           "kind": "field",
           "name": "boxArguments",
           "signature": "public final boxArguments : Array < GenericBoxArgument >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument"
+          ]
+        },
+        {
+          "id": "field:nullArguments",
+          "kind": "field",
+          "name": "nullArguments",
+          "signature": "public final nullArguments : Array < GenericBoxArgument >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -9008,6 +9133,19 @@
           "typeReferences": []
         },
         {
+          "id": "field:untypedCalls",
+          "kind": "field",
+          "name": "untypedCalls",
+          "signature": "@:allow (reflaxe.rust.analyze.GenericNeedAnalyzer) public var untypedCalls (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer"
+          ]
+        },
+        {
           "id": "function:none",
           "kind": "function",
           "name": "none",
@@ -9041,10 +9179,43 @@
           "typeReferences": []
         },
         {
+          "id": "function:needsBoxing",
+          "kind": "function",
+          "name": "needsBoxing",
+          "signature": "public function needsBoxing () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:needsNullTests",
+          "kind": "function",
+          "name": "needsNullTests",
+          "signature": "public function needsNullTests () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:needsRecordReads",
           "kind": "function",
           "name": "needsRecordReads",
           "signature": "public function needsRecordReads () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:needsUnboxing",
+          "kind": "function",
+          "name": "needsUnboxing",
+          "signature": "public function needsUnboxing () : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10493,6 +10664,64 @@
           "kind": "function",
           "name": "isMapClass",
           "signature": "public static function isMapClass (owner : ClassType) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.PrintedStdTypes",
+      "source": "src/reflaxe/rust/analyze/PrintedStdTypes.hx",
+      "kind": "class",
+      "signature": "class PrintedStdTypes",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:classes",
+          "kind": "field",
+          "name": "classes",
+          "signature": "public final classes : Map < String, Bool > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new ()",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:visit",
+          "kind": "function",
+          "name": "visit",
+          "signature": "public function visit (expression : TypedExpr) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:key",
+          "kind": "function",
+          "name": "key",
+          "signature": "public static function key (classType : ClassType) : String",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12448,7 +12677,7 @@
           "id": "function:collectSnapshot",
           "kind": "function",
           "name": "collectSnapshot",
-          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool, ?inferredValueStructs : Array < ClassType >, ?onInferredStructCrossing : (classes : Array < ClassType >, pos : haxe.macro.Expr.Position) -> Void, ?isKept : ClassType -> Bool) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function collectSnapshot (moduleTypes : Array < ModuleType >, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool, ?inferredValueStructs : Array < ClassType >, ?onInferredStructCrossing : (classes : Array < ClassType >, pos : haxe.macro.Expr.Position) -> Void, ?isKept : ClassType -> Bool, ?isReported : ClassType -> Bool) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -12456,6 +12685,50 @@
           "typeReferences": [
             "reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAnalysisSnapshot"
           ]
+        },
+        {
+          "id": "function:staticMethodsAreSame",
+          "kind": "function",
+          "name": "staticMethodsAreSame",
+          "signature": "public static function staticMethodsAreSame (arguments : Array < TypedExpr >) : Null < Bool >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:hasStaticReflectField",
+          "kind": "function",
+          "name": "hasStaticReflectField",
+          "signature": "public static function hasStaticReflectField (receiver : TypedExpr, name : TypedExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isDirectReflectCompare",
+          "kind": "function",
+          "name": "isDirectReflectCompare",
+          "signature": "public static function isDirectReflectCompare (left : Type, right : Type, nullableStrings : Bool) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:writesReflectFieldDirectly",
+          "kind": "function",
+          "name": "writesReflectFieldDirectly",
+          "signature": "public static function writesReflectFieldDirectly (receiver : TypedExpr, hasSubclasses : Null < ClassType -> Bool >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         },
         {
           "id": "function:originAt",
@@ -15029,6 +15302,17 @@
           "kind": "function",
           "name": "isPlainNumericType",
           "signature": "public static function isPlainNumericType (type : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isNullWrapper",
+          "kind": "function",
+          "name": "isNullWrapper",
+          "signature": "public static function isNullWrapper (type : Type) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -17895,6 +18179,17 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:untypedMember",
+          "kind": "function",
+          "name": "untypedMember",
+          "signature": "public static function untypedMember (callee : TypedExpr) : Null < {object : TypedExpr, name : String} >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -17939,10 +18234,7 @@
       "transitiveTypeReferences": [
         "haxe.Constraints.IMap",
         "haxe.ds.ObjectMap",
-        "reflaxe.rust.analyze.TypedExprControlFlow.BodyExits",
-        "rust.HashMap",
-        "rust.Option",
-        "rust.Ref"
+        "reflaxe.rust.analyze.TypedExprControlFlow.BodyExits"
       ],
       "operations": [
         {
@@ -36639,7 +36931,7 @@
           "id": "function:build",
           "kind": "function",
           "name": "build",
-          "signature": "public static function build (moduleTypes : Array < ModuleType >, rustTarget : Null < String >) : SupportCrateRequestPlan",
+          "signature": "public static function build (moduleTypes : Array < ModuleType >, rustTarget : Null < String >, ?visitor : TypedExpr -> Void) : SupportCrateRequestPlan",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -36795,625 +37087,6 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
-        }
-      ]
-    },
-    {
-      "name": "rust._internal.EnumValueMapStorageTools",
-      "source": "std/rust/_internal/EnumValueMapStorageTools.hx",
-      "kind": "class",
-      "signature": "@:native (\"crate::enum_value_map_storage_nullable::EnumValueMapStorageTools\") @:rustExtraSrc (\"rust/native/enum_value_map_storage_nullable.rs\") @:native (\"crate::enum_value_map_storage::EnumValueMapStorageTools\") @:rustExtraSrc (\"rust/native/enum_value_map_storage.rs\") extern class EnumValueMapStorageTools",
-      "contract": "internal-helper",
-      "evidenceIds": [
-        "test:public-compatibility"
-      ],
-      "directTypeReferences": [
-        "haxe.ds.EnumValueMap"
-      ],
-      "transitiveTypeReferences": [
-        "haxe.Constraints.IMap",
-        "haxe.ds.EnumValueMap",
-        "rust.HashMap",
-        "rust.Option",
-        "rust.Ref"
-      ],
-      "operations": [
-        {
-          "id": "function:enumValueMapSet",
-          "kind": "function",
-          "name": "enumValueMapSet",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function enumValueMapSet < K : EnumValue, V > (map : haxe.ds.EnumValueMap < K, V >, id : String, key : K, value : V) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        },
-        {
-          "id": "function:enumValueMapGetCloned",
-          "kind": "function",
-          "name": "enumValueMapGetCloned",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) @:rustReturn (\"Option<V>\") public static function enumValueMapGetCloned < K : EnumValue, V > (map : haxe.ds.EnumValueMap < K, V >, id : String) : Null < V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        },
-        {
-          "id": "function:enumValueMapExists",
-          "kind": "function",
-          "name": "enumValueMapExists",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function enumValueMapExists < K : EnumValue, V > (map : haxe.ds.EnumValueMap < K, V >, id : String) : Bool",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        },
-        {
-          "id": "function:enumValueMapRemoveExists",
-          "kind": "function",
-          "name": "enumValueMapRemoveExists",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function enumValueMapRemoveExists < K : EnumValue, V > (map : haxe.ds.EnumValueMap < K, V >, id : String) : Bool",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        },
-        {
-          "id": "function:enumValueMapKeysOwned",
-          "kind": "function",
-          "name": "enumValueMapKeysOwned",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function enumValueMapKeysOwned < K : EnumValue, V > (map : haxe.ds.EnumValueMap < K, V >) : Iterator < K >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        },
-        {
-          "id": "function:enumValueMapValuesOwned",
-          "kind": "function",
-          "name": "enumValueMapValuesOwned",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function enumValueMapValuesOwned < K : EnumValue, V > (map : haxe.ds.EnumValueMap < K, V >) : Iterator < V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        },
-        {
-          "id": "function:enumValueMapKeyValuesOwned",
-          "kind": "function",
-          "name": "enumValueMapKeyValuesOwned",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function enumValueMapKeyValuesOwned < K : EnumValue, V > (map : haxe.ds.EnumValueMap < K, V >) : KeyValueIterator < K, V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        },
-        {
-          "id": "function:enumValueMapCloneInto",
-          "kind": "function",
-          "name": "enumValueMapCloneInto",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function enumValueMapCloneInto < K : EnumValue, V > (dst : haxe.ds.EnumValueMap < K, V >, src : haxe.ds.EnumValueMap < K, V >) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        },
-        {
-          "id": "function:enumValueMapDebugString",
-          "kind": "function",
-          "name": "enumValueMapDebugString",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function enumValueMapDebugString < K : EnumValue, V > (map : haxe.ds.EnumValueMap < K, V >) : String",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        },
-        {
-          "id": "function:enumValueMapClear",
-          "kind": "function",
-          "name": "enumValueMapClear",
-          "signature": "@:rustGeneric ([\"K: Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function enumValueMapClear < K : EnumValue, V > (map : haxe.ds.EnumValueMap < K, V >) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.EnumValueMap"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "rust._internal.IntMapStorageTools",
-      "source": "std/rust/_internal/IntMapStorageTools.hx",
-      "kind": "class",
-      "signature": "@:native (\"crate::int_map_storage::IntMapStorageTools\") @:rustExtraSrc (\"rust/native/int_map_storage.rs\") extern class IntMapStorageTools",
-      "contract": "internal-helper",
-      "evidenceIds": [
-        "test:public-compatibility"
-      ],
-      "directTypeReferences": [
-        "haxe.ds.IntMap"
-      ],
-      "transitiveTypeReferences": [
-        "haxe.Constraints.IMap",
-        "haxe.ds.IntMap",
-        "rust.HashMap",
-        "rust.Option",
-        "rust.Ref"
-      ],
-      "operations": [
-        {
-          "id": "function:intMapSet",
-          "kind": "function",
-          "name": "intMapSet",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function intMapSet < V > (map : haxe.ds.IntMap < V >, key : Int, value : V) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        },
-        {
-          "id": "function:intMapGetCloned",
-          "kind": "function",
-          "name": "intMapGetCloned",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") @:rustReturn (\"Option<V>\") public static function intMapGetCloned < V > (map : haxe.ds.IntMap < V >, key : Int) : Null < V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        },
-        {
-          "id": "function:intMapExists",
-          "kind": "function",
-          "name": "intMapExists",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function intMapExists < V > (map : haxe.ds.IntMap < V >, key : Int) : Bool",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        },
-        {
-          "id": "function:intMapRemoveExists",
-          "kind": "function",
-          "name": "intMapRemoveExists",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function intMapRemoveExists < V > (map : haxe.ds.IntMap < V >, key : Int) : Bool",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        },
-        {
-          "id": "function:intMapKeysOwned",
-          "kind": "function",
-          "name": "intMapKeysOwned",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function intMapKeysOwned < V > (map : haxe.ds.IntMap < V >) : Iterator < Int >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        },
-        {
-          "id": "function:intMapValuesOwned",
-          "kind": "function",
-          "name": "intMapValuesOwned",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function intMapValuesOwned < V > (map : haxe.ds.IntMap < V >) : Iterator < V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        },
-        {
-          "id": "function:intMapKeyValuesOwned",
-          "kind": "function",
-          "name": "intMapKeyValuesOwned",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function intMapKeyValuesOwned < V > (map : haxe.ds.IntMap < V >) : KeyValueIterator < Int, V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        },
-        {
-          "id": "function:intMapCloneInto",
-          "kind": "function",
-          "name": "intMapCloneInto",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function intMapCloneInto < V > (dst : haxe.ds.IntMap < V >, src : haxe.ds.IntMap < V >) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        },
-        {
-          "id": "function:intMapDebugString",
-          "kind": "function",
-          "name": "intMapDebugString",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function intMapDebugString < V > (map : haxe.ds.IntMap < V >) : String",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        },
-        {
-          "id": "function:intMapClear",
-          "kind": "function",
-          "name": "intMapClear",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function intMapClear < V > (map : haxe.ds.IntMap < V >) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.IntMap"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "rust._internal.ObjectMapStorageTools",
-      "source": "std/rust/_internal/ObjectMapStorageTools.hx",
-      "kind": "class",
-      "signature": "@:native (\"crate::object_map_storage_nullable::ObjectMapStorageTools\") @:rustExtraSrc (\"rust/native/object_map_storage_nullable.rs\") @:native (\"crate::object_map_storage::ObjectMapStorageTools\") @:rustExtraSrc (\"rust/native/object_map_storage.rs\") extern class ObjectMapStorageTools",
-      "contract": "internal-helper",
-      "evidenceIds": [
-        "test:public-compatibility"
-      ],
-      "directTypeReferences": [
-        "haxe.ds.ObjectMap"
-      ],
-      "transitiveTypeReferences": [
-        "haxe.Constraints.IMap",
-        "haxe.ds.ObjectMap",
-        "rust.HashMap",
-        "rust.Option",
-        "rust.Ref"
-      ],
-      "operations": [
-        {
-          "id": "function:objectMapKeyId",
-          "kind": "function",
-          "name": "objectMapKeyId",
-          "signature": "@:rustGeneric (\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\") public static function objectMapKeyId < K : {} > (key : Ref < K >) : String",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": []
-        },
-        {
-          "id": "function:objectMapSet",
-          "kind": "function",
-          "name": "objectMapSet",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function objectMapSet < K : {}, V > (map : haxe.ds.ObjectMap < K, V >, id : String, key : K, value : V) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        },
-        {
-          "id": "function:objectMapGetCloned",
-          "kind": "function",
-          "name": "objectMapGetCloned",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) @:rustReturn (\"Option<V>\") public static function objectMapGetCloned < K : {}, V > (map : haxe.ds.ObjectMap < K, V >, id : String) : Null < V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        },
-        {
-          "id": "function:objectMapExists",
-          "kind": "function",
-          "name": "objectMapExists",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function objectMapExists < K : {}, V > (map : haxe.ds.ObjectMap < K, V >, id : String) : Bool",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        },
-        {
-          "id": "function:objectMapRemoveExists",
-          "kind": "function",
-          "name": "objectMapRemoveExists",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function objectMapRemoveExists < K : {}, V > (map : haxe.ds.ObjectMap < K, V >, id : String) : Bool",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        },
-        {
-          "id": "function:objectMapKeysOwned",
-          "kind": "function",
-          "name": "objectMapKeysOwned",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function objectMapKeysOwned < K : {}, V > (map : haxe.ds.ObjectMap < K, V >) : Iterator < K >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        },
-        {
-          "id": "function:objectMapValuesOwned",
-          "kind": "function",
-          "name": "objectMapValuesOwned",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function objectMapValuesOwned < K : {}, V > (map : haxe.ds.ObjectMap < K, V >) : Iterator < V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        },
-        {
-          "id": "function:objectMapKeyValuesOwned",
-          "kind": "function",
-          "name": "objectMapKeyValuesOwned",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function objectMapKeyValuesOwned < K : {}, V > (map : haxe.ds.ObjectMap < K, V >) : KeyValueIterator < K, V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        },
-        {
-          "id": "function:objectMapCloneInto",
-          "kind": "function",
-          "name": "objectMapCloneInto",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function objectMapCloneInto < K : {}, V > (dst : haxe.ds.ObjectMap < K, V >, src : haxe.ds.ObjectMap < K, V >) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        },
-        {
-          "id": "function:objectMapDebugString",
-          "kind": "function",
-          "name": "objectMapDebugString",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function objectMapDebugString < K : {}, V > (map : haxe.ds.ObjectMap < K, V >) : String",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        },
-        {
-          "id": "function:objectMapClear",
-          "kind": "function",
-          "name": "objectMapClear",
-          "signature": "@:rustGeneric ([\"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static + std::fmt::Debug\", \"V: Clone + Send + Sync + 'static + std::fmt::Debug\"]) public static function objectMapClear < K : {}, V > (map : haxe.ds.ObjectMap < K, V >) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.ObjectMap"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "rust._internal.StringMapStorageTools",
-      "source": "std/rust/_internal/StringMapStorageTools.hx",
-      "kind": "class",
-      "signature": "@:native (\"crate::string_map_storage_nullable::StringMapStorageTools\") @:rustExtraSrc (\"rust/native/string_map_storage_nullable.rs\") @:native (\"crate::string_map_storage::StringMapStorageTools\") @:rustExtraSrc (\"rust/native/string_map_storage.rs\") extern class StringMapStorageTools",
-      "contract": "internal-helper",
-      "evidenceIds": [
-        "test:public-compatibility"
-      ],
-      "directTypeReferences": [
-        "haxe.ds.StringMap"
-      ],
-      "transitiveTypeReferences": [
-        "haxe.Constraints.IMap",
-        "haxe.ds.StringMap",
-        "rust.HashMap",
-        "rust.Option",
-        "rust.Ref"
-      ],
-      "operations": [
-        {
-          "id": "function:stringMapSet",
-          "kind": "function",
-          "name": "stringMapSet",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function stringMapSet < V > (map : haxe.ds.StringMap < V >, key : String, value : V) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
-        },
-        {
-          "id": "function:stringMapGetCloned",
-          "kind": "function",
-          "name": "stringMapGetCloned",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") @:rustReturn (\"Option<V>\") public static function stringMapGetCloned < V > (map : haxe.ds.StringMap < V >, key : String) : Null < V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
-        },
-        {
-          "id": "function:stringMapExists",
-          "kind": "function",
-          "name": "stringMapExists",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function stringMapExists < V > (map : haxe.ds.StringMap < V >, key : String) : Bool",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
-        },
-        {
-          "id": "function:stringMapRemoveExists",
-          "kind": "function",
-          "name": "stringMapRemoveExists",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function stringMapRemoveExists < V > (map : haxe.ds.StringMap < V >, key : String) : Bool",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
-        },
-        {
-          "id": "function:stringMapKeysOwned",
-          "kind": "function",
-          "name": "stringMapKeysOwned",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function stringMapKeysOwned < V > (map : haxe.ds.StringMap < V >) : Iterator < String >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
-        },
-        {
-          "id": "function:stringMapValuesOwned",
-          "kind": "function",
-          "name": "stringMapValuesOwned",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function stringMapValuesOwned < V > (map : haxe.ds.StringMap < V >) : Iterator < V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
-        },
-        {
-          "id": "function:stringMapKeyValuesOwned",
-          "kind": "function",
-          "name": "stringMapKeyValuesOwned",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function stringMapKeyValuesOwned < V > (map : haxe.ds.StringMap < V >) : KeyValueIterator < String, V >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
-        },
-        {
-          "id": "function:stringMapCloneInto",
-          "kind": "function",
-          "name": "stringMapCloneInto",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function stringMapCloneInto < V > (dst : haxe.ds.StringMap < V >, src : haxe.ds.StringMap < V >) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
-        },
-        {
-          "id": "function:stringMapDebugString",
-          "kind": "function",
-          "name": "stringMapDebugString",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function stringMapDebugString < V > (map : haxe.ds.StringMap < V >) : String",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
-        },
-        {
-          "id": "function:stringMapClear",
-          "kind": "function",
-          "name": "stringMapClear",
-          "signature": "@:rustGeneric (\"V: Clone + Send + Sync + 'static + std::fmt::Debug\") public static function stringMapClear < V > (map : haxe.ds.StringMap < V >) : Void",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": [
-            "haxe.ds.StringMap"
-          ]
         }
       ]
     },
@@ -48444,6 +48117,15 @@
         }
       ],
       "grammar": "marker-only trait path, body-string form, or documented object/forType form",
+      "default": "absent",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "rustInferBounds",
+      "contract": "metadata-experimental",
+      "grammar": "marker on a framework class written in ordinary Haxe; ignored elsewhere",
       "default": "absent",
       "evidenceIds": [
         "test:public-compatibility"

@@ -14,8 +14,8 @@ import reflaxe.rust.facts.FactReadLog;
 import reflaxe.rust.incremental.AnalysisCache;
 import reflaxe.rust.incremental.StartupCache;
 import reflaxe.rust.incremental.StartupCache.StartupCaches;
+import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed;
 import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
-import reflaxe.rust.analyze.DynamicBuiltinMethodPolicy;
 import reflaxe.rust.analyze.RepresentationPlan.RustBoundaryKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustDecisionOrigin;
 import reflaxe.rust.analyze.RepresentationPlan.RustEscapeFact;
@@ -80,11 +80,13 @@ class RepresentationDecisionAnalyzer {
 		  inferred (none has `@:rustStruct`). Inference should have rejected such a class; instead of a
 		  build error the caller rejects those classes and runs this analysis again. Without the callback,
 		  or when an explicit struct is involved, the crossing stays a build error.
+		- `isReported` answers false for a framework class that is only analyzed for its bounds and crossings
+		  (`@:rustInferBounds`). Its decisions stay out of the reports about the user's program.
 	**/
 	public static function collectSnapshot(moduleTypes:Array<ModuleType>, nullableStringCompat:Bool,
 			?classHasSubclasses:ClassType->Bool, ?inferredValueStructs:Array<ClassType>,
 			?onInferredStructCrossing:(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void,
-			?isKept:ClassType->Bool):RustRepresentationAnalysisSnapshot {
+			?isKept:ClassType->Bool, ?isReported:ClassType->Bool):RustRepresentationAnalysisSnapshot {
 		if (moduleTypes == null)
 			return RustRepresentationAnalysisSnapshot.of([], [], []);
 		var valueStructs = savedValueStructs(inferredValueStructs);
@@ -95,7 +97,7 @@ class RepresentationDecisionAnalyzer {
 		FactReadLog.dropUnits("analysis:");
 		var forced = forcedLateRejection(inferredValueStructs);
 		var summaries = collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses, onInferredStructCrossing, true, forced,
-			isKept);
+			isKept, isReported);
 		reflaxe.rust.CompilePhaseTimes.mark("    representation analysis: units");
 		var snapshot = RepresentationUnitSummary.merge(summaries, valueStructs, check ? stats : null);
 		reflaxe.rust.CompilePhaseTimes.mark("    representation analysis: merge");
@@ -112,7 +114,7 @@ class RepresentationDecisionAnalyzer {
 		if (check) {
 			// The reference scan opens no read-log unit, so it records no reads.
 			var reference = RepresentationUnitSummary.merge(collectUnitSummaries(moduleTypes, nullableStringCompat, classHasSubclasses,
-				onInferredStructCrossing, false, forced, null), valueStructs);
+				onInferredStructCrossing, false, forced, null, isReported), valueStructs);
 			var expected = RepresentationUnitSummary.describeSnapshot(reference);
 			var actual = RepresentationUnitSummary.describeSnapshot(snapshot);
 			if (expected != actual)
@@ -163,7 +165,7 @@ class RepresentationDecisionAnalyzer {
 	**/
 	static function collectUnitSummaries(moduleTypes:Array<ModuleType>, nullableStringCompat:Bool, classHasSubclasses:Null<ClassType->Bool>,
 			onInferredStructCrossing:Null<(classes:Array<ClassType>, pos:haxe.macro.Expr.Position) -> Void>, splitUnits:Bool,
-			forcedRejection:Null<String>, isKept:Null<ClassType->Bool>):Array<RepresentationUnitSummary> {
+			forcedRejection:Null<String>, isKept:Null<ClassType->Bool>, isReported:Null<ClassType->Bool>):Array<RepresentationUnitSummary> {
 		var unitSummary = new RepresentationUnitSummary("program");
 		var summaries:Array<RepresentationUnitSummary> = splitUnits ? [] : [unitSummary];
 		// The summary findings go to: the unit's, or the shared definition being analyzed.
@@ -245,12 +247,17 @@ class RepresentationDecisionAnalyzer {
 			currentReplayFamily = previous;
 		}
 
+		// Whether the class being scanned belongs in the reports.
+		var reported = true;
+
 		function addCoverage(value:RustRuntimeRequirementCoverage):Void {
-			current.addCoverage(value);
+			if (reported)
+				current.addCoverage(value);
 		}
 
 		function addDecision(decision:Null<RustRepresentationDecision>):Void {
-			current.addDecision(decision);
+			if (reported)
+				current.addDecision(decision);
 		}
 
 		// Mutating `@:rustStruct` method calls on an element change an owned array (haxe_rust-pfb4).
@@ -399,7 +406,8 @@ class RepresentationDecisionAnalyzer {
 
 		/** Saves what reading a record field asks of the type parameters in its type (haxe_rust-f94f). **/
 		function addRecordReadNeeds(field:ClassField, pos:haxe.macro.Expr.Position):Void {
-			if (field.kind.match(FVar(_, _)) && RepresentationTypeAnalyzer.containsTypeParameter(field.type))
+			// A method of a record is a stored function, except those of a native iterator.
+			if (field.name != "hasNext" && field.name != "next" && RepresentationTypeAnalyzer.containsTypeParameter(field.type))
 				for (seed in GenericNeedAnalyzer.recordReadSeedsOf(field.type, pos))
 					current.genericNeedSeeds.push(seed);
 		}
@@ -437,10 +445,67 @@ class RepresentationDecisionAnalyzer {
 			return true;
 		}
 
+		/** Whether a value of this type is a shared trait object: an interface, or a class with subclasses. **/
+		function isTraitObject(type:Type):Bool {
+			return switch (TypeTools.follow(type)) {
+				case TInst(classRef, _):
+					var classType = classRef.get();
+					!classType.kind.match(KTypeParameter(_)) && (classType.isInterface || classHasSubclasses != null && classHasSubclasses(classType));
+				case _: false;
+			};
+		}
+
+		/** Saves that an object of an open type becomes a shared trait object, which Rust keeps only without borrowed parts. **/
+		function addSharedObjectNeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
+			for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Own, pos))
+				current.genericNeedSeeds.push(seed);
+		}
+
+		/** Saves that generated code turns a value of `type` into Dynamic, where no source expression does. **/
+		function addUntypedCallNeed():Void {
+			if (!Lambda.exists(current.genericNeedSeeds, seed -> seed.needs == GenericNeed.Call))
+				current.genericNeedSeeds.push(GenericNeedAnalyzer.untypedCallSeed());
+		}
+
+		function addBoxNeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
+			for (seed in GenericNeedAnalyzer.seedsOf(type, pos))
+				current.genericNeedSeeds.push(seed);
+		}
+
+		/** Saves that two values whose type mentions a type parameter are compared (haxe_rust-72j8). **/
+		function addEqualityNeeds(left:TypedExpr, right:TypedExpr, pos:haxe.macro.Expr.Position):Void {
+			for (operand in [left, right])
+				for (seed in GenericNeedAnalyzer.nullTestSeedsOf(operand.t, pos))
+					current.genericNeedSeeds.push(seed);
+			// A test against `null` compares nothing.
+			if (isNullConstant(left) || isNullConstant(right))
+				return;
+			for (seed in GenericNeedAnalyzer.equalitySeedsOf(left.t, right.t, pos))
+				current.genericNeedSeeds.push(seed);
+		}
+
+		/** Saves that an `Array` method looks for an element of a type parameter. **/
+		function addSearchNeeds(callee:TypedExpr, pos:haxe.macro.Expr.Position):Void {
+			switch (unwrapMetaParen(callee).expr) {
+				case TField(array, FInstance(_, _, fieldRef)) if (["contains", "remove", "indexOf", "lastIndexOf"].contains(fieldRef.get().name)):
+					var element = GenericNeedAnalyzer.arrayElement(array.t);
+					if (element != null)
+						for (seed in GenericNeedAnalyzer.needSeedsOf(element, GenericNeed.Eq, pos))
+							current.genericNeedSeeds.push(seed);
+				case _:
+			}
+		}
+
 		function addCrossing(modulePath:String, label:String, actual:TypedExpr, expected:Type, ?relatedModulePath:String):Void {
 			if (actual == null || expected == null)
 				return;
 			addObjectTarget(actual.t, expected);
+			// `var f = untyped; f(1)`: Haxe gives `f` a function type.
+			if (TypeTools.follow(expected).match(TFun(_, _))
+				&& RepresentationTypeAnalyzer.classify(actual.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic)
+				addUntypedCallNeed();
+			if (isTraitObject(expected))
+				addSharedObjectNeeds(actual.t, actual.pos);
 			// Validate the destination record while its declared field shape is still available. This covers
 			// values decoded from Dynamic into an ordinary abstract around an anonymous record; waiting for a
 			// later reflection call would report the mutation rather than the first unsupported materialization.
@@ -640,6 +705,14 @@ class RepresentationDecisionAnalyzer {
 		function isSourceDynamic(type:Type):Bool {
 			return RepresentationTypeAnalyzer.classify(type, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic;
 		}
+
+		/** The index of `target` when it is an element of a value that only the running program knows. **/
+		function dynamicElementIndex(target:TypedExpr):Null<TypedExpr> {
+			return switch (unwrapMetaParen(target).expr) {
+				case TArray(array, index) if (isSourceDynamic(array.t)): index;
+				case _: null;
+			};
+		}
 		/**
 			Saves the boxing of a typed operand of a Dynamic operator (`ds < "t"`, `d + flag`): when one
 			operand is Dynamic, the other is boxed unless it is a plain `Int`/`Float` or the `null`
@@ -738,6 +811,17 @@ class RepresentationDecisionAnalyzer {
 					addType(modulePath, "expr", current.t, current.pos);
 
 				switch (current.expr) {
+					case TCall(callee, arguments) if (isSourceDynamic(callee.t) || TypedCallableTarget.untypedMember(callee) != null):
+						addUntypedCallNeed();
+						for (argument in arguments)
+							addCrossing(modulePath, "untyped-call-argument", argument, Context.getType("Dynamic")); // dynamic-usage-guard: allow an untyped call passes untyped arguments
+					case TBinop(OpAssignOp(_), target, _) | TUnop(OpIncrement | OpDecrement, _, target):
+						var index = dynamicElementIndex(target);
+						if (index != null)
+							addCrossing(modulePath, "dynamic-index-boundary", index, Context.getType("Dynamic")); // dynamic-usage-guard: allow the write of an untyped element passes the index untyped
+					case _:
+				}
+				switch (current.expr) {
 					case TBlock(expressions):
 						for (child in expressions) {
 							visit(child, false, false, false, expectedReturn);
@@ -761,6 +845,7 @@ class RepresentationDecisionAnalyzer {
 						visit(fn.expr, false, false, false, expectedFunctionResult);
 						return;
 					case TCall(callTarget, arguments):
+						addSearchNeeds(callTarget, current.pos);
 						var callableTarget = TypedCallableTarget.transparent(callTarget);
 						var relatedModulePath = callableOwnerPath(callableTarget);
 						var intrinsicOwner:Null<ClassType> = null;
@@ -839,9 +924,11 @@ class RepresentationDecisionAnalyzer {
 								case _: null;
 							};
 							constantReflectName = fieldName != null;
-							if (constantReflectName)
+							if (constantReflectName && (reflectOperation == "field" || writesReflectFieldDirectly(arguments[0], classHasSubclasses)))
 								directReflectField = reflectedVariableField(arguments[0], fieldName);
 						}
+						if (["callMethod", "isFunction", "makeVarArgs", "getProperty", "setProperty"].contains(reflectOperation))
+							addUntypedCallNeed();
 						if (reflectOperation == "hasField" && arguments.length >= 2)
 							constantReflectName = switch (unwrapMetaParen(arguments[1]).expr) {
 								case TConst(TString(_)): true;
@@ -951,16 +1038,20 @@ class RepresentationDecisionAnalyzer {
 							}
 							var directReflectReceiver = index == 0 && (directReflectField != null
 								&& (reflectOperation == "field" || reflectOperation == "setField")
-								|| reflectOperation == "hasField" && constantReflectName && hasStaticReflectFields(arguments[0]));
+								|| reflectOperation == "hasField" && constantReflectName && hasStaticReflectField(arguments[0], arguments[1]));
 							var directReflectValue = index == 2 && directReflectField != null && reflectOperation == "setField";
-							var compareType = TypeTools.follow(argument.t);
-							var directReflectCompare = reflectOperation == "compare" && (isStringFamily(argument.t)
-								|| TypeHelper.isInt(compareType) || TypeHelper.isFloat(compareType));
+							// `Reflect.compare` of anything but two numbers or two strings compares two Dynamic values.
+							var reflectCompare = reflectOperation == "compare" && arguments.length == 2;
+							if (reflectOperation == "copy")
+								addCrossing(modulePath, "reflect-copy-boundary", argument, Context.getType("Dynamic")); // dynamic-usage-guard: allow Reflect.copy reads any record
+							if (reflectCompare && !isDirectReflectCompare(arguments[0].t, arguments[1].t, nullableStringCompat))
+								addCrossing(modulePath, "reflect-compare-" + index + "-boundary", argument, Context.getType("Dynamic")); // dynamic-usage-guard: allow Reflect.compare orders values of any type
 							// `Std.isOfType` is a typed compiler intrinsic: its value and type-token arguments are
 							// inspected directly and never boxed merely because the Haxe signature says Dynamic.
 							var needsSavedCrossing = !stdIsOfTypeCall && !directReflectReceiver && !directReflectValue && (!stdStringCall
 								|| RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(argument.t, nullableStringCompat, classHasSubclasses))
-								&& !directReflectCompare;
+								&& !reflectCompare && reflectOperation != "copy"
+								&& !(reflectOperation == "compareMethods" && staticMethodsAreSame(arguments) != null);
 							// `Std.string(obj)` and `trace(obj)` call the value's `toString` directly, so the value is
 							// visited without its implicit cast to Dynamic and saves no boxing decision.
 							var formattedValue = (stdStringCall || traceCall) && index == 0 ? RepresentationTypeAnalyzer.toStringFormattedValue(argument) : null;
@@ -985,15 +1076,6 @@ class RepresentationDecisionAnalyzer {
 							// though every branch has a more concrete type.
 							visit(argument, false, false, true, expectedReturn);
 						}
-						// `d.method(args)` on a Dynamic receiver with a String method name: lowering boxes each
-						// argument to Dynamic for the run-time String dispatcher (DynamicBuiltinMethodPolicy).
-						switch (callableTarget.expr) {
-							case TField(_, FDynamic(dynamicName)) if (DynamicBuiltinMethodPolicy.isStringMethod(dynamicName)):
-								for (index in 0...arguments.length)
-									addCrossing(modulePath, "dynamic-string-method-argument-" + index + "-boundary", arguments[index],
-										Context.getType("Dynamic"), relatedModulePath); // dynamic-usage-guard: allow the boundary type of a Dynamic String method argument
-							case _:
-						}
 						var slotCount = superConstructorOwner != null ? superConstructorArguments.length : expectedArguments.length;
 						for (index in arguments.length...slotCount) {
 							var defaultExpression = index < defaultExpressions.length ? defaultExpressions[index] : null;
@@ -1002,6 +1084,8 @@ class RepresentationDecisionAnalyzer {
 						}
 						return;
 					case TNew(classRef, typeParameters, arguments):
+						if (isTraitObject(current.t))
+							addSharedObjectNeeds(current.t, current.pos);
 						var expectedArguments = constructorArgumentTypes(classRef, typeParameters);
 						var defaultExpressions:Array<Null<TypedExpr>> = [];
 						var constructedClass = classRef == null ? null : classRef.get();
@@ -1049,6 +1133,10 @@ class RepresentationDecisionAnalyzer {
 					case TField(_, FStatic(ownerRef, fieldRef)):
 						var owner = ownerRef.get();
 						var field = fieldRef.get();
+						// `list.sort(Reflect.compare)`: the generated closure boxes both arguments.
+						if (field.name == "compare" && owner.module == "Reflect")
+							for (type in functionArgumentTypes(current.t))
+								addBoxNeeds(type, current.pos);
 						var inlineInitializer = TypedExprEmissionPolicy.staticReadOnlyConstantExpr(field);
 						if (owner != null && field != null && inlineInitializer != null) {
 							var family = TypedExprReplayFamily.staticReadOnly(owner, field);
@@ -1108,6 +1196,7 @@ class RepresentationDecisionAnalyzer {
 						visit(right, false, false, true, expectedReturn);
 						return;
 					case TBinop(OpEq, left, right) | TBinop(OpNotEq, left, right):
+						addEqualityNeeds(left, right, current.pos);
 						var leftDynamic = RepresentationTypeAnalyzer.classify(left.t, nullableStringCompat, classHasSubclasses)
 							== RustSourceValueKind.SourceDynamic;
 						var rightDynamic = RepresentationTypeAnalyzer.classify(right.t, nullableStringCompat, classHasSubclasses)
@@ -1123,7 +1212,7 @@ class RepresentationDecisionAnalyzer {
 							&& isSourceDynamic(current.t)):
 						addDynamicOperatorCrossings(modulePath, "dynamic-addition", left, right);
 					case TBinop(OpAssignOp(OpAdd), left, right)
-						if (!isStringFamily(left.t) && !isStringFamily(right.t) && isSourceDynamic(left.t)):
+						if (!isStringFamily(left.t) && !isStringFamily(right.t) && (isSourceDynamic(left.t) || dynamicElementIndex(left) != null)):
 						// `d += value` is lowered as `d = d + value` (haxe_rust-d61q).
 						addDynamicOperatorCrossings(modulePath, "dynamic-addition", left, right);
 					case TArrayDecl(values):
@@ -1139,6 +1228,9 @@ class RepresentationDecisionAnalyzer {
 							addCrossing(modulePath, "string-concat-right-boundary", right, Context.getType("Dynamic")); // dynamic-usage-guard: allow string concatenation converts the operand through Dynamic
 					case TBinop(OpAssignOp(OpAdd), left, right)
 						if (isStringFamily(current.t) || isStringFamily(left.t) || isStringFamily(right.t)):
+						// The text that `d += "text"` stores in an untyped `d`.
+						if (isStringFamily(right.t) && (isSourceDynamic(left.t) || dynamicElementIndex(left) != null))
+							addCrossing(modulePath, "dynamic-text-append", {expr: current.expr, t: right.t, pos: current.pos}, Context.getType("Dynamic")); // dynamic-usage-guard: allow the new text is stored untyped
 						if (!isStringFamily(right.t) && !RepresentationTypeAnalyzer.formatsWithToString(right))
 							addCrossing(modulePath, "string-append-boundary", right, Context.getType("Dynamic")); // dynamic-usage-guard: allow string concatenation converts the operand through Dynamic
 					case TReturn(value) if (value != null && expectedReturn != null):
@@ -1274,11 +1366,13 @@ class RepresentationDecisionAnalyzer {
 						// reused needs no reads; an abstract implementation may not even be found by its key.
 						if (!neverReuse)
 							ClassShape.record(classType);
+						reported = isReported == null || isReported(classType);
 						if (forcedRejection != null && onInferredStructCrossing != null
 							&& typePath(classType.pack, classType.name) == forcedRejection)
 							onInferredStructCrossing([classType], classType.pos);
 						var modulePath = moduleName(classType.module, classType.pack, classType.name);
 						scanFields(modulePath, classType, TypedClassExecutableFields.collect(classType), classType.statics.get());
+						reported = true;
 					}
 				case TAbstract(abstractRef):
 					var abstractType = abstractRef.get();
@@ -1351,7 +1445,8 @@ class RepresentationDecisionAnalyzer {
 				// The field exists only if dead-code elimination kept it (step 9c reuses summaries by reads).
 				if (classType != null)
 					ClassShape.record(classType);
-				classType == null || classType.fields == null ? [] : classType.fields.get();
+				// `length` of a String or an Array is not a stored field; the run-time lookup knows it.
+				classType == null || classType.isExtern || classType.fields == null ? [] : classType.fields.get();
 			case TAnonymous(anonymousRef):
 				var anonymous = anonymousRef.get();
 				anonymous == null || anonymous.fields == null ? [] : anonymous.fields;
@@ -1369,21 +1464,59 @@ class RepresentationDecisionAnalyzer {
 		return null;
 	}
 
-	/**
-		Reports whether constant-name `Reflect.hasField` can be answered without a Dynamic receiver.
+	/** Whether both arguments of `Reflect.compareMethods` name the same static method, or null when one is not such a name. **/
+	public static function staticMethodsAreSame(arguments:Array<TypedExpr>):Null<Bool> {
+		var names = [
+			for (argument in arguments)
+				switch (unwrapMetaParen(argument).expr) {
+					case TField(_, FStatic(ownerRef, fieldRef)) if (fieldRef.get().kind.match(FMethod(_))):
+						ownerRef.toString() + "." + fieldRef.get().name;
+					case _: null;
+				}
+		];
+		return names.length != 2 || names.contains(null) ? null : names[0] == names[1];
+	}
 
-		Why / What / How
-		- Class and anonymous declarations already contain the complete field-name set used by this lowering.
-		- Mark only those two typed families as static; Dynamic and unresolved shapes still use runtime checks.
-		- Early analysis uses the answer to avoid saving a box that emitted Rust never performs.
+	/**
+		Whether `Reflect.hasField(receiver, "name")` is true by the receiver's type alone.
+
+		A type that does not declare the field says nothing: the value can be of a subclass that does, or a
+		record with more fields. The run-time lookup answers then.
 	**/
-	static function hasStaticReflectFields(receiver:TypedExpr):Bool {
-		if (receiver == null)
-			return false;
+	public static function hasStaticReflectField(receiver:TypedExpr, name:TypedExpr):Bool {
+		var fieldName = switch (unwrapMetaParen(name).expr) {
+			case TConst(TString(value)): value;
+			case _: return false;
+		};
+		var fields = switch (TypeTools.follow(receiver.t)) {
+			case TInst(classRef, _):
+				ClassShape.record(classRef.get());
+				classRef.get().fields.get();
+			case TAnonymous(anonymousRef): anonymousRef.get().fields;
+			case _: [];
+		};
+		for (field in fields)
+			if (field.getHaxeName() == fieldName || field.name == fieldName)
+				return !field.meta.has(":optional");
+		return false;
+	}
+
+	/** Whether `Reflect.compare` compares two numbers or two strings, which needs no Dynamic value. **/
+	public static function isDirectReflectCompare(left:Type, right:Type, nullableStrings:Bool):Bool {
+		function isText(type:Type):Bool
+			return TypeHelper.isString(TypeTools.follow(type)) && (nullableStrings || !RepresentationTypeAnalyzer.isNullWrapper(type));
+		return RepresentationTypeAnalyzer.isPlainNumericType(left) && RepresentationTypeAnalyzer.isPlainNumericType(right)
+			|| isText(left) && isText(right);
+	}
+
+	/**
+		Whether `Reflect.setField` with a constant name can write the declared field directly. The value of a
+		class with subclasses is a trait object, whose fields only the run-time lookup can write by name.
+	**/
+	public static function writesReflectFieldDirectly(receiver:TypedExpr, hasSubclasses:Null<ClassType->Bool>):Bool {
 		return switch (TypeTools.follow(receiver.t)) {
-			case TInst(classRef, _): classRef.get() != null;
-			case TAnonymous(anonymousRef): anonymousRef.get() != null;
-			case _: false;
+			case TInst(classRef, _): hasSubclasses == null || !hasSubclasses(classRef.get());
+			case _: true;
 		};
 	}
 
@@ -1504,6 +1637,14 @@ class RepresentationDecisionAnalyzer {
 			return null;
 		RustSourcePosition.rememberHaxePosition(stableFile, byteRange.startByte, byteRange.endByte);
 		return RustDecisionOrigin.at(stableFile, byteRange.startByte, byteRange.endByte, modulePath);
+	}
+
+	static function isNullConstant(expr:TypedExpr):Bool {
+		return switch (unwrapMetaParen(expr).expr) {
+			case TConst(TNull): true;
+			case TCast(inner, null): isNullConstant(inner);
+			case _: false;
+		}
 	}
 
 	static function unwrapMetaParen(expr:TypedExpr):TypedExpr {

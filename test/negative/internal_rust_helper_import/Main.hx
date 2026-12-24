@@ -1,8 +1,8 @@
-import rust._internal.StringMapStorageTools;
+import rust._internal.Sample;
 
 class Main {
 	static function main():Void {
-		var helperType = StringMapStorageTools;
+		var helperType = Sample;
 		trace(helperType);
 	}
 }

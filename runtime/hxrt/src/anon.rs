@@ -144,6 +144,11 @@ impl Anon {
         self.fields.contains_key(key)
     }
 
+    /// Removes the field `key`: whether it was there.
+    pub fn remove(&mut self, key: &str) -> bool {
+        self.fields.remove(key).is_some()
+    }
+
     #[inline]
     pub fn keys(&self) -> Array<String> {
         Array::from_vec(self.fields.keys().cloned().collect())

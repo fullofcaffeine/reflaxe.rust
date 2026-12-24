@@ -1,3 +1,4 @@
+use crate::untyped_array::{self, UntypedArray};
 use std::any::Any;
 use std::collections::BTreeMap;
 
@@ -92,11 +93,68 @@ pub struct PayloadOps {
     convert: fn(&dyn Any, &mut dyn Any) -> bool,
     equals: fn(&dyn Any, &dyn Any) -> bool,
     enum_value: fn(&dyn Any) -> Option<&dyn HxToString>,
+    /// How to call a function value with untyped arguments, and how many parameters it has.
+    call: Option<(CallFn, usize)>,
+    /// The element access of an array whose element type the runtime does not know itself.
+    array: Option<&'static dyn UntypedArray>,
+}
+
+/// Calls the function value that the payload holds. The compiler generates one for each signature.
+pub type CallFn = fn(&dyn Any, &[Dynamic]) -> Dynamic;
+
+impl PayloadOps {
+    /// The operations of a boxed function value with `arity` parameters (haxe_rust-nzxk).
+    ///
+    /// Why
+    /// - A `Dynamic` that holds a function can be called with other argument types than its own: an `Int`
+    ///   for a `Float`, or fewer arguments. Only the compiler knows the signature, so it supplies `call`.
+    pub const fn function(call: CallFn, arity: usize) -> PayloadOps {
+        PayloadOps {
+            to_string: function_text,
+            field_get: no_field_get,
+            field_set: no_field_set,
+            convert: no_convert,
+            equals: never_equal,
+            enum_value: no_enum_value,
+            call: Some((call, arity)),
+            array: None,
+        }
+    }
+}
+
+impl PayloadOps {
+    /// The operations of a boxed `Array<T>`.
+    pub const fn array(elements: &'static dyn UntypedArray) -> PayloadOps {
+        PayloadOps {
+            to_string: null_to_string,
+            field_get: no_field_get,
+            field_set: no_field_set,
+            convert: no_convert,
+            equals: never_equal,
+            enum_value: no_enum_value,
+            call: None,
+            array: Some(elements),
+        }
+    }
+}
+
+/// Haxe prints every function the same way.
+const FUNCTION_TEXT: &str = "#fun";
+
+fn function_text(_: &dyn Any) -> String {
+    String::from(FUNCTION_TEXT)
 }
 
 /// Formatter for a payload boxed without a known Haxe text: the stable `<Dynamic:type>` marker.
 fn marker_to_string<T: 'static>(_: &dyn Any) -> String {
-    format!("<Dynamic:{}>", std::any::type_name::<T>())
+    marker_of(std::any::type_name::<T>())
+}
+
+fn marker_of(type_name: &str) -> String {
+    if type_name.contains("HxDynRef<dyn core::ops::function::Fn") {
+        return String::from(FUNCTION_TEXT);
+    }
+    format!("<Dynamic:{type_name}>")
 }
 
 /// Formatter for `Dynamic::null()`. `to_haxe_string` answers `null` before it reads the formatter.
@@ -172,6 +230,8 @@ static NULL_OPS: PayloadOps = PayloadOps {
     convert: no_convert,
     equals: never_equal,
     enum_value: no_enum_value,
+    call: None,
+    array: None,
 };
 
 /// The operations of a payload boxed without a known Haxe type.
@@ -185,6 +245,8 @@ impl<T: 'static> MarkerOps<T> {
         convert: no_convert,
         equals: never_equal,
         enum_value: no_enum_value,
+        call: None,
+        array: None,
     };
 }
 
@@ -199,6 +261,8 @@ impl<T: HxToString + 'static> TypedOps<T> {
         convert: typed_convert::<T>,
         equals: never_equal,
         enum_value: no_enum_value,
+        call: None,
+        array: None,
     };
 }
 
@@ -213,6 +277,8 @@ impl<T: HxToString + PartialEq + 'static> ValueOps<T> {
         convert: typed_convert::<T>,
         equals: value_equals::<T>,
         enum_value: typed_enum_value::<T>,
+        call: None,
+        array: None,
     };
 }
 
@@ -241,7 +307,10 @@ pub trait HxToString {
     fn __hx_to_string(&self) -> String;
 
     /// The value of the field named `name`, or `None` when there is no such field.
-    fn __hx_field_get(&self, _name: &str) -> Option<Dynamic> {
+    fn __hx_field_get(&self, _name: &str) -> Option<Dynamic>
+    where
+        Self: 'static,
+    {
         None
     }
 
@@ -302,7 +371,10 @@ pub trait HxToString {
 pub trait HxObject: Sized {
     fn __hx_to_string(this: &HxCell<Self>) -> String;
 
-    fn __hx_field_get(_this: &HxCell<Self>, _name: &str) -> Option<Dynamic> {
+    fn __hx_field_get(_this: &HxCell<Self>, _name: &str) -> Option<Dynamic>
+    where
+        Self: 'static,
+    {
         None
     }
 
@@ -325,7 +397,10 @@ impl<T: HxObject> HxToString for HxCell<T> {
     }
 
     #[inline]
-    fn __hx_field_get(&self, name: &str) -> Option<Dynamic> {
+    fn __hx_field_get(&self, name: &str) -> Option<Dynamic>
+    where
+        Self: 'static,
+    {
         T::__hx_field_get(self, name)
     }
 
@@ -350,7 +425,10 @@ impl<T: HxObject> HxToString for HxRef<T> {
         }
     }
 
-    fn __hx_field_get(&self, name: &str) -> Option<Dynamic> {
+    fn __hx_field_get(&self, name: &str) -> Option<Dynamic>
+    where
+        Self: 'static,
+    {
         T::__hx_field_get(self.as_arc_opt()?, name)
     }
 
@@ -377,7 +455,10 @@ impl<T: ?Sized + HxToString> HxToString for std::sync::Arc<T> {
     }
 
     #[inline]
-    fn __hx_field_get(&self, name: &str) -> Option<Dynamic> {
+    fn __hx_field_get(&self, name: &str) -> Option<Dynamic>
+    where
+        Self: 'static,
+    {
         (**self).__hx_field_get(name)
     }
 
@@ -410,7 +491,10 @@ impl<T: ?Sized + HxToString> HxToString for HxDynRef<T> {
         }
     }
 
-    fn __hx_field_get(&self, name: &str) -> Option<Dynamic> {
+    fn __hx_field_get(&self, name: &str) -> Option<Dynamic>
+    where
+        Self: 'static,
+    {
         self.as_arc_opt()?.__hx_field_get(name)
     }
 
@@ -744,10 +828,40 @@ impl Dynamic {
             return v.__hx_to_string();
         }
 
-        match self.0.as_ref() {
-            Some(payload) => (self.1.to_string)(payload.as_ref().as_any()),
-            None => String::from("null"),
+        match (self.0.as_ref(), self.1.array) {
+            (Some(payload), Some(elements)) => {
+                untyped_array::text(elements, payload.as_ref().as_any())
+            }
+            (Some(payload), None) => (self.1.to_string)(payload.as_ref().as_any()),
+            (None, _) => String::from("null"),
         }
+    }
+
+    /// The array in this value with its element access.
+    fn as_array(&self) -> Option<(&dyn Any, &'static dyn UntypedArray)> {
+        let array = self.0.as_ref()?.as_ref().as_any();
+        let elements = match self.1.array {
+            Some(elements) => elements,
+            None => untyped_array::basic(array)?,
+        };
+        Some((array, elements))
+    }
+
+    /// The elements of the array in this value.
+    pub(crate) fn array_values(&self) -> Vec<Dynamic> {
+        let Some((array, elements)) = self.as_array() else {
+            throw_text(format!("{} is not an array", self.to_haxe_string()));
+        };
+        untyped_array::values(elements, array)
+    }
+
+    /// Boxes another array of the same element type as the one in this value.
+    pub(crate) fn with_array<T: Clone + Send + Sync + 'static>(
+        &self,
+        array: crate::array::Array<T>,
+    ) -> Dynamic {
+        let ptr = hxref::HxRefLike::ptr_usize(&array);
+        Dynamic(Some(Box::new(array)), self.1, ptr, None)
     }
 
     /// The class instance in this value as a reference of type `T`, one of its classes or interfaces, when
@@ -853,7 +967,140 @@ where
 /// marker. Generated enums print such a constructor argument (a function, for example) with it
 /// (haxe_rust-a5e5).
 pub fn marker_text<T: ?Sized>(_: &T) -> String {
-    format!("<Dynamic:{}>", std::any::type_name::<T>())
+    marker_of(std::any::type_name::<T>())
+}
+
+/// Boxes a function value that can be called through the `Dynamic`: `ops` comes from `PayloadOps::function`.
+pub fn from_function<F>(value: crate::cell::HxDynRef<F>, ops: &'static PayloadOps) -> Dynamic
+where
+    F: ?Sized + Send + Sync + 'static,
+{
+    let ptr = hxref::HxRefLike::ptr_usize(&value);
+    if ptr == 0 {
+        return Dynamic::null();
+    }
+    Dynamic(Some(Box::new(value)), ops, ptr, None)
+}
+
+/// The function value inside a payload, for a generated `CallFn`.
+pub fn function_of<F: 'static>(payload: &dyn Any) -> &F {
+    payload
+        .downcast_ref::<F>()
+        .expect("a call table belongs to its own signature")
+}
+
+/// Argument `index` of an untyped call. An argument that the caller left out is null.
+pub fn call_argument(arguments: &[Dynamic], index: usize) -> Dynamic {
+    arguments.get(index).cloned().unwrap_or_else(Dynamic::null)
+}
+
+/// `function(arguments...)` where only the running program knows what `function` holds.
+pub fn call(function: &Dynamic, arguments: Vec<Dynamic>) -> Dynamic {
+    let (Some(payload), Some((call, arity))) = (
+        function.0.as_ref().map(|held| held.as_ref().as_any()),
+        function.1.call,
+    ) else {
+        throw_text(format!("Cannot call {}", function.to_haxe_string()));
+    };
+    if arguments.len() > arity {
+        throw_text(format!(
+            "Too many arguments: {} given, {arity} expected",
+            arguments.len()
+        ));
+    }
+    call(payload, &arguments)
+}
+
+/// Whether the value is a function (`Reflect.isFunction`).
+pub fn is_function(value: &Dynamic) -> bool {
+    value.1.call.is_some()
+}
+
+/// `Reflect.getProperty(object, name)`: calls the getter when the class has one.
+pub fn property_get(object: &Dynamic, name: &str) -> Dynamic {
+    let getter = field_get(object, &format!("get_{name}"));
+    if is_function(&getter) {
+        return call(&getter, Vec::new());
+    }
+    field_get(object, name)
+}
+
+/// `Reflect.setProperty(object, name, value)`: calls the setter when the class has one.
+pub fn property_set(object: &Dynamic, name: &str, value: Dynamic) {
+    let setter = field_get(object, &format!("set_{name}"));
+    if is_function(&setter) {
+        call(&setter, vec![value]);
+        return;
+    }
+    field_set(object, name, value);
+}
+
+/// Whether the value is an object (`Reflect.isObject`): a record, a class instance, an array, a String, or
+/// a class or enum itself.
+pub fn is_object(value: &Dynamic) -> bool {
+    !(value.is_null()
+        || is_function(value)
+        || is_enum_value(value)
+        || value.downcast_ref::<i32>().is_some()
+        || value.downcast_ref::<f64>().is_some()
+        || value.downcast_ref::<bool>().is_some())
+}
+
+/// Whether two untyped values hold the same function (`Reflect.compareMethods`).
+pub fn same_function(first: &Dynamic, second: &Dynamic) -> bool {
+    is_function(first) && is_function(second) && first.ptr_usize() == second.ptr_usize()
+}
+
+type VarArgsFunction = dyn Fn(crate::array::Array<Dynamic>) -> Dynamic + Send + Sync;
+type VarArgsProcedure = dyn Fn(crate::array::Array<Dynamic>) + Send + Sync;
+
+/// A function that gets all its arguments in one array. The wrapper keeps a read as a typed function from
+/// finding the inner one, which would take the array itself for the argument.
+struct VarArgs<F: ?Sized>(crate::cell::HxDynRef<F>);
+
+impl<F: ?Sized> Clone for VarArgs<F> {
+    fn clone(&self) -> Self {
+        VarArgs(self.0.clone())
+    }
+}
+
+static VAR_ARGS_FUNCTION: PayloadOps = PayloadOps::function(
+    |payload, arguments| {
+        let function = function_of::<VarArgs<VarArgsFunction>>(payload);
+        (function.0)(crate::array::Array::from_vec(arguments.to_vec()))
+    },
+    usize::MAX,
+);
+
+static VAR_ARGS_PROCEDURE: PayloadOps = PayloadOps::function(
+    |payload, arguments| {
+        let function = function_of::<VarArgs<VarArgsProcedure>>(payload);
+        (function.0)(crate::array::Array::from_vec(arguments.to_vec()));
+        Dynamic::null()
+    },
+    usize::MAX,
+);
+
+/// `Reflect.makeVarArgs(function)`.
+pub fn var_args_function(function: crate::cell::HxDynRef<VarArgsFunction>) -> Dynamic {
+    let ptr = hxref::HxRefLike::ptr_usize(&function);
+    Dynamic(
+        Some(Box::new(VarArgs(function))),
+        &VAR_ARGS_FUNCTION,
+        ptr,
+        None,
+    )
+}
+
+/// `Reflect.makeVarArgs(function)` for a function without a result.
+pub fn var_args_procedure(function: crate::cell::HxDynRef<VarArgsProcedure>) -> Dynamic {
+    let ptr = hxref::HxRefLike::ptr_usize(&function);
+    Dynamic(
+        Some(Box::new(VarArgs(function))),
+        &VAR_ARGS_PROCEDURE,
+        ptr,
+        None,
+    )
 }
 
 /// Runtime-backed "dynamic object" with string keys.
@@ -1059,28 +1306,10 @@ pub fn as_str(value: &Dynamic) -> Option<&str> {
     None
 }
 
-/// The length of an array held in `Dynamic`, for the element types that can reach `Dynamic` without a
-/// class type: `Json.parse` arrays (`Dynamic` elements) and primitive or string arrays.
+/// The length of an array held in `Dynamic`.
 fn array_len(value: &Dynamic) -> Option<i32> {
-    if let Some(a) = value.downcast_ref::<crate::array::Array<Dynamic>>() {
-        return Some(a.len() as i32);
-    }
-    if let Some(a) = value.downcast_ref::<crate::array::Array<i32>>() {
-        return Some(a.len() as i32);
-    }
-    if let Some(a) = value.downcast_ref::<crate::array::Array<f64>>() {
-        return Some(a.len() as i32);
-    }
-    if let Some(a) = value.downcast_ref::<crate::array::Array<bool>>() {
-        return Some(a.len() as i32);
-    }
-    if let Some(a) = value.downcast_ref::<crate::array::Array<String>>() {
-        return Some(a.len() as i32);
-    }
-    if let Some(a) = value.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
-        return Some(a.len() as i32);
-    }
-    None
+    let (array, elements) = value.as_array()?;
+    Some(elements.len(array) as i32)
 }
 
 /// Calls a Haxe `String` instance method on the text of a `Dynamic` string receiver.
@@ -1266,6 +1495,32 @@ pub fn field_has(obj: &Dynamic, key: &str) -> bool {
         return crate::anon::anon_has(a, key);
     }
     payload_field_get(obj, key).is_some()
+}
+
+/// `Reflect.deleteField(obj, key)`: whether the record had the field, which is gone afterwards. The fields
+/// of a class instance are fixed.
+pub fn field_delete(obj: &Dynamic, key: &str) -> bool {
+    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
+        return o.borrow_mut().fields.remove(key).is_some();
+    }
+    obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>()
+        .is_some_and(|a| a.borrow_mut().remove(key))
+}
+
+/// `Reflect.copy(obj)`: a new record with the same field values, or null for null.
+pub fn record_copy(obj: &Dynamic) -> Dynamic {
+    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
+        let fields = o.borrow().fields.clone();
+        return Dynamic::from_ref_with_text(HxRef::new(DynObject { fields }));
+    }
+    match obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
+        Some(a) => {
+            let copy = a.borrow().clone();
+            Dynamic::from_ref_with_text(crate::cell::HxRef::new(copy))
+        }
+        None if obj.is_null() => Dynamic::null(),
+        None => throw_text(format!("{} is not a record", obj.to_haxe_string())),
+    }
 }
 
 /// Write a dynamic field into a `Dynamic` receiver.
@@ -1722,28 +1977,11 @@ pub fn index_get_i32(obj: &Dynamic, index: i32) -> Dynamic {
     if obj.is_null() || index < 0 {
         return Dynamic::null();
     }
-    let idx = index as usize;
-
-    if let Some(a) = obj.downcast_ref::<crate::array::Array<Dynamic>>() {
-        return a.get(idx).unwrap_or_else(Dynamic::null);
+    if let Some((array, elements)) = obj.as_array() {
+        return elements
+            .get(array, index as usize)
+            .unwrap_or_else(Dynamic::null);
     }
-    if let Some(a) = obj.downcast_ref::<crate::array::Array<i32>>() {
-        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
-    }
-    if let Some(a) = obj.downcast_ref::<crate::array::Array<f64>>() {
-        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
-    }
-    if let Some(a) = obj.downcast_ref::<crate::array::Array<bool>>() {
-        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
-    }
-    if let Some(a) = obj.downcast_ref::<crate::array::Array<String>>() {
-        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
-    }
-    // Portable `split` results reached through `Dynamic` (haxe_rust-i39e).
-    if let Some(a) = obj.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
-        return a.get(idx).map(Dynamic::from).unwrap_or_else(Dynamic::null);
-    }
-
     Dynamic::null()
 }
 
@@ -1786,6 +2024,14 @@ fn enum_answer<T>(value: &Dynamic, ask: impl FnOnce(&dyn HxToString) -> Option<T
         .unwrap_or_else(|| throw_text(format!("{} is not an enum value", value.to_haxe_string())))
 }
 
+/// `Reflect.isEnumValue(value)`.
+pub fn is_enum_value(value: &Dynamic) -> bool {
+    value
+        .0
+        .as_ref()
+        .is_some_and(|payload| (value.1.enum_value)(payload.as_ref().as_any()).is_some())
+}
+
 /// `Type.enumConstructor(value)`.
 pub fn enum_name(value: &Dynamic) -> &'static str {
     enum_answer(value, |v| v.__hx_enum_name())
@@ -1801,62 +2047,98 @@ pub fn enum_parameters(value: &Dynamic) -> Vec<Dynamic> {
     enum_answer(value, |v| v.__hx_enum_parameters())
 }
 
+/// The order of two keys of a map with enum keys: by constructor, then by arguments.
+///
+/// Enum arguments have any type, so only their untyped values can be compared. Two values without an
+/// order, such as different objects, are never equal.
+pub fn compare_enum_keys(a: &Dynamic, b: &Dynamic) -> i32 {
+    let (left, right) = if is_enum_value(a) && is_enum_value(b) {
+        let by_constructor = enum_index(a) - enum_index(b);
+        if by_constructor != 0 {
+            return by_constructor;
+        }
+        (enum_parameters(a), enum_parameters(b))
+    } else {
+        match (a.as_array(), b.as_array()) {
+            (Some((left, left_elements)), Some((right, right_elements))) => {
+                let longer = left_elements.len(left) as i32 - right_elements.len(right) as i32;
+                if longer != 0 {
+                    return longer;
+                }
+                (
+                    untyped_array::values(left_elements, left),
+                    untyped_array::values(right_elements, right),
+                )
+            }
+            _ => return order(a, b).map_or(-1, |order| order as i32),
+        }
+    };
+    left.iter()
+        .zip(&right)
+        .map(|(a, b)| compare_enum_keys(a, b))
+        .find(|order| *order != 0)
+        .unwrap_or(0)
+}
+
 /// `obj[index] = value` where only the running program knows what `obj` holds.
 ///
 /// An array converts the value to its element type. A value that the array cannot hold throws, as a typed
 /// field does in `field_set`. A text index writes the field of that name.
 pub fn index_set(obj: &Dynamic, index: &Dynamic, value: Dynamic) {
-    use crate::string::HxString;
-
     if obj.is_null() {
         throw_text(String::from("Null Access"));
     }
     if let Some(key) = as_str(index) {
         return field_set(obj, key, value);
     }
-    let position = to_int(index) as usize;
-    let stored = if let Some(a) = obj.downcast_ref::<crate::array::Array<Dynamic>>() {
-        a.set_haxe(position, value.clone(), Dynamic::null);
-        true
-    } else {
-        let same = |v: &Dynamic| v.downcast_ref::<bool>().copied();
-        let int = |v: &Dynamic| v.downcast_ref::<i32>().copied();
-        let native = |v: &Dynamic| as_str(v).map(String::from);
-        let text = |v: &Dynamic| match as_str(v) {
-            Some(text) => Some(HxString::from(text)),
-            None => v.is_null().then(HxString::null),
-        };
-        store_element(obj, position, &value, int, || 0)
-            || store_element(obj, position, &value, number_payload, || 0.0)
-            || store_element(obj, position, &value, same, || false)
-            || store_element(obj, position, &value, text, HxString::null)
-            || store_element(obj, position, &value, native, String::new)
-    };
-    if !stored {
+    let Some((array, elements)) = obj.as_array() else {
         throw_text(format!(
             "Cannot store {} in {}",
             value.to_haxe_string(),
             obj.to_haxe_string()
         ));
-    }
+    };
+    elements.set(array, to_int(index) as usize, value);
 }
 
-/// Writes one element when `obj` is an `Array<T>` and `convert` accepts the value.
-fn store_element<T: Clone + 'static>(
-    obj: &Dynamic,
-    index: usize,
-    value: &Dynamic,
-    convert: impl Fn(&Dynamic) -> Option<T>,
-    fill: impl Fn() -> T,
-) -> bool {
-    let Some(array) = obj.downcast_ref::<crate::array::Array<T>>() else {
-        return false;
-    };
-    let Some(element) = convert(value) else {
-        return false;
-    };
-    array.set_haxe(index, element, fill);
-    true
+/// `value` itself, or the exception that a member access on null throws.
+pub fn not_null(value: &Dynamic) -> &Dynamic {
+    if value.is_null() {
+        throw_text(String::from("Null Access"));
+    }
+    value
+}
+
+/// `object.name(arguments...)` where only the running program knows what `object` holds. `S` is the
+/// program's String type.
+pub fn call_method<S>(object: &Dynamic, name: &str, arguments: Vec<Dynamic>) -> Dynamic
+where
+    S: From<String> + Clone + Send + Sync + 'static,
+{
+    if let Some(text) = as_str(object) {
+        return call_string_method::<S>(text, name, &arguments);
+    }
+    if let Some((array, elements)) = object.as_array() {
+        let boxed = |text| Dynamic::from(S::from(text));
+        if let Some(result) =
+            untyped_array::call_method(object, elements, array, name, &arguments, boxed)
+        {
+            return result;
+        }
+    }
+    call(&field_get(object, name), arguments)
+}
+
+/// Boxes an array with its element access.
+pub fn from_array<T: Clone + Send + Sync + 'static>(
+    array: crate::array::Array<T>,
+    ops: &'static PayloadOps,
+) -> Dynamic {
+    let ptr = hxref::HxRefLike::ptr_usize(&array);
+    if ptr == 0 {
+        return Dynamic::null();
+    }
+    Dynamic(Some(Box::new(array)), ops, ptr, None)
 }
 
 #[cfg(test)]
