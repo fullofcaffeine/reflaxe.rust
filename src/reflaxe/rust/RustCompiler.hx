@@ -8736,7 +8736,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											case TTypeExpr(_): false;
 											case _: true;
 										};
-									case "createEmptyInstance" | "createEnum": true;
+									case "createEmptyInstance" | "createEnum" | "typeof": true;
 									case "getClass": args.length == 1 && mapsToRustDynamic(args[0].t, args[0].pos);
 									case _: false;
 								}
@@ -8773,6 +8773,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						classNames.set(UNTYPED_ARRAY, true);
 				case TField(_, FStatic(classRef, fieldRef)) if (UNTYPED_FUNCTION_TOOLS.contains(fieldRef.get().name) && classRef.get().module == "Reflect"):
 					classNames.set(UNTYPED_CALL, true);
+				case TField(_, FStatic(classRef, fieldRef)) if (fieldRef.get().name == "typeof" && classRef.get().module == "Type"):
+					classNames.set(UNTYPED_CALL, true);
+					classNames.set(UNTYPED_ARRAY, true);
 				case TField(_, FStatic(classRef, _)) if (classRef.get().module == "haxe.ds.EnumValueMap" && classRef.get().isExtern):
 					// The runtime compares two enum keys by constructor and arguments, which can be arrays.
 					for (name in ["@enumIndex", "@enumParameters", UNTYPED_ARRAY])
@@ -9032,6 +9035,66 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How: a class without subclasses is known from the type; a parent class or interface value reports its
 		own id; `Dynamic` carries the id it was boxed with, where the ids of enums do not count.
 	**/
+	/**
+		The classes whose values have their own runtime type instead of a generated class. `Type.getClass`,
+		`Type.typeof` and the name registry share this list. `test` answers for a `&Dynamic`. // dynamic-usage-guard: allow doc text names the untyped value
+	**/
+	static final RUNTIME_CLASSES:Array<{name:String, key:String, test:String}> = [
+		{name: "String", key: ".String", test: "is_text"},
+		{name: "Array", key: ".Array", test: "is_array"},
+		{name: "haxe.io.Bytes", key: "haxe.io.Bytes", test: "is_bytes"}
+	];
+
+	/** The class of the value in the local `held`, an untyped value, or the null handle. **/
+	function untypedClassHandle(held:String):RustExpr {
+		var handle:RustExpr = ECast(ELitInt(0), rustNamedType("u32"));
+		var reversed = RUNTIME_CLASSES.copy();
+		reversed.reverse();
+		for (entry in reversed)
+			handle = EIf(ECall(rustRelativeExpr(["hxrt", "dynamic", entry.test]), [EUnary("&", rustSingleExpr(held))]), typeIdExprForKey(entry.key), handle);
+		return EMatch(ECall(rustField(rustSingleExpr(held), "type_id"), []), [
+			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_id")]), expr: ECall(rustCrateExpr(["__hx_class_handle"]), [rustSingleExpr("__hx_id")])},
+			{pat: PPath(RustPath.single("None")), expr: handle}
+		]);
+	}
+
+	/**
+		`Type.typeof(value)`: which kind of value an untyped value holds.
+
+		A generated enum and a generated class both carry a type id. `__hx_class_handle` answers 0 for the id of
+		an enum, which tells them apart. A record and a class itself (`Type.typeof(Dog)`) have no id: `TObject`.
+	**/
+	function compileTypeof(value:TypedExpr):RustExpr {
+		var held = "__dyn";
+		var reference = EUnary("&", rustSingleExpr(held));
+		function kind(name:String):RustExpr
+			return rustCrateExpr(["value_type", "ValueType", name]);
+		function holds(type:RustType):RustExpr
+			return ECall(rustField(ECall(rustGenericField(rustSingleExpr(held), "downcast_ref", [GenericType(type)]), []), "is_some"), []);
+		var byClass = EMatch(untypedClassHandle(held), [
+			{
+				pat: PLitUInt32(0),
+				expr: EMatch(ECall(rustField(rustSingleExpr(held), "type_id"), []), [
+					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_id")]), expr: ECall(kind("TEnum"), [rustSingleExpr("__hx_id")])},
+					{pat: PPath(RustPath.single("None")), expr: kind("TObject")}
+				])
+			},
+			{pat: PBind("__hx_class"), expr: ECall(kind("TClass"), [rustSingleExpr("__hx_class")])}
+		]);
+		var choices = [
+			{test: ECall(rustField(rustSingleExpr(held), "is_null"), []), kind: "TNull"},
+			{test: holds(RI32), kind: "TInt"},
+			{test: holds(RF64), kind: "TFloat"},
+			{test: holds(RBool), kind: "TBool"},
+			{test: ECall(rustRelativeExpr(["hxrt", "dynamic", "is_function"]), [reference]), kind: "TFunction"}
+		];
+		choices.reverse();
+		var answer:RustExpr = byClass;
+		for (choice in choices)
+			answer = EIf(choice.test, kind(choice.kind), answer);
+		return EBlock({stmts: [RLet(held, false, null, compileExprAsDynamic(value))], tail: answer});
+	}
+
 	/** `Type.getEnum(value)`. An untyped value does not say which enum it has, so the enum must be known here. **/
 	function compileGetEnum(value:TypedExpr):RustExpr {
 		var source = EnumValueArgument.known(EnumValueArgument.GET_ENUM, value);
@@ -9059,16 +9122,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (isThis && currentClassType != null)
 			return typeIdExprForClass(currentClassType);
 		if (mapsToRustDynamic(value.t, value.pos)) {
-			var held = "__hx_value";
-			function holds(type:RustType):RustExpr
-				return ECall(rustField(ECall(rustGenericField(rustSingleExpr(held), "downcast_ref", [GenericType(type)]), []), "is_some"), []);
-			var isText = EBinary("||", holds(rustNamedType("String")), holds(rustRelativeType(["hxrt", "string", "HxString"])));
 			return EBlock({
-				stmts: [RLet(held, false, null, compileExprAsDynamic(value))],
-				tail: EMatch(ECall(rustField(rustSingleExpr(held), "type_id"), []), [
-					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_id")]), expr: ECall(rustCrateExpr(["__hx_class_handle"]), [rustSingleExpr("__hx_id")])},
-					{pat: PPath(RustPath.single("None")), expr: EIf(isText, typeIdExprForKey(".String"), nullHandle)}
-				])
+				stmts: [RLet("__hx_value", false, null, compileExprAsDynamic(value))],
+				tail: untypedClassHandle("__hx_value")
 			});
 		}
 		var source = carrierSource(value);
@@ -9158,6 +9214,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			pat: PLitUInt32(fnv1a32(entry.stableKey)),
 			expr: stringLiteralExpr(entry.runtimeName)
 		} : RustMatchArm));
+		var known = [for (entry in plan.classes) entry.stableKey => true];
+		for (entry in RUNTIME_CLASSES)
+			if (!known.exists(entry.key)) {
+				resolveClassArms.push({pat: PLitString(entry.name), expr: typeIdExprForKey(entry.key)});
+				classNameArms.push({pat: PLitUInt32(fnv1a32(entry.key)), expr: stringLiteralExpr(entry.name)});
+			}
 		var enumNameArms:Array<RustMatchArm> = plan.enums.map(entry -> ({
 			pat: PLitUInt32(fnv1a32(entry.stableKey)),
 			expr: stringLiteralExpr(entry.runtimeName)
@@ -23214,33 +23276,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								if (args.length != 1)
 									return unsupported(fullExpr, "Type.typeof args");
 
-								var valueExpr = args[0];
-								var stmts:Array<RustStmt> = [];
-								stmts.push(RLet("__dyn", false, null, compileExprAsDynamic(valueExpr)));
-
-								function dynIs(rustTy:RustType):RustExpr {
-									var down = ECall(rustGenericField(rustSingleExpr("__dyn"), "downcast_ref", [GenericType(rustTy)]), []);
-									return ECall(rustField(down, "is_some"), []);
-								}
-
-								var isNull = ECall(rustField(rustSingleExpr("__dyn"), "is_null"), []);
-								var isInt = dynIs(RI32);
-								var isFloat = dynIs(RF64);
-								var isBool = dynIs(RBool);
-								var isString = dynIs(rustNamedType("String"));
-								var isHxString = dynIs(rustRelativeType(["hxrt", "string", "HxString"]));
-								var isAnyString = EBinary("||", isString, isHxString);
-
-								var stringClassId = typeIdExprForKey(".String");
-
-								var out:RustExpr = EIf(isNull, rustCrateExpr(["value_type", "ValueType", "TNull"]),
-									EIf(isInt, rustCrateExpr(["value_type", "ValueType", "TInt"]),
-										EIf(isFloat, rustCrateExpr(["value_type", "ValueType", "TFloat"]),
-											EIf(isBool, rustCrateExpr(["value_type", "ValueType", "TBool"]),
-												EIf(isAnyString, ECall(rustCrateExpr(["value_type", "ValueType", "TClass"]), [stringClassId]),
-													rustCrateExpr(["value_type", "ValueType", "TObject"]))))));
-
-								return EBlock({stmts: stmts, tail: out});
+								return compileTypeof(args[0]);
 							}
 
 						case "enumConstructor" | "enumIndex" | "enumParameters": {

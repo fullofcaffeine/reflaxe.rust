@@ -885,7 +885,7 @@ impl Dynamic {
 
     /// Whether this holds a string or an array, which have fields such as `length` but are not records.
     pub(crate) fn is_text_or_array(&self) -> bool {
-        as_str(self).is_some() || array_len(self).is_some()
+        is_text(self) || is_array(self)
     }
 
     #[inline]
@@ -1168,6 +1168,21 @@ pub fn as_str(value: &Dynamic) -> Option<&str> {
         return s.as_deref();
     }
     None
+}
+
+/// Whether the value is a `String`.
+pub fn is_text(value: &Dynamic) -> bool {
+    as_str(value).is_some()
+}
+
+/// Whether the value is an array, of any element type.
+pub fn is_array(value: &Dynamic) -> bool {
+    value.as_array().is_some()
+}
+
+/// Whether the value is a `haxe.io.Bytes`.
+pub fn is_bytes(value: &Dynamic) -> bool {
+    value.downcast_ref::<HxRef<crate::bytes::Bytes>>().is_some()
 }
 
 /// The length of an array held in `Dynamic`.
