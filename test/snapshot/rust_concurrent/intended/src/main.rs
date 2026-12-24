@@ -11,6 +11,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod counter;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -93,35 +94,35 @@ fn main() {
             Option::None => true,
         }
     };
-    println!("{}", hxrt::dynamic::from(received));
-    println!("{}", hxrt::dynamic::from(joined));
+    println!("Main.hx:49: {}", hxrt::dynamic::from(received));
+    println!("Main.hx:50: {}", hxrt::dynamic::from(joined));
     println!(
-        "{}",
+        "Main.hx:51: {}",
         hxrt::dynamic::from({
             let __b = mutex_value.borrow();
             __b.value
         })
     );
     println!(
-        "{}",
+        "Main.hx:52: {}",
         hxrt::dynamic::from({
             let __b = before.borrow();
             __b.value
         })
     );
     println!(
-        "{}",
+        "Main.hx:53: {}",
         hxrt::dynamic::from({
             let __b = after.borrow();
             __b.value
         })
     );
     println!(
-        "{}",
+        "Main.hx:54: {}",
         hxrt::dynamic::from({
             let __b = final_value.borrow();
             __b.value
         })
     );
-    println!("{}", hxrt::dynamic::from(empty));
+    println!("Main.hx:55: {}", hxrt::dynamic::from(empty));
 }

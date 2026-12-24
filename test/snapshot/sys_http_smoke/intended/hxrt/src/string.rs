@@ -376,10 +376,11 @@ pub fn substr(s: &str, pos: i32, length: Option<i32>) -> String {
     let mut end = match length {
         None => total,
         Some(l) => {
-            if l <= 0 {
-                start
+            // A negative length counts from the end, as Haxe's own `Base64.decode` expects.
+            if l < 0 {
+                total.saturating_add(l)
             } else {
-                (start + l).min(total)
+                start.saturating_add(l).min(total)
             }
         }
     };

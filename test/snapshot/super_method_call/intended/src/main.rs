@@ -12,6 +12,7 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 mod a;
 mod b;
 mod c;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -31,7 +32,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     let c: crate::HxRef<crate::c::C> = crate::c::C::new();
-    println!("{}", {
+    println!("Main.hx:4: {}", {
         let __hx_box_string = crate::c::C::sound(&*c);
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -39,7 +40,7 @@ fn main() {
             hxrt::dynamic::from(__hx_box_string)
         }
     });
-    println!("{}", {
+    println!("Main.hx:5: {}", {
         let __hx_box_string = crate::c::C::call_super_sound(&*c);
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -47,7 +48,7 @@ fn main() {
             hxrt::dynamic::from(__hx_box_string)
         }
     });
-    println!("{}", {
+    println!("Main.hx:6: {}", {
         let __hx_box_string = crate::c::C::call_super_foo(&*c);
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -55,5 +56,8 @@ fn main() {
             hxrt::dynamic::from(__hx_box_string)
         }
     });
-    println!("{}", hxrt::dynamic::from(crate::c::C::inc_super_x(&*c)));
+    println!(
+        "Main.hx:7: {}",
+        hxrt::dynamic::from(crate::c::C::inc_super_x(&*c))
+    );
 }

@@ -11,6 +11,7 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod animal;
 mod dog;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -34,7 +35,7 @@ fn main() {
             crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
-    println!("{}", {
+    println!("Main.hx:4: {}", {
         let __hx_box_string = a.speak();
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()

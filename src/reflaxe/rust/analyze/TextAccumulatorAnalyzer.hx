@@ -255,14 +255,6 @@ class TextAccumulatorAnalyzer {
 		}
 	}
 
-	/** Whether `e` reads the private text field of the StringBuf local `id` (`b.b`, from the inlined `length` getter). **/
-	public static function isStringBufTextRead(e:TypedExpr, id:Int):Bool {
-		return switch (unwrap(e).expr) {
-			case TField(owner, FInstance(classRef, _, fieldRef)): isLocal(owner, id) && isStringBufClass(classRef.get()) && fieldRef.get().name == "b";
-			case _: false;
-		}
-	}
-
 	/** The `StringBuf` class: the top-level std class (reflaxe.rust override in `std/rust/_std/StringBuf.hx`). **/
 	public static function isStringBufClass(c:Null<ClassType>):Bool {
 		return c != null && c.pack.length == 0 && c.name == "StringBuf" && c.module == "StringBuf";
@@ -308,7 +300,7 @@ class TextAccumulatorAnalyzer {
 		return current;
 	}
 
-	/** A StringBuf use after the region is admitted only as `b.toString()` or `b.length` (inlined to `b.b.length`). **/
+	/** A StringBuf use after the region is admitted only as `b.toString()` or `b.length`, which Haxe types as `b.get_length()`. **/
 	static function onlyStringBufReads(e:TypedExpr, id:Int):Bool {
 		var ok = true;
 		function scan(x:TypedExpr):Void {
@@ -318,9 +310,7 @@ class TextAccumulatorAnalyzer {
 				case TLocal(v) if (v.id == id):
 					ok = false;
 					return;
-				case TField(text, FInstance(_, _, fieldRef)) if (fieldRef.get().name == "length" && isStringBufTextRead(text, id)):
-					return;
-				case TCall(_, []) if (stringBufCall(x, id, ["toString"]) != null):
+				case TCall(_, []) if (stringBufCall(x, id, ["toString", "get_length"]) != null):
 					return;
 				case _:
 			}

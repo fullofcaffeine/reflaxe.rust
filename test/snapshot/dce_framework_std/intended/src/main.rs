@@ -60,6 +60,7 @@ pub(crate) fn __hx_resolve_class_name(name: &str) -> u32 {
         "Sys" => 0x71215cbau32,
         "haxe.IMap" => 0x44f4c432u32,
         "haxe.ds.StringMap" => 0x181f937bu32,
+        "haxe.iterators.ArrayIterator" => 0x308de7d5u32,
         _ => 0 as u32,
     }
 }
@@ -67,6 +68,12 @@ pub(crate) fn __hx_resolve_class_name(name: &str) -> u32 {
 pub(crate) fn __hx_resolve_enum_name(name: &str) -> u32 {
     match name {
         _ => 0 as u32,
+    }
+}
+
+pub(crate) fn __hx_class_handle(type_id: u32) -> u32 {
+    match type_id {
+        _ => type_id,
     }
 }
 
@@ -85,6 +92,7 @@ pub(crate) fn __hx_class_name(type_id: u32) -> hxrt::string::HxString {
         0x71215cbau32 => hxrt::string::HxString::from("Sys"),
         0x44f4c432u32 => hxrt::string::HxString::from("haxe.IMap"),
         0x181f937bu32 => hxrt::string::HxString::from("haxe.ds.StringMap"),
+        0x308de7d5u32 => hxrt::string::HxString::from("haxe.iterators.ArrayIterator"),
         _ => hxrt::string::HxString::null(),
     }
 }

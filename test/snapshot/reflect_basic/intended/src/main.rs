@@ -11,6 +11,7 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod c;
 mod haxe_json;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -26,9 +27,9 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     let c: crate::HxRef<crate::c::C> = crate::c::C::new();
-    println!("{}", hxrt::dynamic::from(true));
+    println!("Main.hx:14: {}", hxrt::dynamic::from(true));
     println!(
-        "{}",
+        "Main.hx:15: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.n.clone()
@@ -45,7 +46,7 @@ fn main() {
         __obj.borrow_mut().dynamic_value = __val;
     };
     println!(
-        "{}",
+        "Main.hx:18: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.n
@@ -59,10 +60,10 @@ fn main() {
         };
         __o
     };
-    println!("{}", hxrt::dynamic::from(true));
-    println!("{}", hxrt::dynamic::from(false));
+    println!("Main.hx:21: {}", hxrt::dynamic::from(true));
+    println!("Main.hx:22: {}", hxrt::dynamic::from(false));
     println!(
-        "{}",
+        "Main.hx:23: {}",
         hxrt::dynamic::from({
             let __hx_value = o.borrow().get::<i32>("x");
             __hx_value
@@ -74,7 +75,7 @@ fn main() {
         __obj.borrow_mut().set_dyn("x", __val);
     };
     println!(
-        "{}",
+        "Main.hx:25: {}",
         hxrt::dynamic::from({
             let __hx_value = o.borrow().get::<i32>("x");
             __hx_value
@@ -109,7 +110,7 @@ fn main() {
         __obj.borrow_mut().set_dyn("factory", __val);
     };
     println!(
-        "{}",
+        "Main.hx:28: {}",
         ({
             let __hx_value = functions.borrow().get_ref::<crate::HxDynRef<
                 dyn Fn() -> hxrt::dynamic::Dynamic + Send + Sync,
@@ -138,7 +139,7 @@ fn main() {
         __obj.borrow_mut().set_dyn("value", __val);
     };
     println!(
-        "{}",
+        "Main.hx:32: {}",
         hxrt::dynamic::from(
             ({
                 let __hx_value = dynamic_fields.borrow().get_dyn("value");
@@ -150,13 +151,13 @@ fn main() {
     let parsed: hxrt::dynamic::Dynamic =
         crate::haxe_json::Json::parse(hxrt::string::HxString::from("{\"label\":\"ok\",\"n\":3}"));
     println!(
-        "{}",
+        "Main.hx:35: {}",
         hxrt::dynamic::from({
             let __obj = parsed.clone();
             hxrt::dynamic::field_has(&__obj, "label")
         })
     );
-    println!("{}", {
+    println!("Main.hx:36: {}", {
         let __obj = parsed.clone();
         hxrt::dynamic::field_get(&__obj, "label")
     });
@@ -165,7 +166,7 @@ fn main() {
         let __val = hxrt::dynamic::from(4);
         hxrt::dynamic::field_set(&__obj, "n", __val);
     };
-    println!("{}", {
+    println!("Main.hx:38: {}", {
         let __obj = parsed;
         hxrt::dynamic::field_get(&__obj, "n")
     });

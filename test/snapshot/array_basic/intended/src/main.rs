@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -25,9 +26,9 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn main() {
     let mut xs: Vec<i32> = vec![1, 2, 3];
     let i: i32 = 1;
-    println!("{}", hxrt::dynamic::from(xs.len() as i32));
+    println!("Main.hx:5: {}", hxrt::dynamic::from(xs.len() as i32));
     println!(
-        "{}",
+        "Main.hx:6: {}",
         hxrt::dynamic::from(xs.get(i as usize).copied().unwrap_or_default())
     );
     {
@@ -44,7 +45,7 @@ fn main() {
         __tmp
     };
     println!(
-        "{}",
+        "Main.hx:8: {}",
         hxrt::dynamic::from(xs.get(i as usize).copied().unwrap_or_default())
     );
 }

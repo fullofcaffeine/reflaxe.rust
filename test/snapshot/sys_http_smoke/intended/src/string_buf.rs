@@ -4,43 +4,45 @@ pub const __HX_TYPE_ID: u32 = 0x9ce3c7b1u32;
 
 #[derive(Debug)]
 pub struct StringBuf {
-    b: hxrt::string::HxString,
+    buffer: crate::HxRef<crate::string_buf_native::Text>,
 }
 
 impl StringBuf {
     pub fn new() -> crate::HxRef<crate::string_buf::StringBuf> {
         let self_: crate::HxRef<crate::string_buf::StringBuf> = crate::HxRef::new(StringBuf {
-            b: hxrt::string::HxString::from(""),
+            buffer: crate::string_buf_native::StringBufNative::create(),
         });
         return self_;
     }
 
     pub fn add(self_: &crate::HxRefCell<StringBuf>, x: hxrt::dynamic::Dynamic) {
         let text: hxrt::string::HxString = hxrt::string::HxString::from(x.to_haxe_string());
-        {
-            let __tmp = hxrt::string::HxString::from(format!("{}{}", &self_.borrow().b, &text));
-            self_.borrow_mut().b = hxrt::string::HxString::from(__tmp.clone());
-            __tmp
-        };
+        crate::string_buf_native::StringBufNative::push(
+            &({
+                let __b = self_.borrow();
+                __b.buffer.clone()
+            }),
+            &text,
+        );
     }
 
     pub fn add_char(self_: &crate::HxRefCell<StringBuf>, c: i32) {
-        {
-            let __tmp = hxrt::string::HxString::from(format!(
-                "{}{}",
-                &self_.borrow().b,
-                hxrt::string::from_char_code(c)
-            ));
-            self_.borrow_mut().b = hxrt::string::HxString::from(__tmp.clone());
-            __tmp
-        };
+        crate::string_buf_native::StringBufNative::push_char(
+            &({
+                let __b = self_.borrow();
+                __b.buffer.clone()
+            }),
+            c,
+        );
     }
 
     pub fn to_string(self_: &crate::HxRefCell<StringBuf>) -> hxrt::string::HxString {
-        hxrt::string::HxString::from({
-            let __b = self_.borrow();
-            __b.b.clone()
-        })
+        hxrt::string::HxString::from(crate::string_buf_native::StringBufNative::text(
+            &({
+                let __b = self_.borrow();
+                __b.buffer.clone()
+            }),
+        ))
     }
 }
 

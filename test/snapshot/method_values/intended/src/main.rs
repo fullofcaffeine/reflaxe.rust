@@ -11,6 +11,7 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod base;
 mod counter;
+mod haxe_log;
 mod sub;
 mod sys;
 
@@ -36,9 +37,9 @@ fn main() {
             crate::HxRc::new(move |a0: i32| crate::counter::Counter::add(&*__recv, a0));
         crate::HxDynRef::new(__rc)
     };
-    println!("{}", hxrt::dynamic::from(add(2)));
+    println!("Main.hx:49: {}", hxrt::dynamic::from(add(2)));
     println!(
-        "{}",
+        "Main.hx:50: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.n
@@ -53,7 +54,7 @@ fn main() {
     };
     inc();
     println!(
-        "{}",
+        "Main.hx:54: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.n
@@ -61,9 +62,9 @@ fn main() {
     );
     let add_from_this: crate::HxDynRef<dyn Fn(i32) -> i32 + Send + Sync> =
         crate::counter::Counter::bind_add(&*c);
-    println!("{}", hxrt::dynamic::from(add_from_this(3)));
+    println!("Main.hx:57: {}", hxrt::dynamic::from(add_from_this(3)));
     println!(
-        "{}",
+        "Main.hx:58: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.n
@@ -73,7 +74,7 @@ fn main() {
         crate::counter::Counter::bind_inc(&*c);
     inc_from_this();
     println!(
-        "{}",
+        "Main.hx:62: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.n
@@ -91,5 +92,5 @@ fn main() {
             crate::HxRc::new(move |a0: i32| __recv.f(a0));
         crate::HxDynRef::new(__rc)
     };
-    println!("{}", hxrt::dynamic::from(bf(5)));
+    println!("Main.hx:66: {}", hxrt::dynamic::from(bf(5)));
 }

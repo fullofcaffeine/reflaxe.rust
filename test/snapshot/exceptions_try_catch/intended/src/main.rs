@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -32,7 +33,7 @@ fn main() {
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
         },
     };
-    println!("{}", hxrt::dynamic::from(x));
+    println!("Main.hx:10: {}", hxrt::dynamic::from(x));
     let y: i32 = match hxrt::exception::catch_unwind(|| {
         match hxrt::exception::catch_unwind(|| {
             hxrt::exception::throw(hxrt::dynamic::from(7));
@@ -54,5 +55,5 @@ fn main() {
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
         },
     };
-    println!("{}", hxrt::dynamic::from(y));
+    println!("Main.hx:23: {}", hxrt::dynamic::from(y));
 }

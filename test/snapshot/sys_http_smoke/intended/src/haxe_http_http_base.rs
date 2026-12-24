@@ -29,11 +29,16 @@ impl HttpBase {
                 post_bytes: crate::HxRef::<hxrt::bytes::Bytes>::null(),
                 headers: hxrt::array::Array::<crate::HxRef<hxrt::anon::Anon>>::new(),
                 params: hxrt::array::Array::<crate::HxRef<hxrt::anon::Anon>>::new(),
-                empty_on_data: crate::HxDynRef::new(crate::HxRc::new(move |_a0| {})),
-                __hx_dyn_on_data: crate::HxDynRef::new(crate::HxRc::new(move |_a0| {})),
-                __hx_dyn_on_bytes: crate::HxDynRef::new(crate::HxRc::new(move |_a0| {})),
-                __hx_dyn_on_error: crate::HxDynRef::new(crate::HxRc::new(move |_a0| {})),
-                __hx_dyn_on_status: crate::HxDynRef::new(crate::HxRc::new(move |_a0| {})),
+                empty_on_data:
+                    crate::HxDynRef::<dyn Fn(hxrt::string::HxString) + Send + Sync>::null(),
+                __hx_dyn_on_data:
+                    crate::HxDynRef::<dyn Fn(hxrt::string::HxString) + Send + Sync>::null(),
+                __hx_dyn_on_bytes: crate::HxDynRef::<
+                    dyn Fn(crate::HxRef<hxrt::bytes::Bytes>) + Send + Sync,
+                >::null(),
+                __hx_dyn_on_error:
+                    crate::HxDynRef::<dyn Fn(hxrt::string::HxString) + Send + Sync>::null(),
+                __hx_dyn_on_status: crate::HxDynRef::<dyn Fn(i32) + Send + Sync>::null(),
             });
         {
             let __hx_dyn_recv_on_data = self_.clone();

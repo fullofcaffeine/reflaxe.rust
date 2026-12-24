@@ -68,11 +68,12 @@ pub struct Dynamic(
 ///   downcast to them.
 ///
 /// What
-/// - Five plain function pointers, chosen once at the boxing call where the payload type is still
+/// - Six plain function pointers, chosen once at the boxing call where the payload type is still
 ///   known: `to_string`, `field_get` (`None` when the payload has no such field), `field_set`
 ///   (`Ok(true)` written, `Ok(false)` no such field, `Err(text)` the value does not fit the field),
-///   `convert`, which gives a class instance as one of its supertypes (haxe_rust-j36d), and `equals`,
-///   which compares the payload with another one (haxe_rust-ltz5).
+///   `convert`, which gives a class instance as one of its supertypes (haxe_rust-j36d), `equals`,
+///   which compares the payload with another one (haxe_rust-ltz5), and `enum_value`, which gives an enum
+///   value as the trait that answers `Type.enumConstructor` and its siblings.
 /// - `Dynamic` stores one `&'static PayloadOps`, so it is no larger than when it stored only the
 ///   formatter. There is no registry and no name lookup in hxrt: each class's own generated code
 ///   answers for its fields.
@@ -90,6 +91,7 @@ pub struct PayloadOps {
     field_set: fn(&dyn Any, &str, &Dynamic) -> Result<bool, String>,
     convert: fn(&dyn Any, &mut dyn Any) -> bool,
     equals: fn(&dyn Any, &dyn Any) -> bool,
+    enum_value: fn(&dyn Any) -> Option<&dyn HxToString>,
 }
 
 /// Formatter for a payload boxed without a known Haxe text: the stable `<Dynamic:type>` marker.
@@ -112,6 +114,14 @@ fn no_field_set(_: &dyn Any, _: &str, _: &Dynamic) -> Result<bool, String> {
 
 fn no_convert(_: &dyn Any, _: &mut dyn Any) -> bool {
     false
+}
+
+fn no_enum_value(_: &dyn Any) -> Option<&dyn HxToString> {
+    None
+}
+
+fn typed_enum_value<T: HxToString + 'static>(value: &dyn Any) -> Option<&dyn HxToString> {
+    value.downcast_ref::<T>().map(|v| v as &dyn HxToString)
 }
 
 fn never_equal(_: &dyn Any, _: &dyn Any) -> bool {
@@ -161,6 +171,7 @@ static NULL_OPS: PayloadOps = PayloadOps {
     field_set: no_field_set,
     convert: no_convert,
     equals: never_equal,
+    enum_value: no_enum_value,
 };
 
 /// The operations of a payload boxed without a known Haxe type.
@@ -173,6 +184,7 @@ impl<T: 'static> MarkerOps<T> {
         field_set: no_field_set,
         convert: no_convert,
         equals: never_equal,
+        enum_value: no_enum_value,
     };
 }
 
@@ -186,6 +198,7 @@ impl<T: HxToString + 'static> TypedOps<T> {
         field_set: typed_field_set::<T>,
         convert: typed_convert::<T>,
         equals: never_equal,
+        enum_value: no_enum_value,
     };
 }
 
@@ -199,6 +212,7 @@ impl<T: HxToString + PartialEq + 'static> ValueOps<T> {
         field_set: typed_field_set::<T>,
         convert: typed_convert::<T>,
         equals: value_equals::<T>,
+        enum_value: typed_enum_value::<T>,
     };
 }
 
@@ -235,6 +249,22 @@ pub trait HxToString {
     /// such field, `Err(text)` when the value does not fit the field.
     fn __hx_field_set(&self, _name: &str, _value: &Dynamic) -> Result<bool, String> {
         Ok(false)
+    }
+
+    /// The Haxe name of an enum value's constructor. Generated code answers this and the next two only for
+    /// enums, and only when the program asks for them (`Type.enumConstructor` and its siblings).
+    fn __hx_enum_name(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The position of an enum value's constructor in the enum.
+    fn __hx_enum_index(&self) -> Option<i32> {
+        None
+    }
+
+    /// The arguments of an enum value's constructor.
+    fn __hx_enum_parameters(&self) -> Option<Vec<Dynamic>> {
+        None
     }
 
     /// Stores this object in `slot`, an `Option` of a reference to one of its classes or interfaces.
@@ -511,6 +541,23 @@ impl Dynamic {
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, ptr, None)
     }
 
+    /// Box a Haxe reference that prints its Haxe text, such as an array of arrays.
+    ///
+    /// `to_haxe_string` knows arrays of numbers, booleans and strings by their type. For any other element
+    /// type the compiler calls this function, so `[[1,2],[3]]` prints as Haxe prints it and not as the
+    /// marker of its Rust type (haxe_rust-p906.2).
+    #[inline]
+    pub fn from_ref_with_text<T>(value: T) -> Dynamic
+    where
+        T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+    {
+        let ptr = value.ptr_usize();
+        if ptr == 0 {
+            return Dynamic::null();
+        }
+        Dynamic(Some(Box::new(value)), TypedOps::<T>::OPS, ptr, None)
+    }
+
     /// Value-style `Dynamic` boxing with type id metadata and Haxe text.
     ///
     /// Why
@@ -768,6 +815,14 @@ where
     T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
 {
     Dynamic::from_ref(value)
+}
+
+#[inline]
+pub fn from_ref_with_text<T>(value: T) -> Dynamic
+where
+    T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+{
+    Dynamic::from_ref_with_text(value)
 }
 
 #[inline]
@@ -1491,6 +1546,10 @@ pub fn to_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> 
 
 /// [`to_ref`] that answers `None` for null and for a value of another type. A typed `catch` uses it.
 #[inline]
+/// `Std.downcast(value, T)` for a value of any type: null when it does not hold a `T`.
+pub fn downcast<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> T {
+    try_ref(value).unwrap_or_else(T::hx_null)
+}
 pub fn try_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> Option<T> {
     match value.downcast_ref::<T>() {
         Some(exact) => Some(exact.clone()),
@@ -1715,6 +1774,88 @@ pub fn index_get_dyn(obj: &Dynamic, index: &Dynamic) -> Dynamic {
         return index_get_str(obj, s.as_str());
     }
     Dynamic::null()
+}
+
+fn enum_answer<T>(value: &Dynamic, ask: impl FnOnce(&dyn HxToString) -> Option<T>) -> T {
+    let Some(payload) = value.0.as_ref() else {
+        throw_text(String::from("Null Access"));
+    };
+    (value.1.enum_value)(payload.as_ref().as_any())
+        .and_then(ask)
+        .unwrap_or_else(|| throw_text(format!("{} is not an enum value", value.to_haxe_string())))
+}
+
+/// `Type.enumConstructor(value)`.
+pub fn enum_name(value: &Dynamic) -> &'static str {
+    enum_answer(value, |v| v.__hx_enum_name())
+}
+
+/// `Type.enumIndex(value)`.
+pub fn enum_index(value: &Dynamic) -> i32 {
+    enum_answer(value, |v| v.__hx_enum_index())
+}
+
+/// `Type.enumParameters(value)`.
+pub fn enum_parameters(value: &Dynamic) -> Vec<Dynamic> {
+    enum_answer(value, |v| v.__hx_enum_parameters())
+}
+
+/// `obj[index] = value` where only the running program knows what `obj` holds.
+///
+/// An array converts the value to its element type. A value that the array cannot hold throws, as a typed
+/// field does in `field_set`. A text index writes the field of that name.
+pub fn index_set(obj: &Dynamic, index: &Dynamic, value: Dynamic) {
+    use crate::string::HxString;
+
+    if obj.is_null() {
+        throw_text(String::from("Null Access"));
+    }
+    if let Some(key) = as_str(index) {
+        return field_set(obj, key, value);
+    }
+    let position = to_int(index) as usize;
+    let stored = if let Some(a) = obj.downcast_ref::<crate::array::Array<Dynamic>>() {
+        a.set_haxe(position, value.clone(), Dynamic::null);
+        true
+    } else {
+        let same = |v: &Dynamic| v.downcast_ref::<bool>().copied();
+        let int = |v: &Dynamic| v.downcast_ref::<i32>().copied();
+        let native = |v: &Dynamic| as_str(v).map(String::from);
+        let text = |v: &Dynamic| match as_str(v) {
+            Some(text) => Some(HxString::from(text)),
+            None => v.is_null().then(HxString::null),
+        };
+        store_element(obj, position, &value, int, || 0)
+            || store_element(obj, position, &value, number_payload, || 0.0)
+            || store_element(obj, position, &value, same, || false)
+            || store_element(obj, position, &value, text, HxString::null)
+            || store_element(obj, position, &value, native, String::new)
+    };
+    if !stored {
+        throw_text(format!(
+            "Cannot store {} in {}",
+            value.to_haxe_string(),
+            obj.to_haxe_string()
+        ));
+    }
+}
+
+/// Writes one element when `obj` is an `Array<T>` and `convert` accepts the value.
+fn store_element<T: Clone + 'static>(
+    obj: &Dynamic,
+    index: usize,
+    value: &Dynamic,
+    convert: impl Fn(&Dynamic) -> Option<T>,
+    fill: impl Fn() -> T,
+) -> bool {
+    let Some(array) = obj.downcast_ref::<crate::array::Array<T>>() else {
+        return false;
+    };
+    let Some(element) = convert(value) else {
+        return false;
+    };
+    array.set_haxe(index, element, fill);
+    true
 }
 
 #[cfg(test)]
@@ -2098,6 +2239,17 @@ mod tests {
         assert!(Dynamic::from_ref(solo)
             .to_haxe_string()
             .starts_with("<Dynamic:"));
+    }
+
+    #[test]
+    fn array_of_arrays_boxed_with_text_prints_its_elements() {
+        let inner = Array::from_vec(vec![1, 2]);
+        let outer = Array::from_vec(vec![inner, Array::null()]);
+        assert_eq!(
+            Dynamic::from_ref_with_text(outer).to_haxe_string(),
+            "[[1,2],null]"
+        );
+        assert!(Dynamic::from_ref_with_text(Array::<Array<i32>>::null()).is_null());
     }
 
     #[test]

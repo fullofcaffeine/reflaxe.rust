@@ -259,40 +259,40 @@ fn main() {
             __b.set_dyn("name", hxrt::dynamic::from(String::from("root")));
             __b.set_dyn(
                 "children",
-                hxrt::dynamic::from_ref(
-                    hxrt::array::Array::<crate::HxRef<hxrt::anon::Anon>>::from_vec(vec![
+                hxrt::dynamic::from_ref_with_text(hxrt::array::Array::<
+                    crate::HxRef<hxrt::anon::Anon>,
+                >::from_vec(vec![
+                    {
+                        let __o = crate::HxRef::new(hxrt::anon::Anon::new());
                         {
-                            let __o = crate::HxRef::new(hxrt::anon::Anon::new());
-                            {
-                                let mut __b = __o.borrow_mut();
-                                __b.set_dyn("name", hxrt::dynamic::from(String::from("leaf")));
-                                __b.set_dyn(
-                                    "children",
-                                    hxrt::dynamic::from_ref(hxrt::array::Array::<
-                                        crate::HxRef<hxrt::anon::Anon>,
-                                    >::new(
-                                    )),
-                                );
-                            };
-                            __o
-                        },
+                            let mut __b = __o.borrow_mut();
+                            __b.set_dyn("name", hxrt::dynamic::from(String::from("leaf")));
+                            __b.set_dyn(
+                                "children",
+                                hxrt::dynamic::from_ref_with_text(hxrt::array::Array::<
+                                    crate::HxRef<hxrt::anon::Anon>,
+                                >::new(
+                                )),
+                            );
+                        };
+                        __o
+                    },
+                    {
+                        let __o = crate::HxRef::new(hxrt::anon::Anon::new());
                         {
-                            let __o = crate::HxRef::new(hxrt::anon::Anon::new());
-                            {
-                                let mut __b = __o.borrow_mut();
-                                __b.set_dyn("name", hxrt::dynamic::from(String::from("leaf")));
-                                __b.set_dyn(
-                                    "children",
-                                    hxrt::dynamic::from_ref(hxrt::array::Array::<
-                                        crate::HxRef<hxrt::anon::Anon>,
-                                    >::new(
-                                    )),
-                                );
-                            };
-                            __o
-                        },
-                    ]),
-                ),
+                            let mut __b = __o.borrow_mut();
+                            __b.set_dyn("name", hxrt::dynamic::from(String::from("leaf")));
+                            __b.set_dyn(
+                                "children",
+                                hxrt::dynamic::from_ref_with_text(hxrt::array::Array::<
+                                    crate::HxRef<hxrt::anon::Anon>,
+                                >::new(
+                                )),
+                            );
+                        };
+                        __o
+                    },
+                ])),
             );
         };
         __o

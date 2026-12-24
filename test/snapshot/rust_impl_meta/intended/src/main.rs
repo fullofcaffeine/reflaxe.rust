@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod foo;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -26,7 +27,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn main() {
     let f: crate::HxRef<crate::foo::Foo> = crate::foo::Foo::new(123);
     println!(
-        "{}",
+        "Main.hx:14: {}",
         hxrt::dynamic::from({
             let __b = f.borrow();
             __b.x

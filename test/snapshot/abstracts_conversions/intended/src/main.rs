@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod _meters_meters_impl_;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -34,22 +35,34 @@ fn main() {
         this1_2 as i32
     };
     let as_int: i32 = c;
-    println!("{}", hxrt::dynamic::from(as_int));
+    println!("Main.hx:7: {}", hxrt::dynamic::from(as_int));
     let col: i32 = 1 as i32;
     let raw: i32 = col;
-    println!("{}", hxrt::dynamic::from(raw));
+    println!("Main.hx:11: {}", hxrt::dynamic::from(raw));
     match col {
         1 => {
-            println!("{}", hxrt::dynamic::from(hxrt::string::HxString::from("r")));
+            println!(
+                "Main.hx:14: {}",
+                hxrt::dynamic::from(hxrt::string::HxString::from("r"))
+            );
         }
         2 => {
-            println!("{}", hxrt::dynamic::from(hxrt::string::HxString::from("g")));
+            println!(
+                "Main.hx:15: {}",
+                hxrt::dynamic::from(hxrt::string::HxString::from("g"))
+            );
         }
         3 => {
-            println!("{}", hxrt::dynamic::from(hxrt::string::HxString::from("b")));
+            println!(
+                "Main.hx:16: {}",
+                hxrt::dynamic::from(hxrt::string::HxString::from("b"))
+            );
         }
         _ => {
-            println!("{}", hxrt::dynamic::from(hxrt::string::HxString::from("?")));
+            println!(
+                "Main.hx:17: {}",
+                hxrt::dynamic::from(hxrt::string::HxString::from("?"))
+            );
         }
     }
 }

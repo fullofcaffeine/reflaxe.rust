@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -24,7 +25,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     let s: hxrt::string::HxString = hxrt::string::HxString::from(format!("{}{}", "a", "b"));
-    println!("{}", {
+    println!("Main.hx:4: {}", {
         let __hx_box_string = s;
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()

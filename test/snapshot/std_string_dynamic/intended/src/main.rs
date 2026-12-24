@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod foo;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -25,36 +26,39 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     println!(
-        "{}",
+        "Main.hx:10: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from(
             "--- Std.string primitives ---"
         ))
     );
-    println!("{}", hxrt::dynamic::from(hxrt::string::HxString::from("1")));
     println!(
-        "{}",
+        "Main.hx:11: {}",
+        hxrt::dynamic::from(hxrt::string::HxString::from("1"))
+    );
+    println!(
+        "Main.hx:12: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("true"))
     );
     println!(
-        "{}",
+        "Main.hx:13: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from(1.5.to_string()))
     );
     println!(
-        "{}",
+        "Main.hx:14: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("hi"))
     );
     println!(
-        "{}",
+        "Main.hx:16: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Std.string array ---"))
     );
     let xs: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![1, 2, 3]);
     println!(
-        "{}",
+        "Main.hx:18: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from(
             hxrt::dynamic::from_ref(xs.clone()).to_haxe_string()
         ))
     );
-    println!("{}", {
+    println!("Main.hx:19: {}", {
         let __hx_box_string = hxrt::string::HxString::from(xs.toString());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -63,18 +67,18 @@ fn main() {
         }
     });
     println!(
-        "{}",
+        "Main.hx:21: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Std.string object ---"))
     );
     let foo: crate::HxRef<crate::foo::Foo> = crate::foo::Foo::new(3);
     println!(
-        "{}",
+        "Main.hx:23: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from(
             hxrt::dynamic::from_ref_with_type_id(foo.clone(), 0x43dd80b3u32).to_haxe_string()
         ))
     );
     println!(
-        "{}",
+        "Main.hx:25: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from(
             "--- Sys.println untyped values ---"
         ))

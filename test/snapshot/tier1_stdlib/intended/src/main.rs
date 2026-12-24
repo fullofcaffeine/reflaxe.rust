@@ -11,6 +11,7 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod foo;
 mod haxe_io_encoding;
+mod haxe_log;
 mod my_enum;
 mod sys;
 
@@ -27,50 +28,53 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     println!(
-        "{}",
+        "Main.hx:20: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Std.string ---"))
     );
-    println!("{}", hxrt::dynamic::from(hxrt::string::HxString::from("1")));
     println!(
-        "{}",
+        "Main.hx:21: {}",
+        hxrt::dynamic::from(hxrt::string::HxString::from("1"))
+    );
+    println!(
+        "Main.hx:22: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("true"))
     );
     println!(
-        "{}",
+        "Main.hx:23: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from(1.5.to_string()))
     );
     println!(
-        "{}",
+        "Main.hx:24: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("hi"))
     );
     println!(
-        "{}",
+        "Main.hx:25: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from(
             hxrt::dynamic::from_ref_with_type_id(crate::foo::Foo::new(3), 0x43dd80b3u32)
                 .to_haxe_string()
         ))
     );
     println!(
-        "{}",
+        "Main.hx:27: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Std.parseFloat ---"))
     );
     println!(
-        "{}",
+        "Main.hx:28: {}",
         hxrt::dynamic::from(hxrt::string::parse_float_nullable(
             hxrt::string::HxString::from("1.25").as_deref()
         ))
     );
     println!(
-        "{}",
+        "Main.hx:29: {}",
         hxrt::dynamic::from(hxrt::string::parse_float_nullable(
             hxrt::string::HxString::from("nope").as_deref()
         ))
     );
     println!(
-        "{}",
+        "Main.hx:31: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Type names ---"))
     );
-    println!("{}", {
+    println!("Main.hx:32: {}", {
         let __hx_box_string = hxrt::string::HxString::from("Foo");
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -78,7 +82,7 @@ fn main() {
             hxrt::dynamic::from(__hx_box_string)
         }
     });
-    println!("{}", {
+    println!("Main.hx:33: {}", {
         let __hx_box_string = hxrt::string::HxString::from("MyEnum");
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -87,16 +91,16 @@ fn main() {
         }
     });
     println!(
-        "{}",
+        "Main.hx:35: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Bytes ---"))
     );
     let b: crate::HxRef<hxrt::bytes::Bytes> = crate::HxRef::new(hxrt::bytes::Bytes::of_string(
         hxrt::string::HxString::from("hi").as_str(),
     ));
-    println!("{}", hxrt::dynamic::from(b.borrow().length()));
-    println!("{}", hxrt::dynamic::from(b.borrow().get(0)));
+    println!("Main.hx:37: {}", hxrt::dynamic::from(b.borrow().length()));
+    println!("Main.hx:38: {}", hxrt::dynamic::from(b.borrow().get(0)));
     b.borrow_mut().set(0, 72);
-    println!("{}", {
+    println!("Main.hx:40: {}", {
         let __hx_box_string = hxrt::string::HxString::from(b.borrow().to_string());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -109,7 +113,7 @@ fn main() {
     b2.borrow_mut().set(0, 65);
     b2.borrow_mut().set(1, 66);
     b2.borrow_mut().set(2, 67);
-    println!("{}", {
+    println!("Main.hx:46: {}", {
         let __hx_box_string = hxrt::string::HxString::from(b2.borrow().to_string());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -118,7 +122,7 @@ fn main() {
         }
     });
     println!(
-        "{}",
+        "Main.hx:48: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Option ---"))
     );
     let o: Option<i32> = Option::Some(5);
@@ -127,12 +131,12 @@ fn main() {
             let _g: i32 = __p;
             {
                 let v: i32 = _g;
-                println!("{}", hxrt::dynamic::from(v));
+                println!("Main.hx:51: {}", hxrt::dynamic::from(v));
             }
         }
         Option::None => {
             println!(
-                "{}",
+                "Main.hx:52: {}",
                 hxrt::dynamic::from(hxrt::string::HxString::from("none"))
             );
         }
@@ -143,18 +147,18 @@ fn main() {
             let _g_2: i32 = __p;
             {
                 let v_2: i32 = _g_2;
-                println!("{}", hxrt::dynamic::from(v_2));
+                println!("Main.hx:56: {}", hxrt::dynamic::from(v_2));
             }
         }
         Option::None => {
             println!(
-                "{}",
+                "Main.hx:57: {}",
                 hxrt::dynamic::from(hxrt::string::HxString::from("none"))
             );
         }
     }
     println!(
-        "{}",
+        "Main.hx:60: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Result ---"))
     );
     let r: Result<i32, hxrt::string::HxString> = Result::Ok(7);
@@ -163,14 +167,14 @@ fn main() {
             let _g_3: i32 = __p;
             {
                 let v_3: i32 = _g_3;
-                println!("{}", hxrt::dynamic::from(v_3));
+                println!("Main.hx:63: {}", hxrt::dynamic::from(v_3));
             }
         }
         Result::Err(__p) => {
             let _g_4: hxrt::string::HxString = hxrt::string::HxString::from(__p);
             {
                 let e: hxrt::string::HxString = hxrt::string::HxString::from(_g_4);
-                println!("{}", {
+                println!("Main.hx:64: {}", {
                     let __hx_box_string = e;
                     if __hx_box_string.is_null() {
                         hxrt::dynamic::Dynamic::null()
@@ -187,14 +191,14 @@ fn main() {
             let _g_5: i32 = __p;
             {
                 let v_4: i32 = _g_5;
-                println!("{}", hxrt::dynamic::from(v_4));
+                println!("Main.hx:68: {}", hxrt::dynamic::from(v_4));
             }
         }
         Result::Err(__p) => {
             let _g_6: hxrt::string::HxString = hxrt::string::HxString::from(__p);
             {
                 let e_2: hxrt::string::HxString = hxrt::string::HxString::from(_g_6);
-                println!("{}", {
+                println!("Main.hx:69: {}", {
                     let __hx_box_string = e_2;
                     if __hx_box_string.is_null() {
                         hxrt::dynamic::Dynamic::null()
@@ -206,19 +210,19 @@ fn main() {
         }
     }
     println!(
-        "{}",
+        "Main.hx:72: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- Reflect ---"))
     );
     let foo: crate::HxRef<crate::foo::Foo> = crate::foo::Foo::new(9);
     println!(
-        "{}",
+        "Main.hx:74: {}",
         hxrt::dynamic::from({
             let __b = foo.borrow();
             __b.x
         })
     );
     println!(
-        "{}",
+        "Main.hx:75: {}",
         hxrt::dynamic::from({
             let __b = foo.borrow();
             __b.x.clone()
@@ -230,7 +234,7 @@ fn main() {
         __obj.borrow_mut().x = __val;
     };
     println!(
-        "{}",
+        "Main.hx:77: {}",
         hxrt::dynamic::from({
             let __b = foo.borrow();
             __b.x

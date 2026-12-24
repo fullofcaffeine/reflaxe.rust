@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod i_thing;
 mod impl_;
 mod sys;
@@ -34,7 +35,7 @@ fn main() {
             crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
-    println!("{}", {
+    println!("Main.hx:4: {}", {
         let __hx_box_string = t.say();
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()

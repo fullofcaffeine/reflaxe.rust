@@ -1,12 +1,12 @@
-true
-0
-3
-true
-false
-1
-2
-170170
-true
-true
-ok
-4
+Main.hx:14: true
+Main.hx:15: 0
+Main.hx:18: 3
+Main.hx:21: true
+Main.hx:22: false
+Main.hx:23: 1
+Main.hx:25: 2
+Main.hx:28: 170170
+Main.hx:32: true
+Main.hx:35: true
+Main.hx:36: ok
+Main.hx:38: 4

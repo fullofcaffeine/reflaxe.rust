@@ -21,6 +21,7 @@ mod haxe_io_input;
 mod haxe_io_output;
 mod socket_native;
 mod string_buf;
+mod string_buf_native;
 mod string_map_storage_nullable;
 mod string_tools;
 mod sys;

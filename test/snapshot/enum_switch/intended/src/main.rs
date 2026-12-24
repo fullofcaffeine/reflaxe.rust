@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod action;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -39,7 +40,7 @@ fn main() {
         }
         crate::action::Action::Toggle => hxrt::string::HxString::from("toggle"),
     });
-    println!("{}", {
+    println!("Main.hx:8: {}", {
         let __hx_box_string = s;
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()

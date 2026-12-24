@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod c;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -26,7 +27,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn main() {
     let c: crate::HxRef<crate::c::C> = crate::c::C::new(10);
     println!(
-        "{}",
+        "Main.hx:9: {}",
         hxrt::dynamic::from({
             let __hx_obj = c.clone();
             let __tmp = __hx_obj.borrow().x;
@@ -35,14 +36,14 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:10: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.x
         })
     );
     println!(
-        "{}",
+        "Main.hx:11: {}",
         hxrt::dynamic::from({
             let __hx_obj = c.clone();
             let __tmp = __hx_obj.borrow().x + 1;
@@ -51,14 +52,14 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:12: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.x
         })
     );
     println!(
-        "{}",
+        "Main.hx:13: {}",
         hxrt::dynamic::from({
             let __hx_obj = c.clone();
             let __tmp = __hx_obj.borrow().x;
@@ -67,14 +68,14 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:14: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.x
         })
     );
     println!(
-        "{}",
+        "Main.hx:15: {}",
         hxrt::dynamic::from({
             let __hx_obj = c.clone();
             let __tmp = __hx_obj.borrow().x - 1;
@@ -83,7 +84,7 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:16: {}",
         hxrt::dynamic::from({
             let __b = c.borrow();
             __b.x

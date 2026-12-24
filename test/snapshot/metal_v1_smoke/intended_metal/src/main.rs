@@ -12,6 +12,7 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 mod array_borrow_tools;
 mod duration_tools;
 mod hash_map_tools;
+mod haxe_log;
 mod instant_tools;
 mod mut_slice_tools;
 mod os_string_tools;
@@ -44,7 +45,7 @@ fn main() {
         let vr: &Vec<i32> = &v;
         crate::vec_tools::VecTools::len(vr)
     };
-    println!("{}", hxrt::dynamic::from(v_len));
+    println!("Main.hx:26: {}", hxrt::dynamic::from(v_len));
     let has_first: bool = {
         let vr_2: &Vec<i32> = &v;
         {
@@ -58,7 +59,7 @@ fn main() {
             }
         }
     };
-    println!("{}", hxrt::dynamic::from(has_first));
+    println!("Main.hx:29: {}", hxrt::dynamic::from(has_first));
     {
         let _hx_ref: &mut Vec<i32> = &mut v;
         {
@@ -75,7 +76,7 @@ fn main() {
             });
         crate::HxDynRef::new(__rc)
     });
-    println!("{}", hxrt::dynamic::from(arr_len));
+    println!("Main.hx:37: {}", hxrt::dynamic::from(arr_len));
     crate::rust_array_borrow::ArrayBorrow::with_mut_slice(arr.clone(), {
         let __rc: crate::HxRc<dyn Fn(&mut [i32]) + Send + Sync> =
             crate::HxRc::new(move |_hx_slice: &mut [i32]| {
@@ -100,11 +101,11 @@ fn main() {
         let mr: &std::collections::HashMap<String, i32> = &map;
         crate::hash_map_tools::HashMapTools::len(mr)
     };
-    println!("{}", hxrt::dynamic::from(map_len));
+    println!("Main.hx:49: {}", hxrt::dynamic::from(map_len));
     let os: std::ffi::OsString =
         crate::os_string_tools::OsStringTools::fromString(String::from("hello"));
     println!(
-        "{}",
+        "Main.hx:52: {}",
         hxrt::dynamic::from(crate::os_string_tools::OsStringTools::toStringLossy(&os))
     );
     let p: std::path::PathBuf =
@@ -112,11 +113,11 @@ fn main() {
     let p2: std::path::PathBuf =
         crate::path_buf_tools::PathBufTools::join(&p, String::from("bar.txt"));
     println!(
-        "{}",
+        "Main.hx:56: {}",
         hxrt::dynamic::from(crate::path_buf_tools::PathBufTools::toStringLossy(&p2))
     );
     println!(
-        "{}",
+        "Main.hx:57: {}",
         hxrt::dynamic::from({
             let o_2: Option<String> = crate::path_buf_tools::PathBufTools::fileName(&p2);
             match o_2 {
@@ -131,7 +132,7 @@ fn main() {
     let start: std::time::Instant = crate::instant_tools::InstantTools::now();
     let elapsed: std::time::Duration = crate::instant_tools::InstantTools::elapsed(&start);
     println!(
-        "{}",
+        "Main.hx:61: {}",
         hxrt::dynamic::from(crate::duration_tools::DurationTools::asMillis(elapsed))
     );
     let contains: bool = {
@@ -144,10 +145,10 @@ fn main() {
             }
         }
     };
-    println!("{}", hxrt::dynamic::from(contains));
+    println!("Main.hx:66: {}", hxrt::dynamic::from(contains));
     let r: Result<i32, String> = Result::Ok(3);
     println!(
-        "{}",
+        "Main.hx:69: {}",
         hxrt::dynamic::from({
             let r_2: Result<i32, String> = match r {
                 Result::Ok(__p) => {

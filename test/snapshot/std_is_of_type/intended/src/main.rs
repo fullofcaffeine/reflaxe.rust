@@ -12,6 +12,7 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 mod animal;
 mod dog;
 mod friendly;
+mod haxe_log;
 mod mood;
 mod pet;
 mod sys;
@@ -40,23 +41,23 @@ fn main() {
             crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
-    println!("{}", hxrt::dynamic::from(!a.is_null()));
+    println!("Main.hx:4: {}", hxrt::dynamic::from(!a.is_null()));
     println!(
-        "{}",
+        "Main.hx:5: {}",
         hxrt::dynamic::from(match a.as_arc_opt() {
             Some(__hx_rc) => crate::__hx_is_subtype_type_id(__hx_rc.__hx_type_id(), 0x6002daa5u32),
             None => false,
         })
     );
     println!(
-        "{}",
+        "Main.hx:6: {}",
         hxrt::dynamic::from(match a.as_arc_opt() {
             Some(__hx_rc) => crate::__hx_is_subtype_type_id(__hx_rc.__hx_type_id(), 0xef2923e2u32),
             None => false,
         })
     );
     println!(
-        "{}",
+        "Main.hx:7: {}",
         hxrt::dynamic::from(match a.as_arc_opt() {
             Some(__hx_rc) => crate::__hx_is_subtype_type_id(__hx_rc.__hx_type_id(), 0xccc789a2u32),
             None => false,
@@ -65,7 +66,7 @@ fn main() {
     let dyn_dog: hxrt::dynamic::Dynamic =
         hxrt::dynamic::from_ref_with_type_id(crate::dog::Dog::new(), 0x6002daa5u32);
     println!(
-        "{}",
+        "Main.hx:10: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_dog.clone();
             match __dyn.type_id() {
@@ -77,7 +78,7 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:11: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_dog.clone();
             match __dyn.type_id() {
@@ -89,7 +90,7 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:12: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_dog.clone();
             match __dyn.type_id() {
@@ -101,7 +102,7 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:13: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_dog;
             match __dyn.type_id() {
@@ -128,7 +129,7 @@ fn main() {
         }
     };
     println!(
-        "{}",
+        "Main.hx:17: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_pet.clone();
             match __dyn.type_id() {
@@ -140,7 +141,7 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:18: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_pet.clone();
             match __dyn.type_id() {
@@ -152,7 +153,7 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:19: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_pet;
             match __dyn.type_id() {
@@ -179,7 +180,7 @@ fn main() {
         }
     };
     println!(
-        "{}",
+        "Main.hx:23: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_friendly.clone();
             match __dyn.type_id() {
@@ -191,7 +192,7 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:24: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_friendly.clone();
             match __dyn.type_id() {
@@ -203,7 +204,7 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:25: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_friendly;
             match __dyn.type_id() {
@@ -217,7 +218,7 @@ fn main() {
     let dyn_enum: hxrt::dynamic::Dynamic =
         hxrt::dynamic::from_value_with_type_id(crate::mood::Mood::Caffeinated, 0x6a966acau32);
     println!(
-        "{}",
+        "Main.hx:28: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_enum.clone();
             match __dyn.type_id() {
@@ -227,7 +228,7 @@ fn main() {
         })
     );
     println!(
-        "{}",
+        "Main.hx:29: {}",
         hxrt::dynamic::from({
             let __dyn = dyn_enum;
             match __dyn.type_id() {

@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod counter;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -32,5 +33,8 @@ fn read_value(counter: crate::HxRef<crate::counter::Counter>) -> i32 {
 
 fn main() {
     let counter: crate::HxRef<crate::counter::Counter> = crate::counter::Counter::new(7);
-    println!("{}", hxrt::dynamic::from(read_value(counter.clone())));
+    println!(
+        "Main.hx:16: {}",
+        hxrt::dynamic::from(read_value(counter.clone()))
+    );
 }

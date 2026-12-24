@@ -11,6 +11,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod _main_borrow_branch;
+mod haxe_log;
 mod rust_string_tools;
 mod sys;
 
@@ -508,7 +509,7 @@ fn main() {
         }
     };
     println!(
-        "{}",
+        "Main.hx:166: {}",
         hxrt::dynamic::from(
             ok && mutable_ref_score == 26 && slice_score == 4 && mutable_slice_score == 104
         )

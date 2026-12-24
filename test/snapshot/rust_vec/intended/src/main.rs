@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod iter_tools;
 mod sys;
 mod vec_tools;
@@ -41,7 +42,7 @@ fn main() {
     v.push(1);
     v.push(2);
     println!(
-        "{}",
+        "Main.hx:24: {}",
         hxrt::dynamic::from(crate::vec_tools::VecTools::len(&v))
     );
     let last: Option<i32> = v.pop();
@@ -50,11 +51,11 @@ fn main() {
             let _g: i32 = __p;
             {
                 let x: i32 = _g;
-                println!("{}", hxrt::dynamic::from(x));
+                println!("Main.hx:29: {}", hxrt::dynamic::from(x));
             }
         }
         Option::None => {
-            println!("{}", hxrt::dynamic::from(-1));
+            println!("Main.hx:31: {}", hxrt::dynamic::from(-1));
         }
     }
     {
@@ -64,14 +65,14 @@ fn main() {
                 let _g_3: i32 = __p;
                 {
                     let x_2: i32 = _g_3;
-                    println!("{}", hxrt::dynamic::from(x_2));
+                    println!("Main.hx:36: {}", hxrt::dynamic::from(x_2));
                 }
             }
             Result::Err(__p) => {
                 let _g_4: String = __p;
                 {
                     let e: String = _g_4;
-                    println!("{}", hxrt::dynamic::from(e));
+                    println!("Main.hx:38: {}", hxrt::dynamic::from(e));
                 }
             }
         }
@@ -83,13 +84,13 @@ fn main() {
     for x_3 in crate::iter_tools::IterTools::fromVec(v2.clone()).into_iter() {
         sum = sum + x_3;
     }
-    println!("{}", hxrt::dynamic::from(sum));
+    println!("Main.hx:48: {}", hxrt::dynamic::from(sum));
     {
         let vr: &Vec<i32> = &v2;
         {
             let first: Option<&i32> = crate::vec_tools::VecTools::getRef(vr, 0);
             println!(
-                "{}",
+                "Main.hx:53: {}",
                 hxrt::dynamic::from(match first {
                     Option::Some(__p) => {
                         let _ = __p;

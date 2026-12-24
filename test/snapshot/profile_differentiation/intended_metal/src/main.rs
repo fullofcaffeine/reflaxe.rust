@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -34,13 +35,13 @@ fn main() {
             total = total + n;
         };
     }
-    println!("{}", {
+    println!("Main.hx:12: {}", {
         let __hx_opt = banner;
         match __hx_opt {
             Some(__v) => hxrt::dynamic::from(__v),
             None => hxrt::dynamic::Dynamic::null(),
         }
     });
-    println!("{}", hxrt::dynamic::from(frozen));
-    println!("{}", hxrt::dynamic::from(total));
+    println!("Main.hx:13: {}", hxrt::dynamic::from(frozen));
+    println!("Main.hx:14: {}", hxrt::dynamic::from(total));
 }

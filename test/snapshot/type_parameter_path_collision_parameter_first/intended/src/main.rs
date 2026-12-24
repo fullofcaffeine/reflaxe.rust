@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 mod util_t;
 
@@ -32,7 +33,7 @@ fn hold(t: crate::HxRef<crate::util_t::T>) -> i32 {
     let u: crate::HxRef<crate::util_t::T> = t;
     let d: hxrt::dynamic::Dynamic = hxrt::dynamic::from_ref_with_type_id(u.clone(), 0xaa245b63u32);
     println!(
-        "{}",
+        "Main.hx:14: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from(format!(
             "{}{}{}",
             d.to_haxe_string(),
@@ -51,11 +52,11 @@ fn hold(t: crate::HxRef<crate::util_t::T>) -> i32 {
 }
 
 fn main() {
-    println!("{}", hxrt::dynamic::from(util(3)));
+    println!("Main.hx:18: {}", hxrt::dynamic::from(util(3)));
     let t: crate::HxRef<crate::util_t::T> = crate::util_t::T::new(4);
-    println!("{}", hxrt::dynamic::from(hold(t.clone())));
+    println!("Main.hx:20: {}", hxrt::dynamic::from(hold(t.clone())));
     println!(
-        "{}",
+        "Main.hx:21: {}",
         hxrt::dynamic::from({
             let __hx_recv = util(t.clone());
             let __b = __hx_recv.borrow();

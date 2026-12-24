@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod native_math;
 mod sys;
 
@@ -24,5 +25,8 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    println!("{}", hxrt::dynamic::from(crate::native_math::gcd(54, 24)));
+    println!(
+        "Main.hx:3: {}",
+        hxrt::dynamic::from(crate::native_math::gcd(54, 24))
+    );
 }

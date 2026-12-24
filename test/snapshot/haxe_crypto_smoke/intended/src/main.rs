@@ -28,6 +28,7 @@ mod int_map_storage;
 mod list_native;
 mod object_map_storage_nullable;
 mod string_buf;
+mod string_buf_native;
 mod string_map_storage_nullable;
 mod string_tools;
 mod sys;
@@ -71,6 +72,7 @@ pub(crate) fn __hx_resolve_class_name(name: &str) -> u32 {
         "haxe.ds.List" => 0xd0de220eu32,
         "haxe.ds.ObjectMap" => 0xd7e07825u32,
         "haxe.ds.StringMap" => 0x181f937bu32,
+        "haxe.iterators.ArrayIterator" => 0x308de7d5u32,
         _ => 0 as u32,
     }
 }
@@ -81,6 +83,15 @@ pub(crate) fn __hx_resolve_enum_name(name: &str) -> u32 {
         "haxe.io.Encoding" => 0x95d6dcc0u32,
         "haxe.json.Value" => 0xad5df524u32,
         _ => 0 as u32,
+    }
+}
+
+pub(crate) fn __hx_class_handle(type_id: u32) -> u32 {
+    match type_id {
+        0xb78f52beu32 => 0 as u32,
+        0x95d6dcc0u32 => 0 as u32,
+        0xad5df524u32 => 0 as u32,
+        _ => type_id,
     }
 }
 
@@ -102,6 +113,7 @@ pub(crate) fn __hx_class_name(type_id: u32) -> hxrt::string::HxString {
         0xd0de220eu32 => hxrt::string::HxString::from("haxe.ds.List"),
         0xd7e07825u32 => hxrt::string::HxString::from("haxe.ds.ObjectMap"),
         0x181f937bu32 => hxrt::string::HxString::from("haxe.ds.StringMap"),
+        0x308de7d5u32 => hxrt::string::HxString::from("haxe.iterators.ArrayIterator"),
         _ => hxrt::string::HxString::null(),
     }
 }

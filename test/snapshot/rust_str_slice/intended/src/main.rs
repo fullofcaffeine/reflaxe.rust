@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod rust_slice_tools;
 mod rust_string_tools;
 mod slice_tools;
@@ -36,7 +37,7 @@ fn main() {
             {
                 let n: &str = _hx_ref;
                 println!(
-                    "{}",
+                    "Main.hx:14: {}",
                     hxrt::dynamic::from(crate::rust_string_tools::StringTools::contains(h, n))
                 );
             }
@@ -53,9 +54,9 @@ fn main() {
             sum = sum + x;
         }
     }
-    println!("{}", hxrt::dynamic::from(sum));
+    println!("Main.hx:26: {}", hxrt::dynamic::from(sum));
     println!(
-        "{}",
+        "Main.hx:27: {}",
         hxrt::dynamic::from(crate::vec_tools::VecTools::len(&v))
     );
     {
@@ -70,9 +71,9 @@ fn main() {
                     sum2 = sum2 + x_2;
                 }
             }
-            println!("{}", hxrt::dynamic::from(sum2));
+            println!("Main.hx:34: {}", hxrt::dynamic::from(sum2));
             println!(
-                "{}",
+                "Main.hx:35: {}",
                 hxrt::dynamic::from(crate::rust_slice_tools::SliceTools::len(s))
             );
         }

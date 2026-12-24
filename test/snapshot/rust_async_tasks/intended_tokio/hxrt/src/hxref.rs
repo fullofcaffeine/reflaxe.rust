@@ -65,6 +65,19 @@ where
         .unwrap_or_else(|| crate::dynamic::cast_failure(value.__hx_to_string()))
 }
 
+/// `Std.downcast(value, T)`: like `cast_ref`, but an object that is not a `T` gives null.
+#[inline]
+pub fn downcast<S, T>(value: &S) -> T
+where
+    S: crate::dynamic::HxToString + HxRefLike + 'static,
+    T: HxNullRef,
+{
+    if value.ptr_usize() == 0 {
+        return T::hx_null();
+    }
+    T::hx_converted(|slot| value.__hx_convert(slot)).unwrap_or_else(T::hx_null)
+}
+
 fn filled<T: 'static>(convert: impl FnOnce(&mut dyn std::any::Any) -> bool) -> Option<T> {
     let mut slot: Option<T> = None;
     convert(&mut slot);

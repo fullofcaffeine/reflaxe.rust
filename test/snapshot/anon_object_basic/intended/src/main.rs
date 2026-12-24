@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -25,8 +26,8 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 fn main() {
     let mut o2_x: i32 = 1;
     let mut o2_s: hxrt::string::HxString = hxrt::string::HxString::from("hi");
-    println!("{}", hxrt::dynamic::from(o2_x));
-    println!("{}", {
+    println!("Main.hx:4: {}", hxrt::dynamic::from(o2_x));
+    println!("Main.hx:5: {}", {
         let __hx_box_string = o2_s.clone();
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -35,23 +36,23 @@ fn main() {
         }
     });
     o2_x = 2;
-    println!("{}", hxrt::dynamic::from(o2_x));
+    println!("Main.hx:9: {}", hxrt::dynamic::from(o2_x));
     {
         o2_x = o2_x + 3;
     };
-    println!("{}", hxrt::dynamic::from(o2_x));
+    println!("Main.hx:12: {}", hxrt::dynamic::from(o2_x));
     println!(
-        "{}",
+        "Main.hx:13: {}",
         hxrt::dynamic::from({
             let __next = o2_x + 1;
             std::mem::replace(&mut o2_x, __next)
         })
     );
-    println!("{}", hxrt::dynamic::from(o2_x));
+    println!("Main.hx:14: {}", hxrt::dynamic::from(o2_x));
     o2_x = o2_x - 1;
-    println!("{}", hxrt::dynamic::from(o2_x));
+    println!("Main.hx:16: {}", hxrt::dynamic::from(o2_x));
     o2_s = hxrt::string::HxString::from(format!("{}{}", &o2_s, "!"));
-    println!("{}", {
+    println!("Main.hx:19: {}", {
         let __hx_box_string = o2_s;
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()

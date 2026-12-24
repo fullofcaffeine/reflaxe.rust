@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -29,5 +30,5 @@ fn main() {
         "b" => 2,
         _ => 0,
     };
-    println!("{}", hxrt::dynamic::from(n));
+    println!("Main.hx:9: {}", hxrt::dynamic::from(n));
 }

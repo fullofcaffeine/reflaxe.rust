@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod point;
 mod sys;
 
@@ -27,33 +28,33 @@ fn main() {
     let p: crate::HxRef<crate::point::Point> =
         crate::point::Point::new(3 as f64, 4 as f64, hxrt::string::HxString::from("p"));
     println!(
-        "{}",
+        "Main.hx:73: {}",
         hxrt::dynamic::from(crate::point::Point::length_squared(&*p))
     );
     println!(
-        "{}",
+        "Main.hx:74: {}",
         hxrt::dynamic::from(crate::point::Point::inside(&*p, 5 as f64))
     );
     crate::point::Point::move_by(&*p, 1 as f64, 1 as f64);
     println!(
-        "{}",
+        "Main.hx:76: {}",
         hxrt::dynamic::from(crate::point::Point::read_then_bump(&*p))
     );
     println!(
-        "{}",
+        "Main.hx:77: {}",
         hxrt::dynamic::from(hxrt::hxref::ptr_eq(&crate::point::Point::itself(&*p), &p))
     );
     let all: hxrt::array::Array<crate::HxRef<crate::point::Point>> =
         hxrt::array::Array::<crate::HxRef<crate::point::Point>>::new();
     crate::point::Point::register(&*p, all.clone());
     println!(
-        "{}",
+        "Main.hx:80: {}",
         hxrt::dynamic::from(hxrt::hxref::ptr_eq(
             &all.get(0 as usize).unwrap_or_default(),
             &p
         ))
     );
-    println!("{}", {
+    println!("Main.hx:81: {}", {
         let __hx_box_string = crate::point::Point::describe(&*p);
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -62,7 +63,7 @@ fn main() {
         }
     });
     println!(
-        "{}",
+        "Main.hx:82: {}",
         hxrt::dynamic::from(crate::point::Point::adder(&*p)(5))
     );
 }

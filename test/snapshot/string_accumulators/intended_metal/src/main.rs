@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod string_buf;
+mod string_buf_native;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -38,12 +39,15 @@ fn csv(values: hxrt::array::Array<i32>) -> String {
         buf.push_str(&hxrt::dynamic::from(value).to_haxe_string());
         buf.push_str(",");
     }
-    format!(
-        "{}{}{}",
-        buf.clone(),
-        "/",
-        hxrt::dynamic::from(hxrt::string::len(buf.as_str())).to_haxe_string()
-    )
+    {
+        let __hx_concat_0 = buf.clone();
+        format!(
+            "{}{}{}",
+            &__hx_concat_0,
+            "/",
+            hxrt::dynamic::from(hxrt::string::len(buf.as_str())).to_haxe_string()
+        )
+    }
 }
 
 fn progress(count: i32) -> String {

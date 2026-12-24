@@ -22,7 +22,7 @@ impl ThreadPoolException {
                     crate::HxDynRef::<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>::null(
                     ),
                 _native: hxrt::dynamic::Dynamic::null(),
-                _stack: hxrt::array::Array::<crate::haxe_stack_item::StackItem>::new(),
+                _stack: hxrt::array::Array::<crate::haxe_stack_item::StackItem>::null(),
             });
         let __hx_super_0_0: hxrt::string::HxString = hxrt::string::HxString::from(message);
         let __hx_super_0_1: crate::HxDynRef<

@@ -1,21 +1,21 @@
---- args ---
-0
---- env ---
-ok
-true
-ok
-null
---- stdout ---
+Main.hx:7: --- args ---
+Main.hx:8: 0
+Main.hx:10: --- env ---
+Main.hx:12: ok
+Main.hx:14: true
+Main.hx:15: ok
+Main.hx:17: null
+Main.hx:19: --- stdout ---
 hello stdout
---- file content ---
-hello
-true
-false
---- file bytes ---
-ABC
---- dir listing ---
-true
-true
-false
-false
-false
+Main.hx:23: --- file content ---
+Main.hx:26: hello
+Main.hx:27: true
+Main.hx:29: false
+Main.hx:31: --- file bytes ---
+Main.hx:36: ABC
+Main.hx:39: --- dir listing ---
+Main.hx:57: true
+Main.hx:58: true
+Main.hx:59: false
+Main.hx:60: false
+Main.hx:65: false

@@ -11,6 +11,7 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod animal;
 mod dog;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -39,5 +40,5 @@ fn main() {
         a.__hx_set_age(__tmp);
         __tmp
     };
-    println!("{}", hxrt::dynamic::from(a.__hx_get_age()));
+    println!("Main.hx:5: {}", hxrt::dynamic::from(a.__hx_get_age()));
 }

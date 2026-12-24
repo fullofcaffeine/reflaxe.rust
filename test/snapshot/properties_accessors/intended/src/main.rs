@@ -11,6 +11,7 @@ type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod base;
 mod derived;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -34,29 +35,32 @@ fn main() {
             crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
-    println!("{}", hxrt::dynamic::from(b.set_x(7)));
-    println!("{}", hxrt::dynamic::from(b.__hx_get_x()));
+    println!("Main.hx:5: {}", hxrt::dynamic::from(b.set_x(7)));
+    println!("Main.hx:6: {}", hxrt::dynamic::from(b.__hx_get_x()));
     println!(
-        "{}",
+        "Main.hx:7: {}",
         hxrt::dynamic::from({
             let postfix: i32 = b.__hx_get_x();
             b.set_x(b.__hx_get_x() + 1);
             postfix
         })
     );
-    println!("{}", hxrt::dynamic::from(b.__hx_get_x()));
-    println!("{}", hxrt::dynamic::from(b.set_x(b.__hx_get_x() + 1)));
-    println!("{}", hxrt::dynamic::from(b.__hx_get_x()));
-    println!("{}", hxrt::dynamic::from(b.set_y(3)));
-    println!("{}", hxrt::dynamic::from(b.get_y()));
+    println!("Main.hx:8: {}", hxrt::dynamic::from(b.__hx_get_x()));
+    println!(
+        "Main.hx:9: {}",
+        hxrt::dynamic::from(b.set_x(b.__hx_get_x() + 1))
+    );
+    println!("Main.hx:10: {}", hxrt::dynamic::from(b.__hx_get_x()));
+    println!("Main.hx:12: {}", hxrt::dynamic::from(b.set_y(3)));
+    println!("Main.hx:13: {}", hxrt::dynamic::from(b.get_y()));
     b.set_y(b.get_y() + 2);
-    println!("{}", hxrt::dynamic::from(b.get_y()));
+    println!("Main.hx:15: {}", hxrt::dynamic::from(b.get_y()));
     let p: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> = {
         let __tmp = crate::derived::Derived::new();
         let __up: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> =
             crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
-    println!("{}", hxrt::dynamic::from(p.set_y(3)));
-    println!("{}", hxrt::dynamic::from(p.get_y()));
+    println!("Main.hx:18: {}", hxrt::dynamic::from(p.set_y(3)));
+    println!("Main.hx:19: {}", hxrt::dynamic::from(p.get_y()));
 }

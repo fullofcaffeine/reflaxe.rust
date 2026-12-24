@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod duration_tools;
+mod haxe_log;
 mod instant_tools;
 mod os_string_tools;
 mod path_buf_tools;
@@ -89,11 +90,11 @@ fn main() {
                 let _g_7: String = __p;
                 {
                     let name: String = _g_7;
-                    println!("{}", hxrt::dynamic::from(name));
+                    println!("Main.hx:33: {}", hxrt::dynamic::from(name));
                 }
             }
             Option::None => {
-                println!("{}", hxrt::dynamic::from(os_lossy));
+                println!("Main.hx:35: {}", hxrt::dynamic::from(os_lossy));
             }
         }
     }

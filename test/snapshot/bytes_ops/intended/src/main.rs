@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod haxe_io_encoding;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -27,7 +28,7 @@ fn main() {
     let b: crate::HxRef<hxrt::bytes::Bytes> = crate::HxRef::new(hxrt::bytes::Bytes::of_string(
         hxrt::string::HxString::from("hello").as_str(),
     ));
-    println!("{}", {
+    println!("Main.hx:7: {}", {
         let __hx_box_string = hxrt::string::HxString::from(b.borrow().to_string());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -36,7 +37,7 @@ fn main() {
         }
     });
     let s: crate::HxRef<hxrt::bytes::Bytes> = crate::HxRef::new(b.borrow().sub(1, 3));
-    println!("{}", {
+    println!("Main.hx:10: {}", {
         let __hx_box_string = hxrt::string::HxString::from(s.borrow().to_string());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -47,7 +48,7 @@ fn main() {
     let out: crate::HxRef<hxrt::bytes::Bytes> =
         crate::HxRef::new(hxrt::bytes::Bytes::alloc(5 as usize));
     hxrt::bytes::blit(&out, 0, &b, 0, 5);
-    println!("{}", {
+    println!("Main.hx:14: {}", {
         let __hx_box_string = hxrt::string::HxString::from(out.borrow().to_string());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -56,8 +57,8 @@ fn main() {
         }
     });
     out.borrow_mut().set(0, 72);
-    println!("{}", hxrt::dynamic::from(out.borrow().get(0)));
-    println!("{}", {
+    println!("Main.hx:17: {}", hxrt::dynamic::from(out.borrow().get(0)));
+    println!("Main.hx:18: {}", {
         let __hx_box_string = hxrt::string::HxString::from(out.borrow().get_string(0, 2));
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -72,7 +73,10 @@ fn main() {
         Err(__hx_ex) => match __hx_ex.downcast::<hxrt::io::Error>() {
             Ok(__hx_box) => {
                 let e: hxrt::io::Error = *__hx_box;
-                println!("{}", hxrt::dynamic::from_with_type_id(e, 0x6666eea1u32));
+                println!(
+                    "Main.hx:20: {}",
+                    hxrt::dynamic::from_with_type_id(e, 0x6666eea1u32)
+                );
             }
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
         },
@@ -84,7 +88,10 @@ fn main() {
         Err(__hx_ex) => match __hx_ex.downcast::<hxrt::io::Error>() {
             Ok(__hx_box) => {
                 let e_2: hxrt::io::Error = *__hx_box;
-                println!("{}", hxrt::dynamic::from_with_type_id(e_2, 0x6666eea1u32));
+                println!(
+                    "Main.hx:22: {}",
+                    hxrt::dynamic::from_with_type_id(e_2, 0x6666eea1u32)
+                );
             }
             Err(__hx_ex) => hxrt::exception::rethrow(__hx_ex),
         },

@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod base;
+mod haxe_log;
 mod sub;
 mod sys;
 
@@ -31,13 +32,13 @@ fn main() {
     let s: crate::HxRef<crate::sub::Sub> =
         crate::sub::Sub::new(1, hxrt::string::HxString::from("hi"), 3);
     println!(
-        "{}",
+        "Main.hx:23: {}",
         hxrt::dynamic::from({
             let __b = s.borrow();
             __b.x
         })
     );
-    println!("{}", {
+    println!("Main.hx:24: {}", {
         let __hx_box_string = {
             let __b = s.borrow();
             __b.y.clone()
@@ -49,7 +50,7 @@ fn main() {
         }
     });
     println!(
-        "{}",
+        "Main.hx:25: {}",
         hxrt::dynamic::from({
             let __b = s.borrow();
             __b.z

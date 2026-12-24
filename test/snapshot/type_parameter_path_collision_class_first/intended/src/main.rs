@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 mod util_t;
 
@@ -38,13 +39,13 @@ fn util<T>(x: T, other: hxrt::array::Array<T>) -> i32 {
 
 fn main() {
     let t: crate::HxRef<crate::util_t::T> = crate::util_t::T::new(4);
-    println!("{}", hxrt::dynamic::from(hold(t.clone())));
+    println!("Main.hx:19: {}", hxrt::dynamic::from(hold(t.clone())));
     println!(
-        "{}",
+        "Main.hx:20: {}",
         hxrt::dynamic::from(util(3, hxrt::array::Array::<i32>::from_vec(vec![1])))
     );
     println!(
-        "{}",
+        "Main.hx:21: {}",
         hxrt::dynamic::from(util(
             hxrt::string::HxString::from("a"),
             hxrt::array::Array::<hxrt::string::HxString>::from_vec(vec![
@@ -53,7 +54,7 @@ fn main() {
         ))
     );
     println!(
-        "{}",
+        "Main.hx:22: {}",
         hxrt::dynamic::from(util(
             t.clone(),
             hxrt::array::Array::<crate::HxRef<crate::util_t::T>>::new()

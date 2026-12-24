@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod mut_slice_tools;
 mod rust_mut_slice_tools;
 mod sys;
@@ -40,5 +41,5 @@ fn main() {
     for x in v.iter().copied() {
         sum = sum + x;
     }
-    println!("{}", hxrt::dynamic::from(sum));
+    println!("Main.hx:18: {}", hxrt::dynamic::from(sum));
 }

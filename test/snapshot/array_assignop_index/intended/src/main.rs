@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -32,7 +33,7 @@ fn main() {
         let __tmp = __current + __rhs;
         __hx_arr.set_haxe(__hx_idx, __tmp, move || 0);
     };
-    println!("{}", {
+    println!("Main.hx:5: {}", {
         let __hx_box_string =
             hxrt::string::HxString::from(a.join(hxrt::string::HxString::from(",")));
         if __hx_box_string.is_null() {
@@ -49,7 +50,7 @@ fn main() {
         let __tmp = __current * __rhs;
         __hx_arr.set_haxe(__hx_idx, __tmp, move || 0);
     };
-    println!("{}", {
+    println!("Main.hx:7: {}", {
         let __hx_box_string =
             hxrt::string::HxString::from(a.join(hxrt::string::HxString::from(",")));
         if __hx_box_string.is_null() {
@@ -67,7 +68,7 @@ fn main() {
         let __tmp = __current * __rhs;
         __hx_arr.set_haxe(__hx_idx, __tmp, move || 0.0);
     };
-    println!("{}", {
+    println!("Main.hx:11: {}", {
         let __hx_box_string =
             hxrt::string::HxString::from(b.join(hxrt::string::HxString::from(",")));
         if __hx_box_string.is_null() {
@@ -88,7 +89,7 @@ fn main() {
         let __tmp = hxrt::string::HxString::from(format!("{}{}", __current, __rhs));
         __hx_arr.set_haxe(__hx_idx, __tmp, move || hxrt::string::HxString::null());
     }
-    println!("{}", {
+    println!("Main.hx:15: {}", {
         let __hx_box_string =
             hxrt::string::HxString::from(strings.join(hxrt::string::HxString::from(",")));
         if __hx_box_string.is_null() {
@@ -108,7 +109,7 @@ fn main() {
         });
         __tmp
     });
-    println!("{}", {
+    println!("Main.hx:17: {}", {
         let __hx_box_string = appended;
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()

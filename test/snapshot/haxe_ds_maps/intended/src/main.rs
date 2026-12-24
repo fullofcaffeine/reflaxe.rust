@@ -16,6 +16,7 @@ mod haxe_ds_int_map;
 mod haxe_ds_object_map;
 mod haxe_ds_string_map;
 mod haxe_i_map;
+mod haxe_log;
 mod int_map_storage;
 mod key;
 mod object_map_storage_nullable;
@@ -41,7 +42,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     println!(
-        "{}",
+        "Main.hx:25: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- StringMap<Int> ---"))
     );
     let sm: crate::HxRef<crate::haxe_ds_string_map::StringMap<i32>> =
@@ -49,28 +50,28 @@ fn main() {
     crate::haxe_ds_string_map::StringMap::set(&*sm, hxrt::string::HxString::from("a"), 1);
     crate::haxe_ds_string_map::StringMap::set(&*sm, hxrt::string::HxString::from("b"), 2);
     println!(
-        "{}",
+        "Main.hx:29: {}",
         hxrt::dynamic::from(crate::haxe_ds_string_map::StringMap::exists(
             &*sm,
             hxrt::string::HxString::from("a")
         ))
     );
     println!(
-        "{}",
+        "Main.hx:30: {}",
         hxrt::dynamic::from(crate::haxe_ds_string_map::StringMap::exists(
             &*sm,
             hxrt::string::HxString::from("z")
         ))
     );
     println!(
-        "{}",
+        "Main.hx:31: {}",
         hxrt::dynamic::from(
             crate::haxe_ds_string_map::StringMap::get(&*sm, hxrt::string::HxString::from("a"))
                 .is_none()
         )
     );
     println!(
-        "{}",
+        "Main.hx:32: {}",
         hxrt::dynamic::from(
             crate::haxe_ds_string_map::StringMap::get(&*sm, hxrt::string::HxString::from("z"))
                 .is_none()
@@ -78,13 +79,13 @@ fn main() {
     );
     for k in crate::haxe_ds_string_map::StringMap::keys(&*sm) {
         println!(
-            "{}",
+            "Main.hx:33: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!("{}{}", "k=", &k)))
         );
     }
     for v in crate::haxe_ds_string_map::StringMap::iterator(&*sm) {
         println!(
-            "{}",
+            "Main.hx:34: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "v=",
@@ -94,7 +95,7 @@ fn main() {
     }
     for kv in crate::haxe_ds_string_map::StringMap::key_value_iterator(&*sm) {
         println!(
-            "{}",
+            "Main.hx:35: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 {
@@ -111,14 +112,14 @@ fn main() {
         );
     }
     println!(
-        "{}",
+        "Main.hx:36: {}",
         hxrt::dynamic::from(crate::haxe_ds_string_map::StringMap::remove(
             &*sm,
             hxrt::string::HxString::from("a")
         ))
     );
     println!(
-        "{}",
+        "Main.hx:37: {}",
         hxrt::dynamic::from(crate::haxe_ds_string_map::StringMap::exists(
             &*sm,
             hxrt::string::HxString::from("a")
@@ -127,7 +128,7 @@ fn main() {
     let sm2: crate::HxRef<crate::haxe_ds_string_map::StringMap<i32>> =
         crate::haxe_ds_string_map::StringMap::copy(&*sm);
     println!(
-        "{}",
+        "Main.hx:39: {}",
         hxrt::dynamic::from(crate::haxe_ds_string_map::StringMap::exists(
             &*sm2,
             hxrt::string::HxString::from("b")
@@ -135,14 +136,14 @@ fn main() {
     );
     crate::haxe_ds_string_map::StringMap::clear(&*sm);
     println!(
-        "{}",
+        "Main.hx:41: {}",
         hxrt::dynamic::from(crate::haxe_ds_string_map::StringMap::exists(
             &*sm,
             hxrt::string::HxString::from("b")
         ))
     );
     println!(
-        "{}",
+        "Main.hx:43: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- IntMap<Int> ---"))
     );
     let im: crate::HxRef<crate::haxe_ds_int_map::IntMap<i32>> =
@@ -150,20 +151,20 @@ fn main() {
     crate::haxe_ds_int_map::IntMap::set(&*im, 10, 7);
     crate::haxe_ds_int_map::IntMap::set(&*im, 20, 9);
     println!(
-        "{}",
+        "Main.hx:47: {}",
         hxrt::dynamic::from(crate::haxe_ds_int_map::IntMap::exists(&*im, 10))
     );
     println!(
-        "{}",
+        "Main.hx:48: {}",
         hxrt::dynamic::from(crate::haxe_ds_int_map::IntMap::get(&*im, 10).is_none())
     );
     println!(
-        "{}",
+        "Main.hx:49: {}",
         hxrt::dynamic::from(crate::haxe_ds_int_map::IntMap::get(&*im, 999).is_none())
     );
     for k_2 in crate::haxe_ds_int_map::IntMap::keys(&*im) {
         println!(
-            "{}",
+            "Main.hx:50: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "k=",
@@ -173,7 +174,7 @@ fn main() {
     }
     for v_2 in crate::haxe_ds_int_map::IntMap::iterator(&*im) {
         println!(
-            "{}",
+            "Main.hx:51: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "v=",
@@ -183,7 +184,7 @@ fn main() {
     }
     for kv_2 in crate::haxe_ds_int_map::IntMap::key_value_iterator(&*im) {
         println!(
-            "{}",
+            "Main.hx:52: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 hxrt::dynamic::from({
@@ -201,7 +202,7 @@ fn main() {
         );
     }
     println!(
-        "{}",
+        "Main.hx:54: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- ObjectMap<Key, Int> ---"))
     );
     let om: crate::HxRef<crate::haxe_ds_object_map::ObjectMap<crate::HxRef<crate::key::Key>, i32>> =
@@ -211,25 +212,25 @@ fn main() {
     crate::haxe_ds_object_map::ObjectMap::set(&*om, k1.clone(), 100);
     crate::haxe_ds_object_map::ObjectMap::set(&*om, k2.clone(), 200);
     println!(
-        "{}",
+        "Main.hx:60: {}",
         hxrt::dynamic::from(crate::haxe_ds_object_map::ObjectMap::exists(
             &*om,
             k1.clone()
         ))
     );
     println!(
-        "{}",
+        "Main.hx:61: {}",
         hxrt::dynamic::from(crate::haxe_ds_object_map::ObjectMap::get(&*om, k1.clone()).is_none())
     );
     println!(
-        "{}",
+        "Main.hx:62: {}",
         hxrt::dynamic::from(
             crate::haxe_ds_object_map::ObjectMap::get(&*om, crate::key::Key::new(1)).is_none()
         )
     );
     for k_3 in crate::haxe_ds_object_map::ObjectMap::keys(&*om) {
         println!(
-            "{}",
+            "Main.hx:63: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!("{}{}", "k=", {
                 let __hx_to_string_recv = &k_3;
                 if __hx_to_string_recv.is_null() {
@@ -242,7 +243,7 @@ fn main() {
     }
     for v_3 in crate::haxe_ds_object_map::ObjectMap::iterator(&*om) {
         println!(
-            "{}",
+            "Main.hx:64: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "v=",
@@ -252,7 +253,7 @@ fn main() {
     }
     for kv_3 in crate::haxe_ds_object_map::ObjectMap::key_value_iterator(&*om) {
         println!(
-            "{}",
+            "Main.hx:65: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 {
@@ -278,7 +279,7 @@ fn main() {
         );
     }
     println!(
-        "{}",
+        "Main.hx:67: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- EnumValueMap<E, Int> ---"))
     );
     let em: crate::HxRef<crate::haxe_ds_enum_value_map::EnumValueMap<crate::e::E, i32>> =
@@ -286,27 +287,27 @@ fn main() {
     crate::haxe_ds_enum_value_map::EnumValueMap::set(&*em, crate::e::E::A, 1);
     crate::haxe_ds_enum_value_map::EnumValueMap::set(&*em, crate::e::E::B(3), 9);
     println!(
-        "{}",
+        "Main.hx:71: {}",
         hxrt::dynamic::from(crate::haxe_ds_enum_value_map::EnumValueMap::exists(
             &*em,
             crate::e::E::A
         ))
     );
     println!(
-        "{}",
+        "Main.hx:72: {}",
         hxrt::dynamic::from(
             crate::haxe_ds_enum_value_map::EnumValueMap::get(&*em, crate::e::E::A).is_none()
         )
     );
     println!(
-        "{}",
+        "Main.hx:73: {}",
         hxrt::dynamic::from(
             crate::haxe_ds_enum_value_map::EnumValueMap::get(&*em, crate::e::E::B(999)).is_none()
         )
     );
     for k_4 in crate::haxe_ds_enum_value_map::EnumValueMap::keys(&*em) {
         println!(
-            "{}",
+            "Main.hx:74: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "k=",
@@ -316,7 +317,7 @@ fn main() {
     }
     for v_4 in crate::haxe_ds_enum_value_map::EnumValueMap::iterator(&*em) {
         println!(
-            "{}",
+            "Main.hx:75: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}",
                 "v=",
@@ -326,7 +327,7 @@ fn main() {
     }
     for kv_4 in crate::haxe_ds_enum_value_map::EnumValueMap::key_value_iterator(&*em) {
         println!(
-            "{}",
+            "Main.hx:76: {}",
             hxrt::dynamic::from(hxrt::string::HxString::from(format!(
                 "{}{}{}",
                 hxrt::dynamic::from_value_with_type_id(

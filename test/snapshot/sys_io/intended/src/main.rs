@@ -14,6 +14,7 @@ mod haxe_ds_string_map;
 mod haxe_i_map;
 mod haxe_io_encoding;
 mod haxe_io_output;
+mod haxe_log;
 mod string_map_storage_nullable;
 mod sys;
 mod sys_file_system;
@@ -37,22 +38,22 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 
 fn main() {
     println!(
-        "{}",
+        "Main.hx:7: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- args ---"))
     );
     println!(
-        "{}",
+        "Main.hx:8: {}",
         hxrt::dynamic::from(crate::sys::Sys::args().len() as i32)
     );
     println!(
-        "{}",
+        "Main.hx:10: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- env ---"))
     );
     crate::sys::Sys::put_env(
         hxrt::string::HxString::from("HX_TEST_ENV"),
         hxrt::string::HxString::from("ok"),
     );
-    println!("{}", {
+    println!("Main.hx:12: {}", {
         let __hx_box_string = crate::sys::Sys::get_env(hxrt::string::HxString::from("HX_TEST_ENV"));
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -63,13 +64,13 @@ fn main() {
     let env: crate::HxRef<crate::haxe_ds_string_map::StringMap<hxrt::string::HxString>> =
         crate::sys::Sys::environment();
     println!(
-        "{}",
+        "Main.hx:14: {}",
         hxrt::dynamic::from(crate::haxe_ds_string_map::StringMap::exists(
             &*env,
             hxrt::string::HxString::from("HX_TEST_ENV")
         ))
     );
-    println!("{}", {
+    println!("Main.hx:15: {}", {
         let __hx_box_string = {
             let __hx_opt = crate::haxe_ds_string_map::StringMap::get(
                 &*env,
@@ -90,7 +91,7 @@ fn main() {
         hxrt::string::HxString::from("HX_TEST_ENV"),
         hxrt::string::HxString::null(),
     );
-    println!("{}", {
+    println!("Main.hx:17: {}", {
         let __hx_box_string = crate::sys::Sys::get_env(hxrt::string::HxString::from("HX_TEST_ENV"));
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -99,13 +100,13 @@ fn main() {
         }
     });
     println!(
-        "{}",
+        "Main.hx:19: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- stdout ---"))
     );
     crate::sys::Sys::stdout().write_string(hxrt::string::HxString::from("hello stdout\n"), None);
     crate::sys::Sys::stdout().flush();
     println!(
-        "{}",
+        "Main.hx:23: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- file content ---"))
     );
     let path: hxrt::string::HxString = hxrt::string::HxString::from("tmp_sys_io.txt");
@@ -113,7 +114,7 @@ fn main() {
         hxrt::string::HxString::from(path.clone()),
         hxrt::string::HxString::from("hello"),
     );
-    println!("{}", {
+    println!("Main.hx:26: {}", {
         let __hx_box_string =
             crate::sys_io_file::File::get_content(hxrt::string::HxString::from(path.clone()));
         if __hx_box_string.is_null() {
@@ -123,20 +124,20 @@ fn main() {
         }
     });
     println!(
-        "{}",
+        "Main.hx:27: {}",
         hxrt::dynamic::from(crate::sys_file_system::FileSystem::exists(
             hxrt::string::HxString::from(path.clone())
         ))
     );
     crate::sys_file_system::FileSystem::delete_file(hxrt::string::HxString::from(path.clone()));
     println!(
-        "{}",
+        "Main.hx:29: {}",
         hxrt::dynamic::from(crate::sys_file_system::FileSystem::exists(
             hxrt::string::HxString::from(path.clone())
         ))
     );
     println!(
-        "{}",
+        "Main.hx:31: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- file bytes ---"))
     );
     let bin: hxrt::string::HxString = hxrt::string::HxString::from("tmp_sys_io.bin");
@@ -146,7 +147,7 @@ fn main() {
     crate::sys_io_file::File::save_bytes(hxrt::string::HxString::from(bin.clone()), bytes.clone());
     let bytes2: crate::HxRef<hxrt::bytes::Bytes> =
         crate::sys_io_file::File::get_bytes(hxrt::string::HxString::from(bin.clone()));
-    println!("{}", {
+    println!("Main.hx:36: {}", {
         let __hx_box_string = hxrt::string::HxString::from(bytes2.borrow().to_string());
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -156,7 +157,7 @@ fn main() {
     });
     crate::sys_file_system::FileSystem::delete_file(hxrt::string::HxString::from(bin.clone()));
     println!(
-        "{}",
+        "Main.hx:39: {}",
         hxrt::dynamic::from(hxrt::string::HxString::from("--- dir listing ---"))
     );
     let dir: hxrt::string::HxString = hxrt::string::HxString::from("tmp_sys_dir");
@@ -191,10 +192,10 @@ fn main() {
             found_dot_dot = true;
         }
     }
-    println!("{}", hxrt::dynamic::from(found_a));
-    println!("{}", hxrt::dynamic::from(found_b));
-    println!("{}", hxrt::dynamic::from(found_dot));
-    println!("{}", hxrt::dynamic::from(found_dot_dot));
+    println!("Main.hx:57: {}", hxrt::dynamic::from(found_a));
+    println!("Main.hx:58: {}", hxrt::dynamic::from(found_b));
+    println!("Main.hx:59: {}", hxrt::dynamic::from(found_dot));
+    println!("Main.hx:60: {}", hxrt::dynamic::from(found_dot_dot));
     crate::sys_file_system::FileSystem::delete_file(hxrt::string::HxString::from(format!(
         "{}{}",
         &dir, "/a.txt"
@@ -205,7 +206,7 @@ fn main() {
     )));
     crate::sys_file_system::FileSystem::delete_directory(hxrt::string::HxString::from(dir.clone()));
     println!(
-        "{}",
+        "Main.hx:65: {}",
         hxrt::dynamic::from(crate::sys_file_system::FileSystem::exists(
             hxrt::string::HxString::from(dir.clone())
         ))

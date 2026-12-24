@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod child;
+mod haxe_log;
 mod parent;
 mod parent_with_default_child;
 mod sys;
@@ -50,7 +51,7 @@ fn main() {
         };
         __o
     });
-    println!("{}", {
+    println!("Main.hx:37: {}", {
         let __hx_box_string = {
             let __hx_recv = {
                 let __b = parent.borrow();
@@ -68,7 +69,7 @@ fn main() {
     let defaulted: crate::HxRef<crate::parent_with_default_child::ParentWithDefaultChild> =
         crate::parent_with_default_child::ParentWithDefaultChild::new();
     println!(
-        "{}",
+        "Main.hx:40: {}",
         hxrt::dynamic::from(hxrt::hxref::ptr_eq(
             &({
                 let __b = defaulted.borrow();

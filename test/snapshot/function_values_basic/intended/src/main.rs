@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -35,7 +36,7 @@ fn main() {
         let __rc: crate::HxRc<dyn Fn(i32) -> i32 + Send + Sync> = crate::HxRc::new(add1);
         crate::HxDynRef::new(__rc)
     };
-    println!("{}", hxrt::dynamic::from(f(5)));
+    println!("Main.hx:10: {}", hxrt::dynamic::from(f(5)));
     let g: crate::HxDynRef<dyn Fn(i32) -> i32 + Send + Sync> = {
         let __rc: crate::HxRc<dyn Fn(i32) -> i32 + Send + Sync> =
             crate::HxRc::new(move |x: i32| {
@@ -43,5 +44,5 @@ fn main() {
             });
         crate::HxDynRef::new(__rc)
     };
-    println!("{}", hxrt::dynamic::from(apply(g.clone(), 3)));
+    println!("Main.hx:13: {}", hxrt::dynamic::from(apply(g.clone(), 3)));
 }

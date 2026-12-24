@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -37,7 +38,7 @@ fn pick(
 }
 
 fn main() {
-    println!("{}", {
+    println!("Main.hx:9: {}", {
         let __hx_box_string = pick(
             false,
             hxrt::string::HxString::from("live"),

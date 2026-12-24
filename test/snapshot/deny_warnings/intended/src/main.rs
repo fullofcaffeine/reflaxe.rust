@@ -10,6 +10,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod mut_slice_tools;
 mod rust_mut_slice_tools;
 mod sys;
@@ -41,12 +42,12 @@ fn main() {
         }
         Option::None => 0,
     };
-    println!("{}", hxrt::dynamic::from(v));
+    println!("Main.hx:18: {}", hxrt::dynamic::from(v));
     let x: Option<i32> = {
         let __tmp = 3;
         Some(__tmp)
     };
-    println!("{}", hxrt::dynamic::from(x.is_some()));
+    println!("Main.hx:24: {}", hxrt::dynamic::from(x.is_some()));
     let mut n: i32 = 0;
     if x.is_some() {
         n = n + 1;
@@ -56,14 +57,14 @@ fn main() {
     } else {
         n = n + 2;
     }
-    println!("{}", hxrt::dynamic::from(n));
+    println!("Main.hx:36: {}", hxrt::dynamic::from(n));
     let branch_value: hxrt::string::HxString;
     if n > 1 {
         branch_value = hxrt::string::HxString::from("wide");
     } else {
         branch_value = hxrt::string::HxString::from("narrow");
     }
-    println!("{}", {
+    println!("Main.hx:47: {}", {
         let __hx_box_string = branch_value;
         if __hx_box_string.is_null() {
             hxrt::dynamic::Dynamic::null()
@@ -85,18 +86,18 @@ fn main() {
     for i in vec.iter().copied() {
         sum = sum + i;
     }
-    println!("{}", hxrt::dynamic::from(sum));
+    println!("Main.hx:61: {}", hxrt::dynamic::from(sum));
     let seven: Option<i32> = Some(7);
     let nullable_values: hxrt::array::Array<Option<i32>> =
         hxrt::array::Array::<Option<i32>>::from_vec(vec![seven, None]);
-    println!("{}", {
+    println!("Main.hx:67: {}", {
         let __hx_opt = nullable_index(nullable_values.clone(), 0);
         match __hx_opt {
             Some(__v) => hxrt::dynamic::from(__v),
             None => hxrt::dynamic::Dynamic::null(),
         }
     });
-    println!("{}", {
+    println!("Main.hx:68: {}", {
         let __hx_opt = nullable_index(nullable_values.clone(), 1);
         match __hx_opt {
             Some(__v) => hxrt::dynamic::from(__v),
@@ -105,7 +106,7 @@ fn main() {
     });
     let empty: crate::HxRef<hxrt::anon::Anon> = crate::HxRef::new(hxrt::anon::Anon::new());
     println!(
-        "{}",
+        "Main.hx:72: {}",
         hxrt::dynamic::from(!hxrt::hxref::ptr_eq(
             &empty,
             &crate::HxRef::<hxrt::anon::Anon>::null()

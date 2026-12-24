@@ -6344,6 +6344,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// `hxrt::iter` supplies these two, so the upstream classes would be unused.
 		if (classType.module == "haxe.iterators.ArrayIterator" || classType.module == "haxe.iterators.ArrayKeyValueIterator")
 			return false;
+		// Haxe replaces `Map<K, V>` by the class for its key type, so nothing calls the abstract's own functions.
+		// `-dce no` keeps them.
+		if (classType.module == "haxe.ds.Map")
+			return false;
 		// Same idea as `Lambda`: this is an inline-only helper surface.
 		if (classType.pack.length == 0 && classType.name == "ArrayTools")
 			return false;
@@ -14954,8 +14958,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		- `s += x` on an active String accumulator, or on a Rust `String` local, appends in place.
 		- `b.add(x)`, `b.addChar(c)`, and `b.addSub(s, pos, ?len)` on an active StringBuf accumulator append.
-		- After the region, `b.toString()` and the `b.b` read of the inlined `b.length` getter read the
-		  converted text.
+		- After the region, `b.toString()` and `b.length` (typed as `b.get_length()`) read the converted text.
 		- Any other use of an active accumulator is a use the analysis did not admit: an internal error.
 		`valueRequired` is false in statement position; only an in-place append of a Rust `String` local
 		produces a value (the new text).
@@ -14980,18 +14983,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (receiver == null)
 					return null;
 				var method = TextAccumulatorAnalyzer.stringBufCall(u, receiver.plan.local.id);
-				if (!receiver.converted && method != null && method != "toString")
+				if (!receiver.converted && method != null && method != "toString" && method != "get_length")
 					return EBlock({stmts: [stringBufAppend(receiver, method, callee, args)], tail: null});
 				if (receiver.converted && method == "toString" && args.length == 0)
 					return ECall(rustField(rustSingleExpr(receiver.name), "clone"), []);
+				if (receiver.converted && method == "get_length" && args.length == 0)
+					return ECall(rustRelativeExpr(["hxrt", "string", "len"]), [ECall(rustField(rustSingleExpr(receiver.name), "as_str"), [])]);
 				return textAccumulatorUnadmittedUse(receiver.plan.local, e);
 			case TField(owner, _):
 				var receiver = accumulatorOf(owner);
-				if (receiver == null)
-					return null;
-				if (receiver.converted && TextAccumulatorAnalyzer.isStringBufTextRead(u, receiver.plan.local.id))
-					return rustSingleExpr(receiver.name);
-				return textAccumulatorUnadmittedUse(receiver.plan.local, e);
+				return receiver == null ? null : textAccumulatorUnadmittedUse(receiver.plan.local, e);
 			case _:
 		}
 		return null;

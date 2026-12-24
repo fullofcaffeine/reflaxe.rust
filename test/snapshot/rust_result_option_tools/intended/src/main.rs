@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -74,7 +75,7 @@ fn main() {
             hxrt::exception::throw(hxrt::dynamic::from(String::from("expected a value")))
         }
     };
-    println!("{}", hxrt::dynamic::from(u1));
+    println!("Main.hx:14: {}", hxrt::dynamic::from(u1));
     let r: Result<i32, String> = Result::Ok(n);
     let r2: Result<i32, String> = {
         let _g_6: Result<i32, String> = match r {
@@ -148,10 +149,10 @@ fn main() {
             }
         }
     };
-    println!("{}", hxrt::dynamic::from(msg));
+    println!("Main.hx:20: {}", hxrt::dynamic::from(msg));
     let rr: Result<i32, String> = Result::Ok(123);
     println!(
-        "{}",
+        "Main.hx:23: {}",
         hxrt::dynamic::from(match rr {
             Result::Ok(__p) => {
                 let _g_16: i32 = __p;
@@ -185,7 +186,7 @@ fn main() {
         Option::None => Result::Err(String::from("missing")),
     };
     println!(
-        "{}",
+        "Main.hx:27: {}",
         hxrt::dynamic::from(
             !(match r3 {
                 Result::Ok(__p) => {
@@ -223,14 +224,14 @@ fn main() {
             let _g_21: i32 = __p;
             {
                 let v_11: i32 = _g_21;
-                println!("{}", hxrt::dynamic::from(v_11));
+                println!("Main.hx:38: {}", hxrt::dynamic::from(v_11));
             }
         }
         Result::Err(__p) => {
             let _g_22: String = __p;
             {
                 let e_4: String = _g_22;
-                println!("{}", hxrt::dynamic::from(e_4));
+                println!("Main.hx:40: {}", hxrt::dynamic::from(e_4));
             }
         }
     }

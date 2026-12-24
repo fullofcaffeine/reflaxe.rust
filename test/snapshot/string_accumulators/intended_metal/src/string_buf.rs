@@ -4,39 +4,54 @@ pub const __HX_TYPE_ID: u32 = 0x9ce3c7b1u32;
 
 #[derive(Debug)]
 pub struct StringBuf {
-    pub(crate) b: String,
+    buffer: crate::HxRef<crate::string_buf_native::Text>,
 }
 
 impl StringBuf {
     pub fn new() -> crate::HxRef<crate::string_buf::StringBuf> {
         let self_: crate::HxRef<crate::string_buf::StringBuf> = crate::HxRef::new(StringBuf {
-            b: String::from(""),
+            buffer: crate::string_buf_native::StringBufNative::create(),
         });
         return self_;
     }
 
+    pub fn get_length(self_: &crate::HxRefCell<StringBuf>) -> i32 {
+        crate::string_buf_native::StringBufNative::length(
+            &({
+                let __b = self_.borrow();
+                __b.buffer.clone()
+            }),
+        )
+    }
+
     pub fn add(self_: &crate::HxRefCell<StringBuf>, x: hxrt::dynamic::Dynamic) {
         let text: String = x.to_haxe_string();
-        {
-            let __tmp = format!("{}{}", &self_.borrow().b, &text);
-            self_.borrow_mut().b = __tmp.clone();
-            __tmp
-        };
+        crate::string_buf_native::StringBufNative::push(
+            &({
+                let __b = self_.borrow();
+                __b.buffer.clone()
+            }),
+            &text,
+        );
     }
 
     pub fn add_char(self_: &crate::HxRefCell<StringBuf>, c: i32) {
-        {
-            let __tmp = format!("{}{}", &self_.borrow().b, hxrt::string::from_char_code(c));
-            self_.borrow_mut().b = __tmp.clone();
-            __tmp
-        };
+        crate::string_buf_native::StringBufNative::push_char(
+            &({
+                let __b = self_.borrow();
+                __b.buffer.clone()
+            }),
+            c,
+        );
     }
 
     pub fn to_string(self_: &crate::HxRefCell<StringBuf>) -> String {
-        {
-            let __b = self_.borrow();
-            __b.b.clone()
-        }
+        crate::string_buf_native::StringBufNative::text(
+            &({
+                let __b = self_.borrow();
+                __b.buffer.clone()
+            }),
+        )
     }
 }
 

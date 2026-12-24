@@ -42,9 +42,19 @@ impl<T> RcPtrEq for HxRef<T> {
 /// - Mutation is performed through interior mutability (`HxCell`), so methods can take `&self`.
 /// - Indexing helpers return owned `T` values by cloning, which aligns with how the backend models
 ///   Haxe "reusable values" semantics.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Array<T> {
     inner: HxRef<Vec<T>>,
+}
+
+/// A clone is another handle to the same array, so the elements need no `Clone`.
+impl<T> Clone for Array<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Array {
+            inner: self.inner.clone(),
+        }
+    }
 }
 
 /// The default array is null, for every element type: a read outside an array of arrays gives it.

@@ -1,8 +1,8 @@
-1
-true
-2
-wide
-6
-7
-null
-true
+Main.hx:18: 1
+Main.hx:24: true
+Main.hx:36: 2
+Main.hx:47: wide
+Main.hx:61: 6
+Main.hx:67: 7
+Main.hx:68: null
+Main.hx:72: true

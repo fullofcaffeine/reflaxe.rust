@@ -9,6 +9,7 @@ type HxDynRef<T: ?Sized> = hxrt::cell::HxDynRef<T>;
 type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -42,22 +43,22 @@ fn main() {
         Err(__hx_ex) => {
             let e: hxrt::dynamic::Dynamic = __hx_ex;
             println!(
-                "{}",
+                "Main.hx:11: {}",
                 hxrt::dynamic::from({
                     let __obj = e.clone();
                     hxrt::dynamic::field_has(&__obj, "kind")
                 })
             );
-            println!("{}", {
+            println!("Main.hx:12: {}", {
                 let __obj = e.clone();
                 hxrt::dynamic::field_get(&__obj, "kind")
             });
-            println!("{}", {
+            println!("Main.hx:13: {}", {
                 let __obj = e;
                 hxrt::dynamic::field_get(&__obj, "count")
             });
             2
         }
     };
-    println!("{}", hxrt::dynamic::from(x));
+    println!("Main.hx:16: {}", hxrt::dynamic::from(x));
 }

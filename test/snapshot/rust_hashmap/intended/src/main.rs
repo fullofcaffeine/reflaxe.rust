@@ -10,6 +10,7 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod hash_map_tools;
+mod haxe_log;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -42,11 +43,11 @@ fn main() {
                     let _g: &i32 = __p;
                     {
                         let x: &i32 = _g;
-                        println!("{}", hxrt::dynamic::from(*x));
+                        println!("Main.hx:22: {}", hxrt::dynamic::from(*x));
                     }
                 }
                 Option::None => {
-                    println!("{}", hxrt::dynamic::from(-1));
+                    println!("Main.hx:24: {}", hxrt::dynamic::from(-1));
                 }
             }
         }
@@ -55,9 +56,9 @@ fn main() {
     for _unused in m.keys() {
         key_count = key_count + 1;
     }
-    println!("{}", hxrt::dynamic::from(key_count));
+    println!("Main.hx:32: {}", hxrt::dynamic::from(key_count));
     println!(
-        "{}",
+        "Main.hx:34: {}",
         hxrt::dynamic::from(crate::hash_map_tools::HashMapTools::len(&m))
     );
 }
