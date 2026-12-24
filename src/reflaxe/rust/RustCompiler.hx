@@ -16033,8 +16033,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									&& cls.params.length == typeParams.length ? TypeTools.applyTypeParameters(p.t, cls.params, typeParams) : p.t;
 								var openNull = compileOpenNullArgument(compiled, a, p.t, applied);
 								// The parameter is `T`: a nullable `T` keeps its `Option` (haxe_rust-9cnv), and an object becomes
-								// the interface or parent class that `T` names.
-								var appliedDecides = nullOptionInnerType(applied, a.pos) != null || traitObjectRustType(applied, a.pos) != null;
+								// the interface or parent class that `T` names, and an `Int` the `Float`.
+								var appliedDecides = nullOptionInnerType(applied, a.pos) != null || traitObjectRustType(applied, a.pos) != null
+									|| TypeHelper.isFloat(followType(applied));
 								var target = GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : p.t;
 								outArgs.push(openNull != null ? openNull : coerceArgForParam(compiled, a, target));
 							} else if (p.opt) {
@@ -16289,17 +16290,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					} else if (objectCast != null) {
 						objectCast;
 					} else if (isNullOptionType(e1.t, e1.pos) && isNullOptionType(e.t, e.pos)) {
-						// `Option<T>` -> `Option<T>`: no-op.
-						inner;
+						// `Option<T>` -> `Option<T>`: only a `Null<Int>` read as `Null<Float>` changes.
+						widenNullableInt(inner, e1, nullOptionInnerType(e.t, e.pos));
 					} else if (isNullOptionType(e1.t, e1.pos) && !isNullOptionType(e.t, e.pos)) {
 						// Explicit casts from `Null<T>` to `T` are treated as "assert non-null".
 						// In Rust output, `Null<T>` is `Option<T>`, so unwrap unless typed block lowering
 						// has just constructed a statically present `Some(value)`.
 						var present = unwrapKnownSome(inner);
-						present != null ? present : ECall(rustField(inner, "unwrap"), []);
+						var value = present != null ? present : ECall(rustField(inner, "unwrap"), []);
+						TypeHelper.isFloat(toT) && TypeHelper.isInt(followType(nullOptionInnerType(e1.t, e1.pos))) ? ECast(value, RF64) : value;
 					} else if (!isNullOptionType(e1.t, e1.pos) && isNullOptionType(e.t, e.pos)) {
 						// Explicit casts from `T` to `Null<T>` are treated as "wrap into nullability".
-						ECall(rustSingleExpr("Some"), [inner]);
+						var widens = TypeHelper.isInt(fromT) && TypeHelper.isFloat(followType(nullOptionInnerType(e.t, e.pos)));
+						ECall(rustSingleExpr("Some"), [widens ? ECast(inner, RF64) : inner]);
 					} else {
 						inner;
 					}
@@ -19310,7 +19313,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var innerCoerced = coerceExprToExpected(compiled, valueExpr, innerType);
 				return ECall(rustSingleExpr("Some"), [innerCoerced]);
 			}
-			return compiled;
+			return widenNullableInt(compiled, valueExpr, innerType);
 		}
 
 		var expectedRust = toRustType(expected, valueExpr.pos);
@@ -22843,6 +22846,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/** A `Null<Int>` where `Null<Float>` is expected, with null kept. Any other value is returned as it is. **/
+	function widenNullableInt(compiled:RustExpr, source:TypedExpr, expectedInner:Type):RustExpr {
+		if (!TypeHelper.isFloat(followType(expectedInner)) || isNullConstExpr(source))
+			return compiled;
+		var sourceInner = nullOptionInnerType(source.t, source.pos);
+		return sourceInner != null
+			&& TypeHelper.isInt(followType(sourceInner)) ? ECall(rustField(compiled, "map"), [rustRelativeExpr(["f64", "from"])]) : compiled;
+	}
+
 	function coerceArgForParam(compiled:RustExpr, argExpr:TypedExpr, paramType:Type):RustExpr {
 		// `o.prop++` becomes `set_prop(get_prop() + 1)`, where the sum is a plain number (haxe_rust-2qq3).
 		if (!mapsToRustDynamic(paramType, argExpr.pos))
@@ -22902,7 +22914,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				compiled = maybeCloneForReuseValue(compiled, argExpr, false, RustReusePolicy.ReuseCloneWhenNeeded);
 			else if (!byRef && isStringType(nullInner)) // An `Option<String>` that is read again must not be moved.
 				compiled = maybeCloneForReuseValue(compiled, argExpr);
-			return wrapBorrowIfNeeded(compiled, rustParamTy, argExpr);
+			return wrapBorrowIfNeeded(widenNullableInt(compiled, argExpr, nullInner), rustParamTy, argExpr);
 		}
 
 		// Why: Haxe Iterator values are shared cursors. Passing one to a helper must not move the
@@ -24689,17 +24701,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		The type that a write to `obj.field` converts its value to.
 
 		That is the declared type, except for a field declared as a bare `T` on an object whose `T` is a class
-		with subclasses or an interface. A `Null<T>` field keeps its declared type, which generic Rust code
-		stores as `Option<T>`.
+		with subclasses or an interface, or whose `T` is `Float`, which also takes an `Int`. Any other `Null<T>`
+		field keeps its declared type, which generic Rust code stores as `Option<T>`.
 	**/
 	function writtenFieldType(obj:TypedExpr, owner:ClassType, cf:ClassField):Type {
-		if (isThisExpr(obj) || isSuperExpr(obj) || isNullType(cf.type) || GenericNeedAnalyzer.openParameter(cf.type) == null)
+		var nullInner = nullOptionInnerType(cf.type, cf.pos);
+		if (isThisExpr(obj) || isSuperExpr(obj) || GenericNeedAnalyzer.openParameter(nullInner != null ? nullInner : cf.type) == null)
 			return cf.type;
 		return switch (followType(obj.t)) {
 			case TInst(classRef, arguments):
 				var receiver = classRef.get();
 				var applied = TypeTools.applyTypeParameters(specializeAncestorType(receiver, owner, cf.type), receiver.params, arguments);
-				isNullableTraitObject(applied) ? applied : cf.type;
+				var appliedInner = nullOptionInnerType(applied, cf.pos);
+				(nullInner == null && isNullableTraitObject(applied))
+				|| TypeHelper.isFloat(followType(appliedInner != null ? appliedInner : applied)) ? applied : cf.type;
 			case _: cf.type;
 		}
 	}
@@ -24721,7 +24736,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (isNullableTraitObject(fieldType))
 			return coerceExprToExpected(rhsVal, rhs, fieldType);
 		var upcast = classTraitObjectInterfaceUpcast(rhsVal, rhs, fieldType, toRustType(fieldType, rhs.pos));
-		return upcast != null ? upcast : rhsVal;
+		var fieldInner = nullOptionInnerType(fieldType, rhs.pos);
+		return upcast != null ? upcast : fieldInner != null ? widenNullableInt(rhsVal, rhs, fieldInner) : rhsVal;
 	}
 
 	/**
