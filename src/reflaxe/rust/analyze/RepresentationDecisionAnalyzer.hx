@@ -1069,6 +1069,9 @@ class RepresentationDecisionAnalyzer {
 								if (field != null)
 									addCrossing(modulePath, "anonymous-assignment-shape-boundary", right, field.type);
 								expected = Context.getType("Dynamic"); // dynamic-usage-guard: allow the analysis records the crossing into the Haxe Dynamic type
+							// Haxe leaves the type of `untyped[index]` open.
+							case TArray(array, _) if (isSourceDynamic(array.t)):
+								expected = Context.getType("Dynamic"); // dynamic-usage-guard: allow the element of an untyped array is untyped
 							case _:
 						}
 						addCrossing(modulePath, "assignment-boundary", right, expected);
@@ -1077,6 +1080,8 @@ class RepresentationDecisionAnalyzer {
 							case TField(receiver, _):
 								visit(receiver, false, false, false, expectedReturn);
 							case TArray(array, index):
+								if (isSourceDynamic(array.t))
+									addCrossing(modulePath, "dynamic-index-boundary", index, Context.getType("Dynamic")); // dynamic-usage-guard: allow writing through an untyped value passes the index untyped
 								visit(array, false, false, false, expectedReturn);
 								visit(index, false, false, true, expectedReturn);
 							case TLocal(_):

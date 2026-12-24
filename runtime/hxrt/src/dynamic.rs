@@ -1742,6 +1742,64 @@ pub fn index_get_dyn(obj: &Dynamic, index: &Dynamic) -> Dynamic {
     Dynamic::null()
 }
 
+/// `obj[index] = value` where only the running program knows what `obj` holds.
+///
+/// An array converts the value to its element type. A value that the array cannot hold throws, as a typed
+/// field does in `field_set`. A text index writes the field of that name.
+pub fn index_set(obj: &Dynamic, index: &Dynamic, value: Dynamic) {
+    use crate::string::HxString;
+
+    if obj.is_null() {
+        throw_text(String::from("Null Access"));
+    }
+    if let Some(key) = as_str(index) {
+        return field_set(obj, key, value);
+    }
+    let position = to_int(index) as usize;
+    let stored = if let Some(a) = obj.downcast_ref::<crate::array::Array<Dynamic>>() {
+        a.set_haxe(position, value.clone(), Dynamic::null);
+        true
+    } else {
+        let same = |v: &Dynamic| v.downcast_ref::<bool>().copied();
+        let int = |v: &Dynamic| v.downcast_ref::<i32>().copied();
+        let native = |v: &Dynamic| as_str(v).map(String::from);
+        let text = |v: &Dynamic| match as_str(v) {
+            Some(text) => Some(HxString::from(text)),
+            None => v.is_null().then(HxString::null),
+        };
+        store_element(obj, position, &value, int, || 0)
+            || store_element(obj, position, &value, number_payload, || 0.0)
+            || store_element(obj, position, &value, same, || false)
+            || store_element(obj, position, &value, text, HxString::null)
+            || store_element(obj, position, &value, native, String::new)
+    };
+    if !stored {
+        throw_text(format!(
+            "Cannot store {} in {}",
+            value.to_haxe_string(),
+            obj.to_haxe_string()
+        ));
+    }
+}
+
+/// Writes one element when `obj` is an `Array<T>` and `convert` accepts the value.
+fn store_element<T: Clone + 'static>(
+    obj: &Dynamic,
+    index: usize,
+    value: &Dynamic,
+    convert: impl Fn(&Dynamic) -> Option<T>,
+    fill: impl Fn() -> T,
+) -> bool {
+    let Some(array) = obj.downcast_ref::<crate::array::Array<T>>() else {
+        return false;
+    };
+    let Some(element) = convert(value) else {
+        return false;
+    };
+    array.set_haxe(index, element, fill);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use crate::array::Array;

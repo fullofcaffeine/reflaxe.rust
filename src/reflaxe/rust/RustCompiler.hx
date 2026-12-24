@@ -658,8 +658,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var cachedDynamicFieldValueClasses:Null<Map<String, Bool>> = null;
 	// The classes and interfaces that the program converts a Dynamic value to (`emitObjectConvert`).
 	var dynamicObjectTargets:Map<String, Bool> = [];
-	/** The `Class.field` whose `Dynamic` field-table value is being boxed (`dynamicFieldTableBox`), or null. **/
-	var currentDynamicFieldTableCrossing:Null<String> = null;
+	/** Names a boxing that only generated code has: a field table (`dynamicFieldTableBox`) or a converted function; else null. **/
+	var generatedCrossingName:Null<String> = null;
 	var rustExternNativePathCache:Map<String, RustPath> = [];
 	var rustExternNativePathResolved:Map<String, Bool> = [];
 
@@ -2501,7 +2501,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (valueExpr == null || expected == null)
 			return null;
 		var info = Context.getPosInfos(valueExpr.pos);
-		var fieldTable = currentDynamicFieldTableCrossing;
+		var fieldTable = generatedCrossingName;
 		if (fieldTable == null && info != null && info.file != null && isApplicationSourceFile(info.file))
 			return null;
 		var origin = representationOriginAt(valueExpr.pos);
@@ -13370,6 +13370,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					} else if (constructorReturnValue != null) {
 						// `return voidCall();` in a constructor.
 						RExpr(EBlock({stmts: [RSemi(compileExpr(retExpr)), functionReturn(null)], tail: null}), false);
+					} else if (currentFunctionReturn != null && TypeHelper.isVoid(currentFunctionReturn) && !TypeHelper.isVoid(followType(retExpr.t))) {
+						// A function literal that returns a value, used where a Void function is expected.
+						RExpr(EBlock({stmts: [RLet("_", false, null, compileExpr(retExpr)), functionReturn(null)], tail: null}), false);
 					} else {
 						var unwrappedRet = unwrapMetaParen(retExpr);
 						switch (unwrappedRet.expr) {
@@ -14252,8 +14255,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								}
 							case TArray(arr, _): {
 									// Index assignment on Haxe arrays uses interior mutability (`hxrt::array::Array<T>`),
-									// so the binding itself does not need to be `mut`.
-									if (!isArrayType(arr.t)) {
+									// so the binding itself does not need to be `mut`. An untyped value is written the same way.
+									if (!isArrayType(arr.t) && !mapsToRustDynamic(arr.t, arr.pos)) {
 										switch (arr.expr) {
 											case TLocal(v):
 												mutated.set(v.id, true);
@@ -19321,6 +19324,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		var expectedIsDyn = mapsToRustDynamic(expected, valueExpr.pos);
 		var actualIsDyn = mapsToRustDynamic(valueExpr.t, valueExpr.pos);
+		if (!isNullConstExpr(valueExpr)) {
+			var adapted = functionWithSignature(compiled, valueExpr, expected);
+			if (adapted != null)
+				return adapted;
+		}
 		var savedDynamicCrossing = expectedIsDyn && !actualIsDyn ? consumeRepresentationCrossing(valueExpr, expected) : null;
 		var dynamicBoundaryDecision = savedDynamicCrossing == null ? null : savedDynamicCrossing.decision;
 		var generatedOpenGenericDynamicBoundary = false;
@@ -22791,6 +22799,73 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		A function value as one with the signature `expected`, or null when both signatures are the same Rust type.
+
+		Why
+		- Haxe lets a function stand in for another one that passes it narrower arguments or needs less of its
+		  result: `Void->Int` where `Void->Void` is expected, or `Base->Sub` where `Sub->Base` is.
+		- In Rust those are unrelated types.
+
+		How
+		- A new closure takes the expected arguments, converts them, calls the function and converts the result.
+		  A null function stays null.
+		- A function literal already returns the expected type (`compileExprWithExpectedFunction`), so only its
+		  arguments can differ.
+	**/
+	function functionWithSignature(compiled:RustExpr, valueExpr:TypedExpr, expected:Type):Null<RustExpr> {
+		var target = switch (followType(expected)) {
+			case TFun(params, result): {params: params, result: result};
+			case _: return null;
+		};
+		var source = switch (followType(valueExpr.t)) {
+			case TFun(params, result): {params: params, result: result};
+			case _: return null;
+		};
+		if (source.params.length != target.params.length)
+			return null;
+		if (unwrapMetaParen(valueExpr).expr.match(TFunction(_)))
+			source.result = target.result;
+		var pos = valueExpr.pos;
+		var resultIsVoid = TypeHelper.isVoid(followType(target.result));
+		function rustResult(type:Type):Null<RustType>
+			return TypeHelper.isVoid(followType(type)) ? null : toRustType(type, pos);
+		var targetTrait = rustFunctionTraitObjectType([for (p in target.params) toRustType(p.t, pos)], rustResult(target.result));
+		var sourceTrait = rustFunctionTraitObjectType([for (p in source.params) toRustType(p.t, pos)], rustResult(source.result));
+		if (rustTypesEqual(targetTrait, sourceTrait))
+			return null;
+
+		// The arguments and the result exist only in this closure, so no saved decision covers boxing one of them.
+		function convert(name:String, value:RustExpr, from:Type, to:Type):RustExpr {
+			var previous = generatedCrossingName;
+			generatedCrossingName = "function-signature:" + name;
+			var converted = coerceExprToExpected(value, {expr: TIdent(name), t: from, pos: pos}, to);
+			generatedCrossingName = previous;
+			return converted;
+		}
+		var parameters:Array<RustClosureParameter> = [];
+		var arguments:Array<RustExpr> = [];
+		for (i in 0...target.params.length) {
+			var name = "a" + i;
+			var type = target.params[i].t;
+			parameters.push(typedClosureParameter(name, toRustType(type, pos)));
+			arguments.push(convert(name, rustSingleExpr(name), type, source.params[i].t));
+		}
+		var call = ECall(rustSingleExpr("__hx_f"), arguments);
+		var body:RustBlock = resultIsVoid ? {stmts: [RSemi(call)], tail: null} : {
+			stmts: [],
+			tail: convert("result", call, source.result, target.result)
+		};
+		return EBlock({
+			stmts: [RLet("__hx_f", false, null, maybeCloneForReuseValue(compiled, valueExpr))],
+			tail: EIf(ECall(rustField(rustSingleExpr("__hx_f"), "is_null"), []), ECall(rustDynRefMemberExpr("null", [targetTrait]), []),
+				EBlock({
+					stmts: [RLet("__rc", false, rustRcType(targetTrait), ECall(rustRcMemberExpr("new"), [EClosure(parameters, body, true)]))],
+					tail: ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__rc")])
+				}))
+		});
+	}
+
+	/**
 		Turns a direct reference to a static method or an enum constructor into a function value.
 
 		Why
@@ -24789,9 +24864,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
+	/**
+		`target[index] = value` where only the running program knows what `target` holds.
+
+		`{ let __obj = target; let __index = index; let __tmp = value; index_set(&__obj, &__index, boxed); __tmp }`
+	**/
+	function compileDynamicIndexAssign(target:TypedExpr, index:TypedExpr, rhs:TypedExpr):RustExpr {
+		// Haxe leaves the type of this `null` open.
+		var storesNull = isNullConstExpr(rhs);
+		var stmts:Array<RustStmt> = [
+			RLet("__obj", false, null, maybeCloneForReuseValue(compileExpr(target), target)),
+			RLet("__index", false, null, compileExprAsDynamic(index)),
+			RLet("__tmp", false, null, storesNull ? rustDynamicNullExpr() : maybeCloneForReuseValue(compileExpr(rhs), rhs))
+		];
+		var value = !storesNull && isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+		var boxed = storesNull || mapsToRustDynamic(rhs.t, rhs.pos) ? value : coerceExprToExpected(value, rhs, haxeDynamicBoundaryType(), false);
+		stmts.push(RSemi(ECall(rustRelativeExpr(["hxrt", "dynamic", "index_set"]), [EUnary("&", rustSingleExpr("__obj")), EUnary("&", rustSingleExpr("__index")), boxed])));
+		return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
+	}
+
 	function compileArrayIndexAssign(arr:TypedExpr, index:TypedExpr, rhs:TypedExpr):RustExpr {
 		if (isOwnedArrayLocal(arr))
 			return compileOwnedArrayIndexAssign(arr, index, rhs);
+		if (mapsToRustDynamic(arr.t, arr.pos))
+			return compileDynamicIndexAssign(arr, index, rhs);
 		// Haxe assignment returns the RHS value.
 		// `{ let __tmp = rhs; arr.set(idx, __tmp.clone()); __tmp }`
 		var stmts:Array<RustStmt> = [];
@@ -25969,16 +26065,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Why / What / How
 		- No Haxe expression owns this crossing: the compiler adds it for every covered field. It is
 		  decided like a typed boundary, through `coerceExprToExpected`, with
-		  `currentDynamicFieldTableCrossing` naming the class and field, so the generated-decision route
+		  `generatedCrossingName` naming the class and field, so the generated-decision route
 		  admits it and records a labeled audit fact (`dynamic-field-table:<Class>.<field>`).
 		- `value` is a Rust local that holds the field value, so it is moved, not cloned again.
 	**/
 	function dynamicFieldTableBox(classType:ClassType, field:ClassField, fieldType:Type, value:RustExpr):RustExpr {
-		var previous = currentDynamicFieldTableCrossing;
-		currentDynamicFieldTableCrossing = ReflectionRegistryPlan.runtimeName(classType.pack, classType.name) + "." + field.name;
+		var previous = generatedCrossingName;
+		generatedCrossingName = ReflectionRegistryPlan.runtimeName(classType.pack, classType.name) + "." + field.name;
 		var source:TypedExpr = {expr: TIdent("__hx_field"), pos: field.pos, t: fieldType};
 		var boxed = coerceExprToExpected(value, source, haxeDynamicBoundaryType(), false);
-		currentDynamicFieldTableCrossing = previous;
+		generatedCrossingName = previous;
 		return boxed;
 	}
 
