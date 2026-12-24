@@ -596,9 +596,12 @@ class RustRepresentationFacts {
 	public final boundary:RustBoundaryKind;
 	public final origin:RustDecisionOrigin;
 
+	/** Whether the Rust value has a null of its own although its source family has none (`EnumNullPolicy`). **/
+	public final ownsNull:Bool;
+
 	private function new(subjectId:String, sourceKind:RustSourceValueKind, identity:RustIdentityFact, mutation:RustMutationFact,
 			escape:RustEscapeFact, surface:RustSurfaceFact, nullability:RustNullabilityFact, boundary:RustBoundaryKind,
-			origin:RustDecisionOrigin) {
+			origin:RustDecisionOrigin, ownsNull:Bool) {
 		this.subjectId = subjectId;
 		this.sourceKind = sourceKind;
 		this.identity = identity;
@@ -608,6 +611,7 @@ class RustRepresentationFacts {
 		this.nullability = nullability;
 		this.boundary = boundary;
 		this.origin = origin;
+		this.ownsNull = ownsNull;
 	}
 
 	/** Compiled once: every representation decision's subject id is checked here (haxe_rust-sz3l). **/
@@ -624,13 +628,14 @@ class RustRepresentationFacts {
 	**/
 	public static function of(subjectId:String, sourceKind:RustSourceValueKind, identity:RustIdentityFact, mutation:RustMutationFact,
 			escape:RustEscapeFact, surface:RustSurfaceFact, nullability:RustNullabilityFact, boundary:RustBoundaryKind,
-			origin:RustDecisionOrigin):RustRepresentationFacts {
+			origin:RustDecisionOrigin, ?ownsNull:Bool = false):RustRepresentationFacts {
 		if (subjectId == null || !SUBJECT_ID.match(subjectId))
 			throw "Representation subject id must be a non-empty value without control characters";
 		if (sourceKind == null || identity == null || mutation == null || escape == null || surface == null || nullability == null || boundary == null)
 			throw "Representation facts cannot contain null enum values";
 		if (origin == null)
 			throw "Representation facts require an exact Haxe source origin";
+		require(!ownsNull || sourceKind == SourceEnumValue, "only an enum can be given a null of its own");
 		if (boundary == BoundaryThread || boundary == BoundaryTask || boundary == BoundaryStaticStorage)
 			require(escape == EscapeMay, "thread, task, and static-storage boundaries require a value that may escape");
 
@@ -700,7 +705,7 @@ class RustRepresentationFacts {
 			case SourceBorrowedRef | SourceBorrowedMutRef | SourceBorrowedStr | SourceBorrowedSlice | SourceBorrowedMutSlice:
 		}
 
-		return new RustRepresentationFacts(subjectId, sourceKind, identity, mutation, escape, surface, nullability, boundary, origin);
+		return new RustRepresentationFacts(subjectId, sourceKind, identity, mutation, escape, surface, nullability, boundary, origin, ownsNull);
 	}
 
 	static inline function require(condition:Bool, message:String):Void {
@@ -947,7 +952,7 @@ class RustRepresentationPlanner {
 	static function selectNullEncoding(facts:RustRepresentationFacts, representation:RustRepresentationKind):RustNullEncoding {
 		if (facts.nullability == NonNullable)
 			return NullNotAdmitted;
-		if (facts.sourceKind == SourceCoreHandle)
+		if (facts.sourceKind == SourceCoreHandle || facts.ownsNull)
 			return NullIntrinsic;
 		return switch (representation) {
 			case RepresentationSharedIdentity | RepresentationSharedTraitObject | RepresentationDynamicPayload | RepresentationRuntimeString

@@ -102,6 +102,9 @@ class RepresentationUnitSummary {
 	/** The keys of the classes and interfaces that this unit converts a Dynamic value to (haxe_rust-j36d). **/ // dynamic-usage-guard: allow documentation names the converted value
 	public final objectTargets:Array<String> = [];
 
+	/** The paths of the enums whose bare type receives null in this unit (`EnumNullPolicy`). **/
+	public final enumNullSeeds:Array<String> = [];
+
 	/** The dedupe key (label plus base key) of each anchored crossing, by its index in `crossings`. **/
 	public final anchoredKeys:Map<Int, String> = [];
 
@@ -120,6 +123,12 @@ class RepresentationUnitSummary {
 	public function addObjectTarget(classKey:String):Void {
 		if (!objectTargets.contains(classKey))
 			objectTargets.push(classKey);
+	}
+
+	/** Saves the path of an enum that must hold null. **/
+	public function addEnumNullSeed(path:String):Void {
+		if (!enumNullSeeds.contains(path))
+			enumNullSeeds.push(path);
 	}
 
 	/** Adds a decision once per canonical key, with the runtime coverage its requirements imply. **/
@@ -227,6 +236,8 @@ class RepresentationUnitSummary {
 				merged.genericNeedSeeds.push(seed);
 			for (target in summary.objectTargets)
 				merged.addObjectTarget(target);
+			for (path in summary.enumNullSeeds)
+				merged.addEnumNullSeed(path);
 			// Owned arrays are collected only for method bodies a unit's own fields hold.
 			if (isDefinition && summary.arrayBodies.length > 0)
 				throw 'Representation analysis saved owned arrays for shared definition `${summary.key}`';
@@ -295,7 +306,7 @@ class RepresentationUnitSummary {
 		keyed.sort((left, right) -> compare(left.key, right.key));
 		var decisions = [for (entry in keyed) entry.decision];
 		return RustRepresentationAnalysisSnapshot.of(decisions, merged.crossings, merged.coverage, ownedArrays, valueStructs,
-			merged.genericNeedSeeds, merged.objectTargets);
+			merged.genericNeedSeeds, merged.objectTargets, merged.enumNullSeeds);
 	}
 
 	/** Every finding of this summary as text, in scan order, for comparing two copies of one definition. **/
@@ -311,6 +322,8 @@ class RepresentationUnitSummary {
 			lines.push(describeSeed(seed));
 		for (target in objectTargets)
 			lines.push("object-target " + target);
+		for (path in enumNullSeeds)
+			lines.push("enum-null " + path);
 		return lines.join("\n");
 	}
 
@@ -353,6 +366,8 @@ class RepresentationUnitSummary {
 			lines.push(describeSeed(seed));
 		for (target in snapshot.objectTargets())
 			lines.push("object-target " + target);
+		for (path in snapshot.enumNullSeeds())
+			lines.push("enum-null " + path);
 		for (array in snapshot.ownedLocalArrays())
 			lines.push("owned-array " + array.key + " " + array.mutated + " " + array.movedOut + " " + describeDecision(array.decision));
 		for (valueStruct in snapshot.valueStructs())

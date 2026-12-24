@@ -84,6 +84,7 @@ import reflaxe.rust.analyze.GenericNeedAnalyzer;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner;
+import reflaxe.rust.analyze.EnumNullPolicy;
 import reflaxe.rust.analyze.RustStructPolicy;
 import reflaxe.rust.analyze.RustStructMutation;
 import reflaxe.rust.analyze.RustStructValidator;
@@ -1638,6 +1639,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Clear explicitly instead of relying on each server request re-running static initializers; the
 		// after-typing capture below must not see the previous request's struct sets.
 		RustStructPolicy.clearInferred();
+		EnumNullPolicy.reset();
 		Context.onAfterTyping(moduleTypes -> {
 			if (moduleTypes == null)
 				return;
@@ -2850,7 +2852,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  the field fixed point, not the program walk. The analysis itself runs again, because its saved
 		  decisions assumed the old set. Each round removes at least one class, so the loop ends.
 	**/
-	function collectRepresentationSnapshotWithInference(userModules:Array<ModuleType>):RustRepresentationAnalysisSnapshot {
+	function collectRepresentationSnapshotWithInference(userModules:Array<ModuleType>, allModules:Array<ModuleType>):RustRepresentationAnalysisSnapshot {
 		while (true) {
 			var late:Array<RustStructInferenceRejection> = [];
 			var lateKeys:Map<String, Bool> = [];
@@ -2870,11 +2872,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			var snapshot = RepresentationDecisionAnalyzer.collectSnapshot(userModules, useNullableStringRepresentation(), classHasSubclasses,
 				valueStructInference.accepted, rejectInferred, isKeptClass, classType -> !isFrameworkStdClass(classType));
-			if (late.length == 0)
+			var holdersChanged = installEnumNullHolders(snapshot.enumNullSeeds(), allModules);
+			if (late.length == 0 && !holdersChanged)
 				genericNeeds = collectGenericNeeds(snapshot, userModules, rejectInferred);
-			if (late.length == 0 || valueStructInference.rejectLate == null)
+			var rejects = late.length > 0 && valueStructInference.rejectLate != null;
+			if (!rejects && !holdersChanged)
 				return snapshot;
-			installValueStructInference(valueStructInference.rejectLate(late));
+			if (rejects)
+				installValueStructInference(valueStructInference.rejectLate(late));
 			rustTypeByCacheKey = [];
 			representationDecisionByTypeKey = [];
 			RepresentationTypeAnalyzer.resetCaches();
@@ -3029,6 +3034,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case Shape:
 				var cls = classByKey(key);
 				cls == null ? null : ClassShape.digest(cls);
+			case EnumHoldsNull:
+				EnumNullPolicy.answer(key);
 			case StructKind:
 				RustStructPolicy.structKindAnswer(key);
 			case MetalIsland:
@@ -3290,6 +3297,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		programHasRustStructs = false;
 		rustStructTypeKeys = null;
 		RustStructPolicy.clearInferred();
+		EnumNullPolicy.reset();
 		RustStructPolicy.resetInferenceInput();
 		valueStructInference = {accepted: [], rejected: [], rejectLate: null};
 		savedValueStructs = [];
@@ -3443,7 +3451,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (capturedOperations != null)
 				typedNoHxrtOperations = typedNoHxrtOperations.concat(capturedOperations);
 		}
-		var representationSnapshot = collectRepresentationSnapshotWithInference(analyzedModules);
+		var representationSnapshot = collectRepresentationSnapshotWithInference(analyzedModules, completeTypedModules);
 		reportBoxModuleConflict();
 		typedRepresentationDecisions = representationSnapshot.decisions();
 		CompilePhaseTimes.mark("  onCompileStart: representation analysis");
@@ -5941,6 +5949,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			variants.push({name: opt.name, args: argTypes});
 		}
+		if (EnumNullPolicy.holdsNull(EnumNullPolicy.enumPath(enumType)))
+			variants.push({name: EnumNullPolicy.NULL_VARIANT, args: []});
 
 		var derives = mergeUniqueRustPaths([
 			rustRelativePath(["Clone"]),
@@ -6107,6 +6117,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var template = opt.field.name + "(" + [for (_ in texts) "{}"].join(",") + ")";
 			arms.push({pat: PTupleStruct(variant, bindings), expr: EMacroCall("format", [ELitString(template)].concat(texts))});
 		}
+		if (EnumNullPolicy.holdsNull(EnumNullPolicy.enumPath(enumType)))
+			arms.push({
+				pat: PPath(rustRelativePath([enumTypeName, EnumNullPolicy.NULL_VARIANT])),
+				expr: ECall(rustRelativeExpr(["String", "from"]), [ELitString("null")])
+			});
 		// An enum without constructors has no values, so `match *self {}` covers it.
 		var scrutinee = arms.length == 0 ? EUnary("*", ESelf) : ESelf;
 		var toString = AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_to_string", false, RustGenericParameters.empty(),
@@ -6144,7 +6159,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var patterns = [for (argument in names) name == "enumParameters" ? PBind(argument) : PWildcard];
 					{pat: names.length == 0 ? PPath(variant) : PTupleStruct(variant, patterns), expr: value};
 				}
-			];
+			].concat(enumNullArms(enumType));
 			methods.push(AssocFunction(RustAssociatedFunction.declaration(VPrivate, ENUM_VALUE_METHODS.get(name), false,
 				RustGenericParameters.empty(), ReceiverBorrowed(false, null), [], rustOptionType(result), RustWhereClause.empty(),
 				{stmts: [], tail: ECall(rustSingleExpr("Some"), [EMatch(ESelf, arms)])})));
@@ -9582,6 +9597,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function defaultValueExprForType(t:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		var enumNull = enumNullValue(t);
+		if (enumNull != null)
+			return enumNull;
 		// `Null<T>` defaults to `null` in Haxe.
 		//
 		// IMPORTANT: detect this on the raw type before `TypeTools.follow` erases the abstract wrapper.
@@ -9746,7 +9764,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		silently see the placeholder from `enumPlaceholderExpr`.
 	**/
 	function rejectUnassignedEnumField(field:ClassField, type:Type, isStatic:Bool):Void {
-		if (isNullType(type))
+		if (isNullType(type) || enumNullValue(type) != null)
 			return;
 		switch (followType(type)) {
 			case TEnum(enumRef, _) if (shouldEmitEnum(enumRef.get())):
@@ -9973,6 +9991,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function nullFillExprForType(t:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		var enumNull = enumNullValue(t);
+		if (enumNull != null)
+			return enumNull;
 		// `Null<T>` fill value: `None` when represented as `Option<T>`, otherwise the inner type's null value.
 		switch (openNullTypedef(t)) {
 			case TAbstract(absRef, params):
@@ -10164,7 +10185,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** A value of `type` that nothing reads, or null for an enum that has no simple one. **/
 	function placeholderValue(type:Type, pos:Position):Null<RustExpr> {
-		return switch (followType(type)) {
+		return enumNullValue(type) ?? switch (followType(type)) {
 			case TEnum(enumRef, _) if (nullOptionInnerType(type, pos) == null && RustStructPolicy.zeroConstructor(enumRef.get()) == null): null;
 			case _: structFieldZeroExpr(type, pos);
 		};
@@ -10178,6 +10199,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		(haxe_rust-weqr). Inference accepts only enum fields that have such a constructor.
 	**/
 	function structFieldZeroExpr(t:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		var enumNull = enumNullValue(t);
+		if (enumNull != null)
+			return enumNull;
 		switch (TypeTools.follow(t)) {
 			case TAbstract(abstractRef, []) if (RustStructPolicy.isEnumAbstract(abstractRef.get())):
 				// An enum abstract field is its underlying Int, Float, or Bool: zero it like that type.
@@ -15459,6 +15483,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- `rust_no_hxrt` programs have no Haxe arrays, so throwing through hxrt is always possible here.
 	**/
 	function arrayElementOrMissing(found:RustExpr, element:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		var enumNull = enumNullValue(element);
+		if (enumNull != null)
+			return ECall(rustField(found, "unwrap_or"), [enumNull]);
 		if (missingElementIsDefault(element, pos))
 			return ECall(rustField(found, "unwrap_or_default"), []);
 		return ECall(rustField(found, "unwrap_or_else"), [EClosure([], {stmts: [], tail: structuralNullAccessThrow()}, false)]);
@@ -16096,6 +16123,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					case TNull:
 						if (isNullOptionType(e.t, e.pos)) {
 							rustSingleExpr("None");
+						} else if (enumNullValue(e.t) != null) {
+							enumNullValue(e.t);
+						} else if (followType(e.t).match(TEnum(_, _)) && !isNullType(e.t)) {
+							rejectEnumNull(e.t, e.pos);
+							unsupportedFallbackExpression(e.pos);
 						} else if (isStringType(e.t)) {
 							failMetalStringNull(e.pos);
 							stringNullExpr();
@@ -17516,7 +17548,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Whether `type` holds a reference that `Dynamic` can store in several forms (`hxrt::dynamic::to_ref`). **/
 	function isObjectCarrier(type:RustType):Bool
-		return rustTypeIsHxRef(type) || rustTypeIsRcCarrier(type) || rustTypeIsDynRefCarrier(type);
+		return rustTypeIsHxRef(type) || rustTypeIsRcCarrier(type) || rustTypeIsDynRefCarrier(type) || rustTypeIsIterator(type);
+
+	function rustTypeIsIterator(type:RustType):Bool {
+		return switch (type) {
+			case RNamed(path): rustPathIsRelative(path, ["hxrt", "iter", "Iter"]);
+			case _: false;
+		};
+	}
 
 	/** `hxrt::dynamic::try_ref::<type>(&name)`: the object in a `Dynamic` as `type`, or `None` (haxe_rust-d51p). **/
 	function tryObjectRef(dynamicVarName:String, type:RustType):RustExpr
@@ -18158,6 +18197,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
+		// Haxe reads the constructor's index first, so a null value throws even when there is a default.
+		arms = arms.concat(enumNullArms(en));
 		if (edef != null || !isExhaustive) {
 			arms.push({
 				pat: PWildcard,
@@ -19359,6 +19400,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		values reach this helper after the saved reuse/materialization decision.
 	**/
 	function boxDynamicBoundaryValue(value:RustExpr, valueType:Type, context:DynamicBoxContext):RustExpr {
+		var enumNull = context.preserveCarrier ? null : enumNullValue(valueType);
+		if (enumNull != null) {
+			var enumValue = rustSingleExpr("__hx_box_enum");
+			return EBlock({
+				stmts: [RLet("__hx_box_enum", false, null, value)],
+				tail: EIf(EMacroCall("matches", [enumValue, enumNull]), rustDynamicNullExpr(), boxDynamicBoundaryPayload(enumValue, valueType, context))
+			});
+		}
 		if (context.preserveCarrier || context.neverNullString
 			|| !rustTypeIsNullableStringCarrier(toRustType(valueType, context.pos)))
 			return boxDynamicBoundaryPayload(value, valueType, context);
@@ -19679,6 +19728,82 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  an error at the declaration.
 		- Without hxrt there is no Dynamic, and the no-hxrt check reports the conversion itself.
 	**/
+	/** The enums that hold null, by the text of their Rust path (`EnumNullPolicy`). **/
+	var nullEnumsByRustPath:Map<String, EnumType> = [];
+
+	/** Installs the enums that must hold null; returns whether the set changed. Metal has none. **/
+	function installEnumNullHolders(seeds:Array<String>, modules:Array<ModuleType>):Bool {
+		nullEnumsByRustPath = [];
+		var accepted:Array<String> = [];
+		if (seeds.length > 0 && useNullableStringRepresentation())
+			for (module in modules)
+				switch (module) {
+					case TEnumDecl(enumRef) if (seeds.contains(enumRef.toString())):
+						var enumType = enumRef.get();
+						if (enumType.isExtern || isBuiltinEnum(enumType) || accepted.contains(enumRef.toString()))
+							continue;
+						accepted.push(enumRef.toString());
+						var variant = RustASTPrinter.printTypeSyntax(RNamed(rustEnumVariantPath(enumType, EnumNullPolicy.NULL_VARIANT)));
+						nullEnumsByRustPath.set(variant.substr(0, variant.lastIndexOf("::")), enumType);
+					case _:
+				}
+		return EnumNullPolicy.install(accepted);
+	}
+
+	/** Reports `null` for a bare enum type that has no null in Rust: any enum in metal, and Rust's own enums. **/
+	function rejectEnumNull(type:Type, pos:Position):Void {
+		var name = TypeTools.toString(type);
+		RustDiagnostic.error(RustDiagnosticId.EnumFieldUnassigned,
+			"`null` is given to a value of enum type `" + name + "`, which has no null in Rust. Declare the value `Null<" + name + ">`.", pos);
+	}
+
+	/** The null of a value of `type`, when `type` or `Null<type>` is an enum that holds null; else null. **/
+	function enumNullValue(type:Type):Null<RustExpr> {
+		return switch (followType(type)) {
+			case TEnum(enumRef, _) if (EnumNullPolicy.holdsNull(enumRef.toString())): enumNullVariant(enumRef.get());
+			case _: null;
+		};
+	}
+
+	function enumNullVariant(enumType:EnumType):RustExpr
+		return EPath(rustEnumVariantPath(enumType, EnumNullPolicy.NULL_VARIANT));
+
+	/** Like `enumNullValue`, for a caller that knows only the Rust type. **/
+	function enumNullOfRustType(type:RustType):Null<RustExpr> {
+		if (!nullEnumsByRustPath.iterator().hasNext() || !type.match(RNamed(_)))
+			return null;
+		var text = RustASTPrinter.printTypeSyntax(type);
+		var arguments = text.indexOf("<");
+		var enumType = nullEnumsByRustPath.get(arguments < 0 ? text : text.substr(0, arguments));
+		return enumType == null || !EnumNullPolicy.holdsNull(EnumNullPolicy.enumPath(enumType)) ? null : enumNullVariant(enumType);
+	}
+
+	/** The arms that throw Haxe's null access for a null value in a `match` on `enumType`. **/
+	function enumNullArms(enumType:EnumType):Array<RustMatchArm> {
+		return EnumNullPolicy.holdsNull(EnumNullPolicy.enumPath(enumType)) ? [
+			{pat: PPath(rustEnumVariantPath(enumType, EnumNullPolicy.NULL_VARIANT)), expr: nullEnumAccessThrow()}
+		] : [];
+	}
+
+	/** The enum value in `value == null` when its Rust value is not an `Option`, or null for any other comparison. **/
+	function enumNullTestOperand(left:TypedExpr, right:TypedExpr):Null<TypedExpr> {
+		var operand = isNullConstExpr(right) ? left : isNullConstExpr(left) ? right : null;
+		return operand == null || isNullConstExpr(operand) || !followType(operand.t).match(TEnum(_, _)) || enumValueUsesRustOption(operand)
+			|| rustTypeIsOption(toRustType(operand.t, operand.pos)) ? null : operand;
+	}
+
+	function compileEnumNullTest(operand:TypedExpr, isEqual:Bool):RustExpr {
+		var nullValue = enumNullValue(operand.t);
+		var value = compileExpr(operand);
+		if (nullValue != null) {
+			var test = EMacroCall("matches", [value, nullValue]);
+			return isEqual ? test : EUnary("!", test);
+		}
+		// No value of this enum is null in this program.
+		var result = ELitBool(!isEqual);
+		return unwrapMetaParen(operand).expr.match(TLocal(_)) ? result : EBlock({stmts: [RLet("_", false, null, value)], tail: result});
+	}
+
 	function collectGenericNeeds(snapshot:RustRepresentationAnalysisSnapshot, userModules:Array<ModuleType>,
 			rejectInferred:(Array<ClassType>, haxe.macro.Expr.Position) -> Void):GenericNeeds {
 		var seeds = snapshot.genericNeedSeeds();
@@ -20059,6 +20184,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** The test for null of a Rust type that has a null of its own, or null for any other type. **/
 	function carrierNullTest(stored:RustType):Null<RustExpr> {
+		var enumNull = enumNullOfRustType(stored);
+		if (enumNull != null)
+			return EMacroCall("matches", [ESelf, enumNull]);
 		if (rustTypeIsRelativePath(stored, ["u32"]))
 			return EBinary("==", EUnary("*", ESelf), ELitInt(0));
 		return rustTypeIsHxRef(stored) || rustTypeIsDynRefCarrier(stored) || rustTypeIsArrayCarrier(stored) || rustTypeIsNullableStringCarrier(stored)
@@ -20452,6 +20580,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (constraint != null && genericNeedsOf(GenericNeedAnalyzer.openParameter(valueExpr.t)) & GenericNeed.As != 0) {
 			return convertGenerated("constrained", constraintValue(compiled, constraint, valueExpr.pos), constraint, expected, valueExpr.pos);
 		}
+
+		if (isNullConstExpr(valueExpr) && enumNullValue(expected) != null)
+			return enumNullValue(expected);
 
 		// `return null;` in a function that returns `T`.
 		if (isNullConstExpr(valueExpr) && lacksDefaultBound(expected, valueExpr.pos))
@@ -21434,6 +21565,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// A null `Null<Enum>` has no index: Haxe throws its null-access error (haxe_rust-8os3).
 		if (nullable)
 			arms.push({pat: PPath(RustPath.single("None")), expr: nullEnumAccessThrow()});
+		arms = arms.concat(enumNullArms(en));
 
 		// This match is exhaustive because we emit an arm for every enum constructor.
 		// A wildcard arm would be statically unreachable and triggers Rust `unreachable_patterns` warnings.
@@ -21506,7 +21638,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (nullable)
 			pat = PTupleStruct(RustPath.single("Some"), [pat]);
 
-		var arms:Array<RustMatchArm> = [{pat: pat, expr: loadRecursiveEnumArg(rustSingleExpr(bindName), storage)}];
+		var arms:Array<RustMatchArm> = [{pat: pat, expr: loadRecursiveEnumArg(rustSingleExpr(bindName), storage)}].concat(enumNullArms(en));
 
 		// If the enum only has a single constructor, this match is exhaustive and we should not emit a
 		// wildcard arm (it becomes statically unreachable and triggers `unreachable_patterns` warnings).
@@ -21877,6 +22009,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		The caller unwraps the generic option before typed use or Dynamic boxing.
 	**/
 	function explicitNullExprForExpected(t:Type, pos:haxe.macro.Expr.Position):Null<RustExpr> {
+		var enumNull = enumNullValue(t);
+		if (enumNull != null)
+			return enumNull;
 		var rust = toRustType(t, pos);
 		if (rustTypeIsDynamicCarrier(rust))
 			return rustDynamicNullExpr();
@@ -24364,6 +24499,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function coerceArgForParam(compiled:RustExpr, argExpr:TypedExpr, paramType:Type):RustExpr {
+		if (isNullConstExpr(argExpr) && enumNullValue(paramType) != null)
+			return enumNullValue(paramType);
 		// `o.prop++` becomes `set_prop(get_prop() + 1)`, where the sum is a plain number (haxe_rust-2qq3).
 		if (!mapsToRustDynamic(paramType, argExpr.pos))
 			argExpr = withPlainNumberType(argExpr);
@@ -27578,6 +27715,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  trait objects have no null.
 	**/
 	function rustNullValueFor(slotType:RustType):Null<RustExpr> {
+		var enumNull = enumNullOfRustType(slotType);
+		if (enumNull != null)
+			return enumNull;
 		var carrierInner = rustTypeSingleGenericArgument(slotType);
 		if (rustTypeIsOption(slotType))
 			return rustSingleExpr("None");
@@ -30129,6 +30269,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var result = ELitBool(op == OpNotEq);
 					unwrapMetaParen(operand).expr.match(TLocal(_)) ? result : EBlock({stmts: [RLet("_", false, null, value)], tail: result});
 				}
+			case OpEq | OpNotEq if (enumNullTestOperand(leftOperand, rightOperand) != null):
+				compileEnumNullTest(enumNullTestOperand(leftOperand, rightOperand), op == OpEq);
 			case OpEq | OpNotEq if (mixesNullableNumbers(leftOperand, rightOperand)):
 				var number = nullableFloatType();
 				EBinary(op == OpEq ? "==" : "!=", coerceExprToExpected(compileExpr(leftOperand), leftOperand, number),
@@ -31210,6 +31352,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function isOfTypeStaticMatch(valueExpr:TypedExpr):RustExpr {
 		var operand = isOfTypeOperand(valueExpr);
+		var enumNull = enumNullValue(operand.carrierSource.t);
 		var neverNull = switch (isOfTypeValueSource(operand.carrierSource).expr) {
 			case TConst(TThis) | TNew(_, _, _): true;
 			case _: false;
@@ -31221,6 +31364,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var checksSome = carrier != null && rustTypeIsOption(carrier);
 		var result = if (checksSome) {
 			ECall(rustField(operand.value, "is_some"), []);
+		} else if (enumNull != null) {
+			EUnary("!", EMacroCall("matches", [operand.value, enumNull]));
 		} else if (checksNull) {
 			EUnary("!", ECall(rustField(operand.value, "is_null"), []));
 		} else {

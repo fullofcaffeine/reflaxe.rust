@@ -9,11 +9,15 @@
 //!   each basic type. The compiler makes one for any other element type that a program boxes.
 //! - [`UntypedArray`] is that array without its type. Every Haxe array method is written once on top of it.
 
+use crate::anon::Anon;
 use crate::array::Array;
-use crate::dynamic::{call, eq, to_int, Dynamic};
+use crate::cell::{HxDynRef, HxRc, HxRef};
+use crate::dynamic::{call, eq, from_function, function_of, to_int, Dynamic, PayloadOps};
 use crate::exception::throw;
 use crate::string::HxString;
 use std::any::Any;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 /// The element conversions of `Array<T>`.
 pub struct Elements<T: 'static> {
@@ -312,6 +316,47 @@ pub(crate) fn call_method(
             }
             Dynamic::null()
         }
+        "iterator" | "keyValueIterator" => iterator(boxed, name == "keyValueIterator"),
         _ => return None,
     })
+}
+
+type Test = HxDynRef<dyn Fn() -> bool + Send + Sync>;
+type Step = HxDynRef<dyn Fn() -> Dynamic + Send + Sync>;
+
+static TEST: PayloadOps =
+    PayloadOps::function(|function, _| Dynamic::from(function_of::<Test>(function)()), 0);
+static STEP: PayloadOps = PayloadOps::function(|function, _| function_of::<Step>(function)(), 0);
+
+/// The record `{hasNext, next}` that an array's iterator is to code without types. As in Haxe, it sees
+/// elements that are added while it runs.
+fn iterator(boxed: &Dynamic, with_keys: bool) -> Dynamic {
+    let position = Arc::new(AtomicUsize::new(0));
+    let (array, at) = (boxed.clone(), position.clone());
+    let has_next = move || {
+        array
+            .as_array()
+            .is_some_and(|(array, elements)| at.load(Ordering::Relaxed) < elements.len(array))
+    };
+    let array = boxed.clone();
+    let next = move || {
+        let index = position.fetch_add(1, Ordering::Relaxed);
+        let value = array
+            .as_array()
+            .and_then(|(array, elements)| elements.get(array, index))
+            .unwrap_or_else(Dynamic::null);
+        if !with_keys {
+            return value;
+        }
+        let mut item = Anon::new();
+        item.set("key", index as i32);
+        item.set_dyn("value", value);
+        Dynamic::from_ref(HxRef::new(item))
+    };
+    let mut record = Anon::new();
+    let has_next: Test = HxDynRef::new(HxRc::new(has_next));
+    let next: Step = HxDynRef::new(HxRc::new(next));
+    record.set_dyn("hasNext", from_function(has_next, &TEST));
+    record.set_dyn("next", from_function(next, &STEP));
+    Dynamic::from_ref(HxRef::new(record))
 }

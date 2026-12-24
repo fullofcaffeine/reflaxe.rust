@@ -723,10 +723,11 @@ class RustRepresentationAnalysisSnapshot {
 	final savedValueStructs:Array<RustSavedValueStruct>;
 	final savedGenericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>;
 	final savedObjectTargets:Array<String>;
+	final savedEnumNullSeeds:Array<String>;
 
 	private function new(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
 			coverage:Array<RustRuntimeRequirementCoverage>, ownedLocalArrays:Array<RustSavedOwnedLocalArray>, valueStructs:Array<RustSavedValueStruct>,
-			genericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>, objectTargets:Array<String>) {
+			genericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>, objectTargets:Array<String>, enumNullSeeds:Array<String>) {
 		this.savedDecisions = decisions;
 		this.savedCrossings = crossings;
 		this.savedCoverage = coverage;
@@ -734,13 +735,14 @@ class RustRepresentationAnalysisSnapshot {
 		this.savedValueStructs = valueStructs;
 		this.savedGenericNeedSeeds = genericNeedSeeds;
 		this.savedObjectTargets = objectTargets;
+		this.savedEnumNullSeeds = enumNullSeeds;
 	}
 
 	public static function of(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
 			coverage:Array<RustRuntimeRequirementCoverage>, ?ownedLocalArrays:Array<RustSavedOwnedLocalArray>,
 			?valueStructs:Array<RustSavedValueStruct>,
 			?genericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>,
-			?objectTargets:Array<String>):RustRepresentationAnalysisSnapshot {
+			?objectTargets:Array<String>, ?enumNullSeeds:Array<String>):RustRepresentationAnalysisSnapshot {
 		if (decisions == null || crossings == null || coverage == null)
 			throw "Representation analysis snapshot arrays cannot be null";
 		var ownedCopy = ownedLocalArrays == null ? [] : ownedLocalArrays.copy();
@@ -763,8 +765,10 @@ class RustRepresentationAnalysisSnapshot {
 		RustSavedCrossingTracker.of(crossingCopy);
 		var targetCopy = objectTargets == null ? [] : objectTargets.copy();
 		targetCopy.sort(compare);
+		var enumNullCopy = enumNullSeeds == null ? [] : enumNullSeeds.copy();
+		enumNullCopy.sort(compare);
 		return new RustRepresentationAnalysisSnapshot(decisionCopy, crossingCopy, coverageCopy, ownedCopy, valueStructCopy,
-			genericNeedSeeds == null ? [] : genericNeedSeeds.copy(), targetCopy);
+			genericNeedSeeds == null ? [] : genericNeedSeeds.copy(), targetCopy, enumNullCopy);
 	}
 
 	public inline function ownedLocalArrays():Array<RustSavedOwnedLocalArray>
@@ -781,6 +785,10 @@ class RustRepresentationAnalysisSnapshot {
 	/** The sorted keys of the classes and interfaces that the program converts a Dynamic value to. **/ // dynamic-usage-guard: allow documentation names the converted value
 	public inline function objectTargets():Array<String>
 		return savedObjectTargets.copy();
+
+	/** The sorted paths of the enums whose bare type receives null somewhere (`EnumNullPolicy`). **/
+	public inline function enumNullSeeds():Array<String>
+		return savedEnumNullSeeds.copy();
 
 	public inline function decisions():Array<RustRepresentationDecision>
 		return savedDecisions.copy();

@@ -246,7 +246,11 @@ class RepresentationTypeAnalyzer {
 		var cached = subjectId == null ? null : cache.get(subjectId);
 		if (cached != null && cached.sourceKind == sourceKind && cached.boundary == boundary && origin.sameLocation(cached.origin))
 			return cached;
-		var decision = decideSourceKind(subjectId, sourceKind, normalized.nullable, origin, boundary);
+		var ownsNull = sourceKind == SourceEnumValue && switch (TypeTools.follow(normalized.type)) {
+			case TEnum(enumRef, _): EnumNullPolicy.holdsNull(enumRef.toString());
+			case _: false;
+		};
+		var decision = decideSourceKind(subjectId, sourceKind, normalized.nullable, origin, boundary, ownsNull);
 		cache.set(subjectId, decision);
 		return decision;
 	}
@@ -944,7 +948,7 @@ class RepresentationTypeAnalyzer {
 		  facts are derived and validated here exactly as they are for ordinary `Type` extraction.
 	**/
 	public static function decideSourceKind(subjectId:String, sourceKind:RustSourceValueKind, explicitlyNullable:Bool, origin:RustDecisionOrigin,
-			?boundary:RustBoundaryKind = BoundaryLocal):RustRepresentationDecision {
+			?boundary:RustBoundaryKind = BoundaryLocal, ?ownsNull:Bool = false):RustRepresentationDecision {
 		if (sourceKind == null || origin == null)
 			throw "Typed representation source decisions require a source kind and origin";
 		var identity:RustIdentityFact = switch (sourceKind) {
@@ -983,8 +987,8 @@ class RepresentationTypeAnalyzer {
 			case _:
 				false;
 		};
-		var nullability:RustNullabilityFact = explicitlyNullable || intrinsicallyNullable ? Nullable : NonNullable;
-		var facts = RustRepresentationFacts.of(subjectId, sourceKind, identity, mutation, escape, surface, nullability, boundary, origin);
+		var nullability:RustNullabilityFact = explicitlyNullable || intrinsicallyNullable || ownsNull ? Nullable : NonNullable;
+		var facts = RustRepresentationFacts.of(subjectId, sourceKind, identity, mutation, escape, surface, nullability, boundary, origin, ownsNull);
 		return RustRepresentationPlanner.decide(facts);
 	}
 

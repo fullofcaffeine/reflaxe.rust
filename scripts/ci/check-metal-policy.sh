@@ -3264,6 +3264,8 @@ run_negative_case "test/negative/metal_nullable_strings" 'metal profile does not
 	'^Main\.hx:[0-9]+: lines [0-9]+-[0-9]+ : \[HXRS-PROFILE-CONTRACT-ERROR\]'
 run_negative_case "test/negative/metal_string_null_forbidden" 'metal non-null string contract forbids `null` for `String`' \
 	'metal non-null contract rejects String = null assignments'
+run_negative_case "test/negative/metal_enum_null" 'Main\.hx:10: characters 21-25 : \[HXRS-ENUM-FIELD-UNASSIGNED\].*`null` is given to a value of enum type `Shade`.*`Null<Shade>`' \
+	'metal rejects null for a bare enum type at its Haxe line'
 run_negative_case "test/negative/metal_no_hxrt_requires_metal" '`-D rust_no_hxrt` currently requires `-D reflaxe_rust_profile=metal`\.' \
 	'rust_no_hxrt requires metal profile'
 run_negative_case "test/negative/metal_no_hxrt_dynamic_boundary" 'reasonKind `dynamic`.*typed_ast `Main`' \

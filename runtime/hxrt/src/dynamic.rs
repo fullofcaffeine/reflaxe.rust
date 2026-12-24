@@ -845,7 +845,7 @@ impl Dynamic {
     }
 
     /// The array in this value with its element access.
-    fn as_array(&self) -> Option<(&dyn Any, &'static dyn UntypedArray)> {
+    pub(crate) fn as_array(&self) -> Option<(&dyn Any, &'static dyn UntypedArray)> {
         let array = self.0.as_ref()?.as_ref().as_any();
         let elements = match self.1.array {
             Some(elements) => elements,

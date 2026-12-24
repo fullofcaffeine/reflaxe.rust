@@ -605,12 +605,35 @@ class RepresentationDecisionAnalyzer {
 			}
 		}
 
-		function addCrossing(modulePath:String, label:String, actual:TypedExpr, expected:Type, ?relatedModulePath:String):Void {
+		/** The locals that some earlier statement sets to `null`, by id. **/
+		var nullLocals:Map<Int, Bool> = [];
+
+		/** Whether `value` is `null`, or a local that the program sets to `null` (`var found = null; ...; return found;`). **/
+		function holdsNull(value:TypedExpr):Bool {
+			return isNullConstant(value) || switch (unwrapMetaParen(value).expr) {
+				case TLocal(local): nullLocals.exists(local.id);
+				case TCast(inner, null): holdsNull(inner);
+				case _: false;
+			};
+		}
+
+		/** Saves that a value of `type` holds null, when `type` is a bare enum (`EnumNullPolicy`). **/
+		function addEnumNull(type:Type):Void {
+			switch (openAliases(type)) {
+				case TEnum(enumRef, _):
+					current.addEnumNullSeed(enumRef.toString());
+				case _:
+			}
+		}
+
+		function addCrossing(modulePath:String, label:String, actual:TypedExpr, expected:Type, ?relatedModulePath:String, ?whole:TypedExpr):Void {
 			if (actual == null || expected == null)
 				return;
 			addObjectTarget(actual.t, expected);
 			addRecordView(actual, expected);
 			addProtocolNeeds(actual, expected);
+			if (holdsNull(actual))
+				addEnumNull(expected);
 			if (GenericNeedAnalyzer.constraintFor(actual.t, expected) != null)
 				addConstraintNeeds(actual);
 			if (GenericNeedAnalyzer.openParameter(expected) != null
@@ -736,7 +759,10 @@ class RepresentationDecisionAnalyzer {
 					continue;
 				}
 				var baseKey = RustSavedRepresentationCrossing.baseKeyFor(siteOrigin, typeCheck);
-				var saved = RustSavedRepresentationCrossing.of(siteOrigin, decision, typeCheck, current.takeOrdinal(baseKey), origin, currentReplayFamily);
+				// Haxe gives the `switch` over a call's result the position of that call, so its arms lie outside it.
+				var boundary = whole != null && (siteOrigin.startByte < origin.startByte || siteOrigin.endByte > origin.endByte)
+					? originAt(modulePath, whole.pos) : origin;
+				var saved = RustSavedRepresentationCrossing.of(siteOrigin, decision, typeCheck, current.takeOrdinal(baseKey), boundary, currentReplayFamily);
 				crossingByExpression.set(site, saved);
 				current.crossings.push(saved);
 				addedAction = true;
@@ -897,7 +923,8 @@ class RepresentationDecisionAnalyzer {
 			block and later moves the return to the last value, so lowering converts that value.
 		**/
 		function returnedValue(value:TypedExpr):TypedExpr {
-			return switch (value.expr) {
+			// Haxe marks the block of a `switch` over a call's result with `@:ast`.
+			return switch (unwrapMetaParen(value).expr) {
 				case TBlock(expressions) if (expressions.length > 0): returnedValue(expressions[expressions.length - 1]);
 				case _: value;
 			}
@@ -1266,6 +1293,8 @@ class RepresentationDecisionAnalyzer {
 					case TVar(variable, initializer):
 						if (variable != null) {
 							addType(modulePath, "local-" + variable.id, variable.t, current.pos);
+							if (initializer != null && isNullConstant(initializer))
+								nullLocals.set(variable.id, true);
 							if (initializer != null)
 								addCrossing(modulePath, "local-initializer-boundary", initializer, variable.t);
 						}
@@ -1321,6 +1350,10 @@ class RepresentationDecisionAnalyzer {
 							case _:
 						}
 						addCrossing(modulePath, "assignment-boundary", right, expected);
+						switch (unwrapMetaParen(left).expr) {
+							case TLocal(local) if (isNullConstant(right)): nullLocals.set(local.id, true);
+							case _:
+						}
 						var writeTarget = unwrapMetaParen(left);
 						switch (writeTarget.expr) {
 							case TField(receiver, _):
@@ -1375,7 +1408,7 @@ class RepresentationDecisionAnalyzer {
 						if (!isStringFamily(right.t) && !RepresentationTypeAnalyzer.formatsWithToString(right))
 							addCrossing(modulePath, "string-append-boundary", right, Context.getType("Dynamic")); // dynamic-usage-guard: allow string concatenation converts the operand through Dynamic
 					case TReturn(value) if (value != null && expectedReturn != null):
-						addCrossing(modulePath, "return-boundary", returnedValue(value), expectedReturn);
+						addCrossing(modulePath, "return-boundary", returnedValue(value), expectedReturn, null, value);
 					case TThrow(value) if (value != null):
 						addCrossing(modulePath, "throw-boundary", value, Context.getType("Dynamic")); // dynamic-usage-guard: allow Haxe throws a value as Dynamic
 					case TCast(value, _):
@@ -1452,6 +1485,9 @@ class RepresentationDecisionAnalyzer {
 						addType(modulePath, "field-" + field.name, field.type, field.pos);
 				}
 				var expression = reflaxe.rust.TypedFieldBodies.read(owner, field);
+				if (!method && expression == null && !owner.isExtern && !owner.isInterface
+					&& (staticFieldKeys.exists(fieldKey(field)) || !constructorAssigns(owner, field)))
+					addEnumNull(field.type);
 				if (expression != null) {
 					var inlineStatic = staticFieldKeys.exists(fieldKey(field)) && TypedExprEmissionPolicy.staticReadOnlyConstantExpr(field) != null;
 					if (!inlineStatic) {
@@ -1780,6 +1816,25 @@ class RepresentationDecisionAnalyzer {
 			return null;
 		RustSourcePosition.rememberHaxePosition(stableFile, byteRange.startByte, byteRange.endByte);
 		return RustDecisionOrigin.at(stableFile, byteRange.startByte, byteRange.endByte, modulePath);
+	}
+
+	/** `type` without typedefs; `Null<T>` stays, unlike with `TypeTools.follow`. **/
+	static function openAliases(type:Type):Type {
+		return switch (type) {
+			case TLazy(resolve): openAliases(resolve());
+			case TMono(bound) if (bound.get() != null): openAliases(bound.get());
+			case TType(definition, parameters):
+				var definedAs = definition.get();
+				openAliases(TypeTools.applyTypeParameters(definedAs.type, definedAs.params, parameters));
+			case _: type;
+		};
+	}
+
+	/** Whether every constructor call gives `field` a value. **/
+	static function constructorAssigns(owner:ClassType, field:ClassField):Bool {
+		var constructor = owner.constructor == null ? null : owner.constructor.get();
+		var body = constructor == null ? null : reflaxe.rust.TypedFieldBodies.read(owner, constructor);
+		return body != null && TypedExprControlFlow.alwaysAssignsThisField(body, field.name);
 	}
 
 	static function isNullConstant(expr:TypedExpr):Bool {

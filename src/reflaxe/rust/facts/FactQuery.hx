@@ -55,6 +55,12 @@ enum abstract FactQuery(String) to String {
 	var StructKind = "struct-kind";
 
 	/**
+		Key: `pack.Name` of an enum. Answer: `1` when a value of the bare enum type receives `null` somewhere
+		in the program, so the enum has a null variant (`EnumNullPolicy`), else `0`.
+	**/
+	var EnumHoldsNull = "enum-holds-null";
+
+	/**
 		Key: a class key: the unit's class, each class whose member Rust names the unit resolves or whose
 		member list it reads (a constant `Reflect.hasField`/`setField`, a `toString` lookup, the
 		`#[derive(Debug)]` check of a field's class), and their superclasses and implemented interfaces. Answer: the counts and a digest of the member names the
