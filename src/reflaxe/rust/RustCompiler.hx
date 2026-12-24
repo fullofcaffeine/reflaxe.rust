@@ -115,6 +115,8 @@ import reflaxe.rust.analyze.RepresentationDecisionAnalyzer;
 import reflaxe.rust.analyze.TextAccumulatorAnalyzer;
 import reflaxe.rust.analyze.TextAccumulatorAnalyzer.ActiveTextAccumulator;
 import reflaxe.rust.analyze.ThisReceiverUse;
+import reflaxe.rust.analyze.TraceCall;
+import reflaxe.rust.analyze.TraceCall.KnownTracePosition;
 import reflaxe.rust.analyze.TypedExprControlFlow;
 import reflaxe.rust.analyze.TypedExprEmissionPolicy;
 import reflaxe.rust.analyze.TypedExprReplayFamily;
@@ -22142,7 +22144,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (args.length == 0) {
 						return EMacroCall("println", [ELitString("")]);
 					}
-					return compileTrace(args[0]);
+					var position = TraceCall.known(args);
+					if (position != null)
+						return compileTrace(args[0], position);
 				}
 			case _:
 		}
@@ -23668,20 +23672,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return false;
 	}
 
-	function compileTrace(value:TypedExpr):RustExpr {
-		// Haxe `trace` uses `Std.string(value)` semantics. Route through `hxrt::dynamic::Dynamic`
-		// so formatting matches `Std.string` and `Sys.println`.
+	/** `trace(value, extra...)` at a known position, as Haxe's `haxe.Log.formatOutput` writes it. **/
+	function compileTrace(value:TypedExpr, position:KnownTracePosition):RustExpr {
+		var format = StringTools.replace(StringTools.replace(position.prefix, "{", "{{"), "}", "}}") + "{}";
+		var values = [tracedText(value)];
+		for (extra in position.extra) {
+			format += ", {}";
+			values.push(tracedText(extra));
+		}
+		return EMacroCall("println", [ELitString(format)].concat(values));
+	}
+
+	/** One traced value as something `println!` writes with its Haxe text. **/
+	function tracedText(value:TypedExpr):RustExpr {
 		// A class or interface value prints with its own `toString`, past Haxe's implicit cast to Dynamic.
 		var formattedValue = RepresentationTypeAnalyzer.toStringFormattedValue(value);
 		if (formattedValue != null)
-			return EMacroCall("println", [ELitString("{}"), classToStringExpr(compileExpr(formattedValue), formattedValue)]);
+			return classToStringExpr(compileExpr(formattedValue), formattedValue);
 		var compiled = compileExpr(value);
-		if (isDynamicType(followType(value.t))) {
-			// Typed AST may coerce trace args to Dynamic; print that value directly.
-			return EMacroCall("println", [ELitString("{}"), compiled]);
-		}
-		compiled = coerceExprToExpected(compiled, value, haxeDynamicBoundaryType());
-		return EMacroCall("println", [ELitString("{}"), compiled]);
+		return isDynamicType(followType(value.t)) ? compiled : coerceExprToExpected(compiled, value, haxeDynamicBoundaryType());
 	}
 
 	function exprUsesThis(e:TypedExpr):Bool {

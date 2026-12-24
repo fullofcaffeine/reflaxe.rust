@@ -817,6 +817,9 @@ class RepresentationDecisionAnalyzer {
 						}
 						var traceCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.join(".") == "haxe"
 							&& intrinsicOwner.name == "Log" && intrinsicField.name == "trace";
+						var tracePosition = traceCall ? TraceCall.known(arguments) : null;
+						// Another position goes through Haxe's own function, like any call.
+						traceCall = tracePosition != null;
 						// The exact `rust.Vec.of([...])` intrinsic consumes only the array-literal elements and
 						// lowers them directly to `vec![...]`. The Haxe Array wrapper never materializes and
 						// therefore must not create a false Haxe Array representation or no-hxrt requirement.
@@ -930,9 +933,16 @@ class RepresentationDecisionAnalyzer {
 								}
 							}
 							// Haxe adds a compiler-created `{fileName, lineNumber, ...}` argument to `haxe.Log.trace`.
-							// Rust trace lowering consumes the source position directly and never constructs that record.
-							if (traceCall && index > 0)
+							// Rust trace lowering prints its texts directly and never constructs that record.
+							if (traceCall && index > 0) {
+								for (extra in tracePosition.extra) {
+									var formatted = RepresentationTypeAnalyzer.toStringFormattedValue(extra);
+									if (formatted == null)
+										addCrossing(modulePath, "trace-boundary", extra, Context.getType("Dynamic"), relatedModulePath); // dynamic-usage-guard: allow a traced value is formatted through Dynamic
+									visit(formatted != null ? formatted : extra, false, false, true, expectedReturn);
+								}
 								continue;
+							}
 							// A literal `null` in a slot with a call-site-safe default (a skipped optional argument)
 							// takes the default, exactly as an omitted one does.
 							if (index < defaultExpressions.length && TypedExprEmissionPolicy.slotTakesDefault(argument, defaultExpressions[index])) {
