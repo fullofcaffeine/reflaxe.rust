@@ -18206,9 +18206,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function missingResult(type:Type, pos:haxe.macro.Expr.Position):RustExpr {
 		var followed = followType(type);
+		if (rustTypeIsOption(toRustType(type, pos)))
+			return rustSingleExpr("None");
 		if (nullOptionInnerType(type, pos) == null && (TypeHelper.isBool(followed) || TypeHelper.isInt(followed) || TypeHelper.isFloat(followed)))
 			return defaultValueExprForType(followed, pos);
-		var nullValue = explicitNullExprForExpected(type, pos);
+		var nullValue = explicitNullExprForExpected(type, pos) ?? openNullValue(type);
 		return nullValue != null ? nullValue : ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
 			[boxCompilerGeneratedStringLiteral("missing-switch-result", "Null Access")]);
 	}
@@ -19725,7 +19727,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (bounds == null)
 			return null;
 		var declared:Int = GenericNeed.None;
-		for (need in [GenericNeed.Box, GenericNeed.Own, GenericNeed.Text, GenericNeed.Eq, GenericNeed.Clone, GenericNeed.Read, GenericNeed.Null, GenericNeed.Call])
+		for (need in [GenericNeed.Box, GenericNeed.Own, GenericNeed.Text, GenericNeed.Eq, GenericNeed.Clone, GenericNeed.Read, GenericNeed.Null, GenericNeed.Call,
+			GenericNeed.NullValue])
 			if (missingGenericNeedBounds(need, bounds).length == 0)
 				declared |= need;
 		return declared;
@@ -19738,6 +19741,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			wanted.push(GenericTraitBound(rustCratePath([HX_BOX_MODULE, "HxBox"])));
 		if (needs & GenericNeed.Null != 0)
 			wanted.push(GenericTraitBound(rustCratePath([HX_BOX_MODULE, "HxNull"])));
+		if (needs & GenericNeed.NullValue != 0)
+			wanted.push(GenericTraitBound(rustCratePath([HX_BOX_MODULE, "HxNullValue"])));
 		if (needs & GenericNeed.Text != 0)
 			wanted.push(GenericTraitBound(rustRelativePath(["hxrt", "dynamic", "HxToString"])));
 		if (needs & GenericNeed.Eq != 0)
@@ -20028,7 +20033,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		keys.sort(compareStrings);
 		for (key in keys)
 			items.push(implementations.get(key).item);
-		items = items.concat(nullTestItems()).concat(callTableItems());
+		items = items.concat(nullTestItems()).concat(nullValueItems()).concat(callTableItems());
 		callTables = null;
 		setExtraFile(OutputPath.fromStr("src/" + HX_BOX_MODULE + ".rs"), RustASTPrinter.printFile({items: items}));
 		FactReadLog.resume();
@@ -20126,9 +20131,84 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return [declaration].concat([for (key in keys) implementations.get(key)]);
 	}
 
-	/** Whether a null test of `Null<T>` must also ask the value inside (`HxNull`). **/
+	/** The null of a value of type `T`, or null when no type that the program gives for `T` has one. **/
+	function openNullValue(type:Type):Null<RustExpr> {
+		var parameter = GenericNeedAnalyzer.openParameter(type);
+		return parameter != null
+			&& genericNeedsOf(parameter) & GenericNeed.NullValue != 0 ? ECall(rustCrateExpr([HX_BOX_MODULE, "HxNullValue", "hx_null"]), []) : null;
+	}
+
+	/** Whether `type` is a type parameter whose bounds the compiler finds, so that `Default::default()` is not its null. **/
+	function lacksDefaultBound(type:Type, pos:Position):Bool {
+		var parameter = GenericNeedAnalyzer.openParameter(type);
+		return parameter != null && !noHxrtEnabled() && (openNullValue(type) != null || isAnalyzedSourceFile(sourceFileForPosition(pos)));
+	}
+
+	/**
+		The `HxNullValue` trait and its implementations for the types given for a parameter with that need.
+
+		Why: `function first():T return stack.pop();` gives null for an empty stack. Rust code that is generic over
+		`T` cannot know what null is there.
+		What: shared references, arrays, texts and untyped values have one null each, whatever they hold. A type
+		without a null, such as `Int`, throws "Null Access", as an unwrapped `Null<Int>` does elsewhere.
+	**/
+	function nullValueItems():Array<RustItem> {
+		if (!genericNeeds.needsNullValues())
+			return [];
+		var trait = rustRelativePath(["HxNullValue"]);
+		function method(body:Null<RustExpr>):RustAssociatedItem
+			return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "hx_null", false, RustGenericParameters.empty(), null, [],
+				RNamed(RustPath.typeSelf([])), RustWhereClause.empty(), body == null ? null : {stmts: [], tail: body}));
+		var implementations:Map<String, RustItem> = [];
+		function add(target:RustType, generics:Array<RustGenericParameter>, value:RustExpr):Void
+			implementations.set(RustASTPrinter.printTypeSyntax(target),
+				RImpl(RustImpl.traitImplementation(RustGenericParameters.of(generics), trait, target, RustWhereClause.empty(), [method(value)])));
+		var held = rustNamedType("T");
+		function shared(target:RustType, value:RustExpr, unsized:Bool = false):Void
+			add(target, [GenericTypeParam(RustIdentifier.named("T"), unsized ? [GenericRelaxedSized] : [], null)], value);
+		for (argument in genericNeeds.nullValueArguments) {
+			var stored = toRustType(argument.type, argument.pos);
+			if (rustTypeIsOption(stored))
+				shared(rustOptionType(held), rustSingleExpr("None"));
+			else if (rustTypeIsHxRef(stored))
+				shared(rustHxRefType(held), ECall(rustCrateExpr(["HxRef", "null"]), []));
+			else if (rustTypeIsDynRefCarrier(stored))
+				shared(rustDynRefType(held), ECall(rustDynRefMemberExpr("null"), []), true);
+			else if (rustTypeIsArrayCarrier(stored))
+				shared(rustRelativeType(["hxrt", "array", "Array"], [held]), ECall(rustRelativeExpr(["hxrt", "array", "Array", "null"]), []));
+			else {
+				var generics:Array<RustGenericParameter> = [];
+				var closed = switch (followType(argument.type)) {
+					case TEnum(enumRef, arguments) if (arguments.length > 0):
+						for (parameter in enumRef.get().params)
+							generics.push(GenericTypeParam(RustIdentifier.named(parameter.name), [], null));
+						toRustType(TEnum(enumRef, [for (parameter in enumRef.get().params) parameter.t]), argument.pos);
+					case _: stored;
+				};
+				add(closed, generics, explicitNullExprForExpected(argument.type, argument.pos) ?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
+					[boxCompilerGeneratedStringLiteral("generic-null-access", "Null Access")]));
+			}
+		}
+		var keys = [for (key in implementations.keys()) key];
+		keys.sort(compareStrings);
+		return [
+			(RAttributed(RustAttributedItem.of([RustAttribute.stringValue(rustRelativePath(["doc"]), "Gives Haxe's null for a value of a type parameter.")],
+				RTrait(RustTraitDeclaration.named(VPub, "HxNullValue", RustGenericParameters.empty(), [], RustWhereClause.empty(), [method(null)])))) : RustItem)
+		].concat([for (key in keys) implementations.get(key)]);
+	}
+
+	/** The operand of type `T` in `value == null`, or null for any other comparison. **/
+	function openNullTestOperand(left:TypedExpr, right:TypedExpr):Null<TypedExpr> {
+		var operand = isNullConstExpr(right) ? left : isNullConstExpr(left) ? right : null;
+		if (operand == null || noHxrtEnabled() || GenericNeedAnalyzer.openParameter(operand.t) == null)
+			return null;
+		// Only analyzed code has its needs found; other framework code states its own Rust bounds.
+		return asksInnerNull(operand.t) || isAnalyzedSourceFile(sourceFileForPosition(operand.pos)) ? operand : null;
+	}
+
+	/** Whether a null test of `T` or `Null<T>` must ask the value itself (`HxNull`). **/
 	function asksInnerNull(type:Type):Bool {
-		var parameter = GenericNeedAnalyzer.nullableParameter(type);
+		var parameter = GenericNeedAnalyzer.nullableParameter(type) ?? GenericNeedAnalyzer.openParameter(type);
 		return parameter != null && genericNeedsOf(parameter) & GenericNeed.Null != 0;
 	}
 
@@ -20244,6 +20324,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case _: false;
 			}
 		}
+
+		// `return null;` in a function that returns `T`.
+		if (isNullConstExpr(valueExpr) && lacksDefaultBound(expected, valueExpr.pos))
+			return openNullValue(expected) ?? nullAccessThrow();
 
 		// `Null<T>` (Option<T>) expects `Some(value)` for non-null values.
 		//
@@ -20520,7 +20604,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					stmts: [RLet("__hx_opt", false, null, maybeCloneForReuseValue(compiled, valueExpr, false, RustReusePolicy.ReuseCloneWhenNeeded))],
 					tail: EMatch(rustSingleExpr("__hx_opt"), [
 						{pat: PTupleStruct(RustPath.single("Some"), [PBind("__v")]), expr: rustSingleExpr("__v")},
-						{pat: PPath(RustPath.single("None")), expr: nullAccessThrow()}
+						{pat: PPath(RustPath.single("None")), expr: openNullValue(expected) ?? nullAccessThrow()}
 					])
 				});
 			}
@@ -29814,6 +29898,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case OpShl | OpShr | OpUShr:
 				numericBinaryValue(op, op == OpShl ? "<<" : ">>", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 
+			case OpEq | OpNotEq if (openNullTestOperand(leftOperand, rightOperand) != null):
+				var operand = openNullTestOperand(leftOperand, rightOperand);
+				var value = compileExpr(operand);
+				if (asksInnerNull(operand.t)) {
+					var test = ECall(rustCrateExpr([HX_BOX_MODULE, "HxNull", "hx_is_null"]), [EUnary("&", value)]);
+					op == OpEq ? test : EUnary("!", test);
+				} else {
+					// No type that the program gives for `T` has a null.
+					var result = ELitBool(op == OpNotEq);
+					unwrapMetaParen(operand).expr.match(TLocal(_)) ? result : EBlock({stmts: [RLet("_", false, null, value)], tail: result});
+				}
 			case OpEq | OpNotEq if (mixesNullableNumbers(leftOperand, rightOperand)):
 				var number = nullableFloatType();
 				EBinary(op == OpEq ? "==" : "!=", coerceExprToExpected(compileExpr(leftOperand), leftOperand, number),

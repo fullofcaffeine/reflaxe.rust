@@ -16,6 +16,7 @@ package sys.thread;
 	- Uses the Rust runtime thread id (`hxrt::thread::thread_current_id()`) as the key.
 	- Setting to `null` removes the entry (matches the upstream advice to clear TLS before thread exit).
 **/
+@:rustInferBounds
 class Tls<T> {
 	final __mutex:Mutex = new Mutex();
 	final __values:Map<Int, T> = [];

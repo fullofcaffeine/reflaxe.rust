@@ -558,8 +558,13 @@ class RepresentationDecisionAnalyzer {
 				for (seed in GenericNeedAnalyzer.nullTestSeedsOf(operand.t, pos))
 					current.genericNeedSeeds.push(seed);
 			// A test against `null` compares nothing.
-			if (isNullConstant(left) || isNullConstant(right))
+			if (isNullConstant(left) || isNullConstant(right)) {
+				for (operand in [left, right])
+					if (GenericNeedAnalyzer.openParameter(operand.t) != null)
+						for (seed in GenericNeedAnalyzer.needSeedsOf(operand.t, GenericNeed.Null, pos))
+							current.genericNeedSeeds.push(seed);
 				return;
+			}
 			for (seed in GenericNeedAnalyzer.equalitySeedsOf(left.t, right.t, pos))
 				current.genericNeedSeeds.push(seed);
 		}
@@ -582,6 +587,10 @@ class RepresentationDecisionAnalyzer {
 			addObjectTarget(actual.t, expected);
 			addRecordView(actual, expected);
 			addProtocolNeeds(actual, expected);
+			if (GenericNeedAnalyzer.openParameter(expected) != null
+				&& (GenericNeedAnalyzer.nullableParameter(actual.t) != null || isNullConstant(actual)))
+				for (seed in GenericNeedAnalyzer.needSeedsOf(expected, GenericNeed.NullValue, actual.pos))
+					current.genericNeedSeeds.push(seed);
 			// `var f = untyped; f(1)`: Haxe gives `f` a function type.
 			if (TypeTools.follow(expected).match(TFun(_, _))
 				&& RepresentationTypeAnalyzer.classify(actual.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic)
