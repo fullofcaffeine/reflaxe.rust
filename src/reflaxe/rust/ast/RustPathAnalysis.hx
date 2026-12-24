@@ -733,7 +733,7 @@ class RustPathAnalysis {
 
 	static function visitGenericArgumentInternal(argument:RustGenericArgument, visitor:RustPath->Void):Void {
 		switch (argument) {
-			case GenericType(type): visitTypeTreeInternal(type, visitor);
+			case GenericType(type) | GenericBinding(_, type): visitTypeTreeInternal(type, visitor);
 			case GenericConst(value): visitConstArgumentInternal(value, visitor);
 			case GenericLifetime(_) | GenericInfer:
 		}

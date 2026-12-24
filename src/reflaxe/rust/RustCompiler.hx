@@ -1283,6 +1283,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case [GenericConst(leftConst), GenericConst(rightConst)]: rustConstArgumentsEqual(leftConst, rightConst);
 			case [GenericLifetime(leftLifetime), GenericLifetime(rightLifetime)]: rustLifetimesEqual(leftLifetime, rightLifetime);
 			case [GenericInfer, GenericInfer]: true;
+			case [GenericBinding(leftName, leftType), GenericBinding(rightName, rightType)]: leftName.name == rightName.name && rustTypesEqual(leftType, rightType);
 			case _: false;
 		};
 	}
@@ -16166,6 +16167,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		if (genericNeeds != null && genericNeeds.needsConstraints())
 			e = GenericNeedAnalyzer.withConstrainedReceiver(e);
+		if (genericNeeds != null && genericNeeds.needsNumbers())
+			e = GenericNeedAnalyzer.withNumberOperands(e);
 		var ownedArrayExpr = compileOwnedArrayUse(e);
 		if (ownedArrayExpr != null)
 			return ownedArrayExpr;
@@ -16175,6 +16178,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		return switch (e.expr) {
 			case TCall({expr: TIdent(GenericNeedAnalyzer.AS_CONSTRAINT)}, [value]): constraintValue(compileExpr(value), e.t, e.pos);
+			case TCall({expr: TIdent(GenericNeedAnalyzer.AS_NUMBER)}, [value]): numberValue(value, e.t);
 			// A parameter of a closure that only generated code has (`standardFunctionValue`).
 			case TIdent(name) if (generatedCrossingName != null): rustSingleExpr(name);
 			case TConst(c): switch (c) {
@@ -20052,7 +20056,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			wanted.push(GenericTraitBound(rustCratePath([HX_BOX_MODULE, "HxNullValue"])));
 		if (needs & GenericNeed.Text != 0)
 			wanted.push(GenericTraitBound(rustRelativePath(["hxrt", "dynamic", "HxToString"])));
-		if (needs & GenericNeed.Eq != 0)
+		if (needs & GenericNeed.Number != 0)
+			wanted.push(GenericTraitBound(rustCratePath([HX_BOX_MODULE, "HxNumber"])));
+		if (needs & GenericNeed.Eq != 0 && needs & GenericNeed.Number == 0)
 			wanted.push(GenericTraitBound(RustPath.single("PartialEq")));
 		if (needs & GenericNeed.Own != 0 && needs & GenericNeed.Box == 0)
 			wanted = wanted.concat(ownedPayloadBounds());
@@ -20375,7 +20381,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		keys.sort(compareStrings);
 		for (key in keys)
 			items.push(implementations.get(key).item);
-		items = items.concat(nullTestItems()).concat(nullValueItems()).concat(constraintItems()).concat(callTableItems());
+		items = items.concat(nullTestItems()).concat(nullValueItems()).concat(constraintItems()).concat(numberItems()).concat(callTableItems());
 		callTables = null;
 		setExtraFile(OutputPath.fromStr("src/" + HX_BOX_MODULE + ".rs"), RustASTPrinter.printFile({items: items}));
 		FactReadLog.resume();
@@ -20488,14 +20494,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** A function body with `GenericNeedAnalyzer.withConstrainedReceiver` applied to every expression in it. **/
 	function withConstrainedReceivers(body:TypedExpr):TypedExpr {
-		if (body == null || genericNeeds == null || !genericNeeds.needsConstraints())
+		if (body == null || genericNeeds == null || !(genericNeeds.needsConstraints() || genericNeeds.needsNumbers()))
 			return body;
 		var known = constrainedBodies.get(body);
 		if (known != null)
 			return known;
 		var changed = false;
 		function rewrite(expression:TypedExpr):TypedExpr {
-			var converted = GenericNeedAnalyzer.withConstrainedReceiver(expression);
+			var converted = GenericNeedAnalyzer.withNumberOperands(GenericNeedAnalyzer.withConstrainedReceiver(expression));
 			if (converted != expression)
 				changed = true;
 			return TypedExprTools.map(converted, rewrite);
@@ -20510,6 +20516,58 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** A value of a type parameter as a value of its constraint. **/
 	function constraintValue(value:RustExpr, constraint:Type, pos:Position):RustExpr
 		return ECall(rustCrateMemberExpr([HX_BOX_MODULE, "HxAs"], [GenericType(toRustType(constraint, pos))], "hx_as"), [EUnary("&", value)]);
+
+	/** A value of a number parameter as `type` (Int, Float or the parameter), or an Int as the parameter (haxe_rust-ni3a). **/
+	function numberValue(value:TypedExpr, type:Type):RustExpr {
+		var compiled = compileExpr(value);
+		if (GenericNeedAnalyzer.openParameter(type) != null)
+			return GenericNeedAnalyzer.numberParameter(value.t) != null ? coerceExprToExpected(compiled, value,
+				type) : ECall(rustCrateExpr([HX_BOX_MODULE, "HxNumber", "hx_from_int"]), [coerceExprToExpected(compiled, value, Context.getType("Int"))]);
+		return ECall(rustField(compiled, TypeHelper.isInt(followType(type)) ? "hx_to_int" : "hx_to_float"), []);
+	}
+
+	/**
+		The `HxNumber` trait, with its implementations for Int and Float (haxe_rust-ni3a).
+
+		Why: `function clamp<T:Float>(v:T, low:T, high:T):T` compares and calculates with values whose type is not known.
+		What: the trait requires Rust's own operators, so `a * b` in generic code is `a * b` in Rust, and adds the
+		conversions that Haxe does without a cast.
+		How: only `i32` and `f64` implement it. Every number type that Haxe accepts for such a parameter is one of them.
+	**/
+	function numberItems():Array<RustItem> {
+		if (!genericNeeds.needsNumbers())
+			return [];
+		var self = RNamed(RustPath.typeSelf([]));
+		function operation(name:String):RustGenericBound
+			return GenericTraitBound(rustRelativePath(["std", "ops", name], [GenericBinding(RustIdentifier.named("Output"), self)]));
+		function methods(from:Null<RustExpr>, toInt:Null<RustExpr>, toFloat:Null<RustExpr>):Array<RustAssociatedItem> {
+			function method(name:String, receiver:Null<RustSelfReceiver>, parameters:Array<RustFunctionParameter>, result:RustType,
+					body:Null<RustExpr>):RustAssociatedItem
+				return AssocFunction(RustAssociatedFunction.declaration(VPrivate, name, false, RustGenericParameters.empty(), receiver, parameters,
+					result, RustWhereClause.empty(), body == null ? null : {stmts: [], tail: body}));
+			return [
+				method("hx_from_int", null, [RustFunctionParameter.named("value", RI32)], self, from),
+				method("hx_to_int", ReceiverValue(false), [], RI32, toInt),
+				method("hx_to_float", ReceiverValue(false), [], RF64, toFloat)
+			];
+		}
+		var trait = rustRelativePath(["HxNumber"]);
+		function implementation(type:RustType, items:Array<RustAssociatedItem>):RustItem
+			return RImpl(RustImpl.traitImplementation(RustGenericParameters.empty(), trait, type, RustWhereClause.empty(), items));
+		var value = rustSingleExpr("value");
+		return [
+			RAttributed(RustAttributedItem.of([
+				RustAttribute.stringValue(rustRelativePath(["doc"]), "A number whose Haxe type is a type parameter.")
+			],
+				RTrait(RustTraitDeclaration.named(VPub, "HxNumber", RustGenericParameters.empty(),
+					[GenericTraitBound(RustPath.single("Copy")), GenericTraitBound(RustPath.single("PartialOrd")),
+						GenericTraitBound(rustRelativePath(["std", "fmt", "Display"]))].concat([for (name in ["Add", "Sub", "Mul", "Rem"]) operation(name)])
+						.concat([operation("Neg")]),
+					RustWhereClause.empty(), methods(null, null, null))))),
+			implementation(RI32, methods(value, ESelf, ECast(ESelf, RF64))),
+			implementation(RF64, methods(ECast(value, RF64), ECast(ESelf, RI32), ESelf))
+		];
+	}
 
 	/**
 		The `HxAs` trait and one implementation for each type given for a constrained parameter (haxe_rust-kzci).
@@ -20784,6 +20842,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var constraint = GenericNeedAnalyzer.constraintFor(valueExpr.t, expected);
 		if (constraint != null && genericNeedsOf(GenericNeedAnalyzer.openParameter(valueExpr.t)) & GenericNeed.As != 0) {
 			return convertGenerated("constrained", constraintValue(compiled, constraint, valueExpr.pos), constraint, expected, valueExpr.pos);
+		}
+
+		// `function widen<T:Float>(v:T):Float return v;`
+		if (GenericNeedAnalyzer.numberParameter(valueExpr.t) != null && isPlainNumericType(expected)) {
+			var parameterType = nullInnerType(valueExpr.t);
+			var present = parameterType == null ? compiled : coerceExprToExpected(compiled, valueExpr, parameterType);
+			return ECall(rustField(present, TypeHelper.isInt(followType(expected)) ? "hx_to_int" : "hx_to_float"), []);
 		}
 
 		if (isNullConstExpr(valueExpr) && enumNullValue(expected) != null)
@@ -22118,6 +22183,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var nullable = boundNullType(monomorph);
 					var parameter = nullable == null ? null : GenericNeedAnalyzer.openParameter(parameters[index].t);
 					result.push(parameter != null
+						&& GenericNeedAnalyzer.numberParameter(parameters[index].t) == null
 						&& (ownParameter || genericNeedsOf(parameter) & ~(GenericNeed.Clone : Int) != 0) ? nullable : resolved);
 			}
 		}
@@ -24388,7 +24454,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 						}
 					}
-					// Nor can Rust infer a parameter that the arguments leave open, as in `show(None)`.
+					// Nor can Rust infer a parameter that the arguments leave open, as in `show(None)`. The `None` of a null
+					// argument says nothing about its type either.
+					if (Lambda.exists(args, isNullConstExpr))
+						needsExplicit = true;
 					var applied = inferAppliedFunctionTypeArguments(field, callExpr.t);
 					if (applied == null && !field.meta.has(":rustGeneric")) {
 						needsExplicit = true;
@@ -29666,6 +29735,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** The `1` that `target++` adds, in the target's number type. **/
 	function stepOf(target:TypedExpr):RustExpr {
+		if (GenericNeedAnalyzer.numberParameter(target.t) != null)
+			return ECall(rustCrateExpr([HX_BOX_MODULE, "HxNumber", "hx_from_int"]), [ELitInt(1)]);
 		var number = nullableNumberType(target);
 		return TypeHelper.isFloat(number != null ? followType(number) : target.t) ? ELitFloat(1.0) : ELitInt(1);
 	}
@@ -32619,6 +32690,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function isCopyType(t:Type):Bool {
+		if (GenericNeedAnalyzer.openParameter(t) != null && GenericNeedAnalyzer.numberParameter(t) != null)
+			return true;
 		t = specializeCurrentMethodType(t);
 		var decision = representationDecisionForType(t, Context.currentPos());
 		if (decision != null)

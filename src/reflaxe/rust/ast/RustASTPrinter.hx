@@ -768,6 +768,7 @@ class RustASTPrinter {
 			case GenericConst(value): printConstArgument(value);
 			case GenericLifetime(lifetime): printLifetime(lifetime);
 			case GenericInfer: "_";
+			case GenericBinding(name, type): name.name + " = " + printType(type);
 		};
 	}
 

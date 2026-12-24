@@ -394,6 +394,15 @@ enum RustGenericArgument {
 		- Metadata/lowering select this constructor; the printer alone emits `_`.
 	**/
 	GenericInfer;
+
+	/**
+		An associated type in a trait bound: `Output = Self` in `std::ops::Add<Output = Self>`.
+
+		Why / What / How
+		- A bound that requires an operator must also say what the operator returns. The name is a checked identifier
+		  and the type stays structural; the printer alone writes ` = `. Rust requires it after the other arguments.
+	**/
+	GenericBinding(name:RustIdentifier, type:RustType);
 }
 
 /**
@@ -694,7 +703,7 @@ class RustPathSegment {
 				case GenericLifetime(lifetime):
 					if (lifetime == null)
 						throw "Rust generic lifetime argument cannot be null";
-				case GenericInfer:
+				case GenericInfer | GenericBinding(_, _):
 			}
 		}
 		return new RustPathSegment(identifier, PathArgumentsAngle, arguments, [], null);

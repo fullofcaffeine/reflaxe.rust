@@ -63,8 +63,11 @@ enum abstract GenericNeed(Int) to Int {
 	**/
 	var As = 1024;
 
+	/** `crate::hx_box::HxNumber`: the parameter is declared `T:Float` or `T:Int`, so it can be calculated with (haxe_rust-ni3a). **/
+	var Number = 2048;
+
 	/** The needs that say something about the value itself, not about what it holds. **/
-	var ValueOnly = 64 | 512 | 1024;
+	var ValueOnly = 64 | 512 | 1024 | 2048;
 
 	public static inline var None = 0;
 }
@@ -206,7 +209,11 @@ class GenericNeeds {
 
 	/** Whether any parameter needs a trait of the crate's `hx_box` module. **/
 	public function needsBoxModule():Bool
-		return needsBoxing() || needsNullTests() || needsNullValues() || needsConstraints();
+		return needsBoxing() || needsNullTests() || needsNullValues() || needsConstraints() || needsNumbers();
+
+	/** Whether any parameter needs `HxNumber`. **/
+	public function needsNumbers():Bool
+		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Number != 0);
 
 	/** Whether any parameter needs `HxAs`. **/
 	public function needsConstraints():Bool
@@ -420,6 +427,127 @@ class GenericNeedAnalyzer {
 			case _: [];
 		};
 	}
+
+	/** The type parameter `T` when `type` is `T` or `Null<T>` and `T` is declared `T:Float` or `T:Int`, else null. **/
+	public static function numberParameter(type:Null<Type>):Null<ClassType> {
+		var parameter = nullableParameter(type) ?? openParameter(type);
+		return parameter != null && isNumberParameter(parameter) ? parameter : null;
+	}
+
+	static function isNumberParameter(parameter:ClassType):Bool
+		return switch (parameter.kind) {
+			case KTypeParameter(constraints): Lambda.exists(constraints, constraint -> isInt(constraint) || isFloat(constraint));
+			case _: false;
+		};
+
+	static function isInt(type:Type):Bool
+		return TypeTools.follow(type).match(TAbstract(_.get() => {module: "StdTypes", name: "Int"}, _));
+
+	static function isFloat(type:Type):Bool
+		return TypeTools.follow(type).match(TAbstract(_.get() => {module: "StdTypes", name: "Float"}, _));
+
+	/** The callee of a generated call that converts between a number parameter and Int or Float. Its type says to what. **/
+	public static inline final AS_NUMBER = "__hx_number";
+
+	static function asNumber(value:TypedExpr, type:Type):TypedExpr {
+		var callee:TypedExpr = {expr: TIdent(AS_NUMBER), pos: value.pos, t: TFun([{name: "value", opt: false, t: value.t}], type)};
+		return {expr: TCall(callee, [value]), pos: value.pos, t: type};
+	}
+
+	/**
+		The same expression with the operands of a calculation on number parameters converted to one type
+		(haxe_rust-ni3a). Returns `expression` itself when nothing changes.
+
+		Why
+		- With `T:Float`, Haxe accepts `v * 2`, `v < 1.5`, `total += v` and `Math.sqrt(v)`. Rust has no operator for
+		  two different types.
+
+		What
+		- Haxe gives `v * 2` the type `T`, so an Int operand becomes a `T` and the result keeps Int arithmetic when
+		  `T` is Int. With a Float operand, with another number parameter and in a division, both become Float.
+		- `Null<T>` operands become `T`; null throws. `==` keeps them, because it may ask for null.
+	**/
+	public static function withNumberOperands(expression:TypedExpr):TypedExpr {
+		final int = Context.getType("Int");
+		final float = Context.getType("Float");
+		function present(value:TypedExpr):TypedExpr {
+			var parameter = nullableParameter(value.t);
+			return parameter == null ? value : asNumber(value, nullContent(value.t));
+		}
+		function to(value:TypedExpr, type:Type):TypedExpr
+			return numberParameter(value.t) == null ? value : asNumber(present(value), type);
+		function withArguments(arguments:Array<TypedExpr>, callee:Type):Array<TypedExpr> {
+			var parameters = switch (TypeTools.follow(callee)) {
+				case TFun(found, _): found;
+				case _: return arguments;
+			};
+			var changed = false;
+			var converted = [
+				for (index in 0...arguments.length) {
+					var argument = arguments[index];
+					var wanted = index < parameters.length ? parameters[index].t : null;
+					var result = wanted == null || numberParameter(argument.t) == null ? argument : isFloat(wanted) ? to(argument,
+						float) : isInt(wanted) ? to(argument, int) : argument;
+					if (result != argument)
+						changed = true;
+					result;
+				}
+			];
+			return changed ? converted : arguments;
+		}
+		switch (expression.expr) {
+			case TBinop(op, left, right):
+				var leftNumber = numberParameter(left.t);
+				var rightNumber = numberParameter(right.t);
+				if (leftNumber == null && rightNumber == null)
+					return expression;
+				function rebuilt(newLeft:TypedExpr, newRight:TypedExpr):TypedExpr
+					return newLeft == left
+						&& newRight == right ? expression : {expr: TBinop(op, newLeft, newRight), pos: expression.pos, t: expression.t};
+				return switch (op) {
+					case OpAssignOp(OpAdd | OpSub | OpMult | OpMod | OpDiv):
+						if (leftNumber != null) rebuilt(left,
+							rightNumber != null ? present(right) : isInt(right.t) ? asNumber(right,
+								nullContent(left.t)) : right); else if (isFloat(left.t)) rebuilt(left, to(right, float)); else if (isInt(left.t)) rebuilt(left,
+							to(right, int)); else expression;
+					case OpAdd | OpSub | OpMult | OpMod | OpDiv | OpLt | OpLte | OpGt | OpGte | OpEq | OpNotEq:
+						var equality = op.match(OpEq | OpNotEq);
+						if (leftNumber != null && rightNumber != null) {
+							var same = parameterId(leftNumber) == parameterId(rightNumber);
+							if (op == OpDiv || !same) rebuilt(to(left, float),
+								to(right, float)); else if (equality) expression; else rebuilt(present(left), present(right));
+						} else {
+							var other = leftNumber == null ? left : right;
+							if (op == OpDiv && isInt(other.t) || isFloat(other.t)) rebuilt(to(left, float), to(right, float)); else if (isInt(other.t)
+								&& !other.expr.match(TConst(TNull))) {
+								var number = nullContent((leftNumber == null ? right : left).t);
+								leftNumber == null ? rebuilt(asNumber(left, number), present(right)) : rebuilt(present(left), asNumber(right, number));
+							} else expression;
+						}
+					case OpAnd | OpOr | OpXor | OpShl | OpShr | OpUShr: rebuilt(to(left, int), to(right, int));
+					case _: expression;
+				};
+			case TCall(callee, arguments) if (!callee.expr.match(TIdent(_))):
+				var converted = withArguments(arguments, callee.t);
+				return converted == arguments ? expression : {expr: TCall(callee, converted), pos: expression.pos, t: expression.t};
+			case TArray(array, index) if (numberParameter(index.t) != null):
+				return {expr: TArray(array, to(index, int)), pos: expression.pos, t: expression.t};
+			case TCast(value, null) if (numberParameter(value.t) != null && (isFloat(expression.t) || isInt(expression.t))):
+				return to(value, expression.t);
+			case _:
+				return expression;
+		}
+	}
+
+	/** `T` for `Null<T>`; any other type is itself. **/
+	static function nullContent(type:Type):Type
+		return switch (type) {
+			case TMono(ref) if (ref.get() != null): nullContent(ref.get());
+			case TLazy(force): nullContent(force());
+			case TType(_, _): nullContent(TypeTools.follow(type, true));
+			case TAbstract(abstractRef, [inner]) if (isNullAbstract(abstractRef.get())): nullContent(inner);
+			case _: type;
+		};
 
 	/** The constraint through which a value of the open type `type` is used as a `wanted`, or null. **/
 	public static function constraintFor(type:Type, wanted:Type):Null<Type> {
@@ -936,6 +1064,10 @@ class GenericNeedAnalyzer {
 			if (!places.exists(id))
 				places.set(id, place);
 			pending.push(id);
+		}
+		for (id in ownerOrder) {
+			if (isNumberParameter(owners.get(id).parameter))
+				add(id, GenericNeed.Number, "");
 		}
 		var holdsNull:Map<String, Bool> = Lambda.exists(seeds, seed -> seed.needs == GenericNeed.Null || seed.needs == GenericNeed.NullValue) ? parametersWithNull() : [];
 		var untypedCalls = Lambda.exists(seeds, seed -> seed.parameter == UNTYPED_CALL);
