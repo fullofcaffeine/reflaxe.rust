@@ -162,7 +162,8 @@ final class EReg {
 		return out.toString();
 	}
 
-	@:keep function toString():String
+	// Text of a value held in Dynamic: kept with the class, and only then. // dynamic-usage-guard: allow comment names the untyped value
+	@:ifFeature("EReg.*") function toString():String
 		return "~/" + source + "/" + options;
 
 	function requireMatch():Void {
