@@ -445,7 +445,7 @@ fn missing_field(key: &str) -> ! {
 /// - a number or `Bool` read as text. Haxe infers `String` for `n` in `rows[0].n + " items"` on an untyped
 ///   `rows`, whatever the field holds, and prints the value.
 #[cold]
-fn converted<T: Any + Clone>(stored: &Dynamic) -> Option<T> {
+pub(crate) fn converted<T: Any + Clone>(stored: &Dynamic) -> Option<T> {
     fn as_type<S: Any, T: Any + Clone>(value: S) -> Option<T> {
         (&value as &dyn Any).downcast_ref::<T>().cloned()
     }

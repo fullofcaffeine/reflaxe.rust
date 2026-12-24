@@ -45,7 +45,8 @@ enum abstract GenericNeed(Int) to Int {
 	var Call = 128;
 
 	/**
-		A record that is a view of an object writes a field of the type (haxe_rust-xd1s). It gives the parameter
+		A record that is a view of an object writes a field of the type (haxe_rust-xd1s), or an untyped value
+		becomes a value of the type (`function load<T>(text):T return haxe.Json.parse(text)`). It gives the parameter
 		`Box` and `Call`, also in a program without untyped calls.
 	**/
 	var Write = 256;

@@ -1715,6 +1715,55 @@ pub fn to_array<T: Clone + Send + Sync + 'static>(
     Array::from_vec(items.collect())
 }
 
+/// The array in `value` as an `Array<T>`, for generic code that does not know `T`:
+/// `function load<T>(text):T return haxe.Json.parse(text)`.
+///
+/// The elements of a new array can be plain values, records, and arrays of those, which is what untyped data
+/// holds. An element of another kind must have the type `T` already.
+pub fn to_open_array<T: Any + Clone>(value: &Dynamic) -> Array<T> {
+    fn items<T: Any + Clone>(value: &Dynamic) -> Option<Array<T>> {
+        if let Some(exact) = value.downcast_ref::<Array<T>>() {
+            return Some(exact.clone());
+        }
+        if value.is_null() {
+            return Some(Array::null());
+        }
+        let (array, elements) = value.as_array()?;
+        let items: Option<Vec<T>> = (0..elements.len(array))
+            .map(|index| element(&elements.get(array, index).unwrap_or_else(Dynamic::null)))
+            .collect();
+        items.map(Array::from_vec)
+    }
+    fn nested<K: Any + Clone, T: Any + Clone>(value: &Dynamic) -> Option<T> {
+        if std::any::TypeId::of::<T>() != std::any::TypeId::of::<Array<K>>() {
+            return None;
+        }
+        (&items::<K>(value)? as &dyn Any)
+            .downcast_ref::<T>()
+            .cloned()
+    }
+    fn element<T: Any + Clone>(value: &Dynamic) -> Option<T> {
+        type Record = HxRef<crate::anon::Anon>;
+        fn as_type<S: Any, T: Any + Clone>(value: S) -> Option<T> {
+            (&value as &dyn Any).downcast_ref::<T>().cloned()
+        }
+        value
+            .downcast_ref::<T>()
+            .cloned()
+            .or_else(|| as_type(value.clone()))
+            .or_else(|| crate::anon::converted(value))
+            .or_else(|| as_type(try_ref::<Record>(value)?))
+            .or_else(|| nested::<Dynamic, T>(value))
+            .or_else(|| nested::<i32, T>(value))
+            .or_else(|| nested::<f64, T>(value))
+            .or_else(|| nested::<bool, T>(value))
+            .or_else(|| nested::<String, T>(value))
+            .or_else(|| nested::<crate::string::HxString, T>(value))
+            .or_else(|| nested::<Record, T>(value))
+    }
+    items(value).unwrap_or_else(|| cast_failure(value.to_haxe_string()))
+}
+
 /// [`to_array`] for records that [`crate::anon::convert_record`] converts. An array that has this type may
 /// hold records that were read as another record type, so `convert` sees them too.
 pub fn to_record_array(

@@ -640,6 +640,13 @@ class RepresentationDecisionAnalyzer {
 				&& (GenericNeedAnalyzer.nullableParameter(actual.t) != null || isNullConstant(actual)))
 				for (seed in GenericNeedAnalyzer.needSeedsOf(expected, GenericNeed.NullValue, actual.pos))
 					current.genericNeedSeeds.push(seed);
+			// An untyped value becomes a `T` through `HxBox`; for an `Array<T>` the runtime copies the elements.
+			if (GenericNeedAnalyzer.openParameters(expected).length > 0
+				&& RepresentationTypeAnalyzer.classify(actual.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic) {
+				var isParameter = (GenericNeedAnalyzer.nullableParameter(expected) ?? GenericNeedAnalyzer.openParameter(expected)) != null;
+				for (seed in GenericNeedAnalyzer.needSeedsOf(expected, isParameter ? GenericNeed.Write : GenericNeed.Own, actual.pos))
+					current.genericNeedSeeds.push(seed);
+			}
 			// `var f = untyped; f(1)`: Haxe gives `f` a function type.
 			if (TypeTools.follow(expected).match(TFun(_, _))
 				&& RepresentationTypeAnalyzer.classify(actual.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic)

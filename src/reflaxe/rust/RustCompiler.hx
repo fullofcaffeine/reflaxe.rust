@@ -16465,7 +16465,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				EBlock(compileBlock(exprs, true, blockTailType(e, exprs)));
 
 			case TCall(callExpr, args):
-				compileCall(callExpr, args, e);
+				typedDataResult(compileCall(callExpr, args, e), callExpr, e.t, e.pos);
 
 			case TNew(clsRef, typeParams, args): {
 					var cls = clsRef.get();
@@ -16749,6 +16749,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 
 					function dynamicToConcrete(dynExpr:RustExpr, target:Type, pos:haxe.macro.Expr.Position):RustExpr {
+						var unboxed = unboxOpenType(dynExpr, target);
+						if (unboxed != null)
+							return unboxed;
 						var nullInner = nullOptionInnerType(target, pos);
 						if (nullInner != null) {
 							var innerRust = toRustType(nullInner, pos);
@@ -17746,6 +17749,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var reader = source == null ? null : functionReader(source, pos) ?? untypedDataReader(source, pos);
 		if (reader != null)
 			return ECall(reader, [EUnary("&", rustSingleExpr(dynamicVarName))]);
+		// Generic code reads an `Array<T>`: the runtime converts what untyped data can hold.
+		var openElement = source != null && isArrayType(source) && !noHxrtEnabled()
+			&& typeMentionsTypeParameter(source) ? rustTypeSingleGenericArgument(type) : null;
+		if (openElement != null)
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", "to_open_array"], [GenericType(openElement)]), [EUnary("&", rustSingleExpr(dynamicVarName))]);
 		// A Dynamic number may hold an Int, a Float, or an Int64 (a `Json.parse` integer is an `i32`).
 		// `to_f64` widens an Int (haxe_rust-oqom); `to_int` truncates a Float as static Haxe targets do.
 		// Both throw a catchable Haxe exception for other payloads instead of panicking (haxe_rust-rj12).
@@ -20081,6 +20089,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return parameter != null && genericNeedsOf(parameter) & GenericNeed.Box != 0 ? parameter : null;
 	}
 
+	/** `function load<T>(text):T return haxe.Json.parse(text)`: an untyped value as a `T` or `Null<T>`, or null for other types. **/
+	function unboxOpenType(value:RustExpr, type:Type):Null<RustExpr> {
+		var parameter = boxedOpenTypeParameter(type);
+		return parameter != null
+			&& genericNeedsOf(parameter) & GenericNeed.Call != 0 ? ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", "hx_unbox"]), [value]) : null;
+	}
+
+	/**
+		The result of a call whose declared result is a type parameter that the callee fills with untyped data.
+
+		`load` knows only that `T` is a record. Its caller knows which one, so the caller converts the arrays in it
+		(`untypedDataReader`).
+	**/
+	function typedDataResult(call:RustExpr, callee:TypedExpr, type:Type, pos:Position):RustExpr {
+		var declared = switch (callee.expr) {
+			case TField(_, FStatic(_, fieldRef)) | TField(_, FInstance(_, _, fieldRef)): switch (followType(fieldRef.get().type)) {
+					case TFun(_, result): result;
+					case _: null;
+				}
+			case _: null;
+		};
+		var parameter = declared == null ? null : boxedOpenTypeParameter(declared);
+		if (parameter == null || genericNeedsOf(parameter) & GenericNeed.Call == 0 || nullOptionInnerType(type, pos) != null)
+			return call;
+		var reader = untypedDataReader(type, pos);
+		return reader == null ? call : ECall(reader, [EUnary("&", ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref"]), [call]))]);
+	}
+
 	/**
 		Whether `parameter` belongs to a class that the class being emitted extends. A child repeats its
 		parent constructor's `super(...)` arguments, where the parent's `T` is the child's concrete type.
@@ -21183,6 +21219,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// Downcast from `Dynamic` to a concrete expected type.
 		if (!expectedIsDyn && actualIsDyn) {
+			var unboxed = unboxOpenType(maybeCloneForReuseValue(compiled, valueExpr), expected);
+			if (unboxed != null)
+				return unboxed;
 			// `Dynamic -> String` must also accept `HxString` (nullable-string wrapper) when boxed.
 			if (isStringType(expected)) {
 				var stmts:Array<RustStmt> = [RLet("__hx_dyn", false, null, compiled)];
