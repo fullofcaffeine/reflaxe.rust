@@ -13367,7 +13367,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var stmts = b.stmts.copy();
 							if (b.tail != null)
 								stmts.push(RSemi(b.tail));
-							stmts.push(RSemi(EIf(EUnary("!", condExpr), EBlock({stmts: [RBreak], tail: null}), null)));
+							// `do { ... } while (true)` ends only from inside.
+							if (!unwrapMetaParen(cond).expr.match(TConst(TBool(true))))
+								stmts.push(RSemi(EIf(EUnary("!", condExpr), EBlock({stmts: [RBreak], tail: null}), null)));
 							RLoop({stmts: stmts, tail: null});
 						}
 					};
@@ -17649,9 +17651,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			arms.push({pat: pat, expr: armExpr});
 		}
 
+		// When every value of an enum abstract returns or throws, Rust must see that nothing comes after the match.
+		var neverContinues = edef == null
+			&& TypedExprControlFlow.stopsFollowingStatements({expr: TSwitch(switchExpr, cases, null), t: expectedReturn, pos: switchExpr.pos});
 		arms.push({
 			pat: PWildcard,
-			expr: edef != null ? compileSwitchArmExpr(edef, expectedReturn) : defaultSwitchArmExpr(expectedReturn, switchExpr.pos)
+			expr: edef != null ? compileSwitchArmExpr(edef, expectedReturn) : neverContinues ? EMacroCall("unreachable",
+				[]) : defaultSwitchArmExpr(expectedReturn, switchExpr.pos)
 		});
 		return EMatch(scrutinee, arms);
 	}
@@ -18632,6 +18638,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var carrier = dynamicAnonymousFieldCarrier(compiled, valueExpr, declaredType);
 		if (carrier != null)
 			return boxAnonymousFieldCarrier(carrier, declaredType, valueExpr.pos);
+		// An untyped value goes into the record as it is.
+		if (cloneDynamicDirectValue && mapsToRustDynamic(valueExpr.t, valueExpr.pos))
+			compiled = maybeCloneForReuseValue(compiled, valueExpr);
 		// A class value stored in a field typed as an interface or as a class with subclasses is stored as the
 		// field's trait-object carrier, which is what the field's typed read asks for (haxe_rust-kgfn).
 		var storageType = polymorphicAnonymousFieldStorageType(valueExpr, declaredType);

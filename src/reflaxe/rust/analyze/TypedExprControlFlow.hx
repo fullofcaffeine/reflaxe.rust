@@ -296,6 +296,12 @@ class TypedExprControlFlow {
 			return sawTrue && sawFalse;
 		}
 
+		var declaredValues = enumAbstractValues(subject.t);
+		if (declaredValues != null) {
+			var seenValues = [for (entry in cases) for (value in entry.values) constantKey(value)];
+			return !seenValues.contains(null) && Lambda.foreach(declaredValues, value -> value != null && seenValues.contains(value));
+		}
+
 		var enumType = enumFromType(subject.t);
 		if (enumType == null)
 			return false;
@@ -311,6 +317,34 @@ class TypedExprControlFlow {
 			if (!seenNames.exists(name))
 				return false;
 		return true;
+	}
+
+	/** The constants of an enum abstract as `constantKey` writes them, or null for any other type. **/
+	static function enumAbstractValues(type:Type):Null<Array<Null<String>>> {
+		return switch (type) {
+			case TAbstract(abstractRef, _) if (abstractRef.get().meta.has(":enum") && abstractRef.get().impl != null):
+				[
+					for (field in abstractRef.get().impl.get().statics.get())
+						if (field.meta.has(":enum") && field.meta.has(":impl")) constantKey(field.expr())
+				];
+			case TType(_, _) | TLazy(_): enumAbstractValues(TypeTools.follow(type, true));
+			case TMono(ref): ref.get() == null ? null : enumAbstractValues(ref.get());
+			case _: null;
+		}
+	}
+
+	/** A constant with its kind, so that `1` and `"1"` differ; null for any other expression. **/
+	static function constantKey(expression:Null<TypedExpr>):Null<String> {
+		if (expression == null)
+			return null;
+		return switch (expression.expr) {
+			case TConst(TInt(value)): "i" + value;
+			case TConst(TFloat(value)): "f" + value;
+			case TConst(TString(value)): "s" + value;
+			case TConst(TBool(value)): "b" + value;
+			case TParenthesis(inner) | TMeta(_, inner) | TCast(inner, _): constantKey(inner);
+			case _: null;
+		}
 	}
 
 	static function enumConstructorName(expression:TypedExpr):Null<String> {

@@ -4,6 +4,7 @@ Any
 Class
 Date
 DateTools
+EReg
 Enum
 EnumValue
 Int

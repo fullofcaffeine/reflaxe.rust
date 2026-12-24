@@ -210,8 +210,12 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   - Force legacy non-null Rust `String` representation.
   - In `metal`, this implies strict non-null string semantics:
     `String` cannot be `null`; prefer `Null<String>` for nullable values.
+- `rust_no_upstream_std`
+  - Do not generate Rust for modules of Haxe's own standard library. By default the compiler generates the
+    ones that the program uses, such as `Xml` or `haxe.Template`.
+  - `rust_no_hxrt` turns this on as well, unless `rust_emit_upstream_std` is set.
 - `rust_emit_upstream_std`
-  - Emit upstream Haxe std modules when referenced.
+  - Generate the used modules of Haxe's own standard library even with `rust_no_hxrt`.
 - `rust_allow_unresolved_monomorph_dynamic`
   - Escape hatch that allows unresolved monomorph fallbacks to degrade to `Dynamic`.
   - Not allowed in `metal` clean mode (unless fallback is explicitly enabled).

@@ -777,9 +777,13 @@ A change that makes compilation or generated programs slower needs a measured re
   - The compiler emits Rust modules for **application source** and this repo’s `std/` overrides (`isFrameworkStdFile`).
     Application source is every file outside the framework, Haxe’s standard library, and Reflaxe
     (`isApplicationSourceFile`), so every `-cp` and pure-Haxe `-lib` is emitted, as Haxe does on other targets.
-  - Upstream Haxe std files (the default `.../haxe/versions/<ver>/std/`) are *typed* but **not emitted** by default.
-  - Consequence: any std API type that appears in emitted signatures (e.g. `sys.io.FileSeek`) must exist under `std/`
-    (or the emission filter must be expanded intentionally).
+  - Upstream Haxe std modules that the program uses are emitted too (`Xml`, `haxe.Template`), unless
+    `-D rust_no_upstream_std` or `-D rust_no_hxrt` is set. Modules that lower to a Rust form of their own, such as
+    `haxe.iterators.ArrayIterator`, stay out (`shouldEmitClass`).
+  - `trace` with a position the compiler knows prints inline (`analyze/TraceCall`); any other position calls the
+    emitted `haxe.Log`. The representation analysis and the lowering must both ask `TraceCall.known`.
+  - `EnumValue` is an untyped value. `Type.enumIndex` and its siblings ask a value of a known enum directly
+    (`analyze/EnumValueArgument`), and each enum answers only the ones the program uses.
   - Reflaxe convention policy: `haxelib.json` `reflaxe.stdPaths` is the source of truth for target std/support paths.
     Source checkout dev/test hxml must provide those paths before typing; release packaging must delegate the generic
     merge/`.cross.hx` conversion to Reflaxe build. Do not preserve stale source workflows by adding package-layout

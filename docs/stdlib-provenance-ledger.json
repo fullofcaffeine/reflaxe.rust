@@ -16,6 +16,12 @@
       "notes": "Cross-target override aligned to upstream stdlib API surface."
     },
     {
+      "path": "std/rust/_std/EReg.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/EReg.hx",
+      "notes": "Cross-target override aligned to upstream stdlib API surface."
+    },
+    {
       "path": "std/rust/_std/Lambda.hx",
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/Lambda.hx",
@@ -64,6 +70,12 @@
       "notes": "Cross-target override aligned to upstream stdlib API surface."
     },
     {
+      "path": "std/rust/_std/haxe/EntryPoint.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/haxe/EntryPoint.hx",
+      "notes": "Cross-target override aligned to upstream stdlib API surface while supplying an emitted Rust-target wakeup loop implementation for `haxe.MainLoop`."
+    },
+    {
       "path": "std/rust/_std/haxe/Exception.hx",
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/haxe/Exception.hx",
@@ -98,12 +110,6 @@
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/haxe/MainLoop.hx",
       "notes": "Cross-target override aligned to upstream stdlib API surface while supplying an emitted Rust-target scheduler implementation backed by `haxe.EntryPoint`."
-    },
-    {
-      "path": "std/rust/_std/haxe/EntryPoint.hx",
-      "provenanceKind": "upstream_std_sync",
-      "upstreamOraclePath": "vendor/haxe/std/haxe/EntryPoint.hx",
-      "notes": "Cross-target override aligned to upstream stdlib API surface while supplying an emitted Rust-target wakeup loop implementation for `haxe.MainLoop`."
     },
     {
       "path": "std/rust/_std/haxe/ds/EnumValueMap.hx",
@@ -156,6 +162,18 @@
       "path": "std/rust/_std/haxe/io/BytesBuffer.hx",
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/haxe/io/BytesBuffer.hx",
+      "notes": "Cross-target override aligned to upstream stdlib API surface."
+    },
+    {
+      "path": "std/rust/_std/haxe/io/BytesData.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/haxe/io/BytesData.hx",
+      "notes": "Cross-target override aligned to upstream stdlib API surface."
+    },
+    {
+      "path": "std/rust/_std/haxe/io/BytesInput.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/haxe/io/BytesInput.hx",
       "notes": "Cross-target override aligned to upstream stdlib API surface."
     },
     {

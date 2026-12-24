@@ -1594,6 +1594,141 @@
       ]
     },
     {
+      "name": "EReg",
+      "source": "std/rust/_std/EReg.hx",
+      "kind": "class",
+      "signature": "final class EReg",
+      "contract": "portable-core",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (r : String, opt : String)",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:match",
+          "kind": "function",
+          "name": "match",
+          "signature": "public function match (s : String) : Bool",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:matched",
+          "kind": "function",
+          "name": "matched",
+          "signature": "public function matched (n : Int) : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:matchedLeft",
+          "kind": "function",
+          "name": "matchedLeft",
+          "signature": "public function matchedLeft () : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:matchedRight",
+          "kind": "function",
+          "name": "matchedRight",
+          "signature": "public function matchedRight () : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:matchedPos",
+          "kind": "function",
+          "name": "matchedPos",
+          "signature": "public function matchedPos () : {pos : Int, len : Int}",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:matchSub",
+          "kind": "function",
+          "name": "matchSub",
+          "signature": "public function matchSub (s : String, pos : Int, len : Int = - 1) : Bool",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:split",
+          "kind": "function",
+          "name": "split",
+          "signature": "public function split (s : String) : Array < String >",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:replace",
+          "kind": "function",
+          "name": "replace",
+          "signature": "public function replace (s : String, by : String) : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:map",
+          "kind": "function",
+          "name": "map",
+          "signature": "public function map (s : String, f : EReg -> String) : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:escape",
+          "kind": "function",
+          "name": "escape",
+          "signature": "public static function escape (s : String) : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "haxe.BoundaryTypes.ConstraintValue",
       "source": "std/rust/_std/haxe/BoundaryTypes.hx",
       "kind": "typedef",
@@ -3052,6 +3187,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "operations": [
@@ -3848,11 +3984,13 @@
       ],
       "directTypeReferences": [
         "haxe.Int64",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "transitiveTypeReferences": [
         "haxe.Int32",
         "haxe.Int64",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "operations": [
@@ -4116,6 +4254,56 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:getData",
+          "kind": "function",
+          "name": "getData",
+          "signature": "public inline function getData () : BytesData",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.BytesData"
+          ]
+        },
+        {
+          "id": "function:ofData",
+          "kind": "function",
+          "name": "ofData",
+          "signature": "public static inline function ofData (data : BytesData) : Bytes",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.BytesData"
+          ]
+        },
+        {
+          "id": "function:fastGet",
+          "kind": "function",
+          "name": "fastGet",
+          "signature": "public static inline function fastGet (data : BytesData, pos : Int) : Int",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.BytesData"
+          ]
+        },
+        {
+          "id": "function:readString",
+          "kind": "function",
+          "name": "readString",
+          "signature": "@:deprecated (\"readString is deprecated, use getString instead\") @:noCompletion public inline function readString (pos : Int, len : Int) : String",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -4137,6 +4325,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "operations": [
@@ -4274,6 +4463,121 @@
       ]
     },
     {
+      "name": "haxe.io.BytesData",
+      "source": "std/rust/_std/haxe/io/BytesData.hx",
+      "kind": "abstract",
+      "signature": "abstract BytesData (Bytes)",
+      "contract": "portable-io-core",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.io.Bytes"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.Encoding"
+      ],
+      "operations": [
+        {
+          "id": "field:length",
+          "kind": "field",
+          "name": "length",
+          "signature": "public var length (get, never) : Int",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "haxe.io.BytesInput",
+      "source": "std/rust/_std/haxe/io/BytesInput.hx",
+      "kind": "class",
+      "signature": "class BytesInput extends Input",
+      "contract": "portable-io-core",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.io.Bytes",
+        "haxe.io.Input"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.Int32",
+        "haxe.Int64",
+        "haxe.io.Bytes",
+        "haxe.io.BytesData",
+        "haxe.io.Encoding",
+        "haxe.io.Input"
+      ],
+      "operations": [
+        {
+          "id": "field:position",
+          "kind": "field",
+          "name": "position",
+          "signature": "public var position (get, set) : Int",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:length",
+          "kind": "field",
+          "name": "length",
+          "signature": "public var length (get, never) : Int",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (b : Bytes, ?pos : Int, ?len : Int)",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        },
+        {
+          "id": "function:readByte",
+          "kind": "function",
+          "name": "readByte",
+          "signature": "override public function readByte () : Int",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:readBytes",
+          "kind": "function",
+          "name": "readBytes",
+          "signature": "override public function readBytes (buf : Bytes, pos : Int, len : Int) : Int",
+          "contract": "portable-io-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.io.Bytes"
+          ]
+        }
+      ]
+    },
+    {
       "name": "haxe.io.BytesOutput",
       "source": "std/rust/_std/haxe/io/BytesOutput.hx",
       "kind": "class",
@@ -4290,6 +4594,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output"
@@ -4475,6 +4780,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "operations": [
@@ -4706,6 +5012,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input"
       ],
@@ -6627,6 +6934,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "hxrt.net.SocketHandle",
         "hxrt.ssl.CertificateHandle",
@@ -7113,6 +7421,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "hxrt.process.ProcessHandle",
         "rust.HxRef",
@@ -7382,6 +7691,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "operations": [
@@ -8273,6 +8583,42 @@
           "kind": "function",
           "name": "isStringMethod",
           "signature": "public static function isStringMethod (name : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.EnumValueArgument",
+      "source": "src/reflaxe/rust/analyze/EnumValueArgument.hx",
+      "kind": "class",
+      "signature": "class EnumValueArgument",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:isReader",
+          "kind": "function",
+          "name": "isReader",
+          "signature": "public static function isReader (typeFunction : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:known",
+          "kind": "function",
+          "name": "known",
+          "signature": "public static function known (argument : TypedExpr) : Null < TypedExpr >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -14701,6 +15047,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:isNullWrapped",
+          "kind": "function",
+          "name": "isNullWrapped",
+          "signature": "public static function isNullWrapped (type : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:instanceToStringMethod",
           "kind": "function",
           "name": "instanceToStringMethod",
@@ -17441,6 +17798,73 @@
           "kind": "function",
           "name": "sharedReadGuardFieldCount",
           "signature": "public static function sharedReadGuardFieldCount (e : TypedExpr, isPhysicalField : (ClassType, ClassField) -> Bool, isPlainLocal : TVar -> Bool) : Int",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.TraceCall",
+      "source": "src/reflaxe/rust/analyze/TraceCall.hx",
+      "kind": "class",
+      "signature": "class TraceCall",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.analyze.TraceCall.KnownTracePosition"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.analyze.TraceCall.KnownTracePosition"
+      ],
+      "operations": [
+        {
+          "id": "function:known",
+          "kind": "function",
+          "name": "known",
+          "signature": "public static function known (arguments : Array < TypedExpr >) : Null < KnownTracePosition >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.TraceCall.KnownTracePosition"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.TraceCall.KnownTracePosition",
+      "source": "src/reflaxe/rust/analyze/TraceCall.hx",
+      "kind": "typedef",
+      "signature": "typedef KnownTracePosition =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:prefix",
+          "kind": "field",
+          "name": "prefix",
+          "signature": "final prefix : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:extra",
+          "kind": "field",
+          "name": "extra",
+          "signature": "final extra : Array < TypedExpr >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -26758,6 +27182,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
@@ -31329,6 +31754,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "operations": [
@@ -33612,6 +34038,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -33872,6 +34299,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -33930,6 +34358,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -34340,6 +34769,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -34402,6 +34832,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -34493,6 +34924,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -34548,6 +34980,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -34699,6 +35132,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -34764,6 +35198,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -34840,6 +35275,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
@@ -34886,6 +35322,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedPackage",
@@ -34980,6 +35417,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "operations": [
@@ -35050,6 +35488,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateRegistryDependency"
@@ -35202,6 +35641,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
@@ -35272,6 +35712,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateDependencyPlan",
         "reflaxe.rust.SupportCrateDependencyPolicy.SupportCrateGovernedFile",
@@ -35343,6 +35784,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCratePlan.SupportCratePlanEntry",
         "reflaxe.rust.SupportCratePlan.SupportCrateSourceFile",
@@ -35419,6 +35861,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCratePlan.SupportCrateSourceFile",
         "reflaxe.rust.SupportCrateRequestPlan.SupportCrateDeclarationOwner",
@@ -35496,6 +35939,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "operations": [
@@ -35566,6 +36010,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
         "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput",
@@ -35673,6 +36118,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding"
       ],
       "operations": [
@@ -35734,6 +36180,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessFailure",
         "reflaxe.rust.SupportCrateProcessRunner.SupportCrateProcessOutput"
@@ -41977,6 +42424,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "hxrt.ssl.KeyHandle",
         "rust.HxRef",
@@ -42531,6 +42979,7 @@
         "haxe.Int64",
         "haxe.ds.List",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "hxrt.ssl.KeyHandle",
         "rust.HxRef",
@@ -42673,6 +43122,7 @@
         "haxe.Int64",
         "haxe.ds.List",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "hxrt.ssl.KeyHandle",
         "rust.HxRef",
@@ -43306,6 +43756,61 @@
           "typeReferences": []
         },
         {
+          "id": "function:htmlEscape",
+          "kind": "function",
+          "name": "htmlEscape",
+          "signature": "public static function htmlEscape (s : String, ?quotes : Bool) : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:htmlUnescape",
+          "kind": "function",
+          "name": "htmlUnescape",
+          "signature": "public static function htmlUnescape (s : String) : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:quoteUnixArg",
+          "kind": "function",
+          "name": "quoteUnixArg",
+          "signature": "@:noCompletion @:deprecated ('StringTools.quoteUnixArg() is deprecated. Use haxe.SysTools.quoteUnixArg() instead.') public static function quoteUnixArg (argument : String) : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:quoteWinArg",
+          "kind": "function",
+          "name": "quoteWinArg",
+          "signature": "@:noCompletion @:deprecated ('StringTools.quoteWinArg() is deprecated. Use haxe.SysTools.quoteWinArg() instead.') public static function quoteWinArg (argument : String, escapeMetaCharacters : Bool) : String",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:winMetaCharacters",
+          "kind": "field",
+          "name": "winMetaCharacters",
+          "signature": "@:noCompletion @:deprecated ('StringTools.winMetaCharacters is deprecated. Use haxe.SysTools.winMetaCharacters instead.') public static var winMetaCharacters : Array < Int > = cast haxe.SysTools.winMetaCharacters",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:contains",
           "kind": "function",
           "name": "contains",
@@ -43508,6 +44013,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output"
@@ -44525,6 +45031,7 @@
         "haxe.Int64",
         "haxe.http.HttpBase",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -44670,6 +45177,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -44813,6 +45321,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "hxrt.fs.FileHandle",
@@ -44926,6 +45435,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -45084,6 +45594,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output"
@@ -45203,6 +45714,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output"
@@ -45282,6 +45794,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input"
       ],
@@ -45348,6 +45861,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output"
@@ -45428,6 +45942,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "hxrt.net.SocketHandle",
@@ -45504,6 +46019,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -45748,6 +46264,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -46017,6 +46534,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -46111,6 +46629,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "hxrt.ssl.CertificateHandle",
         "rust.HxRef"
@@ -46313,6 +46832,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "hxrt.ssl.KeyHandle",
         "rust.HxRef",
@@ -46475,6 +46995,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "hxrt.ssl.KeyHandle",
         "rust.HxRef"
@@ -46552,6 +47073,7 @@
         "haxe.Int32",
         "haxe.Int64",
         "haxe.io.Bytes",
+        "haxe.io.BytesData",
         "haxe.io.Encoding",
         "haxe.io.Input",
         "haxe.io.Output",
@@ -48388,6 +48910,15 @@
     },
     {
       "name": "rust_emit_upstream_std",
+      "contract": "build-experimental",
+      "valueGrammar": "presence flag",
+      "default": "disabled",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "rust_no_upstream_std",
       "contract": "build-experimental",
       "valueGrammar": "presence flag",
       "default": "disabled",
