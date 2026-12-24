@@ -1081,7 +1081,7 @@ function main() {
     'Option<&mut T> and Option<&mut [T]> must never be cloned')
   const nullableMutableRun = runIn(path.join(nullableMutableFixture, 'out'), cargoBin, ['run', '--quiet'])
   assert.strictEqual(nullableMutableRun.status, 0, output(nullableMutableRun))
-  assert.strictEqual(nullableMutableRun.stdout.trim(), 'true',
+  assert.strictEqual(nullableMutableRun.stdout.trim(), 'Main.hx:166: true',
     'conditional nullable mutable reborrows must preserve every later use at runtime')
   cleanOutput(nullableMutableFixture, 'out')
 

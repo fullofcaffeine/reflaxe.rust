@@ -18003,6 +18003,17 @@
           "typeReferences": []
         },
         {
+          "id": "function:canEndWithoutResult",
+          "kind": "function",
+          "name": "canEndWithoutResult",
+          "signature": "public static function canEndWithoutResult (body : Null < TypedExpr >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:exitsOf",
           "kind": "function",
           "name": "exitsOf",
