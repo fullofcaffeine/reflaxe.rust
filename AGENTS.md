@@ -553,8 +553,8 @@ A change that makes compilation or generated programs slower needs a measured re
     When reading a function-valued anonymous field, clone the typed callback in a bounded read scope and
     drop that guard before invocation so the callback may safely mutate the same record through an alias.
   - Array-backed iterator boundary gotcha: inline `Array.iterator()` and `Array.keyValueIterator()`
-    expose typed `haxe.iterators.ArrayIterator<T>` / `ArrayKeyValueIterator<T>` constructors even though
-    upstream std modules are not emitted. Classify those finite canonical classes by typed package/module/name
+    expose typed `haxe.iterators.ArrayIterator<T>` / `ArrayKeyValueIterator<T>` constructors, which
+    `hxrt::iter` replaces, so the upstream classes are not emitted. Classify those finite canonical classes by typed package/module/name
     identity: values map to `hxrt::iter::Iter<T>`, while key/value items map to the ordinary shared
     `HxRef<Anon>` record representation. Iterator argument coercion must clone only when later reads require
     shared cursor reuse. If a source generic exists only inside a structural type whose Rust shape erases it,
