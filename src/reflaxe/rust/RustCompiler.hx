@@ -6277,6 +6277,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// implementations (which are target-specific and often rely on platform defines).
 		if (classType.pack.length == 0 && (classType.name == "Std" || classType.name == "Type" || classType.name == "Reflect"))
 			return false;
+		// `hxrt::iter` supplies these two, so the upstream classes would be unused.
+		if (classType.module == "haxe.iterators.ArrayIterator" || classType.module == "haxe.iterators.ArrayKeyValueIterator")
+			return false;
 		// Same idea as `Lambda`: this is an inline-only helper surface.
 		if (classType.pack.length == 0 && classType.name == "ArrayTools")
 			return false;
@@ -6443,7 +6446,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			frameworkRuntimeDir = null;
 		}
 
-		if (Context.defined("rust_emit_upstream_std")) {
+		// Haxe keeps only the modules that the program uses. A crate without the runtime cannot hold them.
+		if (Context.defined("rust_emit_upstream_std")
+			|| !Context.defined("rust_no_upstream_std") && !Context.defined("rust_no_hxrt")) {
 			try {
 				var cwd = normalizePath(Sys.getCwd());
 				for (cp in Context.getClassPath()) {
@@ -8509,6 +8514,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											case _: true;
 										};
 									case "createEmptyInstance" | "createEnum": true;
+									case "getClass": args.length == 1 && mapsToRustDynamic(args[0].t, args[0].pos);
 									case _: false;
 								}
 							}
@@ -8762,6 +8768,59 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		});
 	}
 
+	/**
+		`Type.getClass(value)`: the class id of an object, or the null handle (0) for null and other values.
+
+		How: a class without subclasses is known from the type; a parent class or interface value reports its
+		own id; `Dynamic` carries the id it was boxed with, where the ids of enums do not count.
+	**/
+	function compileGetClass(value:TypedExpr, fullExpr:TypedExpr):RustExpr {
+		var nullHandle = ECast(ELitInt(0), rustNamedType("u32"));
+		var isThis = switch (unwrapMetaParen(value).expr) {
+			case TConst(TThis): true;
+			case _: false;
+		};
+		// The class that is being compiled, also in a method inherited from a parent.
+		if (isThis && currentClassType != null)
+			return typeIdExprForClass(currentClassType);
+		if (mapsToRustDynamic(value.t, value.pos)) {
+			var held = "__hx_value";
+			function holds(type:RustType):RustExpr
+				return ECall(rustField(ECall(rustGenericField(rustSingleExpr(held), "downcast_ref", [GenericType(type)]), []), "is_some"), []);
+			var isText = EBinary("||", holds(rustNamedType("String")), holds(rustRelativeType(["hxrt", "string", "HxString"])));
+			return EBlock({
+				stmts: [RLet(held, false, null, compileExprAsDynamic(value))],
+				tail: EMatch(ECall(rustField(rustSingleExpr(held), "type_id"), []), [
+					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_id")]), expr: ECall(rustCrateExpr(["__hx_class_handle"]), [rustSingleExpr("__hx_id")])},
+					{pat: PPath(RustPath.single("None")), expr: EIf(isText, typeIdExprForKey(".String"), nullHandle)}
+				])
+			});
+		}
+		var source = carrierSource(value);
+		var carrier = toRustType(source.t, source.pos);
+		var classType = switch (followType(value.t)) {
+			case TInst(classRef, _): classRef.get();
+			case _: null;
+		};
+		var compiled = compileExpr(value);
+		if (rustTypeIsDynRefCarrier(carrier))
+			return EMatch(ECall(rustField(compiled, "as_arc_opt"), []), [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_rc")]), expr: ECall(rustField(rustSingleExpr("__hx_rc"), "__hx_type_id"), [])},
+				{pat: PPath(RustPath.single("None")), expr: nullHandle}
+			]);
+		if (rustTypeIsRcCarrier(carrier))
+			return ECall(rustField(compiled, "__hx_type_id"), []);
+		if (classType != null && rustTypeIsHxRef(carrier) && !classType.isExtern)
+			return EIf(ECall(rustField(compiled, "is_null"), []), nullHandle, typeIdExprForClass(classType));
+		if (classType != null && RustStructPolicy.isRustStruct(classType))
+			return typeIdExprForClass(classType);
+		#if eval
+		Context.error("Type.getClass is not supported for a value of type `" + TypeTools.toString(value.t)
+			+ "` on the Rust target. Use a class instance, an interface value or Dynamic.", fullExpr.pos);
+		#end
+		return nullHandle;
+	}
+
 	function unsupportedReflectionRuntimeExpr(operation:String, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
 		var statements:Array<RustStmt> = [];
 		for (arg in args)
@@ -8783,7 +8842,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  raw `todo!()`/sentinel implementations.
 
 		What
-		- Emits name-to-id, id-to-name, and enum-id-to-constructor-list functions.
+		- Emits name-to-id, id-to-name, and enum-id-to-constructor-list functions, and one that maps the id
+		  of an enum to the null class handle for `Type.getClass`.
 		- Unknown names map to the existing `0u32` nullable handle representation. Unknown ids return the
 		  target String null/default and unknown enum ids return an empty array; Haxe documents null-handle
 		  inputs to the corresponding name/constructor operations as unspecified.
@@ -8851,6 +8911,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				ECast(ELitInt(0), rustNamedType("u32"))),
 			reflectionFunctionItem("__hx_resolve_enum_name", "name", RBorrow(rustNamedType("str"), false, null), rustNamedType("u32"), resolveEnumArms,
 				ECast(ELitInt(0), rustNamedType("u32"))),
+			reflectionFunctionItem("__hx_class_handle", "type_id", rustNamedType("u32"), rustNamedType("u32"), [
+				for (entry in plan.enums)
+					{pat: PLitUInt32(fnv1a32(entry.stableKey)), expr: ECast(ELitInt(0), rustNamedType("u32"))}
+			], rustSingleExpr("type_id")),
 			reflectionFunctionItem("__hx_class_name", "type_id", rustNamedType("u32"), stringType, classNameArms, stringNullExpr()),
 			reflectionFunctionItem("__hx_enum_name", "type_id", rustNamedType("u32"), stringType, enumNameArms, stringNullExpr()),
 			reflectionFunctionItem("__hx_enum_constructs", "type_id", rustNamedType("u32"), stringArrayType, enumConstructArms,
@@ -21567,6 +21631,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 													rustCrateExpr(["value_type", "ValueType", "TObject"]))))));
 
 								return EBlock({stmts: stmts, tail: out});
+							}
+
+						case "getClass": {
+								if (args.length != 1)
+									return unsupported(fullExpr, "Type.getClass args");
+								return compileGetClass(args[0], fullExpr);
 							}
 
 						case "getClassName": {

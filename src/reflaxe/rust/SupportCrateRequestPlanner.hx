@@ -152,9 +152,9 @@ class SupportCrateRequestPlanner {
 					for (field in abstractType.array)
 						rejectFieldPlacement(field, placement);
 					if (abstractType.resolve != null)
-						rejectFieldPlacement(abstractType.resolve, placement);
+						rejectFieldPlacement(accessorField(abstractType.resolve), placement);
 					if (abstractType.resolveWrite != null)
-						rejectFieldPlacement(abstractType.resolveWrite, placement);
+						rejectFieldPlacement(accessorField(abstractType.resolveWrite), placement);
 			}
 		}
 		requests.sort(compareRequests);
@@ -475,6 +475,18 @@ class SupportCrateRequestPlanner {
 		return (code >= "a".code && code <= "z".code) || (code >= "0".code && code <= "9".code);
 	}
 
+	/**
+		The `@:op(a.b)` read or write field of an abstract.
+
+		Why: Haxe 4.3.7 declares `AbstractType.resolve` and `resolveWrite` as `ClassField`, but passes a
+		`Ref<ClassField>`, so every member read through the declared type is null (`haxe.xml.Access`).
+		How: read the reference when there is one, and accept a plain field from a later Haxe version.
+	**/
+	static function accessorField(declared:ClassField):ClassField {
+		var reference:Ref<ClassField> = cast declared;
+		return declared.type == null ? reference.get() : declared;
+	}
+
 	static function rejectFieldPlacement(field:ClassField, placement:SupportCratePlacementState):Void {
 		if (placement.fields.exists(field))
 			return;
@@ -561,10 +573,7 @@ class SupportCrateRequestPlanner {
 		}
 	}
 
-	static function rejectTypeParameterPlacements(parameters:Null<Array<TypeParameter>>, placement:SupportCratePlacementState):Void {
-		// Haxe gives no list for some local functions, for example in `haxe.xml.Access`.
-		if (parameters == null)
-			return;
+	static function rejectTypeParameterPlacements(parameters:Array<TypeParameter>, placement:SupportCratePlacementState):Void {
 		for (parameter in parameters) {
 			switch (parameter.t) {
 				case TInst(classRef, _):
@@ -583,9 +592,7 @@ class SupportCrateRequestPlanner {
 		}
 	}
 
-	static function rejectTypeFieldPlacement(type:Null<Type>, placement:SupportCratePlacementState):Void {
-		if (type == null)
-			return;
+	static function rejectTypeFieldPlacement(type:Type, placement:SupportCratePlacementState):Void {
 		switch (type) {
 		case TAnonymous(anonymousRef):
 				var anonymousType = anonymousRef.get();
