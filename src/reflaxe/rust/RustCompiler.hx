@@ -21671,6 +21671,32 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
+	/**
+		`show(None)` with `show<T>(o:Opt<T>)`: names the enum's type arguments (`Opt::None::<i32>`).
+
+		A case without values says nothing about `T`, so rustc cannot choose it. Haxe has already typed the call:
+		`declared` is the parameter's type with `T`, `given` the type in this call.
+	**/
+	function namedEnumCase(compiled:RustExpr, argument:TypedExpr, declared:Null<Type>, given:Type):RustExpr {
+		if (declared == null || !typeMentionsTypeParameter(declared) || typeMentionsTypeParameter(given))
+			return compiled;
+		var value = unwrapMetaParen(argument);
+		while (value.expr.match(TCast(_, null)))
+			switch (value.expr) {
+				case TCast(inner, _): value = unwrapMetaParen(inner);
+				case _:
+			}
+		var isCase = switch (value.expr) {
+			case TField(_, FEnum(_, enumField)): !followType(enumField.type).match(TFun(_, _));
+			case _: false;
+		};
+		return switch [compiled, followType(given)] {
+			case [EPath(path), TEnum(_, parameters)] if (isCase && parameters.length > 0):
+				EPath(rustPathWithFinalArguments(path, rustTypeArguments([for (parameter in parameters) toRustType(parameter, argument.pos)])));
+			case _: compiled;
+		};
+	}
+
 	function enumTypeFromType(t:Type):Null<EnumType> {
 		var ft = followType(t);
 		return switch (ft) {
@@ -22061,10 +22087,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  unifier to match the specialized call expression.
 		- Default mode rejects an unresolved parameter. Partial call-site mode retains its original type,
 		  but still rejects an incompatible call.
+		- With `field`, the parameters may include that function's own. The compiler chooses the bounds of such a
+		  parameter unless the function states them (`@:rustGeneric`), so it keeps `Null<X>`. One that this call
+		  leaves open (`show(None)`) is `Dynamic`, as it is for Haxe. // dynamic-usage-guard: allow doc text names Haxe's type
 		- This path adds no parallel type matcher, runtime type carrier, or generated phantom value.
 	**/
 	function inferAppliedTypeArguments(parameters:Array<TypeParameter>, declarationType:Type, appliedType:Type,
-		?preserveUnresolved:Bool = false):Null<Array<Type>> {
+		?preserveUnresolved:Bool = false, ?field:ClassField):Null<Array<Type>> {
 		if (parameters == null || parameters.length == 0)
 			return [];
 
@@ -22076,16 +22105,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var result:Array<Type> = [];
 		for (index in 0...monomorphs.length) {
 			var monomorph = monomorphs[index];
+			var ownParameter = field != null
+				&& Lambda.exists(field.params, parameter -> parameter.name == parameters[index].name)
+				&& !field.meta.has(":rustGeneric");
 			var resolved = TypeTools.follow(monomorph);
 			switch (resolved) {
 				case TMono(ref) if (ref.get() == null):
 					if (!preserveUnresolved)
 						return null;
-					result.push(parameters[index].t);
+					result.push(ownParameter && !noHxrtEnabled() ? haxeDynamicBoundaryType() : parameters[index].t);
 				case _:
 					var nullable = boundNullType(monomorph);
 					var parameter = nullable == null ? null : GenericNeedAnalyzer.openParameter(parameters[index].t);
-					result.push(parameter != null && genericNeedsOf(parameter) & ~(GenericNeed.Clone : Int) != 0 ? nullable : resolved);
+					result.push(parameter != null
+						&& (ownParameter || genericNeedsOf(parameter) & ~(GenericNeed.Clone : Int) != 0) ? nullable : resolved);
 			}
 		}
 		return result;
@@ -22464,7 +22497,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TField(obj, FInstance(clsRef, _, fieldRef)) if (fieldRef.get().params.length > 0):
 					var field = fieldRef.get();
 					var signature = applyReceiverTypeParameters(field.type, clsRef.get(), obj.t);
-					var applied = inferAppliedTypeArguments(field.params, signature, callExpr.t, true);
+					var applied = inferAppliedTypeArguments(field.params, signature, callExpr.t, true, field);
 					applied == null ? declared : TypeTools.applyTypeParameters(declared, field.params, applied);
 				case _: declared;
 			};
@@ -22524,9 +22557,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var openNull = i < params.length ? compileOpenNullArgument(compiled, arg, params[i].t,
 						specializeMethodParameters(effectiveParams[i].t)) : null;
 					// A function argument may need an adapter, which must not name the method's own `U`.
-					var target = followType(effectiveParams[i].t).match(TFun(_, _)) ? specializeMethodParameters(effectiveParams[i].t) : effectiveParams[i].t;
+					// A parameter of type `T` keeps the `Null` of the type that this call gives it.
+					var declaredTarget = effectiveParams[i].t;
+					var specializedTarget = specializeMethodParameters(declaredTarget);
+					var target = followType(declaredTarget).match(TFun(_, _))
+						|| GenericNeedAnalyzer.openParameter(declaredTarget) != null
+						&& nullOptionInnerType(specializedTarget, arg.pos) != null ? specializedTarget : declaredTarget;
 					target = openMapInterface(params[i].t, target);
 					compiled = openNull != null ? openNull : coerceArgForParam(compiled, arg, target);
+					compiled = namedEnumCase(compiled, arg, declaredTarget, specializedTarget);
 				}
 				out.push(compiled);
 			}
@@ -22673,7 +22712,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				for (parameter in field.params)
 					parameters.push(parameter);
 			if (parameters.length > 0) {
-				var applied = inferAppliedTypeArguments(parameters, field.type, callExpr.t, true);
+				var applied = inferAppliedTypeArguments(parameters, field.type, callExpr.t, true, field);
 				if (applied != null && applied.length == parameters.length)
 					specialized = TypeTools.applyTypeParameters(specialized, parameters, applied);
 			}
@@ -24299,8 +24338,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 						}
 					}
+					// Nor can Rust infer a parameter that the arguments leave open, as in `show(None)`.
+					var applied = inferAppliedFunctionTypeArguments(field, callExpr.t);
+					if (applied == null && !field.meta.has(":rustGeneric")) {
+						needsExplicit = true;
+						applied = inferAppliedTypeArguments(field.params, field.type, callExpr.t, true, field);
+					}
 					if (needsExplicit) {
-						var applied = inferAppliedFunctionTypeArguments(field, callExpr.t);
 						if (applied != null && applied.length == field.params.length) {
 							var appliedArguments = [for (typeArg in applied) GenericType(toRustType(typeArg, fullExpr.pos))];
 							f = switch (f) {
@@ -24445,6 +24489,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var declared = declaredParam(i);
 				var openNull = declared == null ? null : compileOpenNullArgument(compiled, arg, declared, paramDefs[i].t);
 				compiled = openNull != null ? openNull : coerceArgForParam(compiled, arg, openMapInterface(declared, paramDefs[i].t));
+				compiled = namedEnumCase(compiled, arg, declared, paramDefs[i].t);
 			}
 
 			a.push(compiled);
