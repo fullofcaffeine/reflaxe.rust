@@ -115,6 +115,7 @@ import reflaxe.rust.analyze.RepresentationDecisionAnalyzer;
 import reflaxe.rust.analyze.TextAccumulatorAnalyzer;
 import reflaxe.rust.analyze.TextAccumulatorAnalyzer.ActiveTextAccumulator;
 import reflaxe.rust.analyze.ThisReceiverUse;
+import reflaxe.rust.analyze.EnumValueArgument;
 import reflaxe.rust.analyze.TraceCall;
 import reflaxe.rust.analyze.TraceCall.KnownTracePosition;
 import reflaxe.rust.analyze.TypedExprControlFlow;
@@ -6029,7 +6030,61 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var scrutinee = arms.length == 0 ? EUnary("*", ESelf) : ESelf;
 		var toString = AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_to_string", false, RustGenericParameters.empty(),
 			ReceiverBorrowed(false, null), [], RString, RustWhereClause.empty(), {stmts: [], tail: EMatch(scrutinee, arms)}));
-		return RustImpl.traitImplementation(generics, haxeText, enumTypeInstType, RustWhereClause.empty(), [toString]);
+		return RustImpl.traitImplementation(generics, haxeText, enumTypeInstType, RustWhereClause.empty(),
+			[toString].concat(enumValueMethods(enumType, options, enumTypeName)));
+	}
+
+	/** The `Type` functions about one enum value, and the `HxToString` method that answers each. **/
+	static final ENUM_VALUE_METHODS:Map<String, String> = [
+		"enumConstructor" => "__hx_enum_name",
+		"enumIndex" => "__hx_enum_index",
+		"enumParameters" => "__hx_enum_parameters"
+	];
+
+	/**
+		The answers of one enum to the `Type` functions in `ENUM_VALUE_METHODS`, for those the program uses.
+
+		An argument whose type is a type parameter of the enum has no known way into an untyped array, so reading
+		the parameters of such a constructor throws.
+	**/
+	function enumValueMethods(enumType:EnumType, options:Array<EnumOptionData>, enumTypeName:String):Array<RustAssociatedItem> {
+		var used = dynamicFieldAccessNames();
+		var methods:Array<RustAssociatedItem> = [];
+		if (options.length == 0)
+			return methods;
+		function add(name:String, result:RustType, answer:(EnumOptionData, Array<String>) -> RustExpr):Void {
+			if (!used.exists("@" + name))
+				return;
+			var arms = [
+				for (option in options) {
+					var variant = rustRelativePath([enumTypeName, option.name]);
+					var names = [for (index in 0...option.args.length) "__hx_arg_" + index];
+					var value = answer(option, names);
+					var patterns = [for (argument in names) name == "enumParameters" ? PBind(argument) : PWildcard];
+					{pat: names.length == 0 ? PPath(variant) : PTupleStruct(variant, patterns), expr: value};
+				}
+			];
+			methods.push(AssocFunction(RustAssociatedFunction.declaration(VPrivate, ENUM_VALUE_METHODS.get(name), false,
+				RustGenericParameters.empty(), ReceiverBorrowed(false, null), [], rustOptionType(result), RustWhereClause.empty(),
+				{stmts: [], tail: ECall(rustSingleExpr("Some"), [EMatch(ESelf, arms)])})));
+		}
+		add("enumConstructor", RBorrow(rustNamedType("str"), false, RustLifetime.staticLifetime()), (option, _) -> ELitString(option.field.name));
+		add("enumIndex", RI32, (option, _) -> ELitInt(option.field.index));
+		add("enumParameters", rustRelativeType(["Vec"], [rustDynamicType()]), (option, names) -> {
+			if (Lambda.exists(option.args, argument -> typeMentionsTypeParameter(argument.type)))
+				return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [
+					boxCompilerGeneratedStringLiteral("enum-parameters", "Type.enumParameters is not supported for " + enumType.name + "." + option.field.name)
+				]);
+			EMacroCall("vec", [
+				for (index in 0...names.length) {
+					var type = option.args[index].type;
+					var stored = ECall(rustField(rustSingleExpr(names[index]), "clone"), []);
+					generatedBoxing(enumType.name + "." + option.field.name + "." + index,
+						loadRecursiveEnumArg(stored, recursiveEnumArgStorage(enumType, type, option.field.pos)), type, option.field.pos);
+				}
+			]);
+		});
+		return methods;
 	}
 
 	/**
@@ -8484,6 +8539,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  `needsReflectionSupport`, and cached, so emission order cannot change the tables.
 		- A field read through `Reflect.field` with a name computed at run time is found only when the same
 		  name is also used by constant somewhere.
+		- `@enumConstructor`, `@enumIndex` and `@enumParameters` say that the program uses that `Type` function
+		  (`ENUM_VALUE_METHODS`).
 	**/
 	function dynamicFieldAccessNames():Map<String, Bool> {
 		if (cachedDynamicFieldNames == null)
@@ -8540,6 +8597,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			switch (expr.expr) {
 				case TField(_, FDynamic(name)):
 					classNames.set(name, true);
+				case TField(_, FStatic(classRef, fieldRef))
+					if (ENUM_VALUE_METHODS.exists(fieldRef.get().name) && classRef.get().module == "Type"):
+					classNames.set("@" + fieldRef.get().name, true);
 				case TCall({expr: TField(_, FStatic(classRef, fieldRef))}, args) if (args.length >= 2):
 					var classType = classRef.get();
 					var field = fieldRef.get();
@@ -20175,6 +20235,44 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return PTupleStruct(path, fields);
 	}
 
+	/**
+		`Type.enumConstructor`, `Type.enumIndex` or `Type.enumParameters` of a value.
+
+		A value whose enum is known here answers through its own `HxToString` code. Any other one is held untyped,
+		and hxrt asks its payload.
+	**/
+	function compileEnumValueCall(name:String, value:TypedExpr):RustExpr {
+		var typed = EnumValueArgument.known(value);
+		var nativeEnum = typed == null ? null : enumTypeFromType(typed.t);
+		if (nativeEnum != null && shouldEmitEnum(nativeEnum))
+			nativeEnum = null;
+		var answer = if (nativeEnum != null) {
+			// `haxe.ds.Option` is Rust's own enum, which has no `HxToString` code of ours.
+			if (name == "enumParameters")
+				return unsupported(value, "Type.enumParameters of " + nativeEnum.name);
+			var constructors = [for (constructor in nativeEnum.names) nativeEnum.constructs.get(constructor)];
+			EMatch(EUnary("&", compileExpr(typed)), [
+				for (constructor in constructors)
+					{pat: enumFieldToPattern(nativeEnum, constructor), expr: name == "enumIndex" ? ELitInt(constructor.index) : ELitString(constructor.name)}
+			]);
+		} else if (typed != null) {
+			var method = rustRelativeExpr(["hxrt", "dynamic", "HxToString", ENUM_VALUE_METHODS.get(name)]);
+			ECall(rustField(ECall(method, [EUnary("&", compileExpr(typed))]), "unwrap_or_default"), []);
+		} else {
+			var reader = switch (name) {
+				case "enumConstructor": "enum_name";
+				case "enumIndex": "enum_index";
+				case _: "enum_parameters";
+			};
+			ECall(rustRelativeExpr(["hxrt", "dynamic", reader]), [EUnary("&", compileExprAsDynamic(value))]);
+		};
+		return switch (name) {
+			case "enumConstructor": wrapRustStringExpr(ECall(rustRelativeExpr(["String", "from"]), [answer]));
+			case "enumParameters": ECall(rustArrayMemberExpr(rustDynamicType(), "from_vec"), [answer]);
+			case _: answer;
+		};
+	}
+
 	function compileEnumIndex(e1:TypedExpr, pos:haxe.macro.Expr.Position):RustExpr {
 		var en = enumTypeFromType(e1.t);
 		if (en == null) {
@@ -21662,6 +21760,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 													rustCrateExpr(["value_type", "ValueType", "TObject"]))))));
 
 								return EBlock({stmts: stmts, tail: out});
+							}
+
+						case "enumConstructor" | "enumIndex" | "enumParameters": {
+								if (args.length != 1)
+									return unsupported(fullExpr, "Type." + field.name + " args");
+								return compileEnumValueCall(field.name, args[0]);
+							}
+
+						// Two enum values are equal when their constructors and arguments are, which is what `==` does here.
+						case "enumEq": {
+								if (args.length != 2)
+									return unsupported(fullExpr, "Type.enumEq args");
+								return compileExpr({expr: TBinop(OpEq, args[0], args[1]), t: fullExpr.t, pos: fullExpr.pos});
 							}
 
 						case "getClass": {
@@ -26078,10 +26189,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  admits it and records a labeled audit fact (`dynamic-field-table:<Class>.<field>`).
 		- `value` is a Rust local that holds the field value, so it is moved, not cloned again.
 	**/
-	function dynamicFieldTableBox(classType:ClassType, field:ClassField, fieldType:Type, value:RustExpr):RustExpr {
+	function dynamicFieldTableBox(classType:ClassType, field:ClassField, fieldType:Type, value:RustExpr):RustExpr
+		return generatedBoxing(ReflectionRegistryPlan.runtimeName(classType.pack, classType.name) + "." + field.name, value, fieldType, field.pos);
+
+	/** Boxes a value that only generated code has. `name` names it in the audit facts. **/
+	function generatedBoxing(name:String, value:RustExpr, type:Type, pos:Position):RustExpr {
 		var previous = generatedCrossingName;
-		generatedCrossingName = ReflectionRegistryPlan.runtimeName(classType.pack, classType.name) + "." + field.name;
-		var source:TypedExpr = {expr: TIdent("__hx_field"), pos: field.pos, t: fieldType};
+		generatedCrossingName = name;
+		var source:TypedExpr = {expr: TIdent("__hx_field"), pos: pos, t: type};
 		var boxed = coerceExprToExpected(value, source, haxeDynamicBoundaryType(), false);
 		generatedCrossingName = previous;
 		return boxed;
@@ -30136,6 +30251,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return rustNamedType("u32");
 							case _ if (key == dynamicCoreTypeKey):
 								return rustDynamicType();
+							case "EnumValue" | ".EnumValue": // A value of any enum: the program asks it for its constructor.
+								return rustDynamicType();
 							case _:
 						}
 						if (abs.module == "haxe.Int64" && abs.name == "__Int64")
@@ -30359,8 +30476,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TDynamic(_): true;
 			case TAbstract(absRef, _): {
 					var abs = absRef.get();
-					abs != null && abs.module == "StdTypes" && abs.name == dynamicBoundaryTypeName()
-					;
+					abs != null && (abs.module == "StdTypes" && abs.name == dynamicBoundaryTypeName() || abs.module == "EnumValue");
 				}
 			case _: false;
 		}

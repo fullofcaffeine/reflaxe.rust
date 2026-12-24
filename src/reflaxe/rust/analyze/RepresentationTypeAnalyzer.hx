@@ -798,7 +798,7 @@ class RepresentationTypeAnalyzer {
 		};
 	}
 
-	static function isNullWrapped(type:Type):Bool {
+	public static function isNullWrapped(type:Type):Bool {
 		return switch (type) {
 			// The printed path is the package and name joined with `.`, so this is `Null` in the root package.
 			case TAbstract(abstractRef, _): abstractRef.toString() == "Null";
@@ -1138,6 +1138,9 @@ class RepresentationTypeAnalyzer {
 					if (abstractType.module == "haxe.Int64" && abstractType.name == "__Int64")
 						return SourceScalar;
 					if (abstractType.module == "StdTypes" && abstractType.name == "Dynamic") // dynamic-usage-guard: allow Classifies the Dynamic core type; no Dynamic value is used.
+						return SourceDynamic;
+					// A value of any enum: the program asks it for its constructor.
+					if (abstractType.module == "EnumValue")
 						return SourceDynamic;
 					if ((abstractType.name == "Class" || abstractType.name == "Enum")
 						&& (abstractType.module == "StdTypes" || abstractType.pack.length == 0))

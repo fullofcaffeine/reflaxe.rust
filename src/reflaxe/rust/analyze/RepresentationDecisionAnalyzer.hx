@@ -968,6 +968,13 @@ class RepresentationDecisionAnalyzer {
 								visit(formattedValue, false, false, true, expectedReturn);
 								continue;
 							}
+							// `Type.enumIndex(color)` asks a value of a known enum directly.
+							var enumValue = intrinsicOwner != null && intrinsicOwner.module == "Type" && EnumValueArgument.isReader(intrinsicField.name)
+								? EnumValueArgument.known(argument) : null;
+							if (enumValue != null) {
+								visit(enumValue, false, false, true, expectedReturn);
+								continue;
+							}
 							// The text of a type parameter's value comes from the Dynamic form of its concrete type.
 							if (stdStringCall && index == 0 && addGenericTextNeeds(argument.t, argument.pos))
 								addCrossing(modulePath, "string-format-boundary", argument, expectedArguments[index], relatedModulePath);
