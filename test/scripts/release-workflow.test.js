@@ -400,6 +400,12 @@ async function main() {
   requireMatch(weekly, /Commit: \\?`\$\{\{ github\.sha \}\}\\?`/, 'Linux weekly evidence must record the exact compiler SHA')
   requireMatch(weekly, /haxe\.rust commit: \\?`\$\{haxe_rust_sha\}\\?`/, 'killer-app evidence must record the compiler SHA')
   requireMatch(weekly, /codex-hxrust commit: \\?`\$\{codex_hxrust_sha\}\\?`/, 'killer-app evidence must record the app SHA')
+  // The consumer verifies that its pinned compiler commit exists in this checkout before it compiles
+  // anything. A shallow checkout lacks that commit, so the job would fail without testing the compiler.
+  const consumerJob = weekly.split(/^(?=  [a-z][a-z-]*:$)/m).find(job => job.startsWith('  codex-hxrust-qa:\n'))
+  const compilerCheckout = consumerJob?.split(/^(?=      - name: )/m).find(step => /^ {10}path: haxe\.rust$/m.test(step))
+  assert(compilerCheckout, 'the weekly consumer job must check out this compiler at haxe.rust')
+  requireMatch(compilerCheckout, /^ {10}fetch-depth: 0$/m, 'the weekly consumer job must fetch full compiler history for the pinned commit check')
   for (const requiredNeed of ['local-equivalent', 'windows-smoke', 'codex-hxrust-qa']) {
     requireMatch(weekly, new RegExp(`- ${requiredNeed.replaceAll('-', '\\-')}`), `weekly rollup must wait for ${requiredNeed}`)
   }

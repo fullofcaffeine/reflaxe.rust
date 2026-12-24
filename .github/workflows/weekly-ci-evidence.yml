@@ -286,6 +286,8 @@ jobs:
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           path: haxe.rust
+          # The app checks that its pinned compiler commit is in this history.
+          fetch-depth: 0
 
       - name: Clone codex-hxrust
         run: |
