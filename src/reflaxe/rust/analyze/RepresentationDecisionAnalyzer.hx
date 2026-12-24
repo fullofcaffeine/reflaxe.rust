@@ -629,6 +629,8 @@ class RepresentationDecisionAnalyzer {
 		function addCrossing(modulePath:String, label:String, actual:TypedExpr, expected:Type, ?relatedModulePath:String, ?whole:TypedExpr):Void {
 			if (actual == null || expected == null)
 				return;
+			for (argument in EnumCaseValues.toConvert(actual, expected))
+				addCrossing(modulePath, label + ":enum-case", argument.value, argument.wanted);
 			addObjectTarget(actual.t, expected);
 			addRecordView(actual, expected);
 			addProtocolNeeds(actual, expected);

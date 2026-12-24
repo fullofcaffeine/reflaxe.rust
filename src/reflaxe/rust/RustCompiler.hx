@@ -80,6 +80,7 @@ import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.InlinedMapReceiver;
 import reflaxe.rust.analyze.OpenMapValue;
 import reflaxe.rust.analyze.DceLiveness;
+import reflaxe.rust.analyze.EnumCaseValues;
 import reflaxe.rust.analyze.GenericNeedAnalyzer;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds;
@@ -20797,6 +20798,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 		}
 		compiled = functionItemValue(compiled, valueExpr);
+		// `render(Some(12))` with `render(o:Option<Dynamic>)` // dynamic-usage-guard: allow doc text names Haxe's type
+		switch (compiled) {
+			case ECall(EPath(variant), values):
+				var toConvert = EnumCaseValues.toConvert(valueExpr, expected);
+				if (toConvert.length > 0) {
+					var converted = values.copy();
+					for (argument in toConvert)
+						if (argument.index < values.length)
+							converted[argument.index] = coerceExprToExpected(values[argument.index], argument.value, argument.wanted);
+					return ECall(EPath(variant), converted);
+				}
+			case _:
+		}
 		// `map[key]++` expands to a sum typed `Null<Int>`; the sum itself is a plain number (haxe_rust-y8b9).
 		if (!mapsToRustDynamic(expected, valueExpr.pos))
 			valueExpr = withPlainNumberType(valueExpr);
@@ -21287,25 +21301,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var unboxed = unboxOpenType(maybeCloneForReuseValue(compiled, valueExpr), expected);
 			if (unboxed != null)
 				return unboxed;
-			// `Dynamic -> String` must also accept `HxString` (nullable-string wrapper) when boxed.
+			// Untyped data as text. Haxe does not check it: a number that is used as a String prints as the number.
 			if (isStringType(expected)) {
-				var stmts:Array<RustStmt> = [RLet("__hx_dyn", false, null, compiled)];
-				var isNull = ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []);
-
-				var downStr = ECall(rustGenericField(rustSingleExpr("__hx_dyn"), "downcast_ref", [GenericType(rustNamedType("String"))]), []);
-				var hasStr = ECall(rustField(downStr, "is_some"), []);
-				var strExpr = wrapRustStringExpr(ECall(rustField(ECall(rustField(downStr, "unwrap"), []), "clone"), []));
-
-				var downHxStr = ECall(rustGenericField(rustSingleExpr("__hx_dyn"), "downcast_ref",
-					[GenericType(rustRelativeType(["hxrt", "string", "HxString"]))]), []);
-				var hasHxStr = ECall(rustField(downHxStr, "is_some"), []);
-				var hxStrExpr = useNullableStringRepresentation() ? ECall(rustField(ECall(rustField(downHxStr, "unwrap"), []), "clone"),
-					[]) : ECall(rustField(ECall(rustField(downHxStr, "unwrap"), []), "to_haxe_string"), []);
-
+				var held = rustSingleExpr("__hx_dyn");
+				var text = wrapRustStringExpr(ECall(rustField(held, "to_haxe_string"), []));
+				// Portable text is shared, so the usual value is one more reference to it instead of a copy.
+				if (useNullableStringRepresentation())
+					text = EMatch(ECall(rustGenericField(held, "downcast_ref", [GenericType(rustRelativeType(["hxrt", "string", "HxString"]))]), []), [
+						{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_text")]), expr: ECall(rustField(rustSingleExpr("__hx_text"), "clone"), [])},
+						{pat: PPath(RustPath.single("None")), expr: text}
+					]);
 				return EBlock({
-					stmts: stmts,
-					tail: EIf(isNull, useNullableStringRepresentation() ? stringNullExpr() : nullAccessThrow(),
-						EIf(hasStr, strExpr, EIf(hasHxStr, hxStrExpr, nullAccessThrow())))
+					stmts: [RLet("__hx_dyn", false, null, compiled)],
+					tail: EIf(ECall(rustField(held, "is_null"), []), useNullableStringRepresentation() ? stringNullExpr() : nullAccessThrow(), text)
 				});
 			}
 
