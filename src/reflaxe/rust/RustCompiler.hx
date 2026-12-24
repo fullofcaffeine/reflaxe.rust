@@ -8572,6 +8572,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TTry(_, catches):
 					for (entry in catches)
 						addObjectTarget(entry.v.t);
+				case TCall({expr: TField(_, FStatic(classRef, fieldRef))}, [_, _])
+					if (classRef.get().pack.length == 0 && classRef.get().name == "Std" && fieldRef.get().name == "downcast"):
+					addObjectTarget(expr.t);
 				case TCast(value, _) if (objectCastKind(value.t, expr.t) == ObjectDowncast):
 					addObjectTarget(expr.t);
 				// Untyped code can store a `Dog` in a `pet:Pet` field, and only this read knows about `Pet`.
@@ -8816,7 +8819,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return typeIdExprForClass(classType);
 		#if eval
 		Context.error("Type.getClass is not supported for a value of type `" + TypeTools.toString(value.t)
-			+ "` on the Rust target. Use a class instance, an interface value or Dynamic.", fullExpr.pos);
+			+ "` on the Rust target. Use a class instance, an interface value or an untyped value.", fullExpr.pos);
 		#end
 		return nullHandle;
 	}
@@ -21422,6 +21425,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								}
 
 								return isOfTypeStaticMiss(valueExpr);
+							}
+
+						case "downcast": {
+								if (args.length != 2)
+									return unsupported(fullExpr, "Std.downcast args");
+								// The class must be known here, because the object converts itself to that Rust type.
+								switch (unwrapMetaParen(args[1]).expr) {
+									case TTypeExpr(TClassDecl(_)):
+									case _:
+										#if eval
+										Context.error("Std.downcast needs a class or interface named directly on the Rust target.", args[1].pos);
+										#end
+								}
+								return ECall(rustRelativeExpr(["hxrt", "hxref", "downcast"], [GenericInfer, GenericType(toRustType(fullExpr.t, fullExpr.pos))]),
+									[EUnary("&", compileExpr(args[0]))]);
 							}
 
 						case "string": {

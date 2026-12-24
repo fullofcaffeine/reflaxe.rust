@@ -684,6 +684,17 @@ class RepresentationDecisionAnalyzer {
 			};
 		}
 
+		/**
+			The value that `return` converts. Haxe types `() -> { step(); value; }` as the return of a whole
+			block and later moves the return to the last value, so lowering converts that value.
+		**/
+		function returnedValue(value:TypedExpr):TypedExpr {
+			return switch (value.expr) {
+				case TBlock(expressions) if (expressions.length > 0): returnedValue(expressions[expressions.length - 1]);
+				case _: value;
+			}
+		}
+
 		function addImplicitResultCrossing(modulePath:String, body:TypedExpr, expectedReturn:Type):Void {
 			if (body == null || expectedReturn == null || TypeHelper.isVoid(TypeTools.follow(expectedReturn)))
 				return;
@@ -1109,7 +1120,7 @@ class RepresentationDecisionAnalyzer {
 						if (!isStringFamily(right.t) && !RepresentationTypeAnalyzer.formatsWithToString(right))
 							addCrossing(modulePath, "string-append-boundary", right, Context.getType("Dynamic")); // dynamic-usage-guard: allow string concatenation converts the operand through Dynamic
 					case TReturn(value) if (value != null && expectedReturn != null):
-						addCrossing(modulePath, "return-boundary", value, expectedReturn);
+						addCrossing(modulePath, "return-boundary", returnedValue(value), expectedReturn);
 					case TThrow(value) if (value != null):
 						addCrossing(modulePath, "throw-boundary", value, Context.getType("Dynamic")); // dynamic-usage-guard: allow Haxe throws a value as Dynamic
 					case TCast(value, _):
