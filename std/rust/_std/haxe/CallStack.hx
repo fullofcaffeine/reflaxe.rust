@@ -40,7 +40,7 @@ enum StackItem {
 
 	How
 	- For now, `callStack()` and `exceptionStack()` return empty arrays (no native stack integration).
-	- `toString()` is correspondingly empty. Consumers must not use current emptiness as a capability
+	- So `toString()` of a captured stack is empty; frames that a program builds itself print. Consumers must not use current emptiness as a capability
 	  signal or parse it as a durable machine format.
 	- Future non-empty frames are an enhancement inside this qualification, not a reason to freeze the
 	  placeholder behavior.
@@ -61,10 +61,24 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 		return [];
 	}
 
-	static public function toString(_stack:CallStack):String {
-		// Minimal implementation: no native stack integration yet.
-		// Keep this deterministic and avoid relying on `StringBuf` (which is frequently inlined).
-		return "";
+	/** The text of each frame on its own line, as Haxe prints it. A captured stack has no frames yet. **/
+	static public function toString(stack:CallStack):String {
+		var text = "";
+		for (item in (cast stack : Array<StackItem>))
+			text += "\nCalled from " + itemText(item);
+		return text;
+	}
+
+	static function itemText(item:StackItem):String {
+		return switch (item) {
+			case CFunction: "a C function";
+			case Module(name): "module " + name;
+			case FilePos(owner, file, line, column):
+				var place = file + " line " + line + (column == null ? "" : " column " + column);
+				owner == null ? place : itemText(owner) + " (" + place + ")";
+			case Method(owner, method): (owner == null ? "<unknown>" : owner) + "." + method;
+			case LocalFunction(index): "local function #" + index;
+		}
 	}
 
 	/**

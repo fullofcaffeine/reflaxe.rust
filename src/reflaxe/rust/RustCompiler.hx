@@ -22010,7 +22010,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					case _: false;
 				};
 				var usable = isThisExpr(target) || switch (unwrapMetaParen(target).expr) {
-					case TLocal(v): !isCapturedCellLocal(v) && !isCapturedCellLocalName(rustLocalRefIdent(v)) && !isPolymorphicClassType(target.t);
+					case TLocal(v): !isCapturedCellLocal(v) && !isCapturedCellLocalName(rustLocalRefIdent(v)) && !hasFieldAccessors(target.t);
 					case _: false;
 				};
 				!plain || !usable || owner.isExtern || !isNativeCollection(field.type) || !isClassReceiverForFieldMutation(target) ? null : rustField(ECall(rustField(compileExpr(target),
@@ -24621,7 +24621,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var recv = fieldMutationReceiver(target, haxeArgs, stmts);
 				// `new C()` is a concrete `HxRef<C>` even when `C` has subclasses; other expressions of such a
 				// type are trait objects with only a getter and a setter.
-				if (isPolymorphicClassType(target.t) && !isNewExpr(target)) {
+				if (hasFieldAccessors(target.t) && !isNewExpr(target)) {
 					var args = bindFieldMutationArgs(compileArgs(), stmts);
 					stmts.push(RLet("__hx_field", true, null, ECall(rustField(recv, rustGetterName(owner, field)), [])));
 					var call = ECall(EField(rustSingleExpr("__hx_field"), member), args);
@@ -24699,7 +24699,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return true;
 		if (RustStructPolicy.isRustStructType(target.t))
 			return false;
-		return isHxRefValueType(target.t) || isPolymorphicClassType(target.t);
+		return isHxRefValueType(target.t) || hasFieldAccessors(target.t);
 	}
 
 	/**
@@ -25816,7 +25816,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		switch (cf.kind) {
 			case FVar(read, _):
 				{
-					if (read == AccCall) {
+					if (read == AccCall && !isInterfaceType(obj.t)) {
 						var recvCls = receiverClassForField(obj, owner);
 						var propName = cf.getHaxeName();
 						if (propName == null)
@@ -25845,7 +25845,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		// Polymorphic field reads go through generated accessors.
-		if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
+		if (!isThisExpr(obj) && hasFieldAccessors(obj.t)) {
 			return ECall(rustField(compileTraitReceiver(obj), rustGetterName(owner, cf)), []);
 		}
 
@@ -26139,7 +26139,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		switch (cf.kind) {
 			case FVar(_, write):
 				{
-					if (write == AccCall) {
+					if (write == AccCall && !isInterfaceType(obj.t)) {
 						var recvCls = receiverClassForField(obj, owner);
 						var propName = cf.getHaxeName();
 						if (propName == null)
@@ -26224,7 +26224,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 		}
 
-		if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
+		if (!isThisExpr(obj) && hasFieldAccessors(obj.t)) {
 			// Haxe assignment returns the RHS value.
 			// `{ let __tmp = rhs; obj.__hx_set_field(__tmp.clone()); __tmp }`
 			var stmts:Array<RustStmt> = [];
@@ -26249,9 +26249,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (fieldIsOptionWrapped && rhsIsNullish && !isNullConstExpr(rhs))
 				rhsVal = requiredFromOptionStorage(nullableValueAsOptionStorage(rhsVal, rhs, fieldType));
 			var assigned = (fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal;
-			stmts.push(RSemi(ECall(rustField(compileExpr(obj), rustSetterName(owner, cf)), [assigned])));
-
-			return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
+			return EBlock({stmts: stmts, tail: accessorWrite(compileExpr(obj), owner, cf, assigned, rustSingleExpr("__tmp"))});
 		}
 
 		// Important: evaluate RHS before taking a mutable borrow to avoid RefCell borrow panics.
@@ -26985,6 +26983,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
+	/** Whether a field of a value of this type is reached through generated accessors: the value is a trait object. **/
+	function hasFieldAccessors(t:Type):Bool
+		return isPolymorphicClassType(t) || isInterfaceType(t);
+
+	/** Whether `field` is an interface property with a setter function, whose accessor gives the function's result. **/
+	static function interfaceSetterReturns(owner:ClassType, field:ClassField):Bool
+		return owner.isInterface && field.kind.match(FVar(_, AccCall));
+
+	/** Writes a field through its generated accessor. `written` is the value of the assignment when the accessor gives none. **/
+	function accessorWrite(receiver:RustExpr, owner:ClassType, field:ClassField, value:RustExpr, written:RustExpr):RustExpr {
+		var call = ECall(rustField(receiver, rustSetterName(owner, field)), [value]);
+		return interfaceSetterReturns(owner, field) ? call : EBlock({stmts: [RSemi(call)], tail: written});
+	}
+
 	/**
 		Compiles a value in the trait-object representation declared by its Haxe type.
 
@@ -27688,6 +27700,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			associated.push(borrowedAssociatedMethod(traitMethodIdent(rustMethodName(method.owner, method.field)), signature.parameters,
 				signature.returnType, null));
 		}
+		for (variable in interfaceVariables(classType))
+			associated = associated.concat(interfaceAccessors(variable.owner, variable.field, toRustType(variable.toChild(variable.field.type),
+				variable.field.pos), null, null));
 		for (parent in interfaceUpcastableAncestors(classType))
 			associated.push(classTraitInterfaceUpcastMethod(parent, false));
 		associated.push(borrowedAssociatedMethod("__hx_type_id", [], rustNamedType("u32"), null));
@@ -28023,6 +28038,58 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 		return out;
+	}
+
+	/** The variables and properties of an interface and its parents, each once, with parent types as `iface` sees them. **/
+	function interfaceVariables(iface:ClassType):Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> {
+		var seen:Map<String, Bool> = [];
+		var found:Array<{owner:ClassType, field:ClassField, toChild:Type->Type}> = [];
+		function add(owner:ClassType, toChild:Type->Type):Void
+			for (field in owner.fields.get())
+				if (field.kind.match(FVar(_, _)) && !seen.exists(field.getHaxeName())) {
+					seen.set(field.getHaxeName(), true);
+					found.push({owner: owner, field: field, toChild: toChild});
+				}
+		add(iface, type -> type);
+		for (target in resolvedImplementedInterfaceTargets(iface)) {
+			var parent = target.ifaceType;
+			if (classKey(parent) != classKey(iface) && !parent.isExtern)
+				add(parent, type -> TypeTools.applyTypeParameters(type, parent.params, target.params));
+		}
+		return found;
+	}
+
+	/**
+		The trait functions that read and write a variable of an interface (haxe_rust-8mwq).
+
+		A value typed as an interface is a trait object, which has no fields. `get` and `set` are the bodies in a
+		class that implements the interface, and null in the trait itself. A variable that nobody can read or write
+		through the interface gets no function for it.
+	**/
+	function interfaceAccessors(owner:ClassType, field:ClassField, type:RustType, get:Null<RustBlock>, set:Null<RustBlock>):Array<RustAssociatedItem> {
+		var items:Array<RustAssociatedItem> = [];
+		switch (field.kind) {
+			case FVar(read, write):
+				if (!read.match(AccNo | AccNever))
+					items.push(borrowedAssociatedMethod(rustGetterName(owner, field), [], type, get));
+				if (!write.match(AccNo | AccNever))
+					items.push(borrowedAssociatedMethod(rustSetterName(owner, field), [RustFunctionParameter.named("v", type)],
+						interfaceSetterReturns(owner, field) ? type : null, set));
+			case _:
+		}
+		return items;
+	}
+
+	/** The class or parent class of `classType` that declares the instance member `name`, or null. **/
+	static function instanceMember(classType:ClassType, name:String):Null<{owner:ClassType, field:ClassField}> {
+		var owner:Null<ClassType> = classType;
+		while (owner != null) {
+			for (field in owner.fields.get())
+				if (field.getHaxeName() == name)
+					return {owner: owner, field: field};
+			owner = owner.superClass == null ? null : owner.superClass.t.get();
+		}
+		return null;
 	}
 
 	/** The Rust parameters and return type of an interface method, after its type arguments are applied. **/
@@ -28511,6 +28578,31 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var traitName = rustMethodName(entry.owner, ifaceField);
 			associated.push(borrowedAssociatedMethod(ifaceType.isExtern ? traitName : traitMethodIdent(traitName), parameters, rustReturnType,
 				body));
+		}
+		for (variable in interfaceVariables(ifaceType)) {
+			var name = variable.field.getHaxeName();
+			var member = instanceMember(classType, name);
+			if (member == null)
+				continue;
+			var access = switch (member.field.kind) {
+				case FVar(read, write): {read: read, write: write};
+				case _: continue;
+			};
+			var fieldType = specializeAncestorType(classType, member.owner, member.field.type);
+			function callOwn(method:Null<{owner:ClassType, field:ClassField}>, arguments:Array<RustExpr>):RustBlock
+				return {
+					stmts: [],
+					tail: ECall(rustRelativeMemberExpr([rustTypeNameForClass(classType)], classGenericArguments, rustMethodName(classType, method.field)),
+						[ESelf].concat(arguments))
+				};
+			var getter = access.read == AccCall ? instanceMember(classType, "get_" + name) : null;
+			var setter = access.write == AccCall ? instanceMember(classType, "set_" + name) : null;
+			var get = getter != null ? callOwn(getter,
+				[]) : varFieldHasPhysicalStorage(member.owner, member.field) ? {stmts: [], tail: structuralFieldGetterWithClone(classType, member.field, fieldType)} : null;
+			var set = setter != null ? callOwn(setter,
+				[rustSingleExpr("v")]) : varFieldHasPhysicalStorage(member.owner, member.field) ? structuralFieldSetter(classType, member.field, fieldType) : null;
+			associated = associated.concat(interfaceAccessors(variable.owner, variable.field,
+				toRustType(applyInterfaceParameters(variable.toChild(variable.field.type)), variable.field.pos), get, set));
 		}
 		for (parent in interfaceUpcastableAncestors(ifaceType))
 			associated.push(classTraitInterfaceUpcastMethod(parent, true));
@@ -29844,7 +29936,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												// Polymorphic field reads go through getters which return owned values.
 												// Borrowing those would create references to temporaries, so keep the
 												// portable clone behavior here.
-												if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
+												if (!isThisExpr(obj) && hasFieldAccessors(obj.t)) {
 													return unwrapPortableDisplayExpr(compileExpr(p));
 												}
 												// A String field of a value struct (haxe_rust-weqr) is borrowed in place when the
@@ -30528,6 +30620,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											var read:Null<VarAccess> = null;
 											var write:Null<VarAccess> = null;
 											switch (cf.kind) {
+												// The accessors of an interface call the property's own functions.
+												case FVar(_, _) if (isInterfaceType(obj.t)):
 												case FVar(r, w):
 													read = r;
 													write = w;
@@ -30613,7 +30707,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											// Why: a base-typed trait object does not expose the concrete child's physical fields.
 											// What: treat that raw field like an accessor-backed property for compound updates.
 											// How: use the same generated typed getter/setter methods as ordinary polymorphic field access.
-											var polymorphicField = !isThisExpr(obj) && isPolymorphicClassType(obj.t);
+											var polymorphicField = !isThisExpr(obj) && hasFieldAccessors(obj.t);
 											var usesAccessors = (read == AccCall) || (write == AccCall) || polymorphicField;
 											var recvCls = receiverClassForField(obj, owner);
 
@@ -30675,10 +30769,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 											if (usesAccessors) {
 												var setterValue:RustExpr = stringy ? ECall(rustField(rustSingleExpr(tmpName), "clone"), []) : rustSingleExpr(tmpName);
-												var assigned = if (write == AccCall) setterCall(recvCls, recvExpr, setterValue) else if (polymorphicField) EBlock({
-													stmts: [RSemi(ECall(rustField(recvExpr, rustSetterName(owner, cf)), [setterValue]))],
-													tail: rustSingleExpr(tmpName)
-												}) else EBlock({
+												var assigned = if (write == AccCall) setterCall(recvCls, recvExpr, setterValue) else if (polymorphicField) accessorWrite(recvExpr, owner, cf, setterValue, rustSingleExpr(tmpName)) else EBlock({
 													stmts: [
 														RSemi(EAssign(rustField(ECall(rustField(recvExpr, "borrow_mut"), []), fieldName), setterValue))
 													],
@@ -30875,6 +30966,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									var read:Null<VarAccess> = null;
 									var write:Null<VarAccess> = null;
 									switch (cf.kind) {
+										case FVar(_, _) if (isInterfaceType(obj.t)):
 										case FVar(r, w):
 											read = r;
 											write = w;
@@ -30924,7 +31016,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, getter));
 										return ECall(path, [EUnary("&", recvExpr)]);
 										}
-										if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
+										if (!isThisExpr(obj) && hasFieldAccessors(obj.t)) {
 											return ECall(rustField(recvExpr, rustGetterName(owner, cf)), []);
 										}
 										var fieldName = rustFieldName(owner, cf);
@@ -30945,11 +31037,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										var path = rustGeneratedClassMemberExpr(recvCls, rustMethodName(recvCls, setter));
 										return ECall(path, [EUnary("&", recvExpr), value]);
 										}
-										if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-											return EBlock({
-												stmts: [RSemi(ECall(rustField(recvExpr, rustSetterName(owner, cf)), [value]))],
-												tail: value
-											});
+										if (!isThisExpr(obj) && hasFieldAccessors(obj.t)) {
+											return accessorWrite(recvExpr, owner, cf, value, value);
 										}
 										var fieldName = rustFieldName(owner, cf);
 										var writeField = rustField(ECall(rustField(recvExpr, "borrow_mut"), []), fieldName);
@@ -30960,7 +31049,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									// What: use the property-shaped update path for raw polymorphic numeric fields too.
 									// How: read and write through the existing getter/setter while preserving prefix/postfix results.
 									var usesAccessors = (read == AccCall) || (write == AccCall)
-										|| (!isThisExpr(obj) && isPolymorphicClassType(obj.t));
+										|| (!isThisExpr(obj) && hasFieldAccessors(obj.t));
 									if (usesAccessors) {
 										if (!isCopyType(expr.t)) {
 											return unsupported(fullExpr, (postFix ? "postfix" : "prefix") + " property unop (non-copy)");
