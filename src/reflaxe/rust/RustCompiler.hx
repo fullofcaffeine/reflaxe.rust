@@ -10645,13 +10645,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (fnInfo == null)
 						continue;
 
+					var declared = cf.findFuncData(spec.owner, false);
 					var argParts:Array<RustClosureParameter> = [];
 					var callArgs:Array<RustExpr> = [];
 					for (i in 0...fnInfo.params.length) {
 						var p = fnInfo.params[i];
 						var argName = "a" + i;
-						argParts.push(typedClosureParameter(argName, toRustType(p.t, cf.pos)));
-						callArgs.push(rustSingleExpr(argName));
+						var accepted = functionValueParameterType(p, cf.pos);
+						argParts.push(typedClosureParameter(argName, toRustType(accepted, cf.pos)));
+						callArgs.push(declaredArgument(rustSingleExpr(argName), accepted, p.t, declared == null ? null : declared.args[i].expr, cf.pos));
 					}
 
 					var defaultPath = rustGeneratedClassMemberExpr(classType, defaultName);
@@ -10665,7 +10667,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						{stmts: [], tail: ECall(defaultPath, defaultCallArgs)};
 					};
 
-					var fnTraitType = rustFunctionTraitObjectType([for (p in fnInfo.params) toRustType(p.t, cf.pos)],
+					var fnTraitType = rustFunctionTraitObjectType([for (p in functionValueParameters(fnInfo.params, cf.pos)) toRustType(p.t, cf.pos)],
 						TypeHelper.isVoid(fnInfo.ret) ? null : toRustType(fnInfo.ret, cf.pos));
 
 					stmts.push(RSemi(EBlock({
@@ -11363,7 +11365,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		for (a in f.args) {
 			var argName = rustArgIdent(a.getName());
 			args.push({name: argName, ty: toRustType(a.type, f.field.pos)});
-			callArgs.push(rustSingleExpr(argName));
+			var accepted = functionValueParameterType({opt: a.opt, t: a.type}, f.field.pos);
+			var wraps = rustTypeIsOption(toRustType(accepted, f.field.pos)) && !rustTypeIsOption(toRustType(a.type, f.field.pos));
+			callArgs.push(wraps ? ECall(rustSingleExpr("Some"), [rustSingleExpr(argName)]) : rustSingleExpr(argName));
 		}
 
 		var fieldName = rustDynamicMethodFieldName(classType, f.field);
@@ -16554,12 +16558,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var cloneStructThisCapture:Null<RustExpr> = currentCloneStructThis != null
 						&& exprUsesThis(fn.expr) ? ECall(rustField(cloneStructThisPlace(), "clone"), []) : null;
 
+					var parameterTypes = [for (a in fn.args) functionValueParameterType({opt: a.value != null, t: a.v.t}, e.pos)];
+					// `function(a = 1.5)` takes its own default when the caller left the argument out.
+					var defaults:Array<RustStmt> = [];
 					withFunctionContextFor(fn.expr, baseArgNames, [for (a in fn.args) a.v], closureReturnType, () -> {
 						for (i in 0...fn.args.length) {
 							var a = fn.args[i];
 							var baseName = baseArgNames[i];
 							var rustName = rustArgIdent(baseName);
-							argParts.push(typedClosureParameter(rustName, toRustType(a.v.t, e.pos)));
+							argParts.push(typedClosureParameter(rustName, toRustType(parameterTypes[i], e.pos)));
+							if (a.value != null && !isNullConstExpr(a.value))
+								defaults.push(RLet(rustName, false, null, declaredArgument(rustSingleExpr(rustName), parameterTypes[i], a.v.t, a.value, e.pos)));
 						}
 						var prevClosureCapturedReusableLocals = currentClosureCapturedReusableLocals;
 						currentClosureCapturedReusableLocals = capturedReusableLocals;
@@ -16567,11 +16576,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						if (cloneStructThisCapture != null)
 							currentCloneStructThis = CLONE_STRUCT_CLOSURE_THIS;
 						body = compileFunctionBody(fn.expr, closureReturnType, true);
+						body = {stmts: defaults.concat(body.stmts), tail: body.tail};
 						currentCloneStructThis = prevCloneStructThis;
 						currentClosureCapturedReusableLocals = prevClosureCapturedReusableLocals;
 					});
 
-					var fnTraitType = rustFunctionTraitObjectType([for (a in fn.args) toRustType(a.v.t, e.pos)],
+					var fnTraitType = rustFunctionTraitObjectType([for (type in parameterTypes) toRustType(type, e.pos)],
 						TypeHelper.isVoid(closureReturnType) ? null : toRustType(closureReturnType, e.pos));
 
 					var rcTy:RustType = rustRcType(fnTraitType);
@@ -18536,7 +18546,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// - general anonymous objects map to `crate::HxRef<hxrt::anon::Anon>`.
 		// - function values lower to shared `HxDynRef<dyn Fn...>` handles and must remain reusable.
 		return isArrayType(t) || isHaxeArrayBackedIteratorType(t) || isHxRefValueType(t) || isRustHxRefType(t) || isStringType(t) || isIteratorStructType(t) || isAnonObjectType(t)
-			|| isDynamicType(t) || isFunctionValueType(t) || isEnumValueType(t) || RustStructPolicy.isCloneStructType(t) || isCloneableClassTypeParameter(t);
+			|| isDynamicType(t) || isUnknownUntypedType(t, pos) || isAbstractOverString(t, pos) || isFunctionValueType(t) || isEnumValueType(t) || RustStructPolicy.isCloneStructType(t) || isCloneableClassTypeParameter(t);
 	}
 
 	/**
@@ -19496,7 +19506,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** The signature of the function type `type` when untyped calls can use it, otherwise null (`functionCallTable`). **/
 	function untypedSignature(type:Type, generic:Bool = false):Null<{parameters:Array<{name:String, opt:Bool, t:Type}>, result:Type}> {
 		var signature = switch (followType(type)) {
-			case TFun(parameters, result): {parameters: parameters, result: result};
+			case TFun(parameters, result): {parameters: functionValueParameters(parameters, Context.currentPos()), result: result};
 			case _: return null;
 		};
 		if (callTables == null || noHxrtEnabled())
@@ -20711,14 +20721,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 					var recvName = "__recv";
 					var recvExpr = ECall(rustField(rustSingleExpr("__hx_src"), "clone"), []);
+					var declaredArguments = actualMethod.kind.match(FMethod(_)) ? actualMethod.findFuncData(actualCls, false) : null;
+					var declaredDefaults = declaredArguments == null ? [] : [for (argument in declaredArguments.args) argument.expr];
 
 					var argParts:Array<RustClosureParameter> = [];
 					var callArgs:Array<RustExpr> = [];
 					for (i in 0...sig.params.length) {
 						var p = sig.params[i];
 						var name = "a" + i;
-					argParts.push(typedClosureParameter(name, toRustType(p.t, valueExpr.pos)));
-						callArgs.push(rustSingleExpr(name));
+						var accepted = functionValueParameterType(p, valueExpr.pos);
+						argParts.push(typedClosureParameter(name, toRustType(accepted, valueExpr.pos)));
+						callArgs.push(declaredArgument(rustSingleExpr(name), accepted, p.t, declaredDefaults[i], valueExpr.pos));
 					}
 
 					var source = unwrapStructuralSourceExpr(valueExpr);
@@ -20749,7 +20762,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var isVoid = TypeHelper.isVoid(sig.ret);
 					var body:RustBlock = isVoid ? {stmts: [RSemi(call)], tail: null} : {stmts: [], tail: call};
 
-					var fnTraitType = rustFunctionTraitObjectType([for (p in sig.params) toRustType(p.t, valueExpr.pos)],
+					var fnTraitType = rustFunctionTraitObjectType([for (p in functionValueParameters(sig.params, valueExpr.pos)) toRustType(p.t, valueExpr.pos)],
 						TypeHelper.isVoid(sig.ret) ? null : toRustType(sig.ret, valueExpr.pos));
 
 					var rcTy:RustType = rustRcType(fnTraitType);
@@ -21828,6 +21841,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return callee;
 	}
 
+	/** Whether a call goes through a function value, not to a method, a constructor or a native function. **/
+	function isFunctionValueCallee(callee:TypedExpr):Bool {
+		return switch (unwrapMetaParen(callee).expr) {
+			case TField(_, FStatic(owner, field)) | TField(_, FInstance(owner, _, field)):
+				!owner.get().isExtern && !field.get().kind.match(FMethod(_));
+			case TField(_, FEnum(_, _)) | TConst(TSuper) | TIdent(_): false;
+			case _: true;
+		};
+	}
+
 	function compileOrdinaryCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
 		callExpr = onMapClass(callExpr);
 		convertReceiverUpcast(callExpr);
@@ -21859,6 +21882,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		function compilePositionalArgsFor(params:Null<Array<{name:String, t:Type, opt:Bool}>>):Array<RustExpr> {
 			var out:Array<RustExpr> = [];
+			if (params != null && isFunctionValueCallee(callExpr))
+				params = functionValueParameters(params, fullExpr.pos);
 			var effectiveParams = params;
 
 			// Apply class type parameters for instance methods so generic params like `Array<T>.push(x:T)`
@@ -23835,6 +23860,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		var a:Array<RustExpr> = [];
+		if (paramDefs != null && isFunctionValueCallee(callExpr))
+			paramDefs = functionValueParameters(paramDefs, fullExpr.pos);
 		for (i in 0...args.length) {
 			var arg = args[i];
 			// A skipped optional argument arrives as a literal `null` and takes the declared default.
@@ -23972,6 +23999,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			],
 			result: stands(target.result, source.result)
 		};
+		target.params = functionValueParameters(target.params, valueExpr.pos);
+		source.params = functionValueParameters(source.params, valueExpr.pos);
 		if (unwrapMetaParen(valueExpr).expr.match(TFunction(_)))
 			source.result = target.result;
 		var pos = valueExpr.pos;
@@ -24054,7 +24083,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		return switch (followType(core.t)) {
 			case TFun(params, result) if (isItem && isBare):
-				var fnTraitType = rustFunctionTraitObjectType([for (p in params) toRustType(p.t, valueExpr.pos)],
+				var types = functionValueParameters(params, valueExpr.pos);
+				var defaults = parameterDefaults(core);
+				if (Lambda.exists(params, p -> p.opt && !isNullConstExpr(defaults[params.indexOf(p)]) && defaults[params.indexOf(p)] != null)) {
+					var arguments = [
+						for (i in 0...params.length)
+							declaredArgument(rustSingleExpr("a" + i), types[i].t, params[i].t, defaults[i], valueExpr.pos)
+					];
+					var call = ECall(compiled, arguments);
+					compiled = EClosure([for (i in 0...params.length) typedClosureParameter("a" + i, toRustType(types[i].t, valueExpr.pos))],
+						TypeHelper.isVoid(result) ? {stmts: [RSemi(call)], tail: null} : {stmts: [], tail: call}, true);
+				}
+				var fnTraitType = rustFunctionTraitObjectType([for (p in types) toRustType(p.t, valueExpr.pos)],
 					TypeHelper.isVoid(result) ? null : toRustType(result, valueExpr.pos));
 				EBlock({
 					stmts: [RLet("__rc", false, rustRcType(fnTraitType), ECall(rustRcMemberExpr("new"), [compiled]))],
@@ -24167,7 +24207,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var shouldClone = reads == null || reads > 1 || argLocal != null && isClosureCapturedReusableLocalId(argLocal.id);
 			var plannedReusableString = argRepresentationDecision == null
 				|| argRepresentationDecision.reuse == RustReusePolicy.ReuseCloneWhenNeeded;
-			if (plannedReusableString && shouldClone && isLocalExpr(argExpr) && !isStringLiteralExpr(argExpr) && !isCloneExpr(compiled)) {
+			if (plannedReusableString && shouldClone && (isLocalExpr(argExpr) || isOwnershipLocalExpr(argExpr)) && !isStringLiteralExpr(argExpr) && !isCloneExpr(compiled)) {
 				compiled = ECall(rustField(compiled, "clone"), []);
 			}
 		} else {
@@ -25321,14 +25361,76 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var receiverArg = RustStructPolicy.isRustStruct(recvOwner) ? structMethodReceiverOfOwned(recvOwner,
 				rustSingleExpr(recvName)) : EUnary("&", EUnary("*", rustSingleExpr(recvName)));
 			ECall(path, [receiverArg].concat(callArgs));
-		});
+		}, parameterDefaults(fullExpr));
+	}
+
+	/** The declared defaults of the method that `method` names, by position; a missing entry has none. **/
+	function parameterDefaults(method:TypedExpr):Array<Null<TypedExpr>> {
+		var target = switch (unwrapMetaParen(method).expr) {
+			case TField(object, FClosure(owner, fieldRef)) if (owner != null):
+				{expr: TField(object, FInstance(owner.c, owner.params, fieldRef)), t: method.t, pos: method.pos};
+			case _: method;
+		};
+		return calleeDefaultArguments(target).exprs ?? [];
+	}
+
+	/**
+		The type that a function value takes for `parameter`.
+
+		Why
+		- `function(a = 1.5)` applies its default itself, so its caller has to be able to say "left out"
+		  (haxe_rust-m3p7). An `f64` cannot say that.
+
+		What
+		- An optional parameter whose Rust type has no null is `Null<T>` in the function's Rust type. Every other
+		  parameter keeps its type. Direct calls of methods are not function values and are unchanged.
+	**/
+	function functionValueParameterType(parameter:{opt:Bool, t:Type}, pos:Position):Type {
+		if (!parameter.opt || nullOptionInnerType(parameter.t, pos) != null || explicitNullExprForExpected(parameter.t, pos) != null
+			|| rustTypeIsOption(toRustType(parameter.t, pos)))
+			return parameter.t;
+		return nullTypeOf(parameter.t);
+	}
+
+	static function nullTypeOf(type:Type):Type {
+		return switch (Context.getType("Null")) {
+			case TAbstract(nullRef, _): TAbstract(nullRef, [type]);
+			case _: type;
+		};
+	}
+
+	function functionValueParameters(parameters:Array<{name:String, opt:Bool, t:Type}>, pos:Position):Array<{name:String, opt:Bool, t:Type}> {
+		return [for (parameter in parameters) {name: parameter.name, opt: parameter.opt, t: functionValueParameterType(parameter, pos)}];
+	}
+
+	/**
+		What a method or function body sees for an argument of a function value: `value` as its declared type,
+		or the declared default when the caller gave null.
+	**/
+	function declaredArgument(value:RustExpr, accepted:Type, declared:Type, defaultValue:Null<TypedExpr>, pos:Position):RustExpr {
+		var unwraps = !rustTypeIsOption(toRustType(declared, pos)) && rustTypeIsOption(toRustType(accepted, pos));
+		if (defaultValue == null || isNullConstExpr(defaultValue))
+			return unwraps ? ECall(rustField(value, "unwrap_or_else"), [EClosure([], {stmts: [], tail: nullFillExprForType(declared, pos)}, false)]) : value;
+		var fallback = mapsToRustDynamic(declared, pos)
+			&& !mapsToRustDynamic(defaultValue.t, pos) ? generatedBoxing("parameter-default", compileExpr(defaultValue), defaultValue.t,
+				pos) : coerceArgForParam(compileExprWithExpectedFunction(defaultValue, declared), defaultValue, declared);
+		if (unwraps)
+			return isCopyType(declared) ? ECall(rustField(value, "unwrap_or"),
+				[fallback]) : ECall(rustField(value, "unwrap_or_else"), [EClosure([], {stmts: [], tail: fallback}, false)]);
+		if (rustTypeIsOption(toRustType(declared, pos)))
+			return ECall(rustField(value, "or"), [fallback]);
+		return EIf(ECall(rustField(value, "is_null"), []), fallback, value);
 	}
 
 	/** A function value that keeps `receiver` as `__recv`; `call` gives the method call for its arguments. **/
 	function boundFunctionValue(receiver:RustExpr, parameters:Array<{name:String, opt:Bool, t:Type}>, result:Type, pos:Position,
-			call:Array<RustExpr>->RustExpr):RustExpr {
-		var types = [for (parameter in parameters) toRustType(parameter.t, pos)];
-		var called = call([for (i in 0...types.length) rustSingleExpr("a" + i)]);
+			call:Array<RustExpr>->RustExpr, ?defaults:Array<Null<TypedExpr>>):RustExpr {
+		var accepted = functionValueParameters(parameters, pos);
+		var types = [for (parameter in accepted) toRustType(parameter.t, pos)];
+		var called = call([
+			for (i in 0...types.length)
+				declaredArgument(rustSingleExpr("a" + i), accepted[i].t, parameters[i].t, defaults == null ? null : defaults[i], pos)
+		]);
 		var isVoid = TypeHelper.isVoid(result);
 		var body:RustBlock = isVoid ? {stmts: [RSemi(called)], tail: null} : {stmts: [], tail: called};
 		var closure = EClosure([for (i in 0...types.length) typedClosureParameter("a" + i, types[i])], body, true);
@@ -30787,6 +30889,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		number is whole and fits in an Int (`Std.isOfType(2.0, Int)`), and false for null.
 	**/
 	function isOfTypeFloatHoldsInt(valueExpr:TypedExpr):RustExpr {
+		switch (isOfTypeValueSource(valueExpr).expr) {
+			case TConst(TFloat(text)):
+				var number = Std.parseFloat(text);
+				return ELitBool(Math.ffloor(number) == number && number >= -2147483648.0 && number <= 2147483647.0);
+			case _:
+		}
 		var operand = isOfTypeOperand(valueExpr);
 		var carrier = isOfTypeValueCarrier(operand.carrierSource);
 		var result = if (carrier != null && rustTypeIsOption(carrier)) {
@@ -31381,7 +31489,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TFun(params, ret):
 				{
 					var retTy = TypeHelper.isVoid(ret) ? null : toRustType(ret, pos);
-					return rustDynRefType(rustFunctionTraitObjectType([for (parameter in params) toRustType(parameter.t, pos)], retTy));
+					return rustDynRefType(rustFunctionTraitObjectType([for (parameter in params) toRustType(functionValueParameterType(parameter, pos), pos)], retTy));
 				}
 				case _:
 			}
@@ -31663,6 +31771,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		return cachedHaxeDynamicType;
 	}
+
+	/** Whether `t` is an abstract such as `UnicodeString` whose Rust value is a string. **/
+	function isAbstractOverString(t:Type, ?pos:haxe.macro.Expr.Position):Bool {
+		if (!followType(t).match(TAbstract(_, _)))
+			return false;
+		var rustType = toRustType(t, pos == null ? Context.currentPos() : pos);
+		return rustType == RString || rustTypeIsNullableStringCarrier(rustType);
+	}
+
+	/** Whether Haxe never decided the type (`var r = untypedCall();`), so that the value is an untyped one. **/
+	function isUnknownUntypedType(t:Type, ?pos:haxe.macro.Expr.Position):Bool
+		return followType(t).match(TMono(_)) && mapsToRustDynamic(t, pos == null ? Context.currentPos() : pos);
+
 
 	function isDynamicType(t:Type):Bool {
 		return switch (followType(t)) {
