@@ -110,9 +110,9 @@ class StringTools {
 					buf.add("&lt;");
 				case '>'.code:
 					buf.add("&gt;");
-				case '"'.code if (quotes):
+				case '"'.code if (quotes == true):
 					buf.add("&quot;");
-				case '\''.code if (quotes):
+				case '\''.code if (quotes == true):
 					buf.add("&#039;");
 				case _:
 					buf.addChar(code);

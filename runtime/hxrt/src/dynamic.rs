@@ -1546,6 +1546,10 @@ pub fn to_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> 
 
 /// [`to_ref`] that answers `None` for null and for a value of another type. A typed `catch` uses it.
 #[inline]
+/// `Std.downcast(value, T)` for a value of any type: null when it does not hold a `T`.
+pub fn downcast<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> T {
+    try_ref(value).unwrap_or_else(T::hx_null)
+}
 pub fn try_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> Option<T> {
     match value.downcast_ref::<T>() {
         Some(exact) => Some(exact.clone()),

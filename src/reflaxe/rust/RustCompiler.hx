@@ -5805,6 +5805,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentClassContext = null;
 		currentMethodOwnerType = null;
 		currentNeededSuperThunks = null;
+		// Haxe's own library assigns some locals that it never reads again, and nobody can change that code here.
+		var file = sourceFileForPosition(classType.pos);
+		if (!isMain && file != null && file.length > 0 && sourceRoot(canonicalizePosFile(file)) == SelectedUpstreamStd)
+			items.unshift(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["allow"]), [
+				rustRelativePath(["unused_assignments"]),
+				rustRelativePath(["unused_variables"])
+			])));
 		return {items: attachTopLevelOrigins(items, classType.pos)};
 	}
 
@@ -8839,6 +8846,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How: a class without subclasses is known from the type; a parent class or interface value reports its
 		own id; `Dynamic` carries the id it was boxed with, where the ids of enums do not count.
 	**/
+	/** `Type.getEnum(value)`. An untyped value does not say which enum it has, so the enum must be known here. **/
+	function compileGetEnum(value:TypedExpr):RustExpr {
+		var source = EnumValueArgument.known(EnumValueArgument.GET_ENUM, value);
+		var enumType = source == null ? null : enumTypeFromType(source.t);
+		if (enumType == null) {
+			#if eval
+			Context.error("Type.getEnum on the Rust target needs a value whose enum is known at compile time. Give the value its enum type.", value.pos);
+			#end
+			return unsupportedFallbackExpression(value.pos);
+		}
+		var id = typeIdExprForEnum(enumType);
+		return EMatch(EUnary("&", compileExpr(source)), enumValueUsesRustOption(source) ? [
+			{pat: PPath(RustPath.single("None")), expr: ECast(ELitInt(0), rustNamedType("u32"))},
+			{pat: PWildcard, expr: id}
+		] : [{pat: PWildcard, expr: id}]);
+	}
+
 	function compileGetClass(value:TypedExpr, fullExpr:TypedExpr):RustExpr {
 		var nullHandle = ECast(ELitInt(0), rustNamedType("u32"));
 		var isThis = switch (unwrapMetaParen(value).expr) {
@@ -12365,6 +12389,48 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Gives a block's value a name when computing it reads a local of the same block through a borrow guard.
+
+		Why / What / How
+		- Rust drops the temporaries of a block's last expression after the block's locals, so
+		  `{ let bytes = ...; bytes.borrow().length() }` fails with E0597.
+		- A named value ends its statement, which drops the guard first. The value itself is owned.
+	**/
+	function endGuardsBeforeLocals(stmts:Array<RustStmt>, tail:Null<RustExpr>):RustBlock {
+		var locals:Map<String, Bool> = [];
+		for (statement in stmts)
+			switch (RustOriginTools.withoutStatementOrigin(statement)) {
+				case RLet(name, _, _, _): locals.set(name, true);
+				case _:
+			}
+		if (tail == null || !valueBorrowsLocal(tail, locals))
+			return {stmts: stmts, tail: tail};
+		return {stmts: stmts.concat([RLet("__hx_result", false, null, tail)]), tail: rustSingleExpr("__hx_result")};
+	}
+
+	/** Whether a guard on one of `locals` lives until the end of `value`. **/
+	function valueBorrowsLocal(value:RustExpr, locals:Map<String, Bool>):Bool {
+		function check(inner:RustExpr):Bool
+			return valueBorrowsLocal(inner, locals);
+		return switch (RustOriginTools.withoutExpressionOrigin(value)) {
+			case ECall(callee, args):
+				var guard = switch (RustOriginTools.withoutExpressionOrigin(callee)) {
+					case EField(receiver, member) if (RustPathAnalysis.matchesPlainMember(member, "borrow")
+						|| RustPathAnalysis.matchesPlainMember(member, "borrow_mut")):
+						switch (RustOriginTools.withoutExpressionOrigin(receiver)) {
+							case EPath(path): locals.exists(RustPathAnalysis.localIdentifierName(path));
+							case _: false;
+						}
+					case _: false;
+				};
+				guard || check(callee) || Lambda.exists(args, check);
+			case EBinary(_, left, right): check(left) || check(right);
+			case EUnary(_, inner) | ECast(inner, _) | EField(inner, _): check(inner);
+			case _: false;
+		};
+	}
+
+	/**
 		Reports whether a candidate tail value creates an HxRef borrow guard.
 
 		Why
@@ -12645,7 +12711,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (accumulators != null)
 			endTextAccumulators(accumulators);
 
-		return {stmts: stmts, tail: tail};
+		return endGuardsBeforeLocals(stmts, tail);
 	}
 
 	function isStmtOnlyExpr(e:TypedExpr):Bool {
@@ -20251,7 +20317,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		and hxrt asks its payload.
 	**/
 	function compileEnumValueCall(name:String, value:TypedExpr):RustExpr {
-		var typed = EnumValueArgument.known(value);
+		var typed = EnumValueArgument.known(name, value);
 		var nativeEnum = typed == null ? null : enumTypeFromType(typed.t);
 		if (nativeEnum != null && shouldEmitEnum(nativeEnum))
 			nativeEnum = null;
@@ -21558,7 +21624,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										Context.error("Std.downcast needs a class or interface named directly on the Rust target.", args[1].pos);
 										#end
 								}
-								return ECall(rustRelativeExpr(["hxrt", "hxref", "downcast"], [GenericInfer, GenericType(toRustType(fullExpr.t, fullExpr.pos))]),
+								var target = GenericType(toRustType(fullExpr.t, fullExpr.pos));
+								if (mapsToRustDynamic(args[0].t, args[0].pos))
+									return ECall(rustRelativeExpr(["hxrt", "dynamic", "downcast"], [target]), [EUnary("&", compileExpr(args[0]))]);
+								return ECall(rustRelativeExpr(["hxrt", "hxref", "downcast"], [GenericInfer, target]),
 									[EUnary("&", compileExpr(args[0]))]);
 							}
 
@@ -21788,6 +21857,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								if (args.length != 1)
 									return unsupported(fullExpr, "Type.getClass args");
 								return compileGetClass(args[0], fullExpr);
+							}
+
+						case "getEnum": {
+								if (args.length != 1)
+									return unsupported(fullExpr, "Type.getEnum args");
+								return compileGetEnum(args[0]);
 							}
 
 						case "getClassName": {

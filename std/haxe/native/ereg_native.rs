@@ -172,6 +172,9 @@ fn upper(c: char) -> char {
 fn fold(c: char) -> char {
     if c.is_ascii() {
         c.to_ascii_lowercase()
+    } else if c == 'ı' {
+        // Its upper case is `I`, but only Turkish text treats the two as one letter.
+        c
     } else {
         lower(upper(c))
     }
@@ -294,23 +297,31 @@ impl Parser<'_> {
         })
     }
 
+    /// Moves past the white space and comments that the letter `x` allows, and says whether there were any.
+    fn skip_spaces(&mut self) -> bool {
+        let start = self.at;
+        while self.options.spaced {
+            match self.peek() {
+                Some(c) if c.is_ascii_whitespace() => self.at += 1,
+                Some('#') => {
+                    while self.peek().is_some_and(|c| c != '\n') {
+                        self.at += 1;
+                    }
+                }
+                _ => break,
+            }
+        }
+        self.at > start
+    }
+
     fn sequence(&mut self) -> Parsed<Node> {
         let mut nodes = Vec::new();
         while let Some(c) = self.peek() {
             if c == '|' || c == ')' {
                 break;
             }
-            if self.options.spaced {
-                if c.is_ascii_whitespace() {
-                    self.at += 1;
-                    continue;
-                }
-                if c == '#' {
-                    while self.peek().is_some_and(|c| c != '\n') {
-                        self.at += 1;
-                    }
-                    continue;
-                }
+            if self.skip_spaces() {
+                continue;
             }
             if self.eat("\\Q") {
                 let mut literals = Vec::new();
@@ -401,6 +412,7 @@ impl Parser<'_> {
         if matches!(node, Node::Place(_) | Node::Keep) {
             return self.fail(LONE_QUANTIFIER);
         }
+        self.skip_spaces();
         let mode = if self.eat("?") {
             Mode::Lazy
         } else if self.eat("+") {
@@ -415,6 +427,7 @@ impl Parser<'_> {
     }
 
     fn quantifier(&mut self) -> Parsed<Option<(usize, usize)>> {
+        self.skip_spaces();
         let counts = match self.peek() {
             Some('*') => (0, NONE),
             Some('+') => (1, NONE),
@@ -918,6 +931,9 @@ impl Builder {
                 ahead,
                 negated,
             } => {
+                if holds_keep(body) {
+                    return Err("Invalid regular expression: \\K is not allowed in lookarounds".to_string());
+                }
                 let look = self.push(Op::Done)?;
                 if *ahead {
                     self.emit(body)?;
@@ -930,6 +946,9 @@ impl Builder {
                         let Some(width) = width(branch) else {
                             return Err("Invalid regular expression: lookbehind assertion is not fixed length".to_string());
                         };
+                        if width > LONGEST_LOOKBEHIND {
+                            return Err("Invalid regular expression: lookbehind assertion is too long".to_string());
+                        }
                         builder.push(Op::Rewind(width))?;
                         builder.emit(branch)
                     })?;
@@ -1021,11 +1040,29 @@ impl Builder {
     }
 }
 
+/// The most characters that a lookbehind can go back, as in PCRE.
+const LONGEST_LOOKBEHIND: usize = 65_535;
+
+/// Whether `\K` is somewhere in a node.
+fn holds_keep(node: &Node) -> bool {
+    match node {
+        Node::Keep => true,
+        Node::Cat(nodes) | Node::Alt(nodes) => nodes.iter().any(holds_keep),
+        Node::Group(body, _)
+        | Node::Atomic(body)
+        | Node::Repeat(body, ..)
+        | Node::Look { body, .. } => holds_keep(body),
+        Node::One(_) | Node::Place(_) | Node::Back(..) => false,
+    }
+}
+
 /// The number of characters that a node matches, or `None` when it varies.
 fn width(node: &Node) -> Option<usize> {
     match node {
         Node::One(_) => Some(1),
-        Node::Cat(nodes) => nodes.iter().map(width).sum(),
+        Node::Cat(nodes) => nodes
+            .iter()
+            .try_fold(0usize, |sum, node| Some(sum.saturating_add(width(node)?))),
         Node::Alt(branches) => {
             let first = width(branches.first()?)?;
             branches
@@ -1034,7 +1071,7 @@ fn width(node: &Node) -> Option<usize> {
                 .then_some(first)
         }
         Node::Group(body, _) | Node::Atomic(body) => width(body),
-        Node::Repeat(body, low, high, _) if low == high => Some(width(body)? * low),
+        Node::Repeat(body, low, high, _) if low == high => Some(width(body)?.saturating_mul(*low)),
         Node::Repeat(..) | Node::Back(..) => None,
         Node::Place(_) | Node::Look { .. } | Node::Keep => Some(0),
     }

@@ -970,7 +970,7 @@ class RepresentationDecisionAnalyzer {
 							}
 							// `Type.enumIndex(color)` asks a value of a known enum directly.
 							var enumValue = intrinsicOwner != null && intrinsicOwner.module == "Type" && EnumValueArgument.isReader(intrinsicField.name)
-								? EnumValueArgument.known(argument) : null;
+								? EnumValueArgument.known(intrinsicField.name, argument) : null;
 							if (enumValue != null) {
 								visit(enumValue, false, false, true, expectedReturn);
 								continue;

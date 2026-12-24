@@ -109,13 +109,26 @@ class StatementCleanupPass implements RustPass {
 		return cleanupBlock(stmts, tail);
 	}
 
+	/** `HxString::from(value);` as a statement converts text that nobody reads, and Rust warns about that. **/
+	function withoutUnusedTextConversion(expr:RustExpr):RustExpr {
+		return switch (RustOriginTools.withoutExpressionOrigin(expr)) {
+			case ECall(callee, [value]):
+				switch (RustOriginTools.withoutExpressionOrigin(callee)) {
+					case EPath(path) if (RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "string", "HxString", "from"])):
+						RustOriginTools.replaceExpressionPreservingOrigins(expr, value);
+					case _: expr;
+				}
+			case _: expr;
+		};
+	}
+
 	function rewriteStmt(stmt:RustStmt):RustStmt {
 		return switch (stmt) {
 			case SOrigin(origin, inner): SOrigin(origin, rewriteStmt(inner));
 			case RLet(name, mutable, ty, expr):
 				RLet(name, mutable, ty, expr == null ? null : rewriteExpr(expr));
 			case RSemi(expr):
-				RSemi(rewriteExpr(expr));
+				RSemi(rewriteExpr(withoutUnusedTextConversion(expr)));
 			case RExpr(expr, needsSemicolon):
 				RExpr(rewriteExpr(expr), needsSemicolon);
 			case RReturn(expr):
