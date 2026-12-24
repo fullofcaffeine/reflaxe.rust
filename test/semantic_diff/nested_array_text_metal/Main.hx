@@ -2,8 +2,7 @@
 enum Color { Red; Rgb(r:Int, list:Array<Array<Int>>); Rec(p:{x:Int}); }
 class Item { public var n:Int; public function new(n) this.n = n; public function toString() return "Item" + n; }
 class Main {
-	// dynamic-usage-guard: allow the test prints through an untyped value
-	static function show(d:Dynamic) Sys.println(d);
+	static function show(d:Dynamic) Sys.println(d); // dynamic-usage-guard: allow the test prints through an untyped value
 	static function main() {
 		var a = [[1, 2], [3]];
 		show(a);
