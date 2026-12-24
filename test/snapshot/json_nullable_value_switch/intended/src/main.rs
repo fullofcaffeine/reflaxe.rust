@@ -62,7 +62,7 @@ fn object_fields(
                             );
                             __b.set_dyn(
                                 "value",
-                                hxrt::dynamic::from_with_type_id(
+                                hxrt::dynamic::from_value_with_type_id(
                                     values.get_unchecked(i as usize),
                                     0xad5df524u32,
                                 ),

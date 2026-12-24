@@ -68,21 +68,26 @@ pub struct Dynamic(
 ///   downcast to them.
 ///
 /// What
-/// - Three plain function pointers, chosen once at the boxing call where the payload type is still
-///   known: `to_string`, `field_get` (`None` when the payload has no such field), and `field_set`
-///   (`Ok(true)` written, `Ok(false)` no such field, `Err(text)` the value does not fit the field).
+/// - Four plain function pointers, chosen once at the boxing call where the payload type is still
+///   known: `to_string`, `field_get` (`None` when the payload has no such field), `field_set`
+///   (`Ok(true)` written, `Ok(false)` no such field, `Err(text)` the value does not fit the field), and
+///   `equals`, which compares the payload with another one (haxe_rust-ltz5).
 /// - `Dynamic` stores one `&'static PayloadOps`, so it is no larger than when it stored only the
 ///   formatter. There is no registry and no name lookup in hxrt: each class's own generated code
 ///   answers for its fields.
 ///
 /// How
 /// - `from_ref_with_type_id::<T>` stores `TypedOps::<T>::OPS`, which downcasts back to `T` and calls
-///   `HxToString`. Every other constructor stores `MarkerOps::<T>::OPS`, which prints the old marker and
-///   has no fields.
+///   `HxToString`. `from_value_with_type_id::<T>` stores `ValueOps::<T>::OPS`, which also compares with
+///   `T`'s own `==`. Every other constructor stores `MarkerOps::<T>::OPS`, which prints the old marker
+///   and has no fields.
+/// - Only an enum value needs `equals`. `eq` compares numbers and strings by value and references by
+///   pointer without it, so the other tables answer `false`.
 pub struct PayloadOps {
     to_string: fn(&dyn Any) -> String,
     field_get: fn(&dyn Any, &str) -> Option<Dynamic>,
     field_set: fn(&dyn Any, &str, &Dynamic) -> Result<bool, String>,
+    equals: fn(&dyn Any, &dyn Any) -> bool,
 }
 
 /// Formatter for a payload boxed without a known Haxe text: the stable `<Dynamic:type>` marker.
@@ -101,6 +106,18 @@ fn no_field_get(_: &dyn Any, _: &str) -> Option<Dynamic> {
 
 fn no_field_set(_: &dyn Any, _: &str, _: &Dynamic) -> Result<bool, String> {
     Ok(false)
+}
+
+fn never_equal(_: &dyn Any, _: &dyn Any) -> bool {
+    false
+}
+
+/// Two payloads of the same type `T` compare with `T`'s own `==`; a payload of another type differs.
+fn value_equals<T: PartialEq + 'static>(a: &dyn Any, b: &dyn Any) -> bool {
+    match (a.downcast_ref::<T>(), b.downcast_ref::<T>()) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
 }
 
 /// Formatter for a payload whose type implements `HxToString`: downcast and call it.
@@ -130,6 +147,7 @@ static NULL_OPS: PayloadOps = PayloadOps {
     to_string: null_to_string,
     field_get: no_field_get,
     field_set: no_field_set,
+    equals: never_equal,
 };
 
 /// The operations of a payload boxed without a known Haxe type.
@@ -140,6 +158,7 @@ impl<T: 'static> MarkerOps<T> {
         to_string: marker_to_string::<T>,
         field_get: no_field_get,
         field_set: no_field_set,
+        equals: never_equal,
     };
 }
 
@@ -151,6 +170,19 @@ impl<T: HxToString + 'static> TypedOps<T> {
         to_string: typed_to_string::<T>,
         field_get: typed_field_get::<T>,
         field_set: typed_field_set::<T>,
+        equals: never_equal,
+    };
+}
+
+/// The operations of an enum value: Haxe text, no fields, and equality by content.
+struct ValueOps<T>(std::marker::PhantomData<T>);
+
+impl<T: HxToString + PartialEq + 'static> ValueOps<T> {
+    const OPS: &'static PayloadOps = &PayloadOps {
+        to_string: typed_to_string::<T>,
+        field_get: typed_field_get::<T>,
+        field_set: typed_field_set::<T>,
+        equals: value_equals::<T>,
     };
 }
 
@@ -273,6 +305,14 @@ impl<T: ?Sized + HxToString> HxToString for std::sync::Arc<T> {
     }
 }
 
+/// A boxed value prints as the value inside (a recursive enum argument declared as `Box<E>`).
+impl<T: ?Sized + HxToString> HxToString for Box<T> {
+    #[inline]
+    fn __hx_to_string(&self) -> String {
+        (**self).__hx_to_string()
+    }
+}
+
 impl<T: ?Sized + HxToString> HxToString for HxDynRef<T> {
     fn __hx_to_string(&self) -> String {
         match self.as_arc_opt() {
@@ -388,13 +428,38 @@ impl Dynamic {
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, 0, None)
     }
 
+    /// Box a Haxe reference (class, interface, array, anonymous record or function value).
+    ///
+    /// A null reference becomes the `Dynamic` null, as in Haxe: `var d:Dynamic = (null:C)` makes
+    /// `d == null` true and prints `null` (haxe_rust-gs1p).
     #[inline]
     pub fn from_ref<T>(value: T) -> Dynamic
     where
         T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
     {
         let ptr = value.ptr_usize();
+        if ptr == 0 {
+            return Dynamic::null();
+        }
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, ptr, None)
+    }
+
+    /// Value-style `Dynamic` boxing with type id metadata and Haxe text.
+    ///
+    /// Why
+    /// - An enum value boxed into Dynamic (`"c=" + Rgb(1, 2, 3)`, `Std.string(Red)`) must print its
+    ///   constructor, as Haxe does, not the Rust marker (haxe_rust-a5e5).
+    ///
+    /// What
+    /// - Equivalent to `from_with_type_id(...)`, with a typed formatter and typed equality, so two
+    ///   Dynamics holding the same constructor are equal (haxe_rust-ltz5). Generated code calls it for a
+    ///   value whose type implements `HxToString` (each generated enum).
+    #[inline]
+    pub fn from_value_with_type_id<T>(value: T, type_id: u32) -> Dynamic
+    where
+        T: HxToString + PartialEq + Any + Clone + Send + Sync + 'static,
+    {
+        Dynamic(Some(Box::new(value)), ValueOps::<T>::OPS, 0, Some(type_id))
     }
 
     /// Box a value into `Dynamic` while attaching a stable target-level type id.
@@ -429,7 +494,8 @@ impl Dynamic {
     /// - Equivalent to `from_ref(...)`, with `Some(type_id)` metadata and a typed formatter.
     ///
     /// How
-    /// - Stores pointer identity via `HxRefLike::ptr_usize()`.
+    /// - Stores pointer identity via `HxRefLike::ptr_usize()`; a null reference becomes the `Dynamic`
+    ///   null, as in `from_ref` (haxe_rust-gs1p).
     /// - Stores compiler-provided type id metadata in the dynamic header.
     /// - Stores `TypedOps::<T>::OPS`, which formats the instance and reads and writes its fields. Generated
     ///   code makes `T: HxToString` hold for every class reference it passes here (`HxRef<C>`,
@@ -440,6 +506,9 @@ impl Dynamic {
         T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
     {
         let ptr = value.ptr_usize();
+        if ptr == 0 {
+            return Dynamic::null();
+        }
         Dynamic(
             Some(Box::new(value)),
             TypedOps::<T>::OPS,
@@ -637,6 +706,21 @@ where
     T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
 {
     Dynamic::from_ref_with_type_id(value, type_id)
+}
+
+#[inline]
+pub fn from_value_with_type_id<T>(value: T, type_id: u32) -> Dynamic
+where
+    T: HxToString + PartialEq + Any + Clone + Send + Sync + 'static,
+{
+    Dynamic::from_value_with_type_id(value, type_id)
+}
+
+/// The text a `Dynamic` holding a value of type `T` prints when `T` has no Haxe text: the Rust
+/// marker. Generated enums print such a constructor argument (a function, for example) with it
+/// (haxe_rust-a5e5).
+pub fn marker_text<T: ?Sized>(_: &T) -> String {
+    format!("<Dynamic:{}>", std::any::type_name::<T>())
 }
 
 /// Runtime-backed "dynamic object" with string keys.
@@ -1380,6 +1464,15 @@ pub fn ge(order: Option<std::cmp::Ordering>) -> bool {
     )
 }
 
+/// `==` on two `Dynamic` values is Haxe's equality (`eq`). A generated enum whose argument is
+/// Dynamic derives `PartialEq` through this (haxe_rust-t5jx).
+impl PartialEq for Dynamic {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        eq(self, other)
+    }
+}
+
 /// Haxe-style equality for `Dynamic`.
 ///
 /// Why
@@ -1390,6 +1483,9 @@ pub fn ge(order: Option<std::cmp::Ordering>) -> bool {
 /// What
 /// - Compares common primitives by value; an Int, Float, and Int64 compare by numeric value.
 /// - Compares common reference-like values (arrays, anon objects, dyn objects, bytes) by identity.
+/// - Compares enum values by content, as typed enum values compare in generated Rust. Haxe compares
+///   constructors with arguments by identity, so two separately built equal values differ there
+///   (haxe_rust-3tqm).
 ///
 /// How
 /// - Uses `downcast_ref` for concrete cases.
@@ -1442,7 +1538,10 @@ pub fn eq(a: &Dynamic, b: &Dynamic) -> bool {
         return a.ptr_usize() == b.ptr_usize();
     }
 
-    false
+    match (&a.0, &b.0) {
+        (Some(x), Some(y)) => (a.1.equals)(x.as_ref().as_any(), y.as_ref().as_any()),
+        _ => false,
+    }
 }
 
 /// Dynamic indexing helper for numeric indices (`obj[index]` where `obj:Dynamic` and `index:Int`).
@@ -1516,6 +1615,38 @@ mod tests {
 
     use super::{as_str, call_string_method, eq, field_get, field_has, field_set, index_get_i32};
     use super::{Dynamic, HxObject, HxToString};
+
+    #[test]
+    fn enum_payloads_compare_by_content() {
+        #[derive(Clone, PartialEq)]
+        enum Color {
+            Rgb(i32),
+            Red,
+        }
+        #[derive(Clone, PartialEq)]
+        struct Other;
+        impl HxToString for Color {
+            fn __hx_to_string(&self) -> String {
+                String::from("color")
+            }
+        }
+        impl HxToString for Other {
+            fn __hx_to_string(&self) -> String {
+                String::from("color")
+            }
+        }
+        let boxed = |c: Color| Dynamic::from_value_with_type_id(c, 7);
+        let rgb = boxed(Color::Rgb(1));
+        assert!(eq(&rgb, &rgb.clone()));
+        assert!(eq(&boxed(Color::Red), &boxed(Color::Red)));
+        assert!(!eq(&rgb, &boxed(Color::Rgb(2))));
+        assert!(!eq(&rgb, &boxed(Color::Red)));
+        // Another payload type is never equal, whichever side it is on, even with the same type id.
+        let other = Dynamic::from_value_with_type_id(Other, 7);
+        assert!(!eq(&rgb, &other) && !eq(&other, &rgb));
+        assert!(!eq(&rgb, &Dynamic::from(1i32)) && !eq(&Dynamic::from(1i32), &rgb));
+        assert!(!eq(&rgb, &Dynamic::null()));
+    }
 
     #[test]
     fn dynamic_operators_follow_haxe_runtime_rules() {
@@ -1861,12 +1992,13 @@ mod tests {
     #[test]
     fn null_class_instance_prints_null() {
         let none = HxRef::<Solo>::null();
-        let boxed = Dynamic::from_ref_with_type_id(none, 7);
+        let boxed = Dynamic::from_ref_with_type_id(none.clone(), 7);
         assert!(
-            !boxed.is_null(),
-            "a typed null reference is still a boxed payload"
+            boxed.is_null(),
+            "a null reference boxes as the Dynamic null (haxe_rust-gs1p)"
         );
         assert_eq!(boxed.to_haxe_string(), "null");
+        assert!(Dynamic::from_ref(none).is_null());
         let no_trait: HxDynRef<dyn BaseTrait> = HxDynRef::null();
         assert_eq!(no_trait.__hx_to_string(), "null");
     }

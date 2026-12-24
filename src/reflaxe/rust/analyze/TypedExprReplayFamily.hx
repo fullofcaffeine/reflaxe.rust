@@ -1,6 +1,7 @@
 package reflaxe.rust.analyze;
 
 import haxe.macro.Type.ClassField;
+import haxe.macro.Type.ClassKind;
 import haxe.macro.Type.ClassType;
 
 /**
@@ -19,16 +20,34 @@ import haxe.macro.Type.ClassType;
 class TypedExprReplayFamily {
 	public final id:String;
 
-	private function new(id:String) {
+	/**
+		The module of the definition's owner when that owner is a `@:generic` class instance, else null.
+		An instance such as `GBox_Int` is its own module but shares its template's source file and positions,
+		so lowering names this module where it would otherwise name the file's module (haxe_rust-2jbo).
+	**/
+	public final genericInstanceModule:Null<String>;
+
+	private function new(id:String, owner:ClassType) {
 		if (id == null || id.length == 0 || id.indexOf("\u0000") >= 0)
 			throw "Repeated source definitions require a safe stable identity";
 		this.id = id;
+		this.genericInstanceModule = genericInstanceModuleOf(owner);
+	}
+
+	/** `owner`'s module when it is a `@:generic` class instance, else null. */
+	public static function genericInstanceModuleOf(owner:Null<ClassType>):Null<String> {
+		if (owner == null)
+			return null;
+		return switch (owner.kind) {
+			case KGenericInstance(_, _): owner.module != null && owner.module.length > 0 ? owner.module : null;
+			case _: null;
+		};
 	}
 
 	/** Identifies copies of one class constructor body, including copies inside derived constructors. */
 	public static function constructorBody(owner:ClassType):TypedExprReplayFamily {
 		requireConstructor(owner, "constructor-body");
-		return new TypedExprReplayFamily("constructor-body:" + ownerIdentity(owner));
+		return new TypedExprReplayFamily("constructor-body:" + ownerIdentity(owner), owner);
 	}
 
 	/**
@@ -59,7 +78,7 @@ class TypedExprReplayFamily {
 			case _:
 				throw "Instance-method-body replay identities require a method declaration";
 		}
-		return new TypedExprReplayFamily("instance-method-body:" + ownerIdentity(owner) + ":" + field.name);
+		return new TypedExprReplayFamily("instance-method-body:" + ownerIdentity(owner) + ":" + field.name, owner);
 	}
 
 	/** Identifies one method default expression inserted at omitted-argument call sites. */
@@ -72,7 +91,7 @@ class TypedExprReplayFamily {
 			case _:
 				throw "Method-default replay identities require a method declaration";
 		}
-		return new TypedExprReplayFamily("method-default:" + ownerIdentity(owner) + ":" + field.name + ":" + index);
+		return new TypedExprReplayFamily("method-default:" + ownerIdentity(owner) + ":" + field.name + ":" + index, owner);
 	}
 
 	/** Identifies one constructor default expression inserted at omitted-argument construction sites. */
@@ -80,7 +99,7 @@ class TypedExprReplayFamily {
 		requireConstructor(owner, "constructor-default");
 		if (index < 0)
 			throw "Constructor-default replay identities require a non-negative argument index";
-		return new TypedExprReplayFamily("constructor-default:" + ownerIdentity(owner) + ":" + index);
+		return new TypedExprReplayFamily("constructor-default:" + ownerIdentity(owner) + ":" + index, owner);
 	}
 
 	/** Identifies one read-only static initializer inserted directly at each generated read site. */
@@ -98,7 +117,7 @@ class TypedExprReplayFamily {
 		}
 		if (!readOnly)
 			throw "Read-only-static replay identities require a final or non-writable field";
-		return new TypedExprReplayFamily("read-only-static:" + ownerIdentity(owner) + ":" + field.name);
+		return new TypedExprReplayFamily("read-only-static:" + ownerIdentity(owner) + ":" + field.name, owner);
 	}
 
 	static function requireConstructor(owner:ClassType, label:String):Void {

@@ -5,3 +5,15 @@
 pub trait Pet: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
+
+impl PartialEq for dyn Pet + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn Pet + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Pet")
+    }
+}

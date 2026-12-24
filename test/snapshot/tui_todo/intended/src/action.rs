@@ -9,3 +9,14 @@ pub enum Action {
     Toggle,
     Quit,
 }
+
+impl hxrt::dynamic::HxToString for Action {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Action::Up => String::from("Up"),
+            Action::Down => String::from("Down"),
+            Action::Toggle => String::from("Toggle"),
+            Action::Quit => String::from("Quit"),
+        }
+    }
+}

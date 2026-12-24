@@ -14,3 +14,15 @@ pub trait ResultSet: Send + Sync + hxrt::dynamic::HxToString {
     fn get_fields_names(&self) -> hxrt::array::Array<hxrt::string::HxString>;
     fn __hx_type_id(&self) -> u32;
 }
+
+impl PartialEq for dyn ResultSet + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn ResultSet + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("sys.db.ResultSet")
+    }
+}

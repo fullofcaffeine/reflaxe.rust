@@ -14,3 +14,23 @@ pub enum ValueType {
     TEnum(u32),
     TUnknown,
 }
+
+impl hxrt::dynamic::HxToString for ValueType {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            ValueType::TNull => String::from("TNull"),
+            ValueType::TInt => String::from("TInt"),
+            ValueType::TFloat => String::from("TFloat"),
+            ValueType::TBool => String::from("TBool"),
+            ValueType::TObject => String::from("TObject"),
+            ValueType::TFunction => String::from("TFunction"),
+            ValueType::TClass(__hx_arg_0) => {
+                format!("TClass({})", hxrt::dynamic::marker_text(__hx_arg_0))
+            }
+            ValueType::TEnum(__hx_arg_0) => {
+                format!("TEnum({})", hxrt::dynamic::marker_text(__hx_arg_0))
+            }
+            ValueType::TUnknown => String::from("TUnknown"),
+        }
+    }
+}

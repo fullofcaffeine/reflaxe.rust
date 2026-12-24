@@ -598,6 +598,54 @@ class RepresentationTypeAnalyzer {
 	}
 
 	/**
+		The element type of `type` when it is a Haxe `Array`, past typedefs and abstracts, or null.
+
+		`Array.join` and `Array.toString` lowering (RustCompiler.compileArrayFormattingCall) formats a nested
+		array element as an array, not through Dynamic, and the representation analysis descends nested
+		arrays the same way with this function (haxe_rust-iy0q).
+	**/
+	public static function formattedArrayElementType(type:Type):Null<Type> {
+		if (type == null)
+			return null;
+		return switch (followType(type)) {
+			case TInst(classRef, [element]):
+				var classType = classRef.get();
+				classType.pack.length == 0 && classType.module == "Array" && classType.name == "Array" ? element : null;
+			case _:
+				null;
+		};
+	}
+
+	/**
+		True when `Std.string` boxes a value of `type` to Dynamic to format it, so the representation analysis
+		saves a boxing decision for it. A class with its own `toString` and the types `stringFormattingNeedsDynamic`
+		excludes are formatted directly.
+	**/
+	public static function stringFormattingBoxes(type:Type, pos:Position, nullableStringCompat:Bool,
+			?classHasSubclasses:ClassType->Bool):Bool {
+		if (type == null)
+			return false;
+		var value:TypedExpr = {expr: TIdent("__hx_formatted_value"), t: type, pos: pos};
+		return toStringFormattedValue(value) == null && stringFormattingNeedsDynamic(type, nullableStringCompat, classHasSubclasses);
+	}
+
+	/**
+		The element type that `Array.join` or `Array.toString` on an array of `type` formats with
+		`Std.string`: the innermost element, below every nested array. Null when `type` is not an array.
+	**/
+	public static function formattedArrayLeafElementType(type:Type):Null<Type> {
+		var element = formattedArrayElementType(type);
+		if (element == null)
+			return null;
+		while (true) {
+			var inner = formattedArrayElementType(element);
+			if (inner == null)
+				return element;
+			element = inner;
+		}
+	}
+
+	/**
 		Returns the `toString():String` method that Haxe's string conversion calls for a value of `type`, or
 		`null`.
 
@@ -1079,7 +1127,7 @@ class RepresentationTypeAnalyzer {
 		- String formatting uses this conservative answer to retain its direct Debug fallback rather than
 		  saving a Dynamic action lowering cannot legally emit.
 	**/
-	static function containsTypeParameter(type:Type):Bool {
+	public static function containsTypeParameter(type:Type):Bool {
 		if (type == null)
 			return false;
 		return switch (type) {

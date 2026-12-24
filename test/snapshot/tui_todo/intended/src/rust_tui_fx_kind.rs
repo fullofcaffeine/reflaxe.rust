@@ -11,3 +11,16 @@ pub enum FxKind {
     Glitch,
     ParticleBurst,
 }
+
+impl hxrt::dynamic::HxToString for FxKind {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            FxKind::None => String::from("None"),
+            FxKind::Marquee => String::from("Marquee"),
+            FxKind::Typewriter => String::from("Typewriter"),
+            FxKind::Pulse => String::from("Pulse"),
+            FxKind::Glitch => String::from("Glitch"),
+            FxKind::ParticleBurst => String::from("ParticleBurst"),
+        }
+    }
+}

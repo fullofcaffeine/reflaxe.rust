@@ -457,6 +457,8 @@ run_conformance_group() {
   run_stage "semantic command timeout ownership" npm run test:semantic-command-timeout
 
   run_stage "compile server rebuild contract" npm run test:compile-server
+  run_stage "unreadable typed body contract" npm run test:typed-body-bound
+  run_stage "deep expression nesting contract" npm run test:deep-nesting
   run_stage "module-order independence contract" npm run test:module-order
   run_stage "representation analysis per unit contract" npm run test:representation-split
   run_stage "whole-program read log contract" npm run test:facts-read-log

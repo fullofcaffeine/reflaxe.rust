@@ -21,6 +21,18 @@ pub trait SizedBaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn SizedBaseTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn SizedBaseTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("SizedBase")
+    }
+}
+
 impl crate::sized_base::SizedBaseTrait for crate::HxRefCell<SizedBase> {
     fn __hx_get_base(&self) -> i32 {
         self.borrow().base

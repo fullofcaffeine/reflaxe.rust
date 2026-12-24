@@ -8,3 +8,19 @@ pub enum TokenValue {
     Number(i32),
     Missing,
 }
+
+impl hxrt::dynamic::HxToString for TokenValue {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            TokenValue::Text(__hx_arg_0) => format!(
+                "Text({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            TokenValue::Number(__hx_arg_0) => format!(
+                "Number({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            TokenValue::Missing => String::from("Missing"),
+        }
+    }
+}

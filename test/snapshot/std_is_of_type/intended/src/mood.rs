@@ -6,3 +6,11 @@ pub const __HX_TYPE_ID: u32 = 0x6a966acau32;
 pub enum Mood {
     Caffeinated,
 }
+
+impl hxrt::dynamic::HxToString for Mood {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            Mood::Caffeinated => String::from("Caffeinated"),
+        }
+    }
+}

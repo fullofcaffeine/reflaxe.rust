@@ -37,7 +37,10 @@ class BoundaryEnforcer {
 			return;
 
 		var allowFrameworkTypedInjections = ProfileResolver.resolve() == RustProfile.Metal;
-		Context.onAfterTyping(types -> enforceExampleBoundaries(types, allowFrameworkTypedInjections, allowedRawInjectionModules(types)));
+		Context.onAfterTyping(types -> {
+			reflaxe.rust.TypedFieldBodies.checkTypedClasses(types);
+			enforceExampleBoundaries(types, allowFrameworkTypedInjections, allowedRawInjectionModules(types));
+		});
 	}
 
 	static function enforceExampleBoundaries(types:Array<ModuleType>, allowFrameworkTypedInjections:Bool, allowedRawModules:Map<String, Bool>):Void {
@@ -70,7 +73,7 @@ class BoundaryEnforcer {
 	static function enforceNoRustInjectionInFields(fields:Array<ClassField>, allowFrameworkTypedInjections:Bool, allowScopedRawAuthority:Bool):Void {
 		var allFields = fields;
 		for (field in allFields) {
-			var expr = field.expr();
+			var expr = reflaxe.rust.TypedFieldBodies.readDirect(field);
 			if (expr == null)
 				continue;
 			scanForRustInjection(expr, allowFrameworkTypedInjections, allowScopedRawAuthority);

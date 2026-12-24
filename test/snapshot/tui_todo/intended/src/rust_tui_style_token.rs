@@ -13,3 +13,18 @@ pub enum StyleToken {
     Warning,
     Danger,
 }
+
+impl hxrt::dynamic::HxToString for StyleToken {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            StyleToken::Normal => String::from("Normal"),
+            StyleToken::Muted => String::from("Muted"),
+            StyleToken::Title => String::from("Title"),
+            StyleToken::Accent => String::from("Accent"),
+            StyleToken::Selected => String::from("Selected"),
+            StyleToken::Success => String::from("Success"),
+            StyleToken::Warning => String::from("Warning"),
+            StyleToken::Danger => String::from("Danger"),
+        }
+    }
+}

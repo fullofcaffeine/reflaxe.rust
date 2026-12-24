@@ -69,6 +69,18 @@ pub trait ExceptionTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn ExceptionTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn ExceptionTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("haxe.Exception")
+    }
+}
+
 impl crate::haxe_exception::ExceptionTrait for crate::HxRefCell<Exception> {
     fn __hx_get_u1_message(&self) -> hxrt::string::HxString {
         self.borrow()._message.clone()

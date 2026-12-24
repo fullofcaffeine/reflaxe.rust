@@ -106,6 +106,14 @@ fn main() {
             ({
                 let __dyn = da;
                 __dyn.downcast_ref::<i32>().is_some()
+                    || (match __dyn.downcast_ref::<f64>() {
+                        Some(__hx_float) => {
+                            (*__hx_float).fract() == 0.0
+                                && *__hx_float >= -2147483648.0
+                                && *__hx_float <= 2147483647.0
+                        }
+                        None => false,
+                    })
             })
             .to_string()
         )

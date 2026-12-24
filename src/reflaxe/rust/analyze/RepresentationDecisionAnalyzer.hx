@@ -403,6 +403,21 @@ class RepresentationDecisionAnalyzer {
 			var groupDecision = RepresentationTypeAnalyzer.tryDecideExprCrossing(subject, actual, expected, origin, nullableStringCompat, classHasSubclasses);
 
 			function emissionSites(expression:TypedExpr):Array<TypedExpr> {
+				// Where lowering converts one arm of a Dynamic-valued switch, as `RustCompiler.compileSwitchArmExpr`
+				// does: a block arm at its final value, which may sit at another position than the block (Haxe
+				// gives an arm that binds enum arguments the arm's position, not its value's); a jump arm nowhere;
+				// any other arm as a whole (haxe_rust-qx3z).
+				function switchArmSites(arm:TypedExpr):Array<TypedExpr> {
+					return switch (arm.expr) {
+						case TBlock(expressions) if (expressions.length > 0):
+							emissionSites(expressions[expressions.length - 1]);
+						case TThrow(_) | TReturn(_) | TBreak | TContinue:
+							[];
+						case _:
+							emissionSites(arm);
+					};
+				}
+
 				var current = unwrapMetaParen(expression);
 				if (RepresentationTypeAnalyzer.classify(current.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic) {
 					return switch (current.expr) {
@@ -411,9 +426,9 @@ class RepresentationDecisionAnalyzer {
 						case TSwitch(_, cases, defaultExpr):
 							var sites:Array<TypedExpr> = [];
 							for (entry in cases)
-								sites = sites.concat(emissionSites(entry.expr));
+								sites = sites.concat(switchArmSites(entry.expr));
 							if (defaultExpr != null)
-								sites = sites.concat(emissionSites(defaultExpr));
+								sites = sites.concat(switchArmSites(defaultExpr));
 							sites;
 						case TBlock(expressions) if (expressions.length > 0):
 							emissionSites(expressions[expressions.length - 1]);
@@ -698,6 +713,23 @@ class RepresentationDecisionAnalyzer {
 							&& intrinsicOwner.name == "Std" && intrinsicField.name == "string";
 						var stdIsOfTypeCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.length == 0
 							&& intrinsicOwner.name == "Std" && intrinsicField.name == "isOfType";
+						// `array.join(separator)` and `array.toString()` format each element as `Std.string` does
+						// (RustCompiler.compileArrayFormattingCall, haxe_rust-iy0q). Nested arrays are formatted as
+						// arrays, so only the innermost element can be boxed; that happens at the call, so its
+						// decision is saved at the call's position. Lowering keeps hxrt's own join only for an
+						// element that `Std.string` would not box, so the two sides agree.
+						if (declaredCallOwner != null && declaredCallField != null && declaredCallOwner.pack.length == 0
+							&& declaredCallOwner.name == "Array" && (declaredCallField.name == "join" || declaredCallField.name == "toString")) {
+							switch (callableTarget.expr) {
+								case TField(arrayValue, FInstance(_, _, _)):
+									var elementType = RepresentationTypeAnalyzer.formattedArrayLeafElementType(arrayValue.t);
+									if (elementType != null
+										&& RepresentationTypeAnalyzer.stringFormattingBoxes(elementType, current.pos, nullableStringCompat, classHasSubclasses))
+										addCrossing(modulePath, "array-format-element-boundary", {expr: TIdent("__hx_item"), t: elementType, pos: current.pos},
+											Context.getType("Dynamic"), relatedModulePath); // dynamic-usage-guard: allow the boundary type of an array element formatted through Dynamic
+								case _:
+							}
+						}
 						var traceCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.join(".") == "haxe"
 							&& intrinsicOwner.name == "Log" && intrinsicField.name == "trace";
 						// The exact `rust.Vec.of([...])` intrinsic consumes only the array-literal elements and

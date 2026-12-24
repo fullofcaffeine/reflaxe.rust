@@ -7,3 +7,15 @@ pub enum MyEnum {
     A,
     B(i32),
 }
+
+impl hxrt::dynamic::HxToString for MyEnum {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            MyEnum::A => String::from("A"),
+            MyEnum::B(__hx_arg_0) => format!(
+                "B({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+        }
+    }
+}

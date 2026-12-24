@@ -150,6 +150,18 @@ pub trait SocketTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn SocketTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn SocketTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("sys.net.Socket")
+    }
+}
+
 impl crate::sys_net_socket::SocketTrait for crate::HxRefCell<Socket> {
     fn __hx_get_input(&self) -> crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> {
         self.borrow().input.as_ref().unwrap().clone()

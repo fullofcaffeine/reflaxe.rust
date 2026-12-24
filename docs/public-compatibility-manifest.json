@@ -13882,6 +13882,39 @@
           "typeReferences": []
         },
         {
+          "id": "function:formattedArrayElementType",
+          "kind": "function",
+          "name": "formattedArrayElementType",
+          "signature": "public static function formattedArrayElementType (type : Type) : Null < Type >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:stringFormattingBoxes",
+          "kind": "function",
+          "name": "stringFormattingBoxes",
+          "signature": "public static function stringFormattingBoxes (type : Type, pos : Position, nullableStringCompat : Bool, ?classHasSubclasses : ClassType -> Bool) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:formattedArrayLeafElementType",
+          "kind": "function",
+          "name": "formattedArrayLeafElementType",
+          "signature": "public static function formattedArrayLeafElementType (type : Type) : Null < Type >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:toStringFormattedValue",
           "kind": "function",
           "name": "toStringFormattedValue",
@@ -13995,6 +14028,17 @@
           "kind": "function",
           "name": "resetCaches",
           "signature": "public static function resetCaches () : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:containsTypeParameter",
+          "kind": "function",
+          "name": "containsTypeParameter",
+          "signature": "public static function containsTypeParameter (type : Type) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -16753,6 +16797,28 @@
           "kind": "field",
           "name": "id",
           "signature": "public final id : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:genericInstanceModule",
+          "kind": "field",
+          "name": "genericInstanceModule",
+          "signature": "public final genericInstanceModule : Null < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:genericInstanceModuleOf",
+          "kind": "function",
+          "name": "genericInstanceModuleOf",
+          "signature": "public static function genericInstanceModuleOf (owner : Null < ClassType >) : Null < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -30473,6 +30539,17 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:TypedBodyUnreadable",
+          "kind": "enum-value",
+          "name": "TypedBodyUnreadable",
+          "signature": "var TypedBodyUnreadable = \"HXRS-TYPED-BODY-UNREADABLE\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:NoHxrtRequiresMetal",
           "kind": "enum-value",
           "name": "NoHxrtRequiresMetal",
@@ -35256,6 +35333,28 @@
           "kind": "function",
           "name": "read",
           "signature": "public static function read (owner : Null < ClassType >, field : ClassField) : Null < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:readDirect",
+          "kind": "function",
+          "name": "readDirect",
+          "signature": "public static function readDirect (field : ClassField) : Null < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:checkTypedClasses",
+          "kind": "function",
+          "name": "checkTypedClasses",
+          "signature": "public static function checkTypedClasses (moduleTypes : Null < Array < ModuleType >>) : Void",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"

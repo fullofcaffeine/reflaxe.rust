@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::cell::{HxDynRef, HxRef};
+use crate::cell::{HxDynRef, HxRc, HxRef};
 
 /// `hxrt::hxref`
 ///
@@ -21,6 +21,48 @@ use crate::cell::{HxDynRef, HxRef};
 /// - `ptr_id()` formats it as a hex string (no `0x` prefix) for convenient use as a map key.
 pub trait HxRefLike {
     fn ptr_usize(&self) -> usize;
+}
+
+/// A Haxe reference carrier that has a null value: `HxRef`, `HxDynRef` and `Array`.
+///
+/// `Dynamic::from_ref` stores a null reference as the `Dynamic` null (haxe_rust-gs1p), so a typed
+/// read of a stored reference, such as `Anon::get_ref`, uses this to give back the typed null.
+pub trait HxNullRef: Sized {
+    fn hx_null() -> Self;
+
+    /// Reads a stored value that has the carrier's non-null form, when the carrier has one.
+    ///
+    /// A record can be written through one type and read through another: `{m: shape}` stores a
+    /// required interface value (`HxRc<dyn Shape>`), and a variable typed `{m:Null<Shape>}` reads the
+    /// field as the nullable `HxDynRef<dyn Shape>` (haxe_rust-kgfn).
+    #[inline]
+    fn hx_from_required(_value: &crate::dynamic::Dynamic) -> Option<Self> {
+        None
+    }
+}
+
+impl<T> HxNullRef for HxRef<T> {
+    #[inline]
+    fn hx_null() -> Self {
+        HxRef::null()
+    }
+}
+
+impl<T: ?Sized + 'static> HxNullRef for HxDynRef<T>
+where
+    HxRc<T>: Send + Sync,
+{
+    #[inline]
+    fn hx_null() -> Self {
+        HxDynRef::null()
+    }
+
+    #[inline]
+    fn hx_from_required(value: &crate::dynamic::Dynamic) -> Option<Self> {
+        value
+            .downcast_ref::<HxRc<T>>()
+            .map(|required| HxDynRef::new(required.clone()))
+    }
 }
 
 impl<T: ?Sized> HxRefLike for Arc<T> {

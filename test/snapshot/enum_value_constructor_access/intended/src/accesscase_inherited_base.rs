@@ -27,6 +27,18 @@ pub trait InheritedBaseTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn InheritedBaseTrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn InheritedBaseTrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("accesscase.InheritedBase")
+    }
+}
+
 impl crate::accesscase_inherited_base::InheritedBaseTrait for crate::HxRefCell<InheritedBase> {
     fn hidden(&self) -> i32 {
         InheritedBase::hidden(self)

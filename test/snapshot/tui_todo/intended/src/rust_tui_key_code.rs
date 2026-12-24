@@ -20,3 +20,28 @@ pub enum KeyCode {
     PageUp,
     PageDown,
 }
+
+impl hxrt::dynamic::HxToString for KeyCode {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            KeyCode::Unknown => String::from("Unknown"),
+            KeyCode::Char(__hx_arg_0) => format!(
+                "Char({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            KeyCode::Enter => String::from("Enter"),
+            KeyCode::Esc => String::from("Esc"),
+            KeyCode::Tab => String::from("Tab"),
+            KeyCode::Backspace => String::from("Backspace"),
+            KeyCode::Delete => String::from("Delete"),
+            KeyCode::Up => String::from("Up"),
+            KeyCode::Down => String::from("Down"),
+            KeyCode::Left => String::from("Left"),
+            KeyCode::Right => String::from("Right"),
+            KeyCode::Home => String::from("Home"),
+            KeyCode::End => String::from("End"),
+            KeyCode::PageUp => String::from("PageUp"),
+            KeyCode::PageDown => String::from("PageDown"),
+        }
+    }
+}

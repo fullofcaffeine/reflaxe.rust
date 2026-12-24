@@ -48,6 +48,18 @@ pub trait ATrait: Send + Sync + hxrt::dynamic::HxToString {
     fn __hx_type_id(&self) -> u32;
 }
 
+impl PartialEq for dyn ATrait + Send + Sync {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for dyn ATrait + Send + Sync {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("A")
+    }
+}
+
 impl crate::a::ATrait for crate::HxRefCell<A> {
     fn __hx_get_u1_x(&self) -> i32 {
         self.borrow()._x

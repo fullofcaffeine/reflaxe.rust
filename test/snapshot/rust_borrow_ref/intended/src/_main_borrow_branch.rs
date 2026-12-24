@@ -7,3 +7,12 @@ pub enum BorrowBranch {
     First,
     Second,
 }
+
+impl hxrt::dynamic::HxToString for BorrowBranch {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            BorrowBranch::First => String::from("First"),
+            BorrowBranch::Second => String::from("Second"),
+        }
+    }
+}

@@ -9,3 +9,20 @@ pub enum NextEventTime {
     AnyTime(Option<f64>),
     At(f64),
 }
+
+impl hxrt::dynamic::HxToString for NextEventTime {
+    fn __hx_to_string(&self) -> String {
+        match self {
+            NextEventTime::Now => String::from("Now"),
+            NextEventTime::Never => String::from("Never"),
+            NextEventTime::AnyTime(__hx_arg_0) => format!(
+                "AnyTime({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+            NextEventTime::At(__hx_arg_0) => format!(
+                "At({})",
+                hxrt::dynamic::HxToString::__hx_to_string(__hx_arg_0)
+            ),
+        }
+    }
+}
