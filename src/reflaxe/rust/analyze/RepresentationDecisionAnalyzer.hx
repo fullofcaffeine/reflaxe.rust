@@ -504,6 +504,14 @@ class RepresentationDecisionAnalyzer {
 			if (TypeTools.follow(expected).match(TFun(_, _))
 				&& RepresentationTypeAnalyzer.classify(actual.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic)
 				addUntypedCallNeed();
+			switch [TypeTools.follow(actual.t), TypeTools.follow(expected)] {
+				case [TFun(given, givenResult), TFun(wanted, wantedResult)] if (given.length == wanted.length):
+					// The adapter that lowering puts around the function converts each argument and the result.
+					for (index in 0...given.length)
+						addGenericNeeds("function-signature", wanted[index].t, given[index].t, actual.pos);
+					addGenericNeeds("function-signature", givenResult, wantedResult, actual.pos);
+				case _:
+			}
 			if (isTraitObject(expected))
 				addSharedObjectNeeds(actual.t, actual.pos);
 			// Validate the destination record while its declared field shape is still available. This covers

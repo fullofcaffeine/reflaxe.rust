@@ -23895,9 +23895,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (source.params.length != target.params.length)
 			return null;
 		// The declared type of a generic function's parameter names type parameters of that function. The value
-		// already has the types that the call gave them.
+		// already has the types that the call gave them. Type parameters of the code around the call stay.
+		var own = [for (parameter in (currentMethodField == null ? [] : currentMethodField.params).concat(currentClassType == null ? [] : currentClassType.params))
+			for (open in GenericNeedAnalyzer.openParameters(parameter.t)) GenericNeedAnalyzer.parameterId(open)];
 		function stands(declared:Type, given:Type):Type
-			return typeMentionsTypeParameter(declared) && !typeMentionsTypeParameter(given) ? given : declared;
+			return Lambda.exists(GenericNeedAnalyzer.openParameters(declared), open -> !own.contains(GenericNeedAnalyzer.parameterId(open)))
+				&& !typeMentionsTypeParameter(given) ? given : declared;
 		target = {
 			params: [
 				for (i in 0...target.params.length)
