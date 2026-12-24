@@ -103,6 +103,10 @@
       "contractId": "portable-core"
     },
     {
+      "typeName": "EReg",
+      "contractId": "portable-core"
+    },
+    {
       "typeName": "haxe.CallStack",
       "contractId": "portable-call-stack-shape"
     },
@@ -184,6 +188,14 @@
     },
     {
       "typeName": "haxe.io.BytesBuffer",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.io.BytesData",
+      "contractId": "portable-io-core"
+    },
+    {
+      "typeName": "haxe.io.BytesInput",
       "contractId": "portable-io-core"
     },
     {

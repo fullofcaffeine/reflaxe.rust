@@ -8604,6 +8604,17 @@
       "transitiveTypeReferences": [],
       "operations": [
         {
+          "id": "field:GET_ENUM",
+          "kind": "field",
+          "name": "GET_ENUM",
+          "signature": "public static inline var GET_ENUM = \"getEnum\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:isReader",
           "kind": "function",
           "name": "isReader",
@@ -8618,7 +8629,7 @@
           "id": "function:known",
           "kind": "function",
           "name": "known",
-          "signature": "public static function known (argument : TypedExpr) : Null < TypedExpr >",
+          "signature": "public static function known (typeFunction : String, argument : TypedExpr) : Null < TypedExpr >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -17542,17 +17553,6 @@
           "kind": "function",
           "name": "stringBufCall",
           "signature": "public static function stringBufCall (e : TypedExpr, id : Int, ?methods : Array < String >) : Null < String >",
-          "contract": "internal-helper",
-          "evidenceIds": [
-            "test:public-compatibility"
-          ],
-          "typeReferences": []
-        },
-        {
-          "id": "function:isStringBufTextRead",
-          "kind": "function",
-          "name": "isStringBufTextRead",
-          "signature": "public static function isStringBufTextRead (e : TypedExpr, id : Int) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
