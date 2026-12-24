@@ -16488,8 +16488,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var compiled = compileExprWithExpectedFunction(a, applied);
 								var openNull = compileOpenNullArgument(compiled, a, p.t, applied);
 								// The parameter is `T`: a nullable `T` keeps its `Option` (haxe_rust-9cnv), and an object becomes
-								// the interface or parent class that `T` names, and an `Int` the `Float`.
-								var appliedDecides = nullOptionInnerType(applied, a.pos) != null || traitObjectRustType(applied, a.pos) != null
+								// the interface or parent class that `T` names, and an `Int` the `Float`. `null` is the null of
+								// the given type.
+								var appliedDecides = isNullConstExpr(a) || nullOptionInnerType(applied, a.pos) != null || traitObjectRustType(applied, a.pos) != null
 									|| TypeHelper.isFloat(followType(applied));
 								// A function gets an adapter to the signature that this call gives it, such as `Int->String`.
 								var target = followType(p.t).match(TFun(_, _) | TAnonymous(_))
@@ -16706,7 +16707,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					return EBlock({
 						stmts: [RLet("__hx_dyn", false, null, dynExpr)],
 						tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), dynamicNullAs(targetRust, nullAccessThrow()),
-							dynamicDowncastCloneExpr("__hx_dyn", targetRust))
+							dynamicDowncastCloneExpr("__hx_dyn", targetRust, target, pos))
 					});
 					}
 
@@ -17680,7 +17681,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function dynamicDowncastCloneExpr(dynamicVarName:String, type:RustType, ?source:Type, ?pos:Position):RustExpr {
-		var reader = source == null ? null : functionReader(source, pos);
+		var reader = source == null ? null : functionReader(source, pos) ?? untypedDataReader(source, pos);
 		if (reader != null)
 			return ECall(reader, [EUnary("&", rustSingleExpr(dynamicVarName))]);
 		// A Dynamic number may hold an Int, a Float, or an Int64 (a `Json.parse` integer is an `i32`).
@@ -19589,6 +19590,111 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				ECall(rustRelativeExpr(["hxrt", "dynamic", "PayloadOps", "array"]), [EUnary("&", rustSingleExpr("HX_ELEMENTS_" + index))])))
 		];
 		return rustSingleExpr(table.name);
+	}
+
+	/**
+		The function that gives untyped data the record or array type `type`, or null when a plain downcast does.
+
+		Why
+		- `var item:{tags:Array<String>} = haxe.Json.parse(text)` is how Haxe programs read JSON. The parser knows
+		  no types, so its arrays hold untyped elements, while typed code reads an `Array<String>`.
+
+		What
+		- An array: `fn __hx_read_0(value:&Dynamic) -> Array<T>`, which returns the array itself when it already // dynamic-usage-guard: allow doc text shows the untyped input
+		  has this type and otherwise a new array with converted elements.
+		- A record with such fields: the record itself, after `hxrt::anon::convert_field` converted those fields
+		  in place. A record of plain fields needs nothing: reading a field accepts what untyped code stores.
+
+		How
+		- One function for each type in a module, registered before its body is built, so a recursive type
+		  (`{children:Array<Node>}`) finds itself.
+	**/
+	function untypedDataReader(type:Type, pos:Position):Null<RustExpr> {
+		if (callTables == null || noHxrtEnabled() || !readsUntypedData(type, pos, []))
+			return null;
+		type = specializeCurrentMethodType(type);
+		var stored = toRustType(type, pos);
+		var key = "data " + TypeTools.toString(followType(type)) + " " + RustASTPrinter.printTypeSyntax(stored);
+		var known = Lambda.find(callTables, table -> table.signature == key);
+		if (known != null)
+			return rustSingleExpr(known.name);
+		var index = callTables.length;
+		var table = {signature: key, name: "__hx_read_" + index, items: []};
+		callTables.push(table);
+
+		var dynamicType = haxeDynamicBoundaryType();
+		var value = rustSingleExpr("value");
+		function reader(name:String, parameter:RustType, result:RustType, body:RustBlock):RustItem
+			return RFn({
+				name: name,
+				isPub: false,
+				generics: RustGenericParameters.empty(),
+				args: [{name: "value", ty: parameter}],
+				ret: result,
+				body: body
+			});
+		var dynamicReference = RBorrow(rustDynamicType(), false, null);
+		var element = arrayElementType(type);
+		if (element != null && isArrayType(type)) {
+			table.items = [
+				reader("__hx_read_item_" + index, rustDynamicType(), toRustType(element, pos),
+					{stmts: [], tail: convertGenerated("array-element", value, dynamicType, element, pos)}),
+				reader(table.name, dynamicReference, stored, {
+					stmts: [],
+					tail: ECall(rustRelativeExpr(["hxrt", "dynamic", "to_array"]), [value, rustSingleExpr("__hx_read_item_" + index)])
+				})
+			];
+			return rustSingleExpr(table.name);
+		}
+		var fields = [for (field in untypedDataFields(type, pos)) field];
+		var conversions = [
+			for (i in 0...fields.length)
+				reader("__hx_read_field_" + index + "_" + i, dynamicReference, rustDynamicType(), {
+					stmts: [],
+					tail: generatedBoxing(fields[i].name, ECall(untypedDataReader(fields[i].type, pos), [value]), fields[i].type, pos)
+				})
+		];
+		var record = EUnary("&", rustSingleExpr("record"));
+		var convertAll:Array<RustStmt> = [
+			for (i in 0...fields.length)
+				RSemi(ECall(rustRelativeExpr(["hxrt", "anon", "convert_field"]),
+					[record, ELitString(fields[i].name), rustSingleExpr("__hx_read_field_" + index + "_" + i)]))
+		];
+		table.items = conversions.concat([
+			reader(table.name, dynamicReference, stored, {
+				stmts: [
+					RLet("record", false, null, ECall(rustRelativeExpr(["hxrt", "dynamic", "to_ref"], [GenericType(stored)]), [value])),
+					RSemi(EIf(ECall(rustRelativeExpr(["hxrt", "anon", "start_conversion"]), [record, typeIdExprForKey(key)]),
+						EBlock({stmts: convertAll, tail: null}), null))
+				],
+				tail: rustSingleExpr("record")
+			})
+		]);
+		return rustSingleExpr(table.name);
+	}
+
+	/** The fields of the record type `type` that `untypedDataReader` converts. **/
+	function untypedDataFields(type:Type, pos:Position, ?visiting:Array<String>):Array<ClassField> {
+		return switch (followType(type)) {
+			case TAnonymous(fields): fields.get().fields.filter(field -> readsUntypedData(field.type, pos, visiting ?? []));
+			case _: [];
+		};
+	}
+
+	/** Whether untyped data needs a conversion to become a value of `type` (`untypedDataReader`). **/
+	function readsUntypedData(type:Type, pos:Position, visiting:Array<String>):Bool {
+		if (typeMentionsTypeParameter(type))
+			return false;
+		if (isArrayType(type)) {
+			var element = arrayElementType(type);
+			return element != null && !mapsToRustDynamic(element, pos) && !typeMentionsRustStruct(element) && fitsUntypedValue(element);
+		}
+		if (!isAnonObjectType(type) || !rustTypeIsHxRef(toRustType(type, pos)))
+			return false;
+		var name = TypeTools.toString(type);
+		if (visiting.contains(name) || visiting.length > 16)
+			return false;
+		return untypedDataFields(type, pos, visiting.concat([name])).length > 0;
 	}
 
 	/** The signature of the function type `type` when untyped calls can use it, otherwise null (`functionCallTable`). **/
@@ -23273,7 +23379,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								};
 								if (fieldName == null) {
 									// Runtime field name: route through `hxrt::dynamic::field_get`.
-									// This supports dynamic objects (DynObject) and runtime anon objects.
+									// This supports runtime records and class instances.
 									var stmts:Array<RustStmt> = [];
 									stmts.push(RLet("__name", false, null, maybeCloneForReuseValue(compileExpr(nameExpr), nameExpr)));
 									stmts.push(RLet("__dyn", false, null, compileExprAsDynamic(obj)));
@@ -27506,22 +27612,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/** Whether `t` mentions a class that lowers to a Rust struct value (explicit or inferred). **/
-	function typeMentionsRustStruct(t:Type):Bool {
-		var found = false;
-		function visit(current:Type):Void {
-			if (found || current == null)
-				return;
-			var followed = OpenMapValue.follow(current);
-			switch (followed) {
-				case TInst(classRef, _) if (RustStructPolicy.isRustStruct(classRef.get())):
-					found = true;
-				case _:
-					TypeTools.iter(followed, visit);
-			}
-		}
-		visit(t);
-		return found;
-	}
+	function typeMentionsRustStruct(t:Type):Bool
+		return typeMentionsClass(t, classType -> RustStructPolicy.isRustStruct(classType));
+
 
 	/**
 		Returns the `RustStructPolicy.classKey`s of the classes that a `Dynamic` field table would box, so
@@ -27548,45 +27641,53 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var names = dynamicFieldAccessNames();
 		if (!names.keys().hasNext())
 			return out;
-		function visit(current:Type):Void {
-			if (current == null)
-				return;
-			var followed = OpenMapValue.follow(current);
-			switch (followed) {
-				case TInst(classRef, params):
-					var classType = classRef.get();
-					if (!classType.kind.match(KTypeParameter(_)))
-						out.set(RustStructPolicy.classKey(classType), true);
-					for (parameter in params)
-						visit(parameter);
-				case _:
-					TypeTools.iter(followed, visit);
-			}
+		function record(classType:ClassType):Bool {
+			if (!classType.kind.match(KTypeParameter(_)))
+				out.set(RustStructPolicy.classKey(classType), true);
+			return false;
 		}
 		for (classType in getEmittedClassesForTypeIdRegistry())
 			for (spec in getAllInstanceVarFieldSpecsForStruct(classType))
 				if (names.exists(spec.field.name))
-					visit(specializeAncestorType(classType, spec.owner, spec.field.type));
+					typeMentionsClass(specializeAncestorType(classType, spec.owner, spec.field.type), record);
 		return out;
 	}
 
 	/** Whether `t` mentions a type parameter anywhere. **/
-	function typeMentionsTypeParameter(t:Type):Bool {
+	function typeMentionsTypeParameter(t:Type):Bool
+		return typeMentionsClass(t, classType -> classType.kind.match(KTypeParameter(_)));
+
+	/**
+		Whether `accepts` is true for a class anywhere in `t`.
+
+		A record that contains itself (`typedef Node = {?next:Node}`) is read once. The text of a followed record
+		names its typedefs without opening them, so it stays short and identifies the record.
+	**/
+	function typeMentionsClass(t:Type, accepts:ClassType->Bool):Bool {
 		var found = false;
+		var records:Map<String, Bool> = [];
 		function visit(current:Type):Void {
 			if (found || current == null)
 				return;
 			var followed = OpenMapValue.follow(current);
 			switch (followed) {
-				case TInst(classRef, _) if (classRef.get().kind.match(KTypeParameter(_))):
+				case TInst(classRef, _) if (accepts(classRef.get())):
 					found = true;
+					return;
+				case TAnonymous(_):
+					var name = TypeTools.toString(followed);
+					if (records.exists(name))
+						return;
+					records.set(name, true);
 				case _:
-					TypeTools.iter(followed, visit);
 			}
+			TypeTools.iter(followed, visit);
 		}
 		visit(t);
 		return found;
 	}
+
+
 
 	/**
 		Emits `HxObject::__hx_field_get` for a class's `Dynamic` field table.

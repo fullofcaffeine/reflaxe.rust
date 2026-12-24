@@ -92,11 +92,12 @@ impl<T: 'static> HxNullRef for HxRef<T> {
 
     fn hx_from_other_form(value: &crate::dynamic::Dynamic) -> Option<Self> {
         value.converted_object().or_else(|| {
-            // An untyped object read as a record is a view of that object (haxe_rust-xd1s).
+            // An untyped object read as a record is a view of that object (haxe_rust-xd1s). So is a string or
+            // an array: Haxe types `rows[0].length` on an untyped `rows` as a read from a record.
             let mut slot: Option<Self> = None;
             let record = (&mut slot as &mut dyn std::any::Any)
                 .downcast_mut::<Option<HxRef<crate::anon::Anon>>>()?;
-            if value.is_class_instance() {
+            if value.is_class_instance() || value.is_text_or_array() {
                 *record = Some(crate::anon::Anon::view(value.clone()));
             }
             slot

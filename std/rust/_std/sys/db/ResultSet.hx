@@ -16,7 +16,7 @@ import sys.db.Types.ResultRow;
 
 	How
 	- The Rust target stores query results in a small runtime container (`hxrt::db::QueryResult`) and
-	  exposes a row object as a runtime dynamic-object (`hxrt::dynamic::DynObject`).
+	  exposes a row object as a runtime record (`hxrt::anon::Anon`).
 	- Field reads on `ResultRow` (`row.field`) are lowered to `hxrt::dynamic::field_get`.
 **/
 interface ResultSet {

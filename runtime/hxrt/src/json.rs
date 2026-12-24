@@ -1,7 +1,7 @@
 use crate::anon::Anon;
 use crate::array::Array;
 use crate::cell::{HxDynRef, HxRef};
-use crate::dynamic::{DynObject, Dynamic};
+use crate::dynamic::Dynamic;
 use crate::exception;
 use crate::string::HxString;
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -203,13 +203,6 @@ impl Serialize for DynamicJson<'_> {
             };
         }
 
-        if let Some(obj) = value.downcast_ref::<HxRef<DynObject>>() {
-            let mut map = serializer.serialize_map(Some(crate::dynamic::dyn_object_len(obj)))?;
-            crate::dynamic::dyn_object_try_for_each_entry(obj, |key, field_value| {
-                map.serialize_entry(key, &DynamicJson(field_value))
-            })?;
-            return map.end();
-        }
         if let Some(obj) = value.downcast_ref::<HxRef<Anon>>() {
             let mut map = serializer.serialize_map(Some(crate::anon::anon_len(obj)))?;
             crate::anon::anon_try_for_each_entry(obj, |key, field_value| {
@@ -275,14 +268,6 @@ impl Serialize for DynamicJson<'_> {
             }
             return seq.end();
         }
-        if let Some(arr) = value.downcast_ref::<Array<HxRef<DynObject>>>() {
-            let mut seq = serializer.serialize_seq(Some(arr.len()))?;
-            for item in arr.iter_borrowed() {
-                let item_dynamic = Dynamic::from(item);
-                seq.serialize_element(&DynamicJson(&item_dynamic))?;
-            }
-            return seq.end();
-        }
 
         serializer.serialize_str(&value.to_haxe_string())
     }
@@ -292,7 +277,7 @@ impl Serialize for DynamicJson<'_> {
 ///
 /// Why
 /// - The old parse path went through `serde_json::Value` first, then rebuilt that tree into
-///   `Dynamic` / `DynObject` / `Array<Dynamic>`.
+///   `Dynamic` / `Anon` / `Array<Dynamic>`.
 /// - That was a clean bootstrap path, but it doubled the tree-building work on the JSON hot path.
 ///
 /// What
@@ -302,7 +287,7 @@ impl Serialize for DynamicJson<'_> {
 /// How
 /// - Numbers still follow the same Haxe-target coercion contract:
 ///   `i32` when integral and in range, otherwise `f64`.
-/// - Objects still become `HxRef<DynObject>`.
+/// - Objects still become `HxRef<Anon>`.
 /// - Arrays still become `Array<Dynamic>`.
 /// - The implementation stays local to `hxrt::json` so it does not silently redefine
 ///   `Dynamic` deserialization semantics elsewhere in the runtime.
@@ -399,18 +384,18 @@ impl<'de> Visitor<'de> for ParsedDynamicVisitor {
         while let Some(item) = seq.next_element::<ParsedDynamic>()? {
             out.push(item.0);
         }
-        Ok(ParsedDynamic(Dynamic::from(out)))
+        Ok(ParsedDynamic(Dynamic::from_ref(out)))
     }
 
     fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
     where
         A: MapAccess<'de>,
     {
-        let out = crate::dynamic::dyn_object_new();
+        let out = HxRef::new(Anon::new());
         while let Some((key, value)) = map.next_entry::<String, ParsedDynamic>()? {
-            crate::dynamic::dyn_object_set(&out, key.as_str(), value.0);
+            crate::anon::anon_set(&out, key.as_str(), value.0);
         }
-        Ok(ParsedDynamic(Dynamic::from(out)))
+        Ok(ParsedDynamic(Dynamic::from_ref(out)))
     }
 }
 
@@ -448,14 +433,14 @@ fn json_value_to_dynamic(v: Value) -> Dynamic {
             for item in items {
                 out.push(json_value_to_dynamic(item));
             }
-            Dynamic::from(out)
+            Dynamic::from_ref(out)
         }
         Value::Object(map) => {
-            let obj: HxRef<DynObject> = crate::dynamic::dyn_object_new();
+            let obj = HxRef::new(Anon::new());
             for (k, v) in map {
-                crate::dynamic::dyn_object_set(&obj, k.as_str(), json_value_to_dynamic(v));
+                crate::anon::anon_set(&obj, k.as_str(), json_value_to_dynamic(v));
             }
-            Dynamic::from(obj)
+            Dynamic::from_ref(obj)
         }
     }
 }
@@ -529,14 +514,7 @@ fn dynamic_to_json_value(v: &Dynamic) -> Value {
         };
     }
 
-    // Dynamic objects.
-    if let Some(obj) = v.downcast_ref::<HxRef<DynObject>>() {
-        let mut out = serde_json::Map::new();
-        for (k, dv) in crate::dynamic::dyn_object_entries(obj) {
-            out.insert(k, dynamic_to_json_value(&dv));
-        }
-        return Value::Object(out);
-    }
+    // Records.
     if let Some(obj) = v.downcast_ref::<HxRef<crate::anon::Anon>>() {
         let mut out = serde_json::Map::new();
         for (k, dv) in crate::anon::anon_entries(obj) {
@@ -605,20 +583,6 @@ fn dynamic_to_json_value(v: &Dynamic) -> Value {
                 .collect(),
         );
     }
-    if let Some(arr) = v.downcast_ref::<Array<HxRef<DynObject>>>() {
-        return Value::Array(
-            arr.to_vec()
-                .into_iter()
-                .map(|obj| {
-                    let mut out = serde_json::Map::new();
-                    for (k, dv) in crate::dynamic::dyn_object_entries(&obj) {
-                        out.insert(k, dynamic_to_json_value(&dv));
-                    }
-                    Value::Object(out)
-                })
-                .collect(),
-        );
-    }
 
     // Best-effort fallback: stringify and encode as a JSON string.
     Value::String(v.to_haxe_string())
@@ -635,18 +599,6 @@ fn apply_json_replacer(
         return apply_json_replacer(key, inner.clone(), replacer);
     }
 
-    if let Some(obj) = replaced.downcast_ref::<HxRef<DynObject>>() {
-        let out = crate::dynamic::dyn_object_new();
-        for (field, child) in crate::dynamic::dyn_object_entries(obj) {
-            crate::dynamic::dyn_object_set(
-                &out,
-                field.as_str(),
-                apply_json_replacer(field.as_str(), child, replacer),
-            );
-        }
-        return Dynamic::from(out);
-    }
-
     if let Some(obj) = replaced.downcast_ref::<HxRef<Anon>>() {
         let out = HxRef::new(Anon::new());
         for (field, child) in crate::anon::anon_entries(obj) {
@@ -656,7 +608,7 @@ fn apply_json_replacer(
                 apply_json_replacer(field.as_str(), child, replacer),
             );
         }
-        return Dynamic::from(out);
+        return Dynamic::from_ref(out);
     }
 
     if let Some(arr) = replaced.downcast_ref::<Array<Dynamic>>() {
@@ -668,7 +620,7 @@ fn apply_json_replacer(
                 replacer,
             ));
         }
-        return Dynamic::from(out);
+        return Dynamic::from_ref(out);
     }
 
     replaced
@@ -677,7 +629,7 @@ fn apply_json_replacer(
 /// Parse a JSON string into Haxe `Dynamic` values.
 ///
 /// Semantics (target baseline):
-/// - JSON objects => `HxRef<hxrt::dynamic::DynObject>` boxed into `Dynamic`
+/// - JSON objects => `HxRef<Anon>` boxed into `Dynamic`
 /// - JSON arrays => `hxrt::array::Array<Dynamic>` boxed into `Dynamic`
 /// - numbers => `i32` when integral and in range, otherwise `f64`
 /// - invalid JSON => throws a catchable Haxe exception payload (`String`)
@@ -782,7 +734,7 @@ pub fn value_kind(value: &Dynamic) -> i32 {
     if value.downcast_ref::<Array<Dynamic>>().is_some() {
         return VALUE_KIND_ARRAY;
     }
-    if value.downcast_ref::<HxRef<DynObject>>().is_some() {
+    if value.downcast_ref::<HxRef<Anon>>().is_some() {
         return VALUE_KIND_OBJECT;
     }
 
@@ -838,20 +790,26 @@ pub fn value_object_keys<S>(value: &Dynamic) -> Array<S>
 where
     S: From<String> + Clone,
 {
-    let Some(obj) = value.downcast_ref::<HxRef<DynObject>>() else {
+    let Some(obj) = value.downcast_ref::<HxRef<Anon>>() else {
         throw_json(String::from("Expected JSON object"));
     };
-    crate::dynamic::dyn_object_keys::<S>(obj)
+    Array::from_vec(
+        crate::anon::anon_keys(obj)
+            .to_vec()
+            .into_iter()
+            .map(S::from)
+            .collect(),
+    )
 }
 
 pub fn value_object_field<K>(value: &Dynamic, key: K) -> Dynamic
 where
     K: AsRef<str>,
 {
-    let Some(obj) = value.downcast_ref::<HxRef<DynObject>>() else {
+    let Some(obj) = value.downcast_ref::<HxRef<Anon>>() else {
         throw_json(String::from("Expected JSON object"));
     };
-    crate::dynamic::dyn_object_get(obj, key.as_ref())
+    crate::anon::anon_get(obj, key.as_ref())
 }
 
 #[cfg(test)]
@@ -890,7 +848,7 @@ mod tests {
     }
 
     #[test]
-    fn stringify_round_trips_parsed_dyn_objects() {
+    fn stringify_round_trips_parsed_records() {
         let json = r#"{"flags":[true,false],"id":7,"label":"json-7","nested":{"count":3}}"#;
         let parsed = parse(json);
         assert_eq!(stringify(parsed), json);

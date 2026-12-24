@@ -34,6 +34,44 @@ pub struct Anon {
     /// that `fields` does not hold is read and written through the object. The compiler puts the methods,
     /// adapted to the record's function types, into `fields`.
     object: Option<Box<Dynamic>>,
+    /// The record types whose fields were converted ([`start_conversion`]).
+    converted: Vec<u32>,
+}
+
+/// Starts to give the untyped record `record` the fields of the record type `shape`: whether the caller must
+/// convert them now.
+///
+/// Why
+/// - `var item:{tags:Array<String>} = haxe.Json.parse(text)` gives a type to a record that untyped code
+///   made. Its array holds `Dynamic` elements, but typed code reads an `Array<String>`.
+///
+/// What / How
+/// - The compiler calls [`convert_field`] for each field whose stored form can differ. The converted value
+///   goes back into the record, so every user of the record sees the same array afterwards.
+/// - A record remembers the types it was converted for. That ends the walk of a record that contains itself,
+///   and it makes a later use of the same record cheap. Storing a value clears it.
+pub fn start_conversion(record: &HxRef<Anon>, shape: u32) -> bool {
+    if record.is_null() {
+        return false;
+    }
+    {
+        let known = record.borrow();
+        let done = known.converted.contains(&shape);
+        if done || known.object.is_some() {
+            return false;
+        }
+    }
+    record.borrow_mut().converted.push(shape);
+    true
+}
+
+/// Converts the value stored as `key`, if there is one (see [`start_conversion`]).
+pub fn convert_field(record: &HxRef<Anon>, key: &str, convert: fn(&Dynamic) -> Dynamic) {
+    let stored = record.borrow().get_dyn(key);
+    if !stored.is_null() {
+        let value = convert(&stored);
+        record.borrow_mut().fields.insert(key.to_string(), value);
+    }
 }
 
 impl Anon {
@@ -50,6 +88,7 @@ impl Anon {
         HxRef::new(Self {
             fields: BTreeMap::new(),
             object: Some(Box::new(object)),
+            converted: Vec::new(),
         })
     }
 
@@ -81,6 +120,7 @@ impl Anon {
         match &self.object {
             Some(object) => crate::dynamic::field_set(object, key, value),
             None => {
+                self.converted.clear();
                 self.fields.insert(key.to_string(), value);
             }
         }
@@ -111,7 +151,9 @@ impl Anon {
         T: Any + Clone + Send + Sync + 'static,
     {
         self.read(key, |stored| {
-            let v = stored.unwrap_or_else(|| missing_field(key));
+            let Some(v) = stored else {
+                return converted(&Dynamic::null()).unwrap_or_else(|| missing_field(key));
+            };
             if let Some(payload) = (v as &dyn Any).downcast_ref::<T>() {
                 return payload.clone();
             }
@@ -132,10 +174,10 @@ impl Anon {
         T: crate::hxref::HxNullRef + Any + Clone + Send + Sync + 'static,
     {
         self.read(key, |stored| {
-            let v = stored.unwrap_or_else(|| missing_field(key));
-            if v.is_null() {
+            // Untyped code can leave a field out, and Haxe then reads null.
+            let Some(v) = stored.filter(|v| !v.is_null()) else {
                 return T::hx_null();
-            }
+            };
             if let Some(value) = v.downcast_ref::<T>() {
                 return value.clone();
             }
@@ -256,7 +298,7 @@ pub fn anon_keys(obj: &HxRef<Anon>) -> Array<String> {
 /// - Reads the `Anon` field count under a short-lived borrow.
 ///
 /// How
-/// - Mirrors `dyn_object_len` so the JSON fast path can treat `Anon` and `DynObject` uniformly.
+/// - Holds the read borrow only for the count.
 #[inline]
 pub fn anon_len(obj: &HxRef<Anon>) -> usize {
     obj.borrow().fields.len()
@@ -328,19 +370,32 @@ fn missing_field(key: &str) -> ! {
     throw_text(format!("Record field `{key}` is missing"))
 }
 
-/// The two cases in which untyped code may store another Rust type than the field's own: an `Int` in a
-/// `Float` field, and null in a text field (haxe_rust-y8as).
+/// The cases in which untyped code may store another Rust type than the field's own:
+/// - an `Int` in a `Float` field, and null in a text field (haxe_rust-y8as);
+/// - the text of a parsed JSON value, which is a `String` where portable code reads an `HxString`;
+/// - a number or `Bool` read as text. Haxe infers `String` for `n` in `rows[0].n + " items"` on an untyped
+///   `rows`, whatever the field holds, and prints the value.
 #[cold]
 fn converted<T: Any + Clone>(stored: &Dynamic) -> Option<T> {
-    if let Some(number) = stored.downcast_ref::<i32>() {
-        return (&f64::from(*number) as &dyn Any)
-            .downcast_ref::<T>()
-            .cloned();
+    fn as_type<S: Any, T: Any + Clone>(value: S) -> Option<T> {
+        (&value as &dyn Any).downcast_ref::<T>().cloned()
     }
     if stored.is_null() {
-        return (&HxString::null() as &dyn Any).downcast_ref::<T>().cloned();
+        return as_type(HxString::null());
     }
-    None
+    let number = stored.downcast_ref::<i32>();
+    if let Some(float) = number.and_then(|n| as_type(f64::from(*n))) {
+        return Some(float);
+    }
+    let printable = number.is_some()
+        || stored.downcast_ref::<f64>().is_some()
+        || stored.downcast_ref::<bool>().is_some()
+        || crate::dynamic::as_str(stored).is_some();
+    if !printable {
+        return None;
+    }
+    let text = stored.to_haxe_string();
+    as_type(HxString::from(text.as_str())).or_else(|| as_type(text))
 }
 
 #[cfg(test)]

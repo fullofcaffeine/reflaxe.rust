@@ -324,8 +324,10 @@ pub(crate) fn call_method(
 type Test = HxDynRef<dyn Fn() -> bool + Send + Sync>;
 type Step = HxDynRef<dyn Fn() -> Dynamic + Send + Sync>;
 
-static TEST: PayloadOps =
-    PayloadOps::function(|function, _| Dynamic::from(function_of::<Test>(function)()), 0);
+static TEST: PayloadOps = PayloadOps::function(
+    |function, _| Dynamic::from(function_of::<Test>(function)()),
+    0,
+);
 static STEP: PayloadOps = PayloadOps::function(|function, _| function_of::<Step>(function)(), 0);
 
 /// The record `{hasNext, next}` that an array's iterator is to code without types. As in Haxe, it sees

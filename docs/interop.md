@@ -228,8 +228,14 @@ Current important example:
   - Required by upstream std API contract.
   - Rust runtime parses with typed `serde_json::Value`.
   - The `Dynamic` value is only the outward compatibility layer.
-  - `haxe.Json.parseValue(text):haxe.json.Value` is the typed path and should be preferred in
-    compiler/runtime/example code.
+  - `var item:Item = haxe.Json.parse(text)` works as in other Haxe targets, for records, nested records,
+    and arrays. As in Haxe, nothing checks the text: a field with another kind of value throws a catchable
+    error when it is read, and a missing reference field is `null`.
+  - An untyped array that gets a type (`var names:Array<String> = data.names`) becomes a new array, so a
+    later `push` through the untyped value is not seen in `names`. Arrays inside a record that gets a type
+    are converted in place, so there both sides see the change.
+  - `haxe.Json.parseValue(text):haxe.json.Value` is the checked path. Prefer it for input that you do not
+    control, and in compiler/runtime/example code.
 
 Rule of thumb:
 

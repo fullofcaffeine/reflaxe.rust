@@ -60,10 +60,12 @@ impl Bytes {
         self.data[pos as usize] as i32
     }
 
+    /// Stores one byte. Haxe leaves a write outside the bounds unspecified; like its interpreter, this
+    /// ignores it. Haxe's own `haxe.crypto.Sha224.make` writes four bytes past the end of its result.
     pub fn set(&mut self, pos: i32, value: i32) {
-        let len = self.length();
-        check_index("set", pos, len);
-        self.data[pos as usize] = value as u8;
+        if let Some(byte) = usize::try_from(pos).ok().and_then(|i| self.data.get_mut(i)) {
+            *byte = value as u8;
+        }
     }
 
     pub fn sub(&self, pos: i32, len: i32) -> Bytes {

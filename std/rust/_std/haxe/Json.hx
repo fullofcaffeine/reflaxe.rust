@@ -24,7 +24,7 @@ import hxrt.json.NativeJson;
 	- Implemented by calling into the bundled Rust runtime (`hxrt`) via typed extern bindings
 	  in `hxrt.json.NativeJson`.
 	- `parse` returns:
-	  - JSON objects as runtime `DynObject` boxed into `JsonValue` (works with `Reflect.field`)
+	  - JSON objects as runtime records (`hxrt::anon::Anon`) boxed into `JsonValue` (works with `Reflect.field`)
 	  - JSON arrays as `Array<JsonValue>` boxed into `JsonValue`
 	- `stringify` supports `space` for pretty printing (indent string per nesting level).
 	- `stringify` applies `replacer` with upstream Haxe semantics:

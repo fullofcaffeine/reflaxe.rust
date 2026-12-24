@@ -1,6 +1,6 @@
 use crate::array::Array;
 use crate::cell::HxRef;
-use crate::dynamic::{self, Dynamic};
+use crate::dynamic::Dynamic;
 
 /// `hxrt::db`
 ///
@@ -20,7 +20,7 @@ use crate::dynamic::{self, Dynamic};
 /// How
 /// - DB backends build `QueryResult` from concrete driver values, then hand it to `sys.db.ResultSet`
 ///   implementations.
-/// - `next_row_object` converts the current row into a runtime dynamic-object (`DynObject`) so
+/// - `next_row_object` converts the current row into a record (`Anon`) so
 ///   user code can access `row.field` when `row` is `Dynamic`.
 #[derive(Clone, Debug, Default)]
 pub struct QueryResult {
@@ -100,12 +100,12 @@ pub fn query_result_next_row_object(q: &HxRef<QueryResult>) -> Dynamic {
     let names: Vec<String> = q.borrow().names.to_vec();
     let values: Vec<Dynamic> = row.to_vec();
 
-    let obj = dynamic::dyn_object_new();
+    let obj = crate::cell::HxRef::new(crate::anon::Anon::new());
     let len = names.len().min(values.len());
     for i in 0..len {
-        dynamic::dyn_object_set(&obj, names[i].as_str(), values[i].clone());
+        crate::anon::anon_set(&obj, names[i].as_str(), values[i].clone());
     }
-    Dynamic::from(obj)
+    Dynamic::from_ref(obj)
 }
 
 /// Get the value of the `n`th column of the current row as a string.

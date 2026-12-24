@@ -1,6 +1,5 @@
 use crate::untyped_array::{self, UntypedArray};
 use std::any::Any;
-use std::collections::BTreeMap;
 
 use crate::array::Array;
 use crate::cell::{HxCell, HxDynRef, HxRef};
@@ -831,9 +830,6 @@ impl Dynamic {
         if let Some(v) = self.downcast_ref::<HxRef<crate::anon::Anon>>() {
             return v.__hx_to_string();
         }
-        if let Some(v) = self.downcast_ref::<HxRef<DynObject>>() {
-            return v.__hx_to_string();
-        }
 
         match (self.0.as_ref(), self.1.array) {
             (Some(payload), Some(elements)) => {
@@ -885,6 +881,11 @@ impl Dynamic {
     /// Whether this holds an object of a generated class: the only references boxed with a type id.
     pub(crate) fn is_class_instance(&self) -> bool {
         self.2 != 0 && self.3.is_some()
+    }
+
+    /// Whether this holds a string or an array, which have fields such as `length` but are not records.
+    pub(crate) fn is_text_or_array(&self) -> bool {
+        as_str(self).is_some() || array_len(self).is_some()
     }
 
     #[inline]
@@ -1115,71 +1116,6 @@ pub fn var_args_procedure(function: crate::cell::HxDynRef<VarArgsProcedure>) -> 
     )
 }
 
-/// Runtime-backed "dynamic object" with string keys.
-///
-/// Why
-/// - Haxe `Dynamic` values support field reads/writes at runtime (`obj.field` when `obj:Dynamic`).
-/// - Some sys APIs (notably `sys.db.ResultSet.next()`) return dynamic rows whose column names are
-///   only known at runtime.
-///
-/// What
-/// - A mutable, string-keyed map `String -> Dynamic`.
-/// - Stored behind `HxRef` so assignment/aliasing semantics match Haxe objects.
-///
-/// How
-/// - `sys.db` builds row objects as `HxRef<DynObject>` and boxes them into `Dynamic`.
-/// - The compiler lowers `TField(_, FDynamic(name))` into `hxrt::dynamic::field_get/field_set`.
-#[derive(Clone, Debug, Default)]
-pub struct DynObject {
-    fields: BTreeMap<String, Dynamic>,
-}
-
-impl DynObject {
-    #[inline]
-    pub fn new() -> Self {
-        Self {
-            fields: BTreeMap::new(),
-        }
-    }
-
-    #[inline]
-    pub fn keys(&self) -> Array<String> {
-        Array::from_vec(self.fields.keys().cloned().collect())
-    }
-}
-
-/// `{name: value}`, as Haxe prints a dynamic object (for example a `sys.db` row).
-impl HxObject for DynObject {
-    fn __hx_to_string(this: &HxCell<Self>) -> String {
-        let entries: Vec<(String, Dynamic)> = this
-            .borrow()
-            .fields
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        object_fields_to_haxe_string(entries)
-    }
-}
-
-#[inline]
-pub fn dyn_object_new() -> HxRef<DynObject> {
-    HxRef::new(DynObject::new())
-}
-
-#[inline]
-pub fn dyn_object_set(obj: &HxRef<DynObject>, key: &str, value: Dynamic) {
-    obj.borrow_mut().fields.insert(key.to_string(), value);
-}
-
-#[inline]
-pub fn dyn_object_get(obj: &HxRef<DynObject>, key: &str) -> Dynamic {
-    obj.borrow()
-        .fields
-        .get(key)
-        .cloned()
-        .unwrap_or_else(Dynamic::null)
-}
-
 #[inline]
 fn map_string_array<S>(values: Array<String>) -> Array<S>
 where
@@ -1188,75 +1124,9 @@ where
     Array::from_vec(values.to_vec().into_iter().map(S::from).collect())
 }
 
-#[inline]
-pub fn dyn_object_keys<S>(obj: &HxRef<DynObject>) -> Array<S>
-where
-    S: From<String> + Clone,
-{
-    map_string_array(obj.borrow().keys())
-}
-
-/// Return the current field count for a dynamic object.
-///
-/// Why
-/// - JSON serialization wants an accurate map-length hint for `serde` without first cloning all
-///   entries into an owned buffer.
-///
-/// What
-/// - A tiny helper that reads the current `BTreeMap` length under a short-lived borrow.
-///
-/// How
-/// - Keeps the borrow scope local so callers can compose it with later borrowed iteration.
-#[inline]
-pub fn dyn_object_len(obj: &HxRef<DynObject>) -> usize {
-    obj.borrow().fields.len()
-}
-
-/// Visit dynamic-object entries under a single read borrow.
-///
-/// Why
-/// - The plain JSON stringify fast path wants to serialize fields directly without cloning a full
-///   `(String, Dynamic)` vector first.
-/// - The older `dyn_object_entries` helper intentionally clones because reflection-style callers
-///   should not keep borrows alive across arbitrary code.
-///
-/// What
-/// - A narrowly-scoped traversal helper for runtime code that can prove the callback is a
-///   serialization-style walk, not an arbitrary mutation boundary.
-///
-/// How
-/// - Holds one read borrow for the duration of the visit and passes borrowed `&str` / `&Dynamic`
-///   views into the callback.
-/// - Returns `Result` so callers like `serde::SerializeMap` can propagate errors directly.
-#[inline]
-pub fn dyn_object_try_for_each_entry<E, F>(obj: &HxRef<DynObject>, mut f: F) -> Result<(), E>
-where
-    F: FnMut(&str, &Dynamic) -> Result<(), E>,
-{
-    let borrow = obj.borrow();
-    for (key, value) in borrow.fields.iter() {
-        f(key.as_str(), value)?;
-    }
-    Ok(())
-}
-
-/// Return a cloned list of `(key, value)` entries for a `DynObject`.
-///
-/// This is intentionally cloning: `DynObject` is stored behind interior mutability, and callers
-/// (JSON, reflection helpers) should not hold borrows across arbitrary code.
-#[inline]
-pub fn dyn_object_entries(obj: &HxRef<DynObject>) -> Vec<(String, Dynamic)> {
-    obj.borrow()
-        .fields
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect()
-}
-
 /// Return field names for a `Dynamic` receiver when it is a dynamic object.
 ///
 /// Semantics:
-/// - If `obj` is a boxed `HxRef<DynObject>`: returns its keys.
 /// - If `obj` is a boxed `HxRef<anon::Anon>`: returns its keys.
 /// - Otherwise: returns an empty array.
 #[inline]
@@ -1264,9 +1134,6 @@ pub fn field_names<S>(obj: &Dynamic) -> Array<S>
 where
     S: From<String> + Clone,
 {
-    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
-        return dyn_object_keys(o);
-    }
     if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
         return map_string_array(crate::anon::anon_keys(a));
     }
@@ -1276,7 +1143,7 @@ where
 /// Read a dynamic field from a `Dynamic` receiver.
 ///
 /// Semantics:
-/// - If `obj` is a boxed `HxRef<DynObject>` or anonymous object: returns the field value or `null` if
+/// - If `obj` is an anonymous object: returns the field value or `null` if
 ///   missing.
 /// - If `obj` holds a class instance: returns the instance field, read by the class's own generated
 ///   code (haxe_rust-6tyc). Like the Haxe interpreter, this reads the stored value without calling a
@@ -1285,25 +1152,10 @@ where
 /// - Otherwise: returns `null`.
 #[inline]
 pub fn field_get(obj: &Dynamic, key: &str) -> Dynamic {
-    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
-        return dyn_object_get(o, key);
-    }
     if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
         return crate::anon::anon_get(a, key);
     }
-    if let Some(value) = payload_field_get(obj, key) {
-        return value;
-    }
-    // `length` of a string or array held in `Dynamic` (for example a `Json.parse` result).
-    if key == "length" {
-        if let Some(s) = as_str(obj) {
-            return Dynamic::from(crate::string::len(s));
-        }
-        if let Some(n) = array_len(obj) {
-            return Dynamic::from(n);
-        }
-    }
-    Dynamic::null()
+    object_field(obj, key).unwrap_or_else(Dynamic::null)
 }
 
 /// The text of a `Dynamic` that holds a Haxe `String`: a native `String` (metal, `Json.parse`) or a
@@ -1494,15 +1346,11 @@ where
 /// Check whether a dynamic field exists on a `Dynamic` receiver.
 ///
 /// Semantics:
-/// - If `obj` is a boxed `HxRef<DynObject>`: returns whether the field key exists.
 /// - If `obj` is a boxed `HxRef<anon::Anon>`: returns whether the field key exists.
 /// - If `obj` holds a class instance: whether its generated field table has the field.
 /// - Otherwise: returns `false`.
 #[inline]
 pub fn field_has(obj: &Dynamic, key: &str) -> bool {
-    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
-        return o.borrow().fields.contains_key(key);
-    }
     if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
         return crate::anon::anon_has(a, key);
     }
@@ -1512,19 +1360,12 @@ pub fn field_has(obj: &Dynamic, key: &str) -> bool {
 /// `Reflect.deleteField(obj, key)`: whether the record had the field, which is gone afterwards. The fields
 /// of a class instance are fixed.
 pub fn field_delete(obj: &Dynamic, key: &str) -> bool {
-    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
-        return o.borrow_mut().fields.remove(key).is_some();
-    }
     obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>()
         .is_some_and(|a| a.borrow_mut().remove(key))
 }
 
 /// `Reflect.copy(obj)`: a new record with the same field values, or null for null.
 pub fn record_copy(obj: &Dynamic) -> Dynamic {
-    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
-        let fields = o.borrow().fields.clone();
-        return Dynamic::from_ref_with_text(HxRef::new(DynObject { fields }));
-    }
     match obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
         Some(a) => {
             let copy = a.borrow().clone();
@@ -1538,17 +1379,13 @@ pub fn record_copy(obj: &Dynamic) -> Dynamic {
 /// Write a dynamic field into a `Dynamic` receiver.
 ///
 /// Semantics:
-/// - If `obj` is a boxed `HxRef<DynObject>` or anonymous object: sets the field value.
+/// - If `obj` is an anonymous object: sets the field value.
 /// - If `obj` holds a class instance: stores the value in the instance field through the class's own
 ///   generated code (haxe_rust-6tyc), without calling a property setter. A value that does not fit the
 ///   field throws a Haxe exception.
 /// - Otherwise: throws (mirrors other targets where setting on non-object is an error).
 #[inline]
 pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
-    if let Some(o) = obj.downcast_ref::<HxRef<DynObject>>() {
-        dyn_object_set(o, key, value);
-        return;
-    }
     if let Some(a) = obj.downcast_ref::<crate::cell::HxRef<crate::anon::Anon>>() {
         crate::anon::anon_set(a, key, value);
         return;
@@ -1565,9 +1402,21 @@ pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
     )));
 }
 
-/// The field `key` of the class instance `object`, for a record that is a view of it.
+/// The field `key` of `object`, for a record that is a view of it.
 pub(crate) fn object_field(object: &Dynamic, key: &str) -> Option<Dynamic> {
-    payload_field_get(object, key)
+    payload_field_get(object, key).or_else(|| match key {
+        "length" => text_or_array_length(object),
+        _ => None,
+    })
+}
+
+/// `length` of a string or array held in `Dynamic` (for example a `Json.parse` result).
+fn text_or_array_length(value: &Dynamic) -> Option<Dynamic> {
+    let length = match as_str(value) {
+        Some(text) => crate::string::len(text),
+        None => array_len(value)?,
+    };
+    Some(Dynamic::from(length))
 }
 
 /// The field `key` of a class instance held in `obj`, read through its `PayloadOps`.
@@ -1828,6 +1677,27 @@ pub fn try_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) ->
         Some(exact) => Some(exact.clone()),
         None => T::hx_from_other_form(value),
     }
+}
+
+/// The array in `value` as an `Array<T>`: the array itself when it has that type, else a new array with each
+/// element converted, such as the untyped array of a parsed JSON text. Null stays null.
+pub fn to_array<T: Clone + Send + Sync + 'static>(
+    value: &Dynamic,
+    convert: fn(Dynamic) -> T,
+) -> Array<T> {
+    if let Some(exact) = value.downcast_ref::<Array<T>>() {
+        return exact.clone();
+    }
+    if value.is_null() {
+        return Array::null();
+    }
+    let Some((array, elements)) = value.as_array() else {
+        cast_failure(value.to_haxe_string())
+    };
+    let length = elements.len(array);
+    let items =
+        (0..length).map(|index| convert(elements.get(array, index).unwrap_or_else(Dynamic::null)));
+    Array::from_vec(items.collect())
 }
 
 #[cold]
@@ -2363,14 +2233,6 @@ mod tests {
         assert!(eq(&Dynamic::from_ref(a), &Dynamic::from_ref(b)));
     }
 
-    #[test]
-    fn dynamic_eq_hxref_identity_works_for_dyn_object() {
-        let o = HxRef::new(super::DynObject::new());
-        let d1 = Dynamic::from_ref(o.clone());
-        let d2 = Dynamic::from_ref(o);
-        assert!(eq(&d1, &d2));
-    }
-
     fn text_of(value: &Dynamic) -> String {
         as_str(value).expect("a string result").to_string()
     }
@@ -2500,7 +2362,7 @@ mod tests {
         let plain = Dynamic::from(7i32);
         assert_eq!(plain.type_id(), None);
 
-        let obj = HxRef::new(super::DynObject::new());
+        let obj = HxRef::new(crate::anon::Anon::new());
         let tagged_ref = Dynamic::from_ref_with_type_id(obj.clone(), 0xabcd_9876);
         assert_eq!(tagged_ref.type_id(), Some(0xabcd_9876));
         assert!(tagged_ref.ptr_usize() != 0);
@@ -2825,8 +2687,8 @@ mod tests {
             "{}"
         );
 
-        let row = super::dyn_object_new();
-        super::dyn_object_set(&row, "id", Dynamic::from(5i32));
+        let row = HxRef::new(crate::anon::Anon::new());
+        crate::anon::anon_set(&row, "id", Dynamic::from(5i32));
         assert_eq!(Dynamic::from_ref(row).to_haxe_string(), "{id: 5}");
         assert_eq!(
             Dynamic::from_ref(HxRef::<crate::anon::Anon>::null()).to_haxe_string(),
