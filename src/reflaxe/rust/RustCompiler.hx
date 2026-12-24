@@ -12297,6 +12297,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 		};
 
+		if (expectedReturn != null && allowTail && out.tail == null && TypedExprControlFlow.canEndWithoutResult(e)
+			&& !(out.stmts.length > 0 && rustStmtAlwaysDiverges(out.stmts[out.stmts.length - 1])))
+			out.tail = missingResult(expectedReturn, e.pos);
+
 		if (promoteFinalReturn && allowTail && out.tail == null && out.stmts.length > 0) {
 			var finalStatement = out.stmts[out.stmts.length - 1];
 			var promotedTail = finalReturnTailExpression(finalStatement);
@@ -16156,7 +16160,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// the interface or parent class that `T` names, and an `Int` the `Float`.
 								var appliedDecides = nullOptionInnerType(applied, a.pos) != null || traitObjectRustType(applied, a.pos) != null
 									|| TypeHelper.isFloat(followType(applied));
-								var target = GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : p.t;
+								// A function gets an adapter to the signature that this call gives it, such as `Int->String`.
+								var target = followType(p.t).match(TFun(_, _))
+									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : p.t;
 								outArgs.push(openNull != null ? openNull : coerceArgForParam(compiled, a, target));
 							} else if (p.opt) {
 								var def:Null<TypedExpr> = (ctorParamDefaultExprs != null && i < ctorParamDefaultExprs.length) ? ctorParamDefaultExprs[i] : null;
@@ -16934,7 +16940,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			&& constructorReturnValue == null;
 		var exits:Null<TryExits> = kinds.breaks || kinds.continues || kinds.returns && !isFinal ? {
 			kinds: kinds,
-			reachesEnd: !TypedExprControlFlow.neverReachesEnd(tryExpr),
+			reachesEnd: !TypedExprControlFlow.neverReachesEnd(tryExpr) || TypedExprControlFlow.canEndWithoutResult(tryExpr),
 			loopDepth: currentRuntimeLoopDepth,
 			ownLocals: declaredLocalIds(tryExpr)
 		} : null;
@@ -16943,6 +16949,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			currentTryExits = exits;
 		var tryBlock = compileExprToBlock(tryExpr, expectedReturn);
 		currentTryExits = outerExits;
+		// This closure returns the function's own result, so a body that can miss it needs one.
+		if (exits == null && kinds.returns && tryBlock.tail == null && currentFunctionReturn != null
+			&& !TypeHelper.isVoid(currentFunctionReturn) && TypedExprControlFlow.canEndWithoutResult(tryExpr))
+			tryBlock = {stmts: tryBlock.stmts, tail: missingResult(currentFunctionReturn, tryExpr.pos)};
 
 		var okName = "__hx_ok";
 		var exName = "__hx_ex";
@@ -17704,13 +17714,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			arms.push({pat: pat, expr: armExpr});
 		}
 
-		// When every value of an enum abstract returns or throws, Rust must see that nothing comes after the match.
-		var neverContinues = edef == null
-			&& TypedExprControlFlow.stopsFollowingStatements({expr: TSwitch(switchExpr, cases, null), t: expectedReturn, pos: switchExpr.pos});
 		arms.push({
 			pat: PWildcard,
-			expr: edef != null ? compileSwitchArmExpr(edef, expectedReturn) : neverContinues ? EMacroCall("unreachable",
-				[]) : defaultSwitchArmExpr(expectedReturn, switchExpr.pos)
+			expr: edef != null ? compileSwitchArmExpr(edef, expectedReturn) : defaultSwitchArmExpr(expectedReturn, switchExpr.pos)
 		});
 		return EMatch(scrutinee, arms);
 	}
@@ -17887,8 +17893,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return if (TypeHelper.isVoid(expectedReturn)) {
 			EBlock({stmts: [], tail: null});
 		} else {
-			unsupportedFallbackExpression(pos);
+			missingResult(expectedReturn, pos);
 		}
+	}
+
+	/**
+		What a function or a switch gives for a value that none of its cases names: null, or zero or false for a
+		type without null, as on Haxe's other typed targets. Any other type has no such value and throws.
+	**/
+	function missingResult(type:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		var followed = followType(type);
+		if (nullOptionInnerType(type, pos) == null && (TypeHelper.isBool(followed) || TypeHelper.isInt(followed) || TypeHelper.isFloat(followed)))
+			return defaultValueExprForType(followed, pos);
+		var nullValue = explicitNullExprForExpected(type, pos);
+		return nullValue != null ? nullValue : ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
+			[boxCompilerGeneratedStringLiteral("missing-switch-result", "Null Access")]);
 	}
 
 	function compilePattern(value:TypedExpr):Null<RustPattern> {

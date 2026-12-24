@@ -227,6 +227,32 @@ class TypedExprControlFlow {
 		};
 	}
 
+	/**
+		Whether the body of a function with a result can reach its end without one.
+
+		Haxe accepts a function whose last statement is a switch that returns for every declared value of an
+		enum abstract, and drops the statements after such a switch. A value that the enum abstract does not
+		declare, as `enum abstract Level(Int) from Int` can hold, still passes it.
+	**/
+	public static function canEndWithoutResult(body:Null<TypedExpr>):Bool {
+		if (body == null)
+			return false;
+		var current = unwrap(body);
+		return switch (current.expr) {
+			case TBlock(statements) if (statements.length > 0):
+				var stopping = Lambda.find(statements, stopsFollowingStatements);
+				canEndWithoutResult(stopping == null ? statements[statements.length - 1] : stopping);
+			case TIf(_, thenExpression, elseExpression) if (elseExpression != null):
+				canEndWithoutResult(thenExpression) || canEndWithoutResult(elseExpression);
+			case TSwitch(subject, cases, defaultExpression):
+				defaultExpression == null && (enumAbstractValues(subject.t) != null || !switchIsExhaustive(subject, cases, null))
+				|| canEndWithoutResult(defaultExpression)
+				|| Lambda.exists(cases, entry -> canEndWithoutResult(entry.expr));
+			case TTry(tryBody, catches): canEndWithoutResult(tryBody) || Lambda.exists(catches, handler -> canEndWithoutResult(handler.expr));
+			case _: false;
+		};
+	}
+
 	/** How `body` can leave itself: by `return`, or by `break`/`continue` of a loop around it. Nested functions do not count. **/
 	public static function exitsOf(body:TypedExpr):BodyExits {
 		var exits:BodyExits = {returns: false, breaks: false, continues: false};
