@@ -100,7 +100,7 @@ pub fn query_result_next_row_object(q: &HxRef<QueryResult>) -> Dynamic {
     let names: Vec<String> = q.borrow().names.to_vec();
     let values: Vec<Dynamic> = row.to_vec();
 
-    let obj = crate::cell::HxRef::new(crate::anon::Anon::new());
+    let obj = crate::cell::HxRef::new(crate::anon::Anon::untyped());
     let len = names.len().min(values.len());
     for i in 0..len {
         crate::anon::anon_set(&obj, names[i].as_str(), values[i].clone());

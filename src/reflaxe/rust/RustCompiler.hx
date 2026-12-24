@@ -19664,8 +19664,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		What
 		- An array: `fn __hx_read_0(value:&Dynamic) -> Array<T>`, which returns the array itself when it already // dynamic-usage-guard: allow doc text shows the untyped input
 		  has this type and otherwise a new array with converted elements.
-		- A record with such fields: the record itself, after `hxrt::anon::convert_field` converted those fields
-		  in place. A record of plain fields needs nothing: reading a field accepts what untyped code stores.
+		- A record with such fields: the record itself, after `hxrt::anon::convert_record` converted those fields
+		  in place. That function says which records and arrays it leaves alone. A record of plain fields needs nothing: reading a field accepts what untyped code stores.
 
 		How
 		- One function for each type in a module, registered before its body is built, so a recursive type
@@ -19698,12 +19698,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var dynamicReference = RBorrow(rustDynamicType(), false, null);
 		var element = arrayElementType(type);
 		if (element != null && isArrayType(type)) {
+			var holdsRecords = isAnonObjectType(element) && readsUntypedData(element, pos, []);
 			table.items = [
 				reader("__hx_read_item_" + index, rustDynamicType(), toRustType(element, pos),
 					{stmts: [], tail: convertGenerated("array-element", value, dynamicType, element, pos)}),
 				reader(table.name, dynamicReference, stored, {
 					stmts: [],
-					tail: ECall(rustRelativeExpr(["hxrt", "dynamic", "to_array"]), [value, rustSingleExpr("__hx_read_item_" + index)])
+					tail: ECall(rustRelativeExpr(["hxrt", "dynamic", holdsRecords ? "to_record_array" : "to_array"]), [value, rustSingleExpr("__hx_read_item_" + index)])
 				})
 			];
 			return rustSingleExpr(table.name);
@@ -19726,8 +19727,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			reader(table.name, dynamicReference, stored, {
 				stmts: [
 					RLet("record", false, null, ECall(rustRelativeExpr(["hxrt", "dynamic", "to_ref"], [GenericType(stored)]), [value])),
-					RSemi(EIf(ECall(rustRelativeExpr(["hxrt", "anon", "start_conversion"]), [record, typeIdExprForKey(key)]),
-						EBlock({stmts: convertAll, tail: null}), null))
+					RSemi(ECall(rustRelativeExpr(["hxrt", "anon", "convert_record"]),
+						[record, typeIdExprForKey(key), EClosure([], {stmts: convertAll, tail: null}, false)]))
 				],
 				tail: rustSingleExpr("record")
 			})
@@ -27722,7 +27723,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		visit(t);
 		return found;
 	}
-
 
 
 	/**

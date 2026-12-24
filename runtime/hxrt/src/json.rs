@@ -391,7 +391,7 @@ impl<'de> Visitor<'de> for ParsedDynamicVisitor {
     where
         A: MapAccess<'de>,
     {
-        let out = HxRef::new(Anon::new());
+        let out = HxRef::new(Anon::untyped());
         while let Some((key, value)) = map.next_entry::<String, ParsedDynamic>()? {
             crate::anon::anon_set(&out, key.as_str(), value.0);
         }
@@ -436,7 +436,7 @@ fn json_value_to_dynamic(v: Value) -> Dynamic {
             Dynamic::from_ref(out)
         }
         Value::Object(map) => {
-            let obj = HxRef::new(Anon::new());
+            let obj = HxRef::new(Anon::untyped());
             for (k, v) in map {
                 crate::anon::anon_set(&obj, k.as_str(), json_value_to_dynamic(v));
             }
@@ -600,7 +600,7 @@ fn apply_json_replacer(
     }
 
     if let Some(obj) = replaced.downcast_ref::<HxRef<Anon>>() {
-        let out = HxRef::new(Anon::new());
+        let out = HxRef::new(Anon::untyped());
         for (field, child) in crate::anon::anon_entries(obj) {
             crate::anon::anon_set(
                 &out,

@@ -80,8 +80,31 @@ class Main {
 		Sys.println(again.tags == typed.tags);
 	}
 
+	/** A record may be read as several types, and code that holds the record keeps reading it. **/
+	static function severalTypes() {
+		var data:Dynamic = Json.parse('{"n":1.0,"rows":[{"n":1,"tags":["a"]}],"names":["x"]}'); // dynamic-usage-guard: allow untyped JSON is the subject of this test
+		var plain:{n:Int, rows:Array<{n:Int}>} = data;
+		Sys.println(plain.n + " " + plain.rows[0].n);
+		var tagged:{rows:Array<{tags:Array<String>}>, names:Array<String>} = data;
+		tagged.rows[0].tags.push("b");
+		plain.rows.push({n: 5});
+		Sys.println(tagged.rows[0].tags.length + " " + data.rows.length + " " + tagged.names[0]);
+		var made:{list:Array<Dynamic>} = {list: ["a"]}; // dynamic-usage-guard: allow a record whose own type is untyped must stay readable
+		var untyped_made:Dynamic = made; // dynamic-usage-guard: allow a record whose own type is untyped must stay readable
+		var other:{list:Array<String>} = untyped_made;
+		Sys.println(made.list.length + " " + (other == made));
+		var loose:Item = Json.parse('{"n":1,"f":1,"s":"x","tags":"oops"}');
+		Sys.println(loose.n);
+		var held:Dynamic = Json.parse('{"n":1,"f":1,"s":"x","tags":["a"]}'); // dynamic-usage-guard: allow untyped JSON is the subject of this test
+		var raw:Array<Dynamic> = held.tags; // dynamic-usage-guard: allow untyped JSON is the subject of this test
+		var typed:Item = held;
+		raw.push("b");
+		Sys.println(raw.length + " " + typed.s);
+	}
+
 	static function main() {
 		records();
+		severalTypes();
 		arrays();
 		untyped_values();
 		var tree:Node = Json.parse('{"name":"a","children":[{"name":"b","children":[{"name":"c"}]},{"name":"d"}]}');

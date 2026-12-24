@@ -1715,6 +1715,20 @@ pub fn to_array<T: Clone + Send + Sync + 'static>(
     Array::from_vec(items.collect())
 }
 
+/// [`to_array`] for records that [`crate::anon::convert_record`] converts. An array that has this type may
+/// hold records that were read as another record type, so `convert` sees them too.
+pub fn to_record_array(
+    value: &Dynamic,
+    convert: fn(Dynamic) -> HxRef<crate::anon::Anon>,
+) -> Array<HxRef<crate::anon::Anon>> {
+    if let Some(exact) = value.downcast_ref::<Array<HxRef<crate::anon::Anon>>>() {
+        for record in exact.to_vec() {
+            convert(Dynamic::from_ref(record));
+        }
+    }
+    to_array(value, convert)
+}
+
 #[cold]
 pub(crate) fn cast_failure(value: String) -> ! {
     throw_text(format!("Cast error: {value} has another type"))

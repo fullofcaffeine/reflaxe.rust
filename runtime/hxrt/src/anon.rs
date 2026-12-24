@@ -1,9 +1,12 @@
 use crate::array::Array;
 use crate::cell::HxRef;
 use crate::dynamic::{throw_text, Dynamic};
+use crate::hxref::HxRefLike;
 use crate::string::HxString;
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 /// `hxrt::anon::Anon`
 ///
@@ -27,57 +30,117 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Default)]
 pub struct Anon {
     fields: BTreeMap<String, Dynamic>,
-    /// The class instance that this record is a view of (haxe_rust-xd1s).
+    origin: Origin,
+}
+
+/// Where a record comes from, when that changes how its fields are read.
+#[derive(Clone, Debug, Default)]
+enum Origin {
+    /// Haxe code made the record.
+    #[default]
+    Plain,
+    /// The record is a view of a class instance (haxe_rust-xd1s).
     ///
     /// `var view:{value:Int} = object` is the object itself in Haxe: a write through `view` is visible in
     /// `object`, and the other way round. Only the object's own class knows where its fields are, so a field
     /// that `fields` does not hold is read and written through the object. The compiler puts the methods,
     /// adapted to the record's function types, into `fields`.
-    object: Option<Box<Dynamic>>,
-    /// The record types whose fields were converted ([`start_conversion`]).
-    converted: Vec<u32>,
+    View(Box<Dynamic>),
+    /// Runtime code that knows no types made the record, such as `haxe.Json.parse` or a database row.
+    Untyped(Box<Conversions>),
 }
 
-/// Starts to give the untyped record `record` the fields of the record type `shape`: whether the caller must
-/// convert them now.
+/// The record types whose fields were converted ([`convert_record`]).
+#[derive(Clone, Debug, Default)]
+struct Conversions {
+    shapes: Vec<u32>,
+}
+
+/// Gives the untyped record `record` the array fields of the record type `shape`.
 ///
 /// Why
-/// - `var item:{tags:Array<String>} = haxe.Json.parse(text)` gives a type to a record that untyped code
+/// - `var item:{tags:Array<String>} = haxe.Json.parse(text)` gives a type to a record that the parser
 ///   made. Its array holds `Dynamic` elements, but typed code reads an `Array<String>`.
 ///
-/// What / How
-/// - The compiler calls [`convert_field`] for each field whose stored form can differ. The converted value
-///   goes back into the record, so every user of the record sees the same array afterwards.
-/// - A record remembers the types it was converted for. That ends the walk of a record that contains itself,
-///   and it makes a later use of the same record cheap. Storing a value clears it.
-pub fn start_conversion(record: &HxRef<Anon>, shape: u32) -> bool {
-    if record.is_null() {
-        return false;
-    }
-    {
-        let known = record.borrow();
-        let done = known.converted.contains(&shape);
-        if done || known.object.is_some() {
-            return false;
+/// What
+/// - Replaces such arrays in the record, so every user of the record shares the typed array afterwards.
+/// - Leaves everything else alone: a record that Haxe code made, because its own type reads the array as it
+///   is; an array that other code holds too, because the two would stop being the same array; and a value
+///   that does not fit. Reading such a field with the new type throws a Haxe exception.
+///
+/// How
+/// - `convert` calls [`convert_field`] for each field whose stored form can differ.
+/// - The record remembers its types, which makes the next use cheap. One thread converts at a time, and a
+///   record in progress is not entered again, so a record that contains itself ends the walk.
+pub fn convert_record(record: &HxRef<Anon>, shape: u32, convert: impl FnOnce()) {
+    static ONE_THREAD: Mutex<()> = Mutex::new(());
+    thread_local!(static ACTIVE: RefCell<Vec<(usize, u32)>> = const { RefCell::new(Vec::new()) });
+    struct Leave;
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            ACTIVE.with_borrow_mut(|active| active.pop());
         }
     }
-    record.borrow_mut().converted.push(shape);
-    true
+
+    let is_done = || match &record.borrow().origin {
+        Origin::Untyped(known) => known.shapes.contains(&shape),
+        _ => true,
+    };
+    if record.is_null() || is_done() {
+        return;
+    }
+    let step = (record.ptr_usize(), shape);
+    let (outermost, active) =
+        ACTIVE.with_borrow(|active| (active.is_empty(), active.contains(&step)));
+    if active {
+        return;
+    }
+    let _guard = outermost.then(|| ONE_THREAD.lock().unwrap_or_else(|e| e.into_inner()));
+    if is_done() {
+        return;
+    }
+    ACTIVE.with_borrow_mut(|active| active.push(step));
+    let _leave = Leave;
+    convert();
+    if let Origin::Untyped(known) = &mut record.borrow_mut().origin {
+        known.shapes.push(shape);
+    }
 }
 
-/// Converts the value stored as `key`, if there is one (see [`start_conversion`]).
+/// Converts the array or record stored as `key` (see [`convert_record`]).
 pub fn convert_field(record: &HxRef<Anon>, key: &str, convert: fn(&Dynamic) -> Dynamic) {
-    let stored = record.borrow().get_dyn(key);
-    if !stored.is_null() {
-        let value = convert(&stored);
+    let stored = {
+        let record = record.borrow();
+        match record.fields.get(key) {
+            Some(stored) if !stored.is_null() && !is_shared_array(stored) => stored.clone(),
+            _ => return,
+        }
+    };
+    // A value that does not fit stays as it is, and the read of the field reports it.
+    if let Ok(value) = crate::exception::catch_unwind(|| convert(&stored)) {
         record.borrow_mut().fields.insert(key.to_string(), value);
     }
+}
+
+/// Whether other code holds this untyped array too.
+fn is_shared_array(value: &Dynamic) -> bool {
+    value
+        .downcast_ref::<Array<Dynamic>>()
+        .is_some_and(|array| array.is_shared())
 }
 
 impl Anon {
     #[inline]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An empty record for runtime code that knows no types ([`convert_record`]).
+    pub fn untyped() -> Self {
+        Self {
+            fields: BTreeMap::new(),
+            origin: Origin::Untyped(Box::default()),
+        }
     }
 
     /// A record that reads and writes the fields of the class instance `object`. Null stays null.
@@ -87,8 +150,7 @@ impl Anon {
         }
         HxRef::new(Self {
             fields: BTreeMap::new(),
-            object: Some(Box::new(object)),
-            converted: Vec::new(),
+            origin: Origin::View(Box::new(object)),
         })
     }
 
@@ -103,27 +165,32 @@ impl Anon {
     /// The class instance that this record is a view of.
     #[inline]
     pub fn viewed(&self) -> Option<&Dynamic> {
-        self.object.as_deref()
+        match &self.origin {
+            Origin::View(object) => Some(object),
+            _ => None,
+        }
     }
 
     /// Gives `read` the value stored as `key`, or nothing when there is no such field.
     #[inline]
     fn read<R>(&self, key: &str, read: impl FnOnce(Option<&Dynamic>) -> R) -> R {
-        match (self.fields.get(key), &self.object) {
-            (None, Some(object)) => read(crate::dynamic::object_field(object, key).as_ref()),
+        match (self.fields.get(key), &self.origin) {
+            (None, Origin::View(object)) => {
+                read(crate::dynamic::object_field(object, key).as_ref())
+            }
             (stored, _) => read(stored),
         }
     }
 
     #[inline]
     fn write(&mut self, key: &str, value: Dynamic) {
-        match &self.object {
-            Some(object) => crate::dynamic::field_set(object, key, value),
-            None => {
-                self.converted.clear();
-                self.fields.insert(key.to_string(), value);
-            }
+        if let Origin::View(object) = &self.origin {
+            return crate::dynamic::field_set(object, key, value);
         }
+        if let Origin::Untyped(known) = &mut self.origin {
+            known.shapes.clear();
+        }
+        self.fields.insert(key.to_string(), value);
     }
 
     /// Stores a concrete value for runtime-internal callers that do not originate at a Haxe source
@@ -359,6 +426,8 @@ fn wrong_type(key: &str, stored: &Dynamic) -> ! {
         String::from("null")
     } else if plain {
         format!("another type of value: {}", stored.to_haxe_string())
+    } else if crate::dynamic::is_array(stored) {
+        String::from("an array of another element type")
     } else {
         String::from("another type of value")
     };
@@ -383,6 +452,12 @@ fn converted<T: Any + Clone>(stored: &Dynamic) -> Option<T> {
     if stored.is_null() {
         return as_type(HxString::null());
     }
+    if let Some(whole) = stored.downcast_ref::<f64>().filter(|n| n.fract() == 0.0) {
+        // `{"n":1.0}` read as an `Int`.
+        if let Some(int) = as_type(*whole as i32).filter(|_| f64::from(*whole as i32) == *whole) {
+            return Some(int);
+        }
+    }
     let number = stored.downcast_ref::<i32>();
     if let Some(float) = number.and_then(|n| as_type(f64::from(*n))) {
         return Some(float);
@@ -402,6 +477,62 @@ fn converted<T: Any + Clone>(stored: &Dynamic) -> Option<T> {
 mod tests {
     use super::*;
     use crate::dynamic::from_ref;
+
+    fn texts(record: &HxRef<Anon>) -> Array<String> {
+        record.borrow().get_ref("tags")
+    }
+
+    fn read_texts(value: &Dynamic) -> Dynamic {
+        from_ref(crate::dynamic::to_array::<String>(value, |item| {
+            crate::dynamic::as_str(&item)
+                .unwrap_or_else(|| throw_text(String::from("not text")))
+                .to_string()
+        }))
+    }
+
+    fn convert(record: &HxRef<Anon>) {
+        convert_record(record, 1, || convert_field(record, "tags", read_texts));
+    }
+
+    fn untyped_tags(record: Anon, item: Dynamic) -> (HxRef<Anon>, Array<Dynamic>) {
+        let tags = Array::from_vec(vec![item]);
+        let record = HxRef::new(record);
+        record.borrow_mut().set_dyn("tags", from_ref(tags.clone()));
+        (record, tags)
+    }
+
+    #[test]
+    fn an_untyped_record_gets_typed_arrays_that_all_its_users_share() {
+        let (record, tags) = untyped_tags(Anon::untyped(), Dynamic::from(String::from("a")));
+        drop(tags);
+        convert(&record);
+        texts(&record).push(String::from("b"));
+        convert(&record);
+        assert_eq!(texts(&record).len(), 2);
+    }
+
+    #[test]
+    fn an_array_that_must_stay_as_it_is_is_not_converted() {
+        let text = || Dynamic::from(String::from("a"));
+        // Haxe code made the record, so its own type reads the untyped array.
+        let (made, tags) = untyped_tags(Anon::new(), text());
+        drop(tags);
+        // Other code holds the array.
+        let (held, _tags) = untyped_tags(Anon::untyped(), text());
+        // An element does not fit.
+        let (wrong, tags) = untyped_tags(Anon::untyped(), Dynamic::from(true));
+        drop(tags);
+        for record in [made, held, wrong] {
+            convert(&record);
+            assert_eq!(record.borrow().get_ref::<Array<Dynamic>>("tags").len(), 1);
+            assert_eq!(
+                refused(|| {
+                    let _ = texts(&record);
+                }),
+                "Record field `tags` holds an array of another element type"
+            );
+        }
+    }
 
     #[test]
     fn a_null_reference_field_reads_back_as_null() {

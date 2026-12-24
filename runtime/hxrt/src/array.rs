@@ -47,6 +47,15 @@ pub struct Array<T> {
     inner: HxRef<Vec<T>>,
 }
 
+impl<T> Array<T> {
+    /// Whether more than one handle to this array exists.
+    pub(crate) fn is_shared(&self) -> bool {
+        self.inner
+            .as_arc_opt()
+            .is_some_and(|array| std::sync::Arc::strong_count(array) > 1)
+    }
+}
+
 /// A clone is another handle to the same array, so the elements need no `Clone`.
 impl<T> Clone for Array<T> {
     #[inline]

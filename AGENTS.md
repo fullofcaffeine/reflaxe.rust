@@ -587,7 +587,8 @@ A change that makes compilation or generated programs slower needs a measured re
 - Untyped data gotcha: `hxrt::anon::Anon` is the only record type, also for `haxe.Json.parse` and `sys.db`
   rows; do not add a second one. Giving untyped data a declared type (`var item:Item = haxe.Json.parse(text)`)
   goes through `RustCompiler.untypedDataReader`: a generated function converts typed-array fields once, in
-  place, so all users of the record share them. Plain fields convert when they are read (`Anon::get`). A
+  place, so all users of the record share them. Convert only records made by `Anon::untyped()` (JSON, rows)
+  and arrays that nobody else holds: replacing an array in a record that Haxe code made broke that record. Plain fields convert when they are read (`Anon::get`). A
   top-level untyped array becomes a new typed array. Haxe does not check the data, so a wrong value throws
   when it is read; use `haxe.Json.parseValue` with validators for input you do not control.
 - Dynamic field-update boundary: ordinary runtime `Dynamic` field get/set is supported, but compound assignment and prefix/postfix updates are intentionally unadmitted because the payload's numeric/string kind exists only at runtime. Do not add broad runtime dynamic-operator dispatch or assume a payload type from the RHS; decode to a concrete type at the boundary and keep downstream updates typed. Do not describe ordinary safe-Rust `Dynamic` boxing/downcasts as memory-unsafe: the real costs are runtime type failure, allocation, weaker optimization, and less idiomatic output. Reserve memory-safety warnings for explicit raw/unsafe/native authority.
