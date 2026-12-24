@@ -511,6 +511,23 @@ impl Dynamic {
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, ptr, None)
     }
 
+    /// Box a Haxe reference that prints its Haxe text, such as an array of arrays.
+    ///
+    /// `to_haxe_string` knows arrays of numbers, booleans and strings by their type. For any other element
+    /// type the compiler calls this function, so `[[1,2],[3]]` prints as Haxe prints it and not as the
+    /// marker of its Rust type (haxe_rust-p906.2).
+    #[inline]
+    pub fn from_ref_with_text<T>(value: T) -> Dynamic
+    where
+        T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+    {
+        let ptr = value.ptr_usize();
+        if ptr == 0 {
+            return Dynamic::null();
+        }
+        Dynamic(Some(Box::new(value)), TypedOps::<T>::OPS, ptr, None)
+    }
+
     /// Value-style `Dynamic` boxing with type id metadata and Haxe text.
     ///
     /// Why
@@ -768,6 +785,14 @@ where
     T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
 {
     Dynamic::from_ref(value)
+}
+
+#[inline]
+pub fn from_ref_with_text<T>(value: T) -> Dynamic
+where
+    T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+{
+    Dynamic::from_ref_with_text(value)
 }
 
 #[inline]
@@ -2098,6 +2123,17 @@ mod tests {
         assert!(Dynamic::from_ref(solo)
             .to_haxe_string()
             .starts_with("<Dynamic:"));
+    }
+
+    #[test]
+    fn array_of_arrays_boxed_with_text_prints_its_elements() {
+        let inner = Array::from_vec(vec![1, 2]);
+        let outer = Array::from_vec(vec![inner, Array::null()]);
+        assert_eq!(
+            Dynamic::from_ref_with_text(outer).to_haxe_string(),
+            "[[1,2],null]"
+        );
+        assert!(Dynamic::from_ref_with_text(Array::<Array<i32>>::null()).is_null());
     }
 
     #[test]

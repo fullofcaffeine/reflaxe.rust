@@ -5460,6 +5460,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				for (registryItem in emitReflectionRegistryFns())
 					items.push(registryItem);
 			}
+		}
+
+		// `main.rs` holds the crate parts above, and the main class's type when the program creates instances of it.
+		if (isMain && classType.constructor == null) {
+			// Static functions and variables only.
 		} else if (classType.isInterface) {
 			var childModuleDecls = rustNestedChildModuleDeclItemsForSegments(rustModuleSegmentsForClass(classType));
 			if (childModuleDecls.length > 0)
@@ -5481,7 +5486,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (item in compileRustStructItems(classType, funcFields))
 				items.push(item);
 		} else {
-			var childModuleDecls = rustNestedChildModuleDeclItemsForSegments(rustModuleSegmentsForClass(classType));
+			var childModuleDecls = isMain ? [] : rustNestedChildModuleDeclItemsForSegments(rustModuleSegmentsForClass(classType));
 			if (childModuleDecls.length > 0)
 				items = items.concat(childModuleDecls);
 
@@ -5542,7 +5547,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				base = base.superClass != null ? base.superClass.t.get() : null;
 			}
 
-			emitStaticStorageItems();
+			// The main class's static members are items of the crate root, written below.
+			if (!isMain)
+				emitStaticStorageItems();
 
 			// Stable RTTI id for this class (portable-mode baseline).
 			items.push(RConst(RustConstantDeclaration.named(VPub, "__HX_TYPE_ID", rustNamedType("u32"), typeIdExprForClass(classType))));
@@ -5647,7 +5654,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			// Static methods (associated functions on the type).
 			for (f in effectiveFuncFields) {
-				if (!f.isStatic)
+				if (!f.isStatic || isMain)
 					continue;
 				if (f.expr == null)
 					continue;
@@ -6032,7 +6039,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  value or interface value that has its `HxObject` impl; for `Null<X>` and `Array<X>`, and for a
 		  generated enum over type arguments, when their parts are; and for a type parameter named in
 		  `ownParams`, which the caller's impl bounds by `HxToString`.
-		- False for functions, anonymous objects, other abstracts, extern classes, struct-value classes,
+		- False for functions, structures that lower to iterators, other abstracts, extern classes, struct-value classes,
 		  `haxe.ds.Option` and the other enums that lower to Rust's own types (their Haxe text differs from
 		  hxrt's `Option` impl, which prints `None` as `null`), and any other type parameter.
 
@@ -6085,8 +6092,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (!typeHasHaxeText(param, pos, ownParams))
 						return false;
 				return true;
-			case TFun(_, _) | TAnonymous(_):
+			case TFun(_, _):
 				return false;
+			case TAnonymous(_):
+				// A record prints its fields; a structure that lowers to an iterator has no such text.
+				return rustTypeIsHxRef(toRustType(t, pos));
 			case _:
 				var rust = toRustType(t, pos);
 				return switch (rust) {
@@ -7068,7 +7078,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return segments;
 	}
 
-	inline function rustModuleSegmentsForClass(classType:ClassType):Array<String> {
+	/** The module that holds a generated class; empty for the main class, whose items are in the crate root. **/
+	function rustModuleSegmentsForClass(classType:ClassType):Array<String> {
+		if (isMainClass(classType))
+			return [];
 		return rustModuleSegmentsForBase(classType.pack, classType.name);
 	}
 
@@ -7084,17 +7097,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  package-shaped module. Keeping those boundaries structural makes that distinction visible to IR.
 
 		What
-		- Produces `Type::member` for the main class and `crate::<modules>::Type::member` otherwise.
-		- The main class has no instances today (`new Main()` is rejected), so its `Type::member` branch is
-		  not reached; the main class's statics are crate-root items, reached through `crate::name` (see
+		- Produces `crate::Type::member` for the main class and `crate::<modules>::Type::member` otherwise.
+		- The main class's statics are crate-root items, reached through `crate::name` (see
 		  `staticVarHelperExpr` and the `FStatic` path).
 
 		How
 		- Reuses the same module-segment and type-name authorities as declaration emission.
 	**/
 	function rustGeneratedClassMemberExpr(classType:ClassType, memberName:String):RustExpr {
-		if (isMainClass(classType))
-			return rustRelativeExpr([rustTypeNameForClass(classType), memberName]);
 		var names = rustModuleSegmentsForClass(classType);
 		names.push(rustTypeNameForClass(classType));
 		names.push(memberName);
@@ -15898,9 +15908,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							case null:
 						}
 					}
-					if (cls != null && !cls.isExtern && isMainClass(cls)) {
-						return unsupported(e, "new main class");
-					}
 					if (cls == null)
 						return unsupported(e, "constructor without class type");
 					var ctorOwner = if (cls.isExtern) {
@@ -18705,7 +18712,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustDynamicBoxFunctionExpr(byRef, true), [value, staticTypeId]);
 		}
 
+		if (byRef && isArrayType(valueType) && !runtimeKnowsArrayText(valueType, context.pos)
+			&& typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context)))
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref_with_text"]), [value]);
 		return ECall(rustDynamicBoxFunctionExpr(byRef, false), [value]);
+	}
+
+	/**
+		Whether hxrt prints a Dynamic that holds this array without help: arrays of numbers, booleans, strings
+		and Dynamic. For other elements (an inner array, `Null<Int>`, a class instance) only the compiler knows
+		that they have a Haxe text (haxe_rust-p906.2).
+	**/
+	function runtimeKnowsArrayText(arrayType:Type, pos:Position):Bool {
+		var element = arrayElementType(arrayType);
+		var rust = toRustType(element, pos);
+		return switch (rust) {
+			case RBool | RI32 | RF64 | RString: true;
+			case _: rustTypeIsRelativePath(rust, ["i64"]) || rustTypeIsNullableStringCarrier(rust) || rustTypeIsDynamicCarrier(rust);
+		};
 	}
 
 	/**
