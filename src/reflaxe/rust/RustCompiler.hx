@@ -23008,6 +23008,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 		if (source.params.length != target.params.length)
 			return null;
+		// The declared type of a generic function's parameter names type parameters of that function. The value
+		// already has the types that the call gave them.
+		function stands(declared:Type, given:Type):Type
+			return typeMentionsTypeParameter(declared) && !typeMentionsTypeParameter(given) ? given : declared;
+		target = {
+			params: [
+				for (i in 0...target.params.length)
+					{name: target.params[i].name, opt: target.params[i].opt, t: stands(target.params[i].t, source.params[i].t)}
+			],
+			result: stands(target.result, source.result)
+		};
 		if (unwrapMetaParen(valueExpr).expr.match(TFunction(_)))
 			source.result = target.result;
 		var pos = valueExpr.pos;
