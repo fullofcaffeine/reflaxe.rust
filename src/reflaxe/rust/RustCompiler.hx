@@ -16409,10 +16409,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							if (i < args.length) {
 								var a = args[i];
-								var compiled = compileExprWithExpectedFunction(a, p.t);
 								// The class's type arguments decide how a value of `T` is null and whether it can be moved.
 								var applied = typeParams != null
 									&& cls.params.length == typeParams.length ? TypeTools.applyTypeParameters(p.t, cls.params, typeParams) : p.t;
+								var compiled = compileExprWithExpectedFunction(a, applied);
 								var openNull = compileOpenNullArgument(compiled, a, p.t, applied);
 								// The parameter is `T`: a nullable `T` keeps its `Option` (haxe_rust-9cnv), and an object becomes
 								// the interface or parent class that `T` names, and an `Int` the `Float`.
@@ -18932,8 +18932,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  shared cursor aliases; no Dynamic payload or iterator-specific native helper is introduced.
 	**/
 	function coerceNominalIteratorToStructural(compiled:RustExpr, valueExpr:TypedExpr, expected:Type):Null<RustExpr> {
-		if (!isIteratorStructType(expected) || isIteratorStructType(valueExpr.t))
+		if (!isIteratorStructType(expected))
 			return null;
+		if (isIteratorStructType(valueExpr.t)) {
+			var source = unwrapStructuralSourceExpr(valueExpr);
+			if (source == valueExpr || concreteStructuralSourceClass(valueExpr) == null || haxeArrayIteratorKind(concreteStructuralSourceClass(valueExpr)) != null)
+				return null;
+			var type = switch (source.expr) {
+				case TNew(created, parameters, _): TInst(created, parameters);
+				case _: source.t;
+			};
+			valueExpr = {expr: source.expr, t: type, pos: source.pos};
+		}
 
 		var expectedRust = toRustType(expected, valueExpr.pos);
 		var actualRust = toRustType(valueExpr.t, valueExpr.pos);
@@ -21259,7 +21269,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (expressions.length == 0)
 			return null;
 		var tail = expressions[expressions.length - 1];
-		return sameRustForm(block.t, tail) ? null : block.t;
+		// Haxe can give `new Counter()` the iterator type of the inline function that it ends.
+		var isObject = isIteratorStructType(block.t) && concreteStructuralSourceClass(tail) != null;
+		return !isObject && sameRustForm(block.t, tail) ? null : block.t;
 	}
 
 	/** Whether `value` already has the Rust form of `expected`, so that no conversion is needed. **/
@@ -22981,7 +22993,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 								// Class instance field assignment.
 								switch (followType(obj.t)) {
-									case TInst(cls2Ref, _) if (RepresentationDecisionAnalyzer.writesReflectFieldDirectly(obj, classHasSubclasses)): {
+									case TInst(cls2Ref, given) if (RepresentationDecisionAnalyzer.writesReflectFieldDirectly(obj, classHasSubclasses)): {
 											var owner = cls2Ref.get();
 											if (owner != null) {
 												ClassShape.record(owner);
@@ -22996,13 +23008,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 													switch (cf.kind) {
 														case FVar(_, _): {
 																var stmts:Array<RustStmt> = [];
+																// A field of type `T->T` in a `Holder<Int>` takes an `Int->Int`.
+																var fieldType = TypeTools.applyTypeParameters(cf.type, owner.params, given);
 																stmts.push(RLet("__obj", false, null, maybeCloneForReuseValue(compileExpr(obj), obj)));
-																var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(valueExpr, cf.type), valueExpr);
+																var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(valueExpr, fieldType), valueExpr);
 																if (isDynamicType(valueExpr.t)) {
 																	stmts.push(RLet("__v", false, null, rhsExpr));
-																	stmts.push(RLet("__val", false, null, dynamicToConcrete("__v", cf.type, fullExpr.pos)));
+																	stmts.push(RLet("__val", false, null, dynamicToConcrete("__v", fieldType, fullExpr.pos)));
 																} else {
-																	stmts.push(RLet("__val", false, null, coerceExprToExpected(rhsExpr, valueExpr, cf.type)));
+																	stmts.push(RLet("__val", false, null, coerceExprToExpected(rhsExpr, valueExpr, fieldType)));
 																}
 
 																var access = rustField(ECall(rustField(rustSingleExpr("__obj"), "borrow_mut"), []), rustFieldName(owner, cf));
@@ -25283,8 +25297,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// That makes it safe to capture in the generated `'static` function-value wrapper, just like
 		// any other instance receiver expression.
 
-		var sig = switch (TypeTools.follow(cf.type)) {
-			case TFun(params, ret): {params: params, ret: ret};
+		// `holder.read` of a `Holder<Int>`: the expression has the object's type arguments, the declaration has `T`.
+		var sig = switch [TypeTools.follow(cf.type), TypeTools.follow(fullExpr.t)] {
+			case [TFun(declared, _), TFun(params, ret)] if (declared.length == params.length && typeMentionsTypeParameter(cf.type)):
+				{params: params, ret: ret};
+			case [TFun(params, ret), _]: {params: params, ret: ret};
 			case _: null;
 		};
 		if (sig == null)
@@ -29291,6 +29308,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return EBlock({stmts: stmts, tail: rustSingleExpr("__hx_field_value")});
 							}
 							var assigned = anonymousFieldStorageValue(rhsVal, rightOperand, cf.type, false);
+							// Converting a record reads it, so `record.link = record` converts before it takes the write lock.
+							if (isAnonObjectType(rightOperand.t) || typeMentionsTypeParameter(rightOperand.t)) {
+								stmts.push(RLet("__hx_field_value", false, null, assigned));
+								assigned = rustSingleExpr("__hx_field_value");
+							}
 							var setCall = ECall(rustField(borrowed, "set_dyn"), [ELitString(cf.getHaxeName()), assigned]);
 							stmts.push(RSemi(setCall));
 

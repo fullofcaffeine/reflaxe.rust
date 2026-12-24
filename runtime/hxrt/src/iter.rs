@@ -65,6 +65,8 @@ enum IterState<T> {
         read: fn(&Array<T>, usize) -> Option<T>,
     },
     Callbacks {
+        /// The identity of the record that this iterator stands for, or 0.
+        source: usize,
         has_next: Box<dyn Fn() -> bool + Send + Sync>,
         next: Box<dyn Fn() -> T + Send + Sync>,
     },
@@ -102,9 +104,23 @@ impl<T> Default for Iter<T> {
     }
 }
 
+/// `==` tells whether both are the same iterator, as for any Haxe object. Two iterators made from one record
+/// are that record.
+impl<T> PartialEq for Iter<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.ptr_usize() == other.ptr_usize()
+    }
+}
+
 impl<T> HxRefLike for Iter<T> {
     fn ptr_usize(&self) -> usize {
-        self.iter.ptr_usize()
+        if self.iter.is_null() {
+            return 0;
+        }
+        match &*self.iter.borrow_again() {
+            IterState::Callbacks { source, .. } if *source != 0 => *source,
+            _ => self.iter.ptr_usize(),
+        }
     }
 }
 
@@ -200,8 +216,17 @@ impl<T> Iter<T> {
         H: Fn() -> bool + Send + Sync + 'static,
         N: Fn() -> T + Send + Sync + 'static,
     {
+        Self::with_source(0, has_next, next)
+    }
+
+    fn with_source<H, N>(source: usize, has_next: H, next: N) -> Self
+    where
+        H: Fn() -> bool + Send + Sync + 'static,
+        N: Fn() -> T + Send + Sync + 'static,
+    {
         Self {
             iter: HxRef::new(IterState::Callbacks {
+                source,
                 has_next: Box::new(has_next),
                 next: Box::new(next),
             }),
@@ -218,7 +243,8 @@ impl<T> Iter<T> {
             return Self::default();
         }
         let source = record.clone();
-        Self::from_callbacks(
+        Self::with_source(
+            record.ptr_usize(),
             move || {
                 let has_next = source
                     .borrow()

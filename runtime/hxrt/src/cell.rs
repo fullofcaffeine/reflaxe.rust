@@ -65,6 +65,14 @@ impl<T> HxCell<T> {
         self.lock.read()
     }
 
+    /// A read lock that the thread can also take while it reads the same value already.
+    ///
+    /// A plain second read lock waits forever when another thread is waiting to write in between.
+    #[inline]
+    pub(crate) fn borrow_again(&self) -> RwLockReadGuard<'_, T> {
+        self.lock.read_recursive()
+    }
+
     #[inline]
     pub fn borrow_mut(&self) -> RwLockWriteGuard<'_, T> {
         self.lock.write()

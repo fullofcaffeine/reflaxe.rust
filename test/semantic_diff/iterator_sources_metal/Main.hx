@@ -18,6 +18,7 @@ class ArraySources {
 }
 /** Records and objects of a parent class as iterators. **/
 class Main {
+	static inline function checked():Iterator<String> { Sys.println("checked"); return new Special(); }
 	static function poly():Iterator<String> { var b:Base = new Special(); return b; }
 	static function direct():Iterator<String> return new Special();
 	static function main() {
@@ -27,6 +28,8 @@ class Main {
 		Sys.println(holder.value.next());
 		source.next = () -> 9;
 		Sys.println(holder.value.next()); Sys.println(holder.read().next());
+		var read:Void->Iterator<Int> = holder.read; Sys.println(read().next()); Sys.println(holder.read() == holder.value);
+		var made:Iterator<String> = checked(); Sys.println(made.next());
 		for (v in poly()) Sys.println(v); for (v in direct()) Sys.println(v);
 		var it = [5, 6].iterator(); var keep:Iterator<Int> = it; var next = keep.next; Sys.println(next() + next()); Sys.println(keep.hasNext());
 		var d:Dynamic = holder.erase(); var back:Iterator<Int> = d; Sys.println(back.next()); // dynamic-usage-guard: allow the test passes an iterator through an untyped value

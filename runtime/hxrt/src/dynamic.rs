@@ -624,7 +624,8 @@ impl Dynamic {
         }
         // A record that is a view of an object is that object. Rust resolves the test for each type.
         if let Some(record) = (&value as &dyn Any).downcast_ref::<HxRef<crate::anon::Anon>>() {
-            if let Some(object) = record.borrow().viewed() {
+            // The caller must not hold the record's write lock: generated code converts a value first.
+            if let Some(object) = record.borrow_again().viewed() {
                 return object.clone();
             }
         }
