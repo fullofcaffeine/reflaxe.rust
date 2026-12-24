@@ -8,13 +8,13 @@ pub struct Sqlite {}
 impl Sqlite {
     pub fn open(
         file: hxrt::string::HxString,
-    ) -> crate::HxRc<dyn crate::sys_db_connection::Connection + Send + Sync> {
+    ) -> crate::HxDynRef<dyn crate::sys_db_connection::Connection + Send + Sync> {
         {
             let __tmp = crate::sys_db_sqlite_sqlite_connection::SqliteConnection::new(
                 hxrt::string::HxString::from(file),
             );
-            let __up: crate::HxRc<dyn crate::sys_db_connection::Connection + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::sys_db_connection::Connection + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         }
     }

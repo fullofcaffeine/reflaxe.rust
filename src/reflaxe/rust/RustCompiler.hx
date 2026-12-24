@@ -9342,8 +9342,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var elemRust = toRustType(elem, pos);
 			return ECall(rustArrayMemberExpr(elemRust, "new"), []);
 		}
+		if (isNullableTraitObject(t) && traitObjectRustType(t, pos) != null)
+			return dynRefNullExprForTraitObject(t, pos);
 		if (traitObjectRustType(t, pos) != null) {
-			// Bare interface / polymorphic class values lower to non-null `HxRc<dyn Trait>`.
+			// In metal, bare interface / polymorphic class values lower to non-null `HxRc<dyn Trait>`.
 			// When Haxe source supplies `null` in that slot, `Default::default()` is invalid
 			// because Rust trait objects do not implement `Default`; emit a typed diverging
 			// null access instead so the generated function remains well-typed.
@@ -9719,6 +9721,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var elemRust = toRustType(elem, pos);
 			return ECall(rustArrayMemberExpr(elemRust, "null"), []);
 		}
+
+		if (isNullableTraitObject(t))
+			return ECall(rustDynRefMemberExpr("null"), []);
 
 		// Concrete class/Bytes/anon-object values are represented as `HxRef<_>` and can be null.
 		if (isBytesType(t) || isHxRefValueType(t) || isRustHxRefType(t) || isAnonObjectType(t)) {
@@ -16983,10 +16988,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
 				[boxCompilerGeneratedStringLiteral("trait-upcast-null-access", "Null Access")]);
 		}
-		var arms:Array<RustMatchArm> = [
-			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__rc")]), expr: ECall(rustField(rustSingleExpr("__rc"), "clone"), [])},
-			{pat: PPath(RustPath.single("None")), expr: nullAccessThrowExpr()}
-		];
+		var arms = objectUpcastArms(expectedRustTy, nullAccessThrowExpr());
 
 		return EBlock({
 			stmts: [
@@ -17717,6 +17719,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function isNullType(t:Type):Bool {
 		return nullInnerType(t) != null;
+	}
+
+	/**
+		Whether `t` is an interface, or a class with subclasses, whose Rust type holds null (haxe_rust-odta).
+
+		Portable stores such a value as `HxDynRef<dyn Trait>`, with or without `Null<T>` in the source.
+		Metal keeps `HxRc<dyn Trait>`, which has no null, for a type that is not `Null<T>`.
+	**/
+	function isNullableTraitObject(t:Type):Bool {
+		return profile != RustProfile.Metal && (isInterfaceType(t) || isPolymorphicClassType(t));
 	}
 
 	function isCoreClassOrEnumHandleType(t:Type):Bool {
@@ -20533,7 +20545,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return null;
 		if (isNullConstExpr(arg))
 			return rustSingleExpr("None");
-		if (traitObjectRustType(specialized, arg.pos) != null) {
+		if (!isNullableTraitObject(specialized) && traitObjectRustType(specialized, arg.pos) != null) {
 			// `T` is the shared trait object, and `Null<Base>` is the nullable handle around it.
 			return isNullType(arg.t) ? ECall(rustField(ECall(rustField(compiled, "as_arc_opt"), []), "cloned"),
 				[]) : ECall(rustSingleExpr("Some"), [coerceArgForParam(compiled, arg, specialized)]);
@@ -20694,7 +20706,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (nullOptionInnerType(retApplied, fullExpr.pos) != null)
 				return call;
 
-			if (isOpenNullParameter(declaredReturn) && traitObjectRustType(nullInnerType(retApplied) ?? retApplied, fullExpr.pos) != null)
+			var returnedInner = nullInnerType(retApplied) ?? retApplied;
+			if (isOpenNullParameter(declaredReturn)
+				&& !isNullableTraitObject(returnedInner)
+				&& traitObjectRustType(returnedInner, fullExpr.pos) != null)
 				return wrapOptionalTraitObject(call);
 			var nullExpr = explicitNullExprForExpected(fullExpr.t, fullExpr.pos);
 			if (nullExpr == null)
@@ -22543,7 +22558,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var concrete = returned == null ? null : nullInnerType(returned) ?? returned;
 					if (concrete != null && GenericNeedAnalyzer.openParameter(concrete) != null)
 						concrete = mapsToRustDynamic(fullExpr.t, fullExpr.pos) ? fullExpr.t : null;
-					if (concrete != null && traitObjectRustType(concrete, fullExpr.pos) != null)
+					if (concrete != null && !isNullableTraitObject(concrete) && traitObjectRustType(concrete, fullExpr.pos) != null)
 						return wrapOptionalTraitObject(call);
 					var nullExpr = concrete == null ? null : explicitNullExprForExpected(concrete, fullExpr.pos);
 					if (nullExpr != null)
@@ -24328,11 +24343,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 		}
 
-		var fieldIsNullOpt = isNullOptionType(cf.type, cf.pos);
-		var fieldIsOptionWrapped = shouldOptionWrapStructFieldType(cf.type);
+		var fieldType = writtenFieldType(obj, owner, cf);
+		var fieldIsNullOpt = isNullOptionType(fieldType, cf.pos);
+		var fieldIsOptionWrapped = shouldOptionWrapStructFieldType(fieldType);
 		// A Dynamic (or `Null<Dynamic>`) right-hand side converts straight to the field's `Option<T>`
 		// (null becomes `None`).
-		var rhsDynamicToNullable = fieldIsNullOpt && isDynamicToNullOption(rhs, cf.type);
+		var rhsDynamicToNullable = fieldIsNullOpt && isDynamicToNullOption(rhs, fieldType);
 		var rhsIsNullish = !rhsDynamicToNullable && (isNullType(rhs.t) || isNullConstExpr(rhs));
 
 		if (isSuperExpr(obj)) {
@@ -24340,7 +24356,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// `{ let __tmp = rhs; self_.borrow_mut().field = __tmp.clone(); __tmp }`
 			var stmts:Array<RustStmt> = [];
 
-			var rhsExpr = compileExprWithExpectedFunction(rhs, cf.type);
+			var rhsExpr = compileExprWithExpectedFunction(rhs, fieldType);
 			rhsExpr = maybeCloneForReuseValue(rhsExpr, rhs);
 			stmts.push(RLet("__tmp", false, null, rhsExpr));
 
@@ -24348,17 +24364,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var access = rustField(borrowed, rustFieldName(currentClassType != null ? currentClassType : owner, cf));
 			var rhsVal:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 			if (!rhsIsNullish) {
-				var coerceExpected:Type = cf.type;
+				var coerceExpected:Type = fieldType;
 				if (fieldIsNullOpt && !rhsDynamicToNullable) {
-					var inner = nullOptionInnerType(cf.type, rhs.pos);
+					var inner = nullOptionInnerType(fieldType, rhs.pos);
 					if (inner != null)
 						coerceExpected = inner;
 				}
 				rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
 			} else if (!fieldIsOptionWrapped) {
-				rhsVal = nullableFieldValueUpcast(rhsVal, rhs, cf.type);
+				rhsVal = nullableFieldValueUpcast(rhsVal, rhs, fieldType);
 			}
-			var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? nullableValueAsOptionStorage(rhsVal, rhs, cf.type) : ECall(rustSingleExpr("Some"),
+			var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? nullableValueAsOptionStorage(rhsVal, rhs, fieldType) : ECall(rustSingleExpr("Some"),
 				[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
 			stmts.push(RSemi(EAssign(access, assigned)));
 
@@ -24369,26 +24385,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Haxe assignment returns the RHS value.
 			// `{ let __tmp = rhs; obj.__hx_set_field(__tmp.clone()); __tmp }`
 			var stmts:Array<RustStmt> = [];
-			var rhsExpr = compileExprWithExpectedFunction(rhs, cf.type);
+			var rhsExpr = compileExprWithExpectedFunction(rhs, fieldType);
 			rhsExpr = maybeCloneForReuseValue(rhsExpr, rhs);
 			stmts.push(RLet("__tmp", false, null, rhsExpr));
 
 			var rhsVal:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 			if (!rhsIsNullish) {
-				var coerceExpected:Type = cf.type;
+				var coerceExpected:Type = fieldType;
 				if (fieldIsNullOpt && !rhsDynamicToNullable) {
-					var inner = nullOptionInnerType(cf.type, rhs.pos);
+					var inner = nullOptionInnerType(fieldType, rhs.pos);
 					if (inner != null)
 						coerceExpected = inner;
 				}
 				rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
 			} else if (!fieldIsOptionWrapped) {
-				rhsVal = nullableFieldValueUpcast(rhsVal, rhs, cf.type);
+				rhsVal = nullableFieldValueUpcast(rhsVal, rhs, fieldType);
 			}
 			// Note: setters expose the *surface* type, not the storage type. Storage-level
 			// `Option<...>` wrapping (for trait objects) is handled inside the setter impl.
 			if (fieldIsOptionWrapped && rhsIsNullish && !isNullConstExpr(rhs))
-				rhsVal = requiredFromOptionStorage(nullableValueAsOptionStorage(rhsVal, rhs, cf.type));
+				rhsVal = requiredFromOptionStorage(nullableValueAsOptionStorage(rhsVal, rhs, fieldType));
 			var assigned = (fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal;
 			stmts.push(RSemi(ECall(rustField(compileExpr(obj), rustSetterName(owner, cf)), [assigned])));
 
@@ -24399,7 +24415,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// `{ let __tmp = rhs; obj.borrow_mut().field = __tmp.clone(); __tmp }`
 		var stmts:Array<RustStmt> = [];
 
-		var rhsExpr = compileExprWithExpectedFunction(rhs, cf.type);
+		var rhsExpr = compileExprWithExpectedFunction(rhs, fieldType);
 		rhsExpr = maybeCloneForReuseValue(rhsExpr, rhs);
 		stmts.push(RLet("__tmp", false, null, rhsExpr));
 
@@ -24408,17 +24424,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var access = rustField(borrowed, rustFieldName(owner, cf));
 		var rhsVal:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 		if (!rhsIsNullish) {
-			var coerceExpected:Type = cf.type;
+			var coerceExpected:Type = fieldType;
 			if (fieldIsNullOpt && !rhsDynamicToNullable) {
-				var inner = nullOptionInnerType(cf.type, rhs.pos);
+				var inner = nullOptionInnerType(fieldType, rhs.pos);
 				if (inner != null)
 					coerceExpected = inner;
 			}
 			rhsVal = coerceExprToExpected(rhsVal, rhs, coerceExpected);
 		} else if (!fieldIsOptionWrapped) {
-			rhsVal = nullableFieldValueUpcast(rhsVal, rhs, cf.type);
+			rhsVal = nullableFieldValueUpcast(rhsVal, rhs, fieldType);
 		}
-		var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? nullableValueAsOptionStorage(rhsVal, rhs, cf.type) : ECall(rustSingleExpr("Some"),
+		var assigned = fieldIsOptionWrapped ? (rhsIsNullish ? nullableValueAsOptionStorage(rhsVal, rhs, fieldType) : ECall(rustSingleExpr("Some"),
 			[rhsVal])) : ((fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal);
 		stmts.push(RSemi(EAssign(access, assigned)));
 
@@ -24426,6 +24442,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			stmts: stmts,
 			tail: rustSingleExpr("__tmp")
 		});
+	}
+
+	/**
+		The type that a write to `obj.field` converts its value to.
+
+		That is the declared type, except for a field declared as a bare `T` on an object whose `T` is a class
+		with subclasses or an interface. A `Null<T>` field keeps its declared type, which generic Rust code
+		stores as `Option<T>`.
+	**/
+	function writtenFieldType(obj:TypedExpr, owner:ClassType, cf:ClassField):Type {
+		if (isThisExpr(obj) || isSuperExpr(obj) || isNullType(cf.type) || GenericNeedAnalyzer.openParameter(cf.type) == null)
+			return cf.type;
+		return switch (followType(obj.t)) {
+			case TInst(classRef, arguments):
+				var receiver = classRef.get();
+				var applied = TypeTools.applyTypeParameters(specializeAncestorType(receiver, owner, cf.type), receiver.params, arguments);
+				isNullableTraitObject(applied) ? applied : cf.type;
+			case _: cf.type;
+		}
 	}
 
 	/**
@@ -24441,6 +24476,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return rhsVal;
 		// `o.count = o.maybe` reads the value out of an `Option`; null throws, as for a local.
 		if (nullOptionInnerType(rhs.t, rhs.pos) != null && nullOptionInnerType(fieldType, rhs.pos) == null)
+			return coerceExprToExpected(rhsVal, rhs, fieldType);
+		if (isNullableTraitObject(fieldType))
 			return coerceExprToExpected(rhsVal, rhs, fieldType);
 		var upcast = classTraitObjectInterfaceUpcast(rhsVal, rhs, fieldType, toRustType(fieldType, rhs.pos));
 		return upcast != null ? upcast : rhsVal;
@@ -25094,10 +25131,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function shouldOptionWrapStructFieldType(t:Type):Bool {
-		// Haxe reference types are nullable, but this backend does not model full nullability yet.
+		// Portable class and interface values hold null themselves (`isNullableTraitObject`).
 		//
-		// One particularly important case is storing polymorphic values (interfaces / base classes)
-		// in struct fields, which becomes `HxRc<dyn Trait>` in Rust.
+		// Metal stores polymorphic values (interfaces / base classes) in struct fields as
+		// `HxRc<dyn Trait>`, which has no null.
 		//
 		// `HxRc<dyn Trait>` does not implement `Default`, which breaks constructor allocation that
 		// needs some initial value before the constructor body assigns real values.
@@ -25106,7 +25143,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// getters/field-reads unwrap to preserve the non-Option surface type.
 		//
 		// An enum whose every constructor needs such a value has the same problem (haxe_rust-j7ya).
-		return !isNullType(t) && (isInterfaceType(t) || isPolymorphicClassType(t) || isEnumWithoutPlaceholder(t));
+		return !isNullType(t) && !isNullableTraitObject(t) && (isInterfaceType(t) || isPolymorphicClassType(t) || isEnumWithoutPlaceholder(t));
 	}
 
 	/**
@@ -26366,6 +26403,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			rustRefCellType(rustClassTypeInstType(classType)), RustWhereClause.empty(), associated);
 	}
 
+	/**
+		The two arms that convert the `Option` of `value.as_arc_opt()` to the trait object type `expected`.
+
+		Rust upcasts the shared pointer itself, but not the `HxDynRef` around it. A null stays null in
+		`HxDynRef` and becomes `nullAccess` in `HxRc`, which has no null (haxe_rust-odta).
+	**/
+	function objectUpcastArms(expected:RustType, nullAccess:RustExpr):Array<RustMatchArm> {
+		var shared = ECall(rustField(rustSingleExpr("__rc"), "clone"), []);
+		var holdsNull = rustTypeIsDynRefCarrier(expected);
+		return [
+			{
+				pat: PTupleStruct(RustPath.single("Some"), [PBind("__rc")]),
+				expr: holdsNull ? ECall(rustDynRefMemberExpr("new"), [shared]) : shared
+			},
+			{pat: PPath(RustPath.single("None")), expr: holdsNull ? ECall(rustDynRefMemberExpr("null"), []) : nullAccess}
+		];
+	}
+
 	/** Builds the catchable Haxe null-access throw used by typed covariant upcasts. */
 	function structuralNullAccessThrow():RustExpr {
 		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
@@ -26378,17 +26433,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Why / What / How
 		- Haxe permits a concrete covariant return where Rust requires the trait's exact object type. The
 		  block binds the concrete result once, matches its optional Arc, clones the successful handle,
-		  and preserves the existing catchable null-access failure.
+		  and keeps a null when the expected type can hold it.
 	**/
 	function structuralCovariantUpcast(call:RustExpr, expectedType:RustType):RustBlock {
 		var optionalArc = ECall(rustField(rustSingleExpr("__tmp"), "as_arc_opt"), []);
 		return {
 			stmts: [
 				RLet("__tmp", false, null, call),
-				RLet("__up", false, expectedType, EMatch(optionalArc, [
-					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__rc")]), expr: ECall(rustField(rustSingleExpr("__rc"), "clone"), [])},
-					{pat: PPath(RustPath.single("None")), expr: structuralNullAccessThrow()}
-				]))
+				RLet("__up", false, expectedType, EMatch(optionalArc, objectUpcastArms(expectedType, structuralNullAccessThrow())))
 			],
 			tail: rustSingleExpr("__up")
 		};
@@ -28003,7 +28055,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var e1NullOpt = isNullOptionType(leftOperand.t, leftOperand.pos);
 					var e2NullOpt = isNullOptionType(rightOperand.t, rightOperand.pos);
 
-					if (isNullType(leftOperand.t) && isNullConstExpr(rightOperand)) {
+					if ((isNullType(leftOperand.t) || isNullableTraitObject(leftOperand.t)) && isNullConstExpr(rightOperand)) {
 						var lhs = compileExpr(leftOperand);
 						if (e1NullOpt) {
 							ECall(rustField(lhs, "is_none"), []);
@@ -28020,7 +28072,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							ECall(rustField(lhs, "is_null"), []);
 						}
-					} else if (isNullType(rightOperand.t) && isNullConstExpr(leftOperand)) {
+					} else if ((isNullType(rightOperand.t) || isNullableTraitObject(rightOperand.t)) && isNullConstExpr(leftOperand)) {
 						var rhs = compileExpr(rightOperand);
 						if (e2NullOpt) {
 							ECall(rustField(rhs, "is_none"), []);
@@ -28112,7 +28164,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var e1NullOpt = isNullOptionType(leftOperand.t, leftOperand.pos);
 					var e2NullOpt = isNullOptionType(rightOperand.t, rightOperand.pos);
 
-					if (isNullType(leftOperand.t) && isNullConstExpr(rightOperand)) {
+					if ((isNullType(leftOperand.t) || isNullableTraitObject(leftOperand.t)) && isNullConstExpr(rightOperand)) {
 						var lhs = compileExpr(leftOperand);
 						if (e1NullOpt) {
 							ECall(rustField(lhs, "is_some"), []);
@@ -28128,7 +28180,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							EUnary("!", ECall(rustField(lhs, "is_null"), []));
 						}
-					} else if (isNullType(rightOperand.t) && isNullConstExpr(leftOperand)) {
+					} else if ((isNullType(rightOperand.t) || isNullableTraitObject(rightOperand.t)) && isNullConstExpr(leftOperand)) {
 						var rhs = compileExpr(rightOperand);
 						if (e2NullOpt) {
 							ECall(rustField(rhs, "is_some"), []);
@@ -29885,7 +29937,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					} else if (representationDecision != null
 						&& representationDecision.representation == RustRepresentationKind.RepresentationSharedTraitObject) {
 						var traitObject = traitObjectRustType(t, pos);
-						traitObject == null ? RUnit : rustRcType(traitObject);
+						traitObject == null ? RUnit : isNullableTraitObject(t) ? rustDynRefType(traitObject) : rustRcType(traitObject);
 					} else if (representationDecision != null
 						&& representationDecision.representation == RustRepresentationKind.RepresentationSharedIdentity) {
 						rustHxRefType(rustCrateNominalType(rustModuleSegmentsForClass(cls), rustTypeNameForClass(cls),
@@ -29893,7 +29945,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					} else if (cls.isInterface || classHasSubclasses(cls)) {
 						// Compatibility fallback for an as-yet unmodeled class shape.
 						var traitObject = traitObjectRustType(t, pos);
-						traitObject == null ? RUnit : rustRcType(traitObject);
+						traitObject == null ? RUnit : isNullableTraitObject(t) ? rustDynRefType(traitObject) : rustRcType(traitObject);
 					} else {
 						rejectRustStructReferenceShape(cls, "HxRef<T>");
 						rustHxRefType(rustCrateNominalType(rustModuleSegmentsForClass(cls), rustTypeNameForClass(cls),

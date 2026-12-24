@@ -36,11 +36,11 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let source: crate::HxRc<dyn crate::label_source::LabelSource + Send + Sync> = {
+    let source: crate::HxDynRef<dyn crate::label_source::LabelSource + Send + Sync> = {
         let __tmp =
             crate::fixed_label_source::FixedLabelSource::new(hxrt::string::HxString::from("ready"));
-        let __up: crate::HxRc<dyn crate::label_source::LabelSource + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::label_source::LabelSource + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     let owner: crate::HxRef<crate::label_owner::LabelOwner> = crate::label_owner::LabelOwner::new(

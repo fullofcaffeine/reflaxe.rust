@@ -28,11 +28,11 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let b: crate::HxRc<dyn crate::i_get::IGet<hxrt::string::HxString> + Send + Sync> = {
+    let b: crate::HxDynRef<dyn crate::i_get::IGet<hxrt::string::HxString> + Send + Sync> = {
         let __tmp =
             crate::box_::Box::<hxrt::string::HxString>::new(hxrt::string::HxString::from("hello"));
-        let __up: crate::HxRc<dyn crate::i_get::IGet<hxrt::string::HxString> + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::i_get::IGet<hxrt::string::HxString> + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     crate::sys::Sys::println({

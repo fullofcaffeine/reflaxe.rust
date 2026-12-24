@@ -6,7 +6,7 @@ pub trait Connection: Send + Sync + hxrt::dynamic::HxToString {
     fn request(
         &self,
         s: hxrt::string::HxString,
-    ) -> crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync>;
+    ) -> crate::HxDynRef<dyn crate::sys_db_result_set::ResultSet + Send + Sync>;
     fn close(&self) -> ();
     fn escape(&self, s: hxrt::string::HxString) -> hxrt::string::HxString;
     fn quote(&self, s: hxrt::string::HxString) -> hxrt::string::HxString;

@@ -101,7 +101,7 @@ fn main() {
                 crate::sys_ssl_socket::Socket::handshake(&*server);
                 ({
                     let __b = server.borrow();
-                    __b.output.as_ref().unwrap().clone()
+                    __b.output.clone()
                 })
                 .write_string(hxrt::string::HxString::from("server-ok"), None);
                 crate::sys_ssl_socket::Socket::close(&*server);
@@ -159,7 +159,7 @@ fn main() {
             "payload=",
             ({
                 let __b = client.borrow();
-                __b.input.as_ref().unwrap().clone()
+                __b.input.clone()
             })
             .read_string(
                 hxrt::string::len(hxrt::string::HxString::from("server-ok").as_str()),

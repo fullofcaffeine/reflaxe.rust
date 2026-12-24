@@ -27,12 +27,12 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
     }
 }
 
-fn missing() -> crate::HxRc<dyn crate::service::Service + Send + Sync> {
-    hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
+fn missing() -> crate::HxDynRef<dyn crate::service::Service + Send + Sync> {
+    crate::HxDynRef::<dyn crate::service::Service + Send + Sync>::null()
 }
 
 fn describe(
-    service: crate::HxRc<dyn crate::service::Service + Send + Sync>,
+    service: crate::HxDynRef<dyn crate::service::Service + Send + Sync>,
 ) -> hxrt::string::HxString {
     hxrt::string::HxString::from(format!("{}{}", "service:", service.name()))
 }
@@ -41,8 +41,8 @@ fn main() {
     crate::sys::Sys::println({
         let __hx_box_string = describe({
             let __tmp = crate::impl_::Impl::new();
-            let __up: crate::HxRc<dyn crate::service::Service + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::service::Service + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         });
         if __hx_box_string.is_null() {

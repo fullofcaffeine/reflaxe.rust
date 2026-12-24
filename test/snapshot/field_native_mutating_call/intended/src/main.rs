@@ -132,10 +132,10 @@ fn main() {
         "static ",
         hxrt::dynamic::from(vec_len(crate::holder::__hx_static_get_shared())).to_haxe_string()
     ))));
-    let d: crate::HxRc<dyn crate::base::BaseTrait + Send + Sync> = {
+    let d: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> = {
         let __tmp = crate::derived::Derived::new();
-        let __up: crate::HxRc<dyn crate::base::BaseTrait + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     d.note(1);

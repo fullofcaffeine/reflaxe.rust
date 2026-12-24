@@ -28,10 +28,10 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let b: crate::HxRc<dyn crate::base::BaseTrait + Send + Sync> = {
+    let b: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> = {
         let __tmp = crate::base::Base::new();
-        let __up: crate::HxRc<dyn crate::base::BaseTrait + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     println!("{}", hxrt::dynamic::from(b.set_x(7)));
@@ -51,10 +51,10 @@ fn main() {
     println!("{}", hxrt::dynamic::from(b.get_y()));
     b.set_y(b.get_y() + 2);
     println!("{}", hxrt::dynamic::from(b.get_y()));
-    let p: crate::HxRc<dyn crate::base::BaseTrait + Send + Sync> = {
+    let p: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> = {
         let __tmp = crate::derived::Derived::new();
-        let __up: crate::HxRc<dyn crate::base::BaseTrait + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     println!("{}", hxrt::dynamic::from(p.set_y(3)));

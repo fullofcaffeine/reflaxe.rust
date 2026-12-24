@@ -194,12 +194,12 @@ impl Http {
             post_flag,
             {
                 let __tmp = output.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
+                let __up: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
                     match __tmp.as_arc_opt() {
-                        Some(__rc) => __rc.clone(),
-                        None => {
-                            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
-                        }
+                        Some(__rc) => crate::HxDynRef::new(__rc.clone()),
+                        None => crate::HxDynRef::<
+                            dyn crate::haxe_io_output::OutputTrait + Send + Sync,
+                        >::null(),
                     };
                 __up
             },
@@ -218,7 +218,7 @@ impl Http {
         self_: &crate::HxRefCell<Http>,
         argname: hxrt::string::HxString,
         filename: hxrt::string::HxString,
-        file: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+        file: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
         size: i32,
         mime_type: hxrt::string::HxString,
     ) {
@@ -231,8 +231,12 @@ impl Http {
                     __b.set_dyn("filename", hxrt::dynamic::from(filename));
                     __b.set_dyn("io", {
                         let __hx_box = file;
-                        let __hx_box_type_id = __hx_box.__hx_type_id();
-                        hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
+                        if __hx_box.is_null() {
+                            hxrt::dynamic::Dynamic::null()
+                        } else {
+                            let __hx_box_type_id = __hx_box.__hx_type_id();
+                            hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
+                        }
                     });
                     __b.set_dyn("size", hxrt::dynamic::from(size));
                     __b.set_dyn("mimeType", hxrt::dynamic::from(mime_type));
@@ -287,7 +291,7 @@ impl Http {
     pub fn custom_request(
         self_: &crate::HxRefCell<Http>,
         post: bool,
-        api: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
+        api: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
         _sock: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
         method: hxrt::string::HxString,
     ) {
@@ -643,15 +647,7 @@ impl Http {
         if !_sock.is_null() {
             crate::sys_http::Http::perform_request(
                 self_,
-                {
-                    let __hx_dyn_ref = _sock.clone();
-                    match __hx_dyn_ref.as_arc_opt() {
-                        Some(__rc) => __rc.clone(),
-                        None => {
-                            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
-                        }
-                    }
-                },
+                _sock.clone(),
                 hxrt::string::HxString::from(host.clone()),
                 port,
                 request_bytes.clone(),
@@ -828,7 +824,7 @@ impl Http {
         self_: &crate::HxRefCell<Http>,
         secure: bool,
         host: hxrt::string::HxString,
-    ) -> crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> {
+    ) -> crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync> {
         if secure {
             let ssl: crate::HxRef<crate::sys_ssl_socket::Socket> =
                 crate::sys_ssl_socket::Socket::new();
@@ -839,20 +835,20 @@ impl Http {
             crate::sys_ssl_socket::Socket::set_hostname(&*ssl, hxrt::string::HxString::from(host));
             return {
                 let __tmp = ssl;
-                let __up: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
+                let __up: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
                     match __tmp.as_arc_opt() {
-                        Some(__rc) => __rc.clone(),
-                        None => {
-                            hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
-                        }
+                        Some(__rc) => crate::HxDynRef::new(__rc.clone()),
+                        None => crate::HxDynRef::<
+                            dyn crate::sys_net_socket::SocketTrait + Send + Sync,
+                        >::null(),
                     };
                 __up
             };
         }
-        let sock: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> = {
+        let sock: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync> = {
             let __tmp = crate::sys_net_socket::Socket::new();
-            let __up: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         };
         sock.set_timeout({
@@ -864,11 +860,11 @@ impl Http {
 
     fn perform_request(
         self_: &crate::HxRefCell<Http>,
-        sock: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
+        sock: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
         host: hxrt::string::HxString,
         port: i32,
         request_bytes: crate::HxRef<crate::haxe_io_bytes_output::BytesOutput>,
-        api: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
+        api: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
         multipart: bool,
         boundary: hxrt::string::HxString,
     ) {
@@ -887,7 +883,7 @@ impl Http {
                             __b.file.clone()
                         })
                         .borrow()
-                        .get_ref::<crate::HxRc<
+                        .get_ref::<crate::HxDynRef<
                             dyn crate::haxe_io_input::InputTrait + Send + Sync,
                         >>("io");
                         __hx_value
@@ -932,7 +928,7 @@ impl Http {
     fn write_body(
         _self_: &crate::HxRefCell<Http>,
         body: crate::HxRef<crate::haxe_io_bytes_output::BytesOutput>,
-        sock: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
+        sock: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
     ) {
         let bytes: crate::HxRef<hxrt::bytes::Bytes> =
             crate::haxe_io_bytes_output::BytesOutput::get_bytes(&*body);
@@ -942,10 +938,10 @@ impl Http {
 
     fn write_multipart_tail(
         _self_: &crate::HxRefCell<Http>,
-        file_input: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+        file_input: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
         file_size: i32,
         boundary: hxrt::string::HxString,
-        sock: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
+        sock: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
     ) {
         let mut remaining: i32 = file_size;
         let bufsize: i32 = 4096;
@@ -989,8 +985,8 @@ impl Http {
 
     fn read_http_response(
         self_: &crate::HxRefCell<Http>,
-        api: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
-        sock: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
+        api: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
+        sock: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
     ) {
         sock.set_timeout({
             let __b = self_.borrow();
@@ -1176,8 +1172,8 @@ impl Http {
 
     fn read_chunked(
         _self_: &crate::HxRefCell<Http>,
-        api: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
-        sock: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
+        api: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
+        sock: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
     ) {
         loop {
             let mut size_line: hxrt::string::HxString =

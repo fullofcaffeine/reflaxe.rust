@@ -167,7 +167,7 @@ impl Stderr {
 
     pub fn write_input(
         self_: &crate::HxRefCell<Stderr>,
-        i: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+        i: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
         bufsize: Option<i32>,
     ) {
         crate::haxe_io_output::OutputTrait::write_input(self_, i, bufsize)

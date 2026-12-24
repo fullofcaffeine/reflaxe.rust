@@ -62,12 +62,15 @@ fn main() {
     crate::sys::Sys::println(hxrt::dynamic::from(
         crate::generic_child::GenericChild::child_comparison(&*child, 4, 4),
     ));
-    let base: crate::HxRc<dyn crate::generic_base::GenericBaseTrait + Send + Sync> = {
+    let base: crate::HxDynRef<dyn crate::generic_base::GenericBaseTrait + Send + Sync> = {
         let __tmp = child;
-        let __up: crate::HxRc<dyn crate::generic_base::GenericBaseTrait + Send + Sync> =
+        let __up: crate::HxDynRef<dyn crate::generic_base::GenericBaseTrait + Send + Sync> =
             match __tmp.as_arc_opt() {
-                Some(__rc) => __rc.clone(),
-                None => hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))),
+                Some(__rc) => crate::HxDynRef::new(__rc.clone()),
+                None => {
+                    crate::HxDynRef::<dyn crate::generic_base::GenericBaseTrait + Send + Sync>::null(
+                    )
+                }
             };
         __up
     };

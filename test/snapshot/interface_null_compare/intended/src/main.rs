@@ -27,25 +27,19 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
     }
 }
 
-fn is_missing(value: crate::HxRc<dyn crate::i_thing::IThing + Send + Sync>) -> bool {
-    {
-        let _ = value;
-        false
-    }
+fn is_missing(value: crate::HxDynRef<dyn crate::i_thing::IThing + Send + Sync>) -> bool {
+    value.is_null()
 }
 
-fn is_present(value: crate::HxRc<dyn crate::i_thing::IThing + Send + Sync>) -> bool {
-    {
-        let _ = value;
-        true
-    }
+fn is_present(value: crate::HxDynRef<dyn crate::i_thing::IThing + Send + Sync>) -> bool {
+    !value.is_null()
 }
 
 fn main() {
-    let value: crate::HxRc<dyn crate::i_thing::IThing + Send + Sync> = {
+    let value: crate::HxDynRef<dyn crate::i_thing::IThing + Send + Sync> = {
         let __tmp = crate::impl_::Impl::new();
-        let __up: crate::HxRc<dyn crate::i_thing::IThing + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::i_thing::IThing + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     crate::sys::Sys::println(hxrt::dynamic::from(is_missing(value.clone())));

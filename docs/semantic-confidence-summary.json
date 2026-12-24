@@ -18,7 +18,7 @@
     "portableCandidateImportableModules": 184,
     "portableCandidateCoveredInTier2": 184,
     "portableCandidateMissingFromTier2": 0,
-    "portableSemanticDiffCases": 198,
+    "portableSemanticDiffCases": 200,
     "laneSemanticDiffCases": 2,
     "snapshotCases": 168,
     "bucketsByClass": {
@@ -187,6 +187,8 @@
       "math_functions",
       "nested_type_arguments",
       "nested_type_arguments_metal",
+      "null_polymorphic_boundaries",
+      "null_polymorphic_values",
       "null_reference_dynamic",
       "null_string_concat",
       "nullable_array_literals",

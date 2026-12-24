@@ -12,7 +12,7 @@ pub trait IMap<K: Clone + Send + Sync, V: Clone + Send + Sync>:
     fn keys(&self) -> hxrt::iter::Iter<K>;
     fn iterator(&self) -> hxrt::iter::Iter<V>;
     fn key_value_iterator(&self) -> hxrt::iter::Iter<crate::HxRef<hxrt::anon::Anon>>;
-    fn copy(&self) -> crate::HxRc<dyn crate::haxe_i_map::IMap<K, V> + Send + Sync>;
+    fn copy(&self) -> crate::HxDynRef<dyn crate::haxe_i_map::IMap<K, V> + Send + Sync>;
     fn to_string(&self) -> hxrt::string::HxString;
     fn clear(&self) -> ();
     fn __hx_type_id(&self) -> u32;

@@ -113,10 +113,10 @@ fn main() {
             None => hxrt::dynamic::Dynamic::null(),
         }
     });
-    let greeter: crate::HxRc<dyn crate::greeter::Greeter + Send + Sync> = {
+    let greeter: crate::HxDynRef<dyn crate::greeter::Greeter + Send + Sync> = {
         let __tmp = crate::hello::Hello::new();
-        let __up: crate::HxRc<dyn crate::greeter::Greeter + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::greeter::Greeter + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     crate::sys::Sys::println({

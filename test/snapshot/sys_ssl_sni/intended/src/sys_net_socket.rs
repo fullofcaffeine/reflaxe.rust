@@ -3,16 +3,16 @@
 pub const __HX_TYPE_ID: u32 = 0x3cbd411eu32;
 
 pub struct Socket {
-    pub input: Option<crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>>,
-    pub output: Option<crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>>,
+    pub input: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+    pub output: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
     handle: crate::HxRef<hxrt::net::SocketHandle>,
 }
 
 impl Socket {
     pub fn new() -> crate::HxRef<crate::sys_net_socket::Socket> {
         let self_: crate::HxRef<crate::sys_net_socket::Socket> = crate::HxRef::new(Socket {
-            input: None,
-            output: None,
+            input: crate::HxDynRef::null(),
+            output: crate::HxDynRef::null(),
             handle: Default::default(),
         });
         let h: crate::HxRef<hxrt::net::SocketHandle> = crate::socket_native::new_tcp();
@@ -23,22 +23,22 @@ impl Socket {
         };
         {
             let __tmp = crate::sys_net_socket_input::SocketInput::new(h.clone());
-            self_.borrow_mut().input = Some({
+            self_.borrow_mut().input = {
                 let __tmp = __tmp.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
-                    __tmp.as_arc_opt().unwrap().clone();
+                let __up: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
+                    crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
                 __up
-            });
+            };
             __tmp
         };
         {
             let __tmp = crate::sys_net_socket_output::SocketOutput::new(h.clone());
-            self_.borrow_mut().output = Some({
+            self_.borrow_mut().output = {
                 let __tmp = __tmp.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
-                    __tmp.as_arc_opt().unwrap().clone();
+                let __up: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
+                    crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
                 __up
-            });
+            };
             __tmp
         };
         return self_;
@@ -136,10 +136,19 @@ impl Socket {
 }
 
 pub trait SocketTrait: Send + Sync + hxrt::dynamic::HxToString {
-    fn __hx_get_input(&self) -> crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>;
-    fn __hx_set_input(&self, v: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>);
-    fn __hx_get_output(&self) -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>;
-    fn __hx_set_output(&self, v: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>);
+    fn __hx_get_input(&self)
+        -> crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>;
+    fn __hx_set_input(
+        &self,
+        v: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+    );
+    fn __hx_get_output(
+        &self,
+    ) -> crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>;
+    fn __hx_set_output(
+        &self,
+        v: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
+    );
     fn __hx_get_handle(&self) -> crate::HxRef<hxrt::net::SocketHandle>;
     fn __hx_set_handle(&self, v: crate::HxRef<hxrt::net::SocketHandle>);
     fn close(&self) -> ();
@@ -163,20 +172,27 @@ impl std::fmt::Debug for dyn SocketTrait + Send + Sync {
 }
 
 impl crate::sys_net_socket::SocketTrait for crate::HxRefCell<Socket> {
-    fn __hx_get_input(&self) -> crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> {
-        self.borrow().input.as_ref().unwrap().clone()
+    fn __hx_get_input(
+        &self,
+    ) -> crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync> {
+        self.borrow().input.clone()
     }
-    fn __hx_set_input(&self, v: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>) {
-        self.borrow_mut().input = Some(v);
+    fn __hx_set_input(
+        &self,
+        v: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+    ) {
+        self.borrow_mut().input = v;
     }
-    fn __hx_get_output(&self) -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
-        self.borrow().output.as_ref().unwrap().clone()
+    fn __hx_get_output(
+        &self,
+    ) -> crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
+        self.borrow().output.clone()
     }
     fn __hx_set_output(
         &self,
-        v: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
+        v: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
     ) {
-        self.borrow_mut().output = Some(v);
+        self.borrow_mut().output = v;
     }
     fn __hx_get_handle(&self) -> crate::HxRef<hxrt::net::SocketHandle> {
         self.borrow().handle.clone()

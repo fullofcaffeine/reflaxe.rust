@@ -130,13 +130,13 @@ impl<T: Clone + Send + Sync + 'static + std::fmt::Debug>
     }
     fn copy(
         &self,
-    ) -> crate::HxRc<dyn crate::haxe_i_map::IMap<hxrt::string::HxString, T> + Send + Sync> {
+    ) -> crate::HxDynRef<dyn crate::haxe_i_map::IMap<hxrt::string::HxString, T> + Send + Sync> {
         let __tmp = StringMap::<T>::copy(self);
-        let __up: crate::HxRc<
+        let __up: crate::HxDynRef<
             dyn crate::haxe_i_map::IMap<hxrt::string::HxString, T> + Send + Sync,
         > = match __tmp.as_arc_opt() {
-            Some(__rc) => __rc.clone(),
-            None => hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))),
+            Some(__rc) => crate::HxDynRef::new(__rc.clone()),
+            None => crate::HxDynRef::null(),
         };
         __up
     }

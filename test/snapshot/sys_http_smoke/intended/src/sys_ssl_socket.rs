@@ -3,8 +3,8 @@
 pub const __HX_TYPE_ID: u32 = 0x9c467869u32;
 
 pub struct Socket {
-    pub input: Option<crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>>,
-    pub output: Option<crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>>,
+    pub input: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+    pub output: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
     handle: crate::HxRef<hxrt::net::SocketHandle>,
     hostname: hxrt::string::HxString,
 }
@@ -12,8 +12,8 @@ pub struct Socket {
 impl Socket {
     pub fn new() -> crate::HxRef<crate::sys_ssl_socket::Socket> {
         let self_: crate::HxRef<crate::sys_ssl_socket::Socket> = crate::HxRef::new(Socket {
-            input: None,
-            output: None,
+            input: crate::HxDynRef::<dyn crate::haxe_io_input::InputTrait + Send + Sync>::null(),
+            output: crate::HxDynRef::<dyn crate::haxe_io_output::OutputTrait + Send + Sync>::null(),
             handle: Default::default(),
             hostname: hxrt::string::HxString::null(),
         });
@@ -25,22 +25,22 @@ impl Socket {
         };
         {
             let __tmp = crate::sys_net_socket_input::SocketInput::new(h.clone());
-            self_.borrow_mut().input = Some({
+            self_.borrow_mut().input = {
                 let __tmp = __tmp.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
-                    __tmp.as_arc_opt().unwrap().clone();
+                let __up: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
+                    crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
                 __up
-            });
+            };
             __tmp
         };
         {
             let __tmp = crate::sys_net_socket_output::SocketOutput::new(h.clone());
-            self_.borrow_mut().output = Some({
+            self_.borrow_mut().output = {
                 let __tmp = __tmp.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
-                    __tmp.as_arc_opt().unwrap().clone();
+                let __up: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
+                    crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
                 __up
-            });
+            };
             __tmp
         };
         return self_;
@@ -69,22 +69,22 @@ impl Socket {
         };
         {
             let __tmp = crate::sys_net_socket_input::SocketInput::new(h.clone());
-            s.borrow_mut().input = Some({
+            s.borrow_mut().input = {
                 let __tmp = __tmp.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
-                    __tmp.as_arc_opt().unwrap().clone();
+                let __up: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
+                    crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
                 __up
-            });
+            };
             __tmp
         };
         {
             let __tmp = crate::sys_net_socket_output::SocketOutput::new(h.clone());
-            s.borrow_mut().output = Some({
+            s.borrow_mut().output = {
                 let __tmp = __tmp.clone();
-                let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
-                    __tmp.as_arc_opt().unwrap().clone();
+                let __up: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
+                    crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
                 __up
-            });
+            };
             __tmp
         };
         s
@@ -215,20 +215,27 @@ impl Socket {
 }
 
 impl crate::sys_net_socket::SocketTrait for crate::HxRefCell<Socket> {
-    fn __hx_get_input(&self) -> crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> {
-        self.borrow().input.as_ref().unwrap().clone()
+    fn __hx_get_input(
+        &self,
+    ) -> crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync> {
+        self.borrow().input.clone()
     }
-    fn __hx_set_input(&self, v: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>) {
-        self.borrow_mut().input = Some(v);
+    fn __hx_set_input(
+        &self,
+        v: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+    ) {
+        self.borrow_mut().input = v;
     }
-    fn __hx_get_output(&self) -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
-        self.borrow().output.as_ref().unwrap().clone()
+    fn __hx_get_output(
+        &self,
+    ) -> crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
+        self.borrow().output.clone()
     }
     fn __hx_set_output(
         &self,
-        v: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
+        v: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync>,
     ) {
-        self.borrow_mut().output = Some(v);
+        self.borrow_mut().output = v;
     }
     fn __hx_get_handle(&self) -> crate::HxRef<hxrt::net::SocketHandle> {
         self.borrow().handle.clone()
@@ -236,15 +243,13 @@ impl crate::sys_net_socket::SocketTrait for crate::HxRefCell<Socket> {
     fn __hx_set_handle(&self, v: crate::HxRef<hxrt::net::SocketHandle>) {
         self.borrow_mut().handle = v;
     }
-    fn accept(&self) -> crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> {
+    fn accept(&self) -> crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync> {
         {
             let __tmp = Socket::accept(self);
-            let __up: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
+            let __up: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
                 match __tmp.as_arc_opt() {
-                    Some(__rc) => __rc.clone(),
-                    None => {
-                        hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access")))
-                    }
+                    Some(__rc) => crate::HxDynRef::new(__rc.clone()),
+                    None => crate::HxDynRef::null(),
                 };
             __up
         }

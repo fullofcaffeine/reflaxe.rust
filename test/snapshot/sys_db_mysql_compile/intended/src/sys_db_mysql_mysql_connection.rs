@@ -84,7 +84,7 @@ impl MysqlConnection {
     pub fn request(
         self_: &crate::HxRefCell<MysqlConnection>,
         sql: hxrt::string::HxString,
-    ) -> crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
+    ) -> crate::HxDynRef<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
         let res: crate::HxRef<hxrt::db::QueryResult> = crate::db_mysql_driver::request(
             &({
                 let __b = self_.borrow();
@@ -94,8 +94,8 @@ impl MysqlConnection {
         );
         {
             let __tmp = crate::sys_db_mysql_mysql_result_set::MysqlResultSet::new(res.clone());
-            let __up: crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::sys_db_result_set::ResultSet + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         }
     }
@@ -185,7 +185,7 @@ impl crate::sys_db_connection::Connection for crate::HxRefCell<MysqlConnection> 
     fn request(
         &self,
         s: hxrt::string::HxString,
-    ) -> crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
+    ) -> crate::HxDynRef<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
         MysqlConnection::request(self, s)
     }
     fn close(&self) -> () {

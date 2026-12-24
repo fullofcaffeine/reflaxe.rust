@@ -113,11 +113,16 @@ Conformance fixtures:
    the narrower type returns the narrower type, and a call through the wider type returns the wider
    type, from the same override. This holds when the narrower class has subclasses of its own, for
    chained calls, and for `super` calls to the overridden method.
+18. A class with subclasses and an interface hold null wherever a class without subclasses does: in a
+   field before its first assignment, a static, a local, an argument, a result, a container and generic
+   code. Comparing with null gives the real answer, and using null throws an error that `catch` receives.
 
 Conformance fixtures:
 
 - `test/semantic_diff/abstract_class_methods`
 - `test/semantic_diff/class_ancestor_upcast`
+- `test/semantic_diff/null_polymorphic_values`
+- `test/semantic_diff/null_polymorphic_boundaries`
 - `test/semantic_diff/covariant_override_polymorphic`
 - `test/semantic_diff/generic_base_specialization`
 - `test/semantic_diff/generic_interface_specialization`

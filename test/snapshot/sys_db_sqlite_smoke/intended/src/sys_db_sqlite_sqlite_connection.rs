@@ -23,7 +23,7 @@ impl SqliteConnection {
     pub fn request(
         self_: &crate::HxRefCell<SqliteConnection>,
         sql: hxrt::string::HxString,
-    ) -> crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
+    ) -> crate::HxDynRef<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
         let res: crate::HxRef<hxrt::db::QueryResult> = crate::db_sqlite_driver::request(
             &({
                 let __b = self_.borrow();
@@ -33,8 +33,8 @@ impl SqliteConnection {
         );
         {
             let __tmp = crate::sys_db_sqlite_sqlite_result_set::SqliteResultSet::new(res.clone());
-            let __up: crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::sys_db_result_set::ResultSet + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         }
     }
@@ -73,7 +73,7 @@ impl crate::sys_db_connection::Connection for crate::HxRefCell<SqliteConnection>
     fn request(
         &self,
         s: hxrt::string::HxString,
-    ) -> crate::HxRc<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
+    ) -> crate::HxDynRef<dyn crate::sys_db_result_set::ResultSet + Send + Sync> {
         SqliteConnection::request(self, s)
     }
     fn quote(&self, s: hxrt::string::HxString) -> hxrt::string::HxString {

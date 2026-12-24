@@ -28,10 +28,10 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let a: crate::HxRc<dyn crate::animal::AnimalTrait + Send + Sync> = {
+    let a: crate::HxDynRef<dyn crate::animal::AnimalTrait + Send + Sync> = {
         let __tmp = crate::dog::Dog::new();
-        let __up: crate::HxRc<dyn crate::animal::AnimalTrait + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::animal::AnimalTrait + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     println!("{}", {

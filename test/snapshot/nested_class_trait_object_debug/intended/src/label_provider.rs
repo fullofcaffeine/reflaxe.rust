@@ -3,17 +3,15 @@
 pub const __HX_TYPE_ID: u32 = 0xf16d2920u32;
 
 pub struct LabelProvider {
-    pub source: Option<crate::HxRc<dyn crate::label_source::LabelSource + Send + Sync>>,
+    pub source: crate::HxDynRef<dyn crate::label_source::LabelSource + Send + Sync>,
 }
 
 impl LabelProvider {
     pub fn new(
-        source: crate::HxRc<dyn crate::label_source::LabelSource + Send + Sync>,
+        source: crate::HxDynRef<dyn crate::label_source::LabelSource + Send + Sync>,
     ) -> crate::HxRef<crate::label_provider::LabelProvider> {
         let self_: crate::HxRef<crate::label_provider::LabelProvider> =
-            crate::HxRef::new(LabelProvider {
-                source: Some(source),
-            });
+            crate::HxRef::new(LabelProvider { source: source });
         return self_;
     }
 
@@ -21,7 +19,7 @@ impl LabelProvider {
         hxrt::string::HxString::from(
             ({
                 let __b = self_.borrow();
-                __b.source.as_ref().unwrap().clone()
+                __b.source.clone()
             })
             .label(),
         )

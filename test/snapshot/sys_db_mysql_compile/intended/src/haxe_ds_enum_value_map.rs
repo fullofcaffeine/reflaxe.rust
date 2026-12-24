@@ -148,12 +148,12 @@ impl<
     fn key_value_iterator(&self) -> hxrt::iter::Iter<crate::HxRef<hxrt::anon::Anon>> {
         EnumValueMap::<K, V>::key_value_iterator(self)
     }
-    fn copy(&self) -> crate::HxRc<dyn crate::haxe_i_map::IMap<K, V> + Send + Sync> {
+    fn copy(&self) -> crate::HxDynRef<dyn crate::haxe_i_map::IMap<K, V> + Send + Sync> {
         let __tmp = EnumValueMap::<K, V>::copy(self);
-        let __up: crate::HxRc<dyn crate::haxe_i_map::IMap<K, V> + Send + Sync> =
+        let __up: crate::HxDynRef<dyn crate::haxe_i_map::IMap<K, V> + Send + Sync> =
             match __tmp.as_arc_opt() {
-                Some(__rc) => __rc.clone(),
-                None => hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))),
+                Some(__rc) => crate::HxDynRef::new(__rc.clone()),
+                None => crate::HxDynRef::null(),
             };
         __up
     }

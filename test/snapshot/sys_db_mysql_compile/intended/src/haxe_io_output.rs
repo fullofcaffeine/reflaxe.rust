@@ -155,7 +155,7 @@ impl Output {
 
     pub fn write_input(
         self_: &crate::HxRefCell<Output>,
-        i: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+        i: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
         bufsize: Option<i32>,
     ) {
         crate::haxe_io_output::OutputTrait::write_input(self_, i, bufsize)
@@ -262,7 +262,7 @@ pub trait OutputTrait: Send + Sync + hxrt::dynamic::HxToString {
     fn prepare(&self, _nbytes: i32) -> ();
     fn write_input(
         &self,
-        i: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
+        i: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync>,
         bufsize: Option<i32>,
     ) -> () {
         let mut bs: Option<i32> = bufsize;

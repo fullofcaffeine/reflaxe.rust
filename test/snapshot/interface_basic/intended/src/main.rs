@@ -28,10 +28,10 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let t: crate::HxRc<dyn crate::i_thing::IThing + Send + Sync> = {
+    let t: crate::HxDynRef<dyn crate::i_thing::IThing + Send + Sync> = {
         let __tmp = crate::impl_::Impl::new();
-        let __up: crate::HxRc<dyn crate::i_thing::IThing + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::i_thing::IThing + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     println!("{}", {

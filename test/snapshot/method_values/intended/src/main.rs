@@ -79,10 +79,10 @@ fn main() {
             __b.n
         })
     );
-    let b: crate::HxRc<dyn crate::base::BaseTrait + Send + Sync> = {
+    let b: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> = {
         let __tmp = crate::sub::Sub::new();
-        let __up: crate::HxRc<dyn crate::base::BaseTrait + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::base::BaseTrait + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     let bf: crate::HxDynRef<dyn Fn(i32) -> i32 + Send + Sync> = {

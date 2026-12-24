@@ -57,10 +57,10 @@ fn run_request(
     build: crate::HxDynRef<dyn Fn(i32) -> crate::HxRef<hxrt::anon::Anon> + Send + Sync>,
     response_body: hxrt::string::HxString,
 ) -> crate::HxRef<hxrt::anon::Anon> {
-    let server: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> = {
+    let server: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync> = {
         let __tmp = crate::sys_net_socket::Socket::new();
-        let __up: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     server.bind(
@@ -100,7 +100,7 @@ fn run_request(
         let capture_for_thread = capture_for_thread.clone();
         let done_for_thread = done_for_thread.clone();
         let __rc: crate::HxRc<dyn Fn() + Send + Sync> = crate::HxRc::new(move || {
-            let client: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
+            let client: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync> =
                 server.accept();
             let request: crate::HxRef<hxrt::anon::Anon> = read_request(client.clone());
             {
@@ -239,7 +239,7 @@ fn run_request(
 }
 
 fn read_request(
-    client: crate::HxRc<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
+    client: crate::HxDynRef<dyn crate::sys_net_socket::SocketTrait + Send + Sync>,
 ) -> crate::HxRef<hxrt::anon::Anon> {
     let request_line: hxrt::string::HxString =
         hxrt::string::HxString::from(client.__hx_get_input().read_line());
@@ -538,9 +538,9 @@ fn main() {
                             let __tmp = crate::_main_static_bytes_input::StaticBytesInput::new(
                                 file_bytes.clone(),
                             );
-                            let __up: crate::HxRc<
+                            let __up: crate::HxDynRef<
                                 dyn crate::haxe_io_input::InputTrait + Send + Sync,
-                            > = __tmp.as_arc_opt().unwrap().clone();
+                            > = crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
                             __up
                         },
                         file_bytes.borrow().length(),

@@ -14,8 +14,8 @@ impl Reader {
     pub fn read(_self_: &crate::HxRefCell<Reader>) -> i32 {
         ({
             let __tmp = crate::_reader_branch::Branch::new(42);
-            let __up: crate::HxRc<dyn crate::_reader_branch::BranchTrait + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::_reader_branch::BranchTrait + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         })
         .__hx_get_value()

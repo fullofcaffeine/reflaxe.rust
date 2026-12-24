@@ -99,12 +99,12 @@ impl<T: Clone + Send + Sync + 'static + std::fmt::Debug> crate::haxe_i_map::IMap
     fn key_value_iterator(&self) -> hxrt::iter::Iter<crate::HxRef<hxrt::anon::Anon>> {
         IntMap::<T>::key_value_iterator(self)
     }
-    fn copy(&self) -> crate::HxRc<dyn crate::haxe_i_map::IMap<i32, T> + Send + Sync> {
+    fn copy(&self) -> crate::HxDynRef<dyn crate::haxe_i_map::IMap<i32, T> + Send + Sync> {
         let __tmp = IntMap::<T>::copy(self);
-        let __up: crate::HxRc<dyn crate::haxe_i_map::IMap<i32, T> + Send + Sync> =
+        let __up: crate::HxDynRef<dyn crate::haxe_i_map::IMap<i32, T> + Send + Sync> =
             match __tmp.as_arc_opt() {
-                Some(__rc) => __rc.clone(),
-                None => hxrt::exception::throw(hxrt::dynamic::from(String::from("Null Access"))),
+                Some(__rc) => crate::HxDynRef::new(__rc.clone()),
+                None => crate::HxDynRef::null(),
             };
         __up
     }

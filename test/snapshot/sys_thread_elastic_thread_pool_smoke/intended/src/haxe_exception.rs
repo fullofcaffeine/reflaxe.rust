@@ -33,7 +33,7 @@ impl Exception {
 
     pub(crate) fn caught(
         value: hxrt::dynamic::Dynamic,
-    ) -> crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> {
+    ) -> crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> {
         {
             let __tmp = crate::haxe_exception::Exception::new(
                 hxrt::string::HxString::from(if value.is_null() {
@@ -44,8 +44,8 @@ impl Exception {
                 crate::HxDynRef::<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>::null(),
                 value.clone(),
             );
-            let __up: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         }
     }

@@ -46,11 +46,11 @@ impl Sys {
         out
     }
 
-    pub fn stdout() -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
+    pub fn stdout() -> crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
         {
             let __tmp = crate::sys_io_stdout::Stdout::new();
-            let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         }
     }

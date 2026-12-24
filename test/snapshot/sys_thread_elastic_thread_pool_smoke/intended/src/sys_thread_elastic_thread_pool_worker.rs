@@ -187,9 +187,9 @@ impl Worker {
         }) {
             Ok(__hx_ok) => __hx_ok,
             Err(__hx_ex) => {
-                let e: crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> =
+                let e: crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync> =
                     match hxrt::dynamic::try_ref::<
-                        crate::HxRc<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>,
+                        crate::HxDynRef<dyn crate::haxe_exception::ExceptionTrait + Send + Sync>,
                     >(&__hx_ex)
                     {
                         Some(__hx_box) => __hx_box,
@@ -203,8 +203,12 @@ impl Worker {
                 crate::sys_thread_elastic_thread_pool_worker::Worker::start(worker.clone());
                 hxrt::exception::throw({
                     let __hx_box = e;
-                    let __hx_box_type_id = __hx_box.__hx_type_id();
-                    hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
+                    if __hx_box.is_null() {
+                        hxrt::dynamic::Dynamic::null()
+                    } else {
+                        let __hx_box_type_id = __hx_box.__hx_type_id();
+                        hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
+                    }
                 });
             }
         };

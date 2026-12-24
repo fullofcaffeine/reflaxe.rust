@@ -108,29 +108,29 @@ impl Sys {
         c
     }
 
-    pub fn stdin() -> crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> {
+    pub fn stdin() -> crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync> {
         {
             let __tmp = crate::sys_io_stdin::Stdin::new();
-            let __up: crate::HxRc<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::haxe_io_input::InputTrait + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         }
     }
 
-    pub fn stdout() -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
+    pub fn stdout() -> crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
         {
             let __tmp = crate::sys_io_stdout::Stdout::new();
-            let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         }
     }
 
-    pub fn stderr() -> crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
+    pub fn stderr() -> crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> {
         {
             let __tmp = crate::sys_io_stderr::Stderr::new();
-            let __up: crate::HxRc<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
-                __tmp.as_arc_opt().unwrap().clone();
+            let __up: crate::HxDynRef<dyn crate::haxe_io_output::OutputTrait + Send + Sync> =
+                crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
             __up
         }
     }

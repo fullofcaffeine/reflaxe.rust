@@ -34,33 +34,33 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
 }
 
 fn main() {
-    let a: crate::HxRc<dyn crate::animal::AnimalTrait + Send + Sync> = {
+    let a: crate::HxDynRef<dyn crate::animal::AnimalTrait + Send + Sync> = {
         let __tmp = crate::dog::Dog::new();
-        let __up: crate::HxRc<dyn crate::animal::AnimalTrait + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::animal::AnimalTrait + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
-    println!("{}", hxrt::dynamic::from(true));
+    println!("{}", hxrt::dynamic::from(!a.is_null()));
     println!(
         "{}",
-        hxrt::dynamic::from(crate::__hx_is_subtype_type_id(
-            a.__hx_type_id(),
-            0x6002daa5u32
-        ))
+        hxrt::dynamic::from(match a.as_arc_opt() {
+            Some(__hx_rc) => crate::__hx_is_subtype_type_id(__hx_rc.__hx_type_id(), 0x6002daa5u32),
+            None => false,
+        })
     );
     println!(
         "{}",
-        hxrt::dynamic::from(crate::__hx_is_subtype_type_id(
-            a.__hx_type_id(),
-            0xef2923e2u32
-        ))
+        hxrt::dynamic::from(match a.as_arc_opt() {
+            Some(__hx_rc) => crate::__hx_is_subtype_type_id(__hx_rc.__hx_type_id(), 0xef2923e2u32),
+            None => false,
+        })
     );
     println!(
         "{}",
-        hxrt::dynamic::from(crate::__hx_is_subtype_type_id(
-            a.__hx_type_id(),
-            0xccc789a2u32
-        ))
+        hxrt::dynamic::from(match a.as_arc_opt() {
+            Some(__hx_rc) => crate::__hx_is_subtype_type_id(__hx_rc.__hx_type_id(), 0xccc789a2u32),
+            None => false,
+        })
     );
     let dyn_dog: hxrt::dynamic::Dynamic =
         hxrt::dynamic::from_ref_with_type_id(crate::dog::Dog::new(), 0x6002daa5u32);
@@ -112,16 +112,20 @@ fn main() {
             }
         })
     );
-    let as_pet: crate::HxRc<dyn crate::pet::Pet + Send + Sync> = {
+    let as_pet: crate::HxDynRef<dyn crate::pet::Pet + Send + Sync> = {
         let __tmp = crate::dog::Dog::new();
-        let __up: crate::HxRc<dyn crate::pet::Pet + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::pet::Pet + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     let dyn_pet: hxrt::dynamic::Dynamic = {
         let __hx_box = as_pet;
-        let __hx_box_type_id = __hx_box.__hx_type_id();
-        hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
+        if __hx_box.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            let __hx_box_type_id = __hx_box.__hx_type_id();
+            hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
+        }
     };
     println!(
         "{}",
@@ -159,16 +163,20 @@ fn main() {
             }
         })
     );
-    let as_friendly: crate::HxRc<dyn crate::friendly::Friendly + Send + Sync> = {
+    let as_friendly: crate::HxDynRef<dyn crate::friendly::Friendly + Send + Sync> = {
         let __tmp = crate::dog::Dog::new();
-        let __up: crate::HxRc<dyn crate::friendly::Friendly + Send + Sync> =
-            __tmp.as_arc_opt().unwrap().clone();
+        let __up: crate::HxDynRef<dyn crate::friendly::Friendly + Send + Sync> =
+            crate::HxDynRef::new(__tmp.as_arc_opt().unwrap().clone());
         __up
     };
     let dyn_friendly: hxrt::dynamic::Dynamic = {
         let __hx_box = as_friendly;
-        let __hx_box_type_id = __hx_box.__hx_type_id();
-        hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
+        if __hx_box.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            let __hx_box_type_id = __hx_box.__hx_type_id();
+            hxrt::dynamic::from_ref_with_type_id(__hx_box, __hx_box_type_id)
+        }
     };
     println!(
         "{}",
