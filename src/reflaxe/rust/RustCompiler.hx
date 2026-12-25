@@ -9012,6 +9012,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					classNames.set(UNTYPED_CALL, true);
 				case TArray(array, _) if (mapsToRustDynamic(array.t, array.pos)):
 					classNames.set(UNTYPED_ARRAY, true);
+				// `value is Array` asks an untyped value whether it is an array.
+				case TTypeExpr(TClassDecl(classRef)) if (isCanonicalArrayClass(classRef.get())):
+					classNames.set(UNTYPED_ARRAY, true);
+				// The thrown array is read as an untyped one.
+				case TTry(_, catches) if (Lambda.exists(catches, c -> isArrayType(c.v.t))):
+					classNames.set(UNTYPED_ARRAY, true);
 				case TField(_, FDynamic(name)):
 					classNames.set(name, true);
 					if (name == "length")
@@ -18531,6 +18537,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				{pat: PTupleStruct(RustPath.single("Some"), [boxedPat]), expr: okExpr},
 				{pat: PPath(RustPath.single("None")), expr: errExpr}
 			]);
+		// An array is thrown with its own element type, but Haxe catches every array as an untyped one.
+		if (isArrayType(c.v.t) && mapsToRustDynamic(arrayElementType(c.v.t), c.expr.pos)) {
+			var thrown = EUnary("&", rustSingleExpr(exVarName));
+			var stmts = okBody.stmts.copy();
+			if (needsVar) {
+				var mutable = currentMutatedLocals != null && currentMutatedLocals.exists(c.v.id);
+				var same = EClosure([RustClosureParameter.binding("__hx_item")], {stmts: [], tail: rustSingleExpr("__hx_item")}, false);
+				stmts.unshift(RLet(rustLocalDeclIdent(c.v), mutable, rustTy, ECall(rustRelativeExpr(["hxrt", "dynamic", "to_array"]), [thrown, same])));
+			}
+			return EIf(ECall(rustRelativeExpr(["hxrt", "dynamic", "is_array"]), [thrown]), EBlock({stmts: stmts, tail: okBody.tail}), errExpr);
+		}
 		// The runtime throws its own errors as a Rust `String`, also where Haxe text is `HxString`.
 		var downcast = isText ? ECall(rustRelativeExpr(["hxrt", "exception", "caught_text"], [GenericType(rustTy)]),
 			[rustSingleExpr(exVarName)]) : ECall(rustGenericField(rustSingleExpr(exVarName), "downcast", [GenericType(rustTy)]), []);
