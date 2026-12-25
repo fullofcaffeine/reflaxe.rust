@@ -8,6 +8,16 @@ abstract Level(Int) to Int {
 	@:op(A++) inline function next():Level return new Level(this = this < 100 ? this + 1 : 100);
 }
 
+class Greeter {
+	public function new() {}
+
+	public function greet(name:String):String return "hello";
+}
+
+class LoudGreeter extends Greeter {
+	override public function greet(name:String):String return name + super.greet(name);
+}
+
 class Main {
 	static function call(f:(Int, String) -> Int):Int return f(1, "abc");
 
@@ -29,6 +39,7 @@ class Main {
 		for (index => value in [4]) Sys.println(index);
 		Sys.println(call((number, text) -> number) + call((number, text) -> text.length));
 		Sys.println([1, 2].map(item -> 7).length);
+		Sys.println(new LoudGreeter().greet("Ann "));
 		Sys.println(second(1, 2) + new Main().answer("why"));
 	}
 }

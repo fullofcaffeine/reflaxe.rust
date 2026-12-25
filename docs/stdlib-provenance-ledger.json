@@ -231,6 +231,18 @@
       "notes": "Cross-target override aligned to upstream stdlib API surface."
     },
     {
+      "path": "std/rust/_std/haxe/iterators/ArrayIterator.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/haxe/iterators/ArrayIterator.hx",
+      "notes": "Cross-target override with the same public API and no inline methods, so that loops keep the calls that Rust lowering turns into a native `for` loop."
+    },
+    {
+      "path": "std/rust/_std/haxe/iterators/ArrayKeyValueIterator.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/haxe/iterators/ArrayKeyValueIterator.hx",
+      "notes": "Cross-target override with the same public API and no inline methods, so that loops keep the calls that Rust lowering turns into a native `for` loop."
+    },
+    {
       "path": "std/rust/_std/haxe/iterators/DynamicAccessIterator.hx",
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/haxe/iterators/DynamicAccessIterator.hx",

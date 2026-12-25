@@ -11955,13 +11955,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ty: rustBorrowedRefCellClassInstType(classType)
 		});
 
+		var declared = cf.findFuncData(owner, false);
 		var argNames:Array<String> = [];
 		for (i in 0...sig.params.length) {
 			var p = sig.params[i];
 			var baseName = p.name != null && p.name.length > 0 ? p.name : ("a" + i);
 			argNames.push(baseName);
 			args.push({
-				name: rustArgIdent(baseName),
+				name: parameterIdent(baseName, declared == null ? null : declared.args[i].tvar, bodyExpr),
 				ty: toRustType(p.t, cf.pos)
 			});
 		}
@@ -11980,7 +11981,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var ownsThis = instanceBodyOwnsThis(selfName, bodyExpr, hasAsyncFunctionMeta(cf.meta));
 			enterInstanceBodyReceiver(selfName, ownsThis);
 			body = compileFunctionBody(bodyExpr, sig.ret, true, true);
-			var declared = cf.findFuncData(owner, false);
 			if (declared != null)
 				body = withTextDefaults(textParameterDefaults([
 					for (i in 0...argNames.length)
@@ -20096,7 +20096,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		`var d:Dynamic = [new Dog()]; d[0]; d.push(x);` // dynamic-usage-guard: allow doc text shows an untyped array
 
 		The table holds three small functions for one element type: to an untyped value, from one, and the value
-		of an empty slot. `hxrt::isUntypedarray` has every array method on top of them.
+		of an empty slot. `hxrt::untyped_array` has every array method on top of them.
 	**/
 	function arrayElementTable(type:Type, pos:Position):Null<RustExpr> {
 		if (callTables == null || noHxrtEnabled())
@@ -20134,8 +20134,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			part("__hx_wrap_", rustElement, rustDynamicType(), convertGenerated("array-element", value, element, dynamicType, pos)),
 			part("__hx_unwrap_", rustDynamicType(), rustElement, convertGenerated("array-element", value, dynamicType, element, pos)),
 			part("__hx_empty_", null, rustElement, defaultValueExprForType(element, pos)),
-			RStatic(RustStaticDeclaration.named(VPrivate, "HX_ELEMENTS_" + index, RNamed(rustRelativePath(["hxrt", "isUntypedarray", "Elements"], [GenericType(rustElement)])),
-				ECall(rustRelativeExpr(["hxrt", "isUntypedarray", "Elements", "new"]),
+			RStatic(RustStaticDeclaration.named(VPrivate, "HX_ELEMENTS_" + index, RNamed(rustRelativePath(["hxrt", "untyped_array", "Elements"], [GenericType(rustElement)])),
+				ECall(rustRelativeExpr(["hxrt", "untyped_array", "Elements", "new"]),
 					[for (name in ["__hx_wrap_", "__hx_unwrap_", "__hx_empty_"]) rustSingleExpr(name + index)]))),
 			RStatic(RustStaticDeclaration.named(VPrivate, table.name, rustRelativeType(["hxrt", "dynamic", "PayloadOps"]),
 				ECall(rustRelativeExpr(["hxrt", "dynamic", "PayloadOps", "array"]), [EUnary("&", rustSingleExpr("HX_ELEMENTS_" + index))])))

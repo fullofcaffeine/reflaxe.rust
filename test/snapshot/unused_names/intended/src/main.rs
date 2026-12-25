@@ -11,9 +11,11 @@ type HxRefCell<T> = hxrt::cell::HxCell<T>;
 type HxRef<T> = hxrt::cell::HxRef<T>;
 
 mod _main_level_impl_;
+mod greeter;
 mod hash_map_tools_nullable;
 mod haxe_ds_string_map;
 mod haxe_i_map;
+mod loud_greeter;
 mod sys;
 
 /// Runtime subtype check for stable Haxe class type ids.
@@ -25,6 +27,7 @@ pub(crate) fn __hx_is_subtype_type_id(actual: u32, expected: u32) -> bool {
         return true;
     }
     match actual {
+        0x1c1dacd1u32 => expected == 0x725c0089u32,
         0x181f937bu32 => expected == 0x44f4c432u32,
         _ => false,
     }
@@ -139,19 +142,18 @@ fn main() {
             }
         });
     }
-    {
-        let mut _g_current: i32 = 0;
-        let _g_array: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::from_vec(vec![4]);
-        while _g_current < (_g_array.len() as i32) {
-            let _g_value: i32 = _g_array.get(_g_current as usize).unwrap_or_default();
-            let _g_key: i32 = {
-                let __next = _g_current + 1;
-                std::mem::replace(&mut _g_current, __next)
-            };
-            let index: i32 = _g_key;
-            let _ = _g_value;
-            crate::sys::Sys::println(hxrt::dynamic::from(index));
-        }
+    for _g_5 in hxrt::iter::Iter::<crate::HxRef<hxrt::anon::Anon>>::from_array_entries(
+        hxrt::array::Array::<i32>::from_vec(vec![4]),
+    ) {
+        let index: i32 = {
+            let __hx_value = _g_5.borrow().get::<i32>("key");
+            __hx_value
+        };
+        let _ = {
+            let __hx_value = _g_5.borrow().get::<i32>("value");
+            __hx_value
+        };
+        crate::sys::Sys::println(hxrt::dynamic::from(index));
     }
     crate::sys::Sys::println(hxrt::dynamic::from(
         call({
@@ -170,17 +172,28 @@ fn main() {
     ));
     crate::sys::Sys::println(hxrt::dynamic::from(
         ({
-            let _g_5: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
+            let _g_6: hxrt::array::Array<i32> = hxrt::array::Array::<i32>::new();
             {
                 let _g2: Vec<i32> = vec![1, 2];
                 for _v in _g2.iter().copied() {
-                    _g_5.push(7);
+                    _g_6.push(7);
                 }
             }
-            _g_5
+            _g_6
         })
         .len() as i32,
     ));
+    crate::sys::Sys::println({
+        let __hx_box_string = crate::loud_greeter::LoudGreeter::greet(
+            &*crate::loud_greeter::LoudGreeter::new(),
+            hxrt::string::HxString::from("Ann "),
+        );
+        if __hx_box_string.is_null() {
+            hxrt::dynamic::Dynamic::null()
+        } else {
+            hxrt::dynamic::from(__hx_box_string)
+        }
+    });
     crate::sys::Sys::println(hxrt::dynamic::from(
         second(1, 2)
             + crate::Main::answer(&*crate::Main::new(), hxrt::string::HxString::from("why")),
