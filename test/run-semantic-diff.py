@@ -63,6 +63,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--pattern", default="", help="Regex filter over case ids")
     parser.add_argument("--changed", action="store_true", help="Run only semantic diff cases touched by git diff")
     parser.add_argument("--failed", action="store_true", help="Re-run only previously failing cases")
+    parser.add_argument(
+        "--define",
+        action="append",
+        default=[],
+        help="Extra define for the Rust build of every case, for example rust_thread_model=single",
+    )
     parser.add_argument("--timeout", type=int, default=180, help="Timeout per command in seconds")
     parser.add_argument("--lock-timeout", type=int, default=30, help="Seconds to wait for harness lock (0 = fail fast)")
     parser.add_argument(
@@ -278,7 +284,7 @@ def read_case_rust_defines(case: SemanticCase) -> list[str]:
     return out
 
 
-def build_rust_cmd(case: SemanticCase) -> list[str]:
+def build_rust_cmd(case: SemanticCase, extra_defines: list[str]) -> list[str]:
     out_dir = case.case_path / "out"
     cmd = project_haxe_command(ROOT, [
         "-cp",
@@ -302,7 +308,7 @@ def build_rust_cmd(case: SemanticCase) -> list[str]:
         "-main",
         "Main",
     ])
-    for define in read_case_rust_defines(case):
+    for define in read_case_rust_defines(case) + extra_defines:
         cmd.extend(["-D", define])
     return cmd
 
@@ -382,7 +388,7 @@ def run_case(case: SemanticCase, args: argparse.Namespace) -> CaseResult:
             )
 
         rust_compile_proc = run_command(
-            build_rust_cmd(case), cwd=ROOT, timeout_s=args.timeout, unset_env=unset_env
+            build_rust_cmd(case, args.define), cwd=ROOT, timeout_s=args.timeout, unset_env=unset_env
         )
         if rust_compile_proc.returncode != 0:
             return CaseResult(case.case_id, False, "compile", command_output(rust_compile_proc), time.monotonic() - started)

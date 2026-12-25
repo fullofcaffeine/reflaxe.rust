@@ -53,8 +53,8 @@ impl HashMapTools {
     }
 
     pub fn keyValuesOwned<
-        K: Eq + std::hash::Hash + Clone + Send + Sync + 'static,
-        V: Clone + Send + Sync + 'static,
+        K: Eq + std::hash::Hash + Clone + hxrt::cell::HxShare + 'static,
+        V: Clone + hxrt::cell::HxShare + 'static,
     >(
         m: &std::collections::HashMap<K, V>,
     ) -> hxrt::iter::Iter<crate::HxRef<hxrt::anon::Anon>> {

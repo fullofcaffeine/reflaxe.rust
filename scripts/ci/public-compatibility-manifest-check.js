@@ -124,6 +124,7 @@ const definePolicyOverrides = {
   rust_hxrt_features: ['comma-separated hxrt feature names', 'inferred feature set'],
   rust_output: ['filesystem directory path', 'unset; Rust generation requires a value'],
   rust_target: ['Cargo target triple', 'host target'],
+  rust_thread_model: ['shared|single', 'shared'],
   rust_string_non_nullable: ['presence flag', 'enabled by default only in metal when no string-mode define is present'],
   rust_string_nullable: ['presence flag', 'enabled by default only in portable when no string-mode define is present']
 }

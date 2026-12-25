@@ -18,14 +18,14 @@ pub struct ArrayBorrowTools;
 impl ArrayBorrowTools {
     pub fn withSlice<T, R>(
         array: &hxrt::array::Array<T>,
-        f: crate::HxDynRef<dyn Fn(&[T]) -> R + Send + Sync>,
+        f: crate::HxDynRef<hxrt::hx_dyn!(Fn(&[T]) -> R)>,
     ) -> R {
         hxrt::array::with_slice(array, f)
     }
 
     pub fn withMutSlice<T, R>(
         array: &hxrt::array::Array<T>,
-        f: crate::HxDynRef<dyn Fn(&mut [T]) -> R + Send + Sync>,
+        f: crate::HxDynRef<hxrt::hx_dyn!(Fn(&mut [T]) -> R)>,
     ) -> R {
         hxrt::array::with_mut_slice(array, f)
     }

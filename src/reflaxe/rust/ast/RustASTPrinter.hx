@@ -378,6 +378,9 @@ class RustASTPrinter {
 	static function printStatic(declaration:RustAST.RustStaticDeclaration):String {
 		if (declaration == null)
 			throw "Cannot print a null Rust static declaration";
+		if (declaration.isThreadLocal)
+			return "thread_local! {\n    static " + printIdentifier(declaration.name) + ": " + printType(declaration.type) + " = const { "
+				+ printExpr(declaration.value, 0) + " };\n}";
 		return visibilityPrefix(declaration.visibility, false) + "static " + printIdentifier(declaration.name) + ": "
 			+ printType(declaration.type) + " = " + printExpr(declaration.value, 0) + ";";
 	}

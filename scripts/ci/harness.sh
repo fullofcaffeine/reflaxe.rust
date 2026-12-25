@@ -496,6 +496,7 @@ run_policy_group() {
   intermediate_cleanup "rust-toolchain-floor"
 
   run_stage "multi-class-path emission contract" npm run test:multi-classpath
+  run_stage "thread model contract" npm run test:thread-model
   run_stage "contained unsafe support-crate red-state contract" npm run test:support-crate-boundary
   intermediate_cleanup "support-crate-boundary"
 

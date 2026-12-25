@@ -18,7 +18,7 @@
       "runtimeContract": "hxrt-bridge",
       "whyNotLoweringToday": "The facade needs generated-crate callback aliases and hxrt array slice helpers that are not yet expressible as a clean Haxe extern-only signature.",
       "allowedUsePrefixes": [],
-      "allowedDependencyPrefixes": ["crate::HxDynRef", "hxrt::array"],
+      "allowedDependencyPrefixes": ["crate::HxDynRef", "hxrt::array", "hxrt::hx_dyn"],
       "allowedRuntimeDependencies": ["hxrt"],
       "forbiddenGrowth": [
         "generic slice runtime",
@@ -69,7 +69,7 @@
       "runtimeContract": "hxrt-bridge",
       "whyNotLoweringToday": "The helper exposes typed std::collections::HashMap operations while bridging owned iterator results through the current hxrt iterator and Haxe anonymous-record representations.",
       "allowedUsePrefixes": [],
-      "allowedDependencyPrefixes": ["crate::HxRef", "hxrt::anon", "hxrt::iter", "std::collections", "std::fmt", "std::hash"],
+      "allowedDependencyPrefixes": ["crate::HxRef", "hxrt::anon", "hxrt::cell", "hxrt::iter", "std::collections", "std::fmt", "std::hash"],
       "allowedRuntimeDependencies": ["hxrt"],
       "forbiddenGrowth": [
         "general collection runtime",
@@ -86,7 +86,7 @@
       "runtimeContract": "hxrt-bridge",
       "whyNotLoweringToday": "The nullable-string variant mirrors hash_map_tools.rs while returning hxrt::string::HxString and Haxe anonymous key-value records where the portable contract requires them.",
       "allowedUsePrefixes": [],
-      "allowedDependencyPrefixes": ["crate::HxRef", "hxrt::anon", "hxrt::iter", "hxrt::string", "std::collections", "std::fmt", "std::hash"],
+      "allowedDependencyPrefixes": ["crate::HxRef", "hxrt::anon", "hxrt::cell", "hxrt::iter", "hxrt::string", "std::collections", "std::fmt", "std::hash"],
       "allowedRuntimeDependencies": ["hxrt"],
       "forbiddenGrowth": [
         "general collection runtime",

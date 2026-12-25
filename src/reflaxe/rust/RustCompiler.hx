@@ -143,6 +143,7 @@ import reflaxe.rust.analyze.NativeSurfaceUsageAnalyzer.TypedNativeImportHit;
 import reflaxe.rust.analyze.SurfaceContractRegistry;
 import reflaxe.rust.analyze.SurfaceContractRegistry.NativeRepresentationDecision;
 import reflaxe.rust.analyze.SurfaceContractRegistry.SurfaceContract;
+import reflaxe.rust.analyze.HxrtFeatureAnalyzer;
 import reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason;
 import reflaxe.rust.analyze.InternalHelperBoundary;
 import reflaxe.rust.analyze.ReflectionRegistryPlan;
@@ -1886,7 +1887,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			};
 		}
 		return ProjectEmitter.selectHxrtFeatureSelection(modulePaths, Context.defined("rust_hxrt_default_features"),
-			Context.definedValue("rust_hxrt_features"), Context.defined("rust_hxrt_no_feature_infer"));
+			Context.definedValue("rust_hxrt_features"), Context.defined("rust_hxrt_no_feature_infer"), ThreadModel.isSingle());
 	}
 
 	function renderHxrtDependencyLine():String {
@@ -1894,7 +1895,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return "";
 		var modulePaths = snapshotUsedModulePaths();
 		return ProjectEmitter.renderHxrtDependencyLine(modulePaths, Context.defined("rust_hxrt_default_features"), Context.definedValue("rust_hxrt_features"),
-			Context.defined("rust_hxrt_no_feature_infer"));
+			Context.defined("rust_hxrt_no_feature_infer"), ThreadModel.isSingle());
+	}
+
+	/** Stops a program that asks for the single-thread form and cannot have it, at the code that prevents it. **/
+	function enforceThreadModel():Void {
+		if (!ThreadModel.isSingle())
+			return;
+		var userRust = Lambda.find(extraRustSrcFiles, file -> isApplicationSourceFile(file.fullPath));
+		// What the application itself uses explains more than what the standard library needs for it.
+		var reasons = HxrtFeatureAnalyzer.inferWithReasons(snapshotUserUsedModulePaths()).reasons
+			.concat(HxrtFeatureAnalyzer.inferWithReasons(snapshotUsedModulePaths()).reasons);
+		var obstacle = ThreadModel.obstacle(reasons, userRust == null ? null : userRust.fileName, rustTestSpecs.length > 0);
+		if (obstacle != null)
+			RustDiagnostic.error(RustDiagnosticId.ProfileContractError,
+				'`-D ${ThreadModel.DEFINE}=single` is not possible for this program: $obstacle.',
+				profileContractDiagnosticPos(obstacle, profileContractModulePosIndex()));
 	}
 
 	/**
@@ -1910,6 +1926,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Emits warnings for soft violations and an aggregated compile error for hard violations.
 	**/
 	function enforceProfileContracts():Void {
+		enforceThreadModel();
 		var diagnostics = analyzeProfileContracts();
 		var modulePosIndex = profileContractModulePosIndex();
 		#if eval
@@ -2635,10 +2652,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return false;
 		var required:Array<RustGenericBound> = [
 			GenericTraitBound(RustPath.single("Clone")),
-			GenericTraitBound(RustPath.single("Send")),
-			GenericTraitBound(RustPath.single("Sync")),
 			GenericLifetimeBound(RustLifetime.staticLifetime())
-		];
+		].concat(ThreadModel.shareBounds());
 		var admitted = false;
 		for (parameter in rustGenericDeclsForClass(owner)) {
 			switch (parameter) {
@@ -3390,6 +3405,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// Profile selection and define validation are centralized to keep all feature gates consistent.
 		profile = ProfileResolver.resolve();
+		var threadModelProblem = ThreadModel.configure(Context.definedValue(ThreadModel.DEFINE), noHxrtEnabled());
+		if (threadModelProblem != null)
+			RustDiagnostic.error(RustDiagnosticId.ProfileContractError, threadModelProblem, Context.currentPos());
 		var requestedCrateName = Context.definedValue("rust_crate");
 		if (requestedCrateName != null && requestedCrateName.length > 0)
 			crateName = requestedCrateName;
@@ -5400,7 +5418,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var rustName = rustMethodName(classType, cf);
 				var valueType = rustStaticStorageValueType(cf, initExpr);
 				var cellType = rustRelativeType(["hxrt", "cell", "HxCell"], [valueType]);
-				var storageType = rustRelativeType(["std", "sync", "OnceLock"], [cellType]);
+				var singleThread = ThreadModel.isSingle();
+				var cellReference = RBorrow(cellType, false, RustLifetime.staticLifetime());
+				var storageType = singleThread ? rustRelativeType(["std", "cell", "OnceCell"],
+					[cellReference]) : rustRelativeType(["std", "sync", "OnceLock"], [cellType]);
 
 				var initializer = if (initExpr != null) {
 					var compiled = withFunctionContext(initExpr, [], cf.type, () -> {
@@ -5423,8 +5444,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					staticStorageItems.push(item);
 				}
 
-				addStaticStorageItem(RStatic(RustStaticDeclaration.named(VPrivate, storage, storageType,
-					ECall(rustRelativeExpr(["std", "sync", "OnceLock", "new"]), []))));
+				addStaticStorageItem(RStatic(singleThread ? RustStaticDeclaration.threadLocal(storage, storageType,
+					ECall(rustRelativeExpr(["std", "cell", "OnceCell", "new"]), [])) : RustStaticDeclaration.named(VPrivate, storage, storageType,
+						ECall(rustRelativeExpr(["std", "sync", "OnceLock", "new"]), []))));
 
 				var cellInitializer = ECall(rustRelativeExpr(["hxrt", "cell", "HxCell", "new"]), [initializer]);
 				addStaticStorageItem(RFn({
@@ -5435,10 +5457,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					vis: RustVisibility.VPubCrate,
 					generics: RustGenericParameters.empty(),
 					args: [],
-					ret: RBorrow(cellType, false, RustLifetime.staticLifetime()),
+					ret: cellReference,
 					body: {
 						stmts: [],
-						tail: ECall(rustField(rustSingleExpr(storage), "get_or_init"), [
+						tail: singleThread ? leakedThreadLocalCell(storage, cellInitializer) : ECall(rustField(rustSingleExpr(storage), "get_or_init"), [
 							EClosure([], {stmts: [], tail: cellInitializer}, false)
 						])
 					}
@@ -13034,7 +13056,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!found)
 			return null;
 		try {
-			return RustMetadataSyntax.parseGenericParameterFragments(out);
+			return genericParametersForForm(RustMetadataSyntax.parseGenericParameterFragments(out));
 		} catch (message:String) {
 			#if eval
 			RustDiagnostic.error(RustDiagnosticId.MetadataValue, "Invalid `@:rustGeneric` syntax: " + message, metadataPos);
@@ -13156,7 +13178,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		if (found) {
 			try {
-				var stated = RustMetadataSyntax.parseGenericParameterFragments(out);
+				var stated = genericParametersForForm(RustMetadataSyntax.parseGenericParameterFragments(out));
 				return withNeeds && classType.meta.has(":rustInferBounds") ? withInferredBounds(classType, stated) : stated;
 			} catch (message:String) {
 				#if eval
@@ -13171,15 +13193,38 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Class instances are interior-mutable (`HxRef<_>`) and methods commonly need to return
 		// values by value while borrowing `self`. To preserve Haxe's "values are reusable" semantics,
 		// codegen often clones non-`Copy` fields/values, so we default to `T: Clone` for class params.
-		var defaultBounds:Array<RustGenericBound> = [
-			GenericTraitBound(RustPath.single("Clone")),
-			GenericTraitBound(RustPath.single("Send")),
-			GenericTraitBound(RustPath.single("Sync"))
-		];
+		var defaultBounds:Array<RustGenericBound> = [GenericTraitBound(RustPath.single("Clone"))].concat(ThreadModel.shareBounds());
 		return RustGenericParameters.of([
 			for (parameter in classType.params)
 				GenericTypeParam(RustIdentifier.named(parameter.name),
 					withNeeds ? defaultBounds.concat(rustGenericNeedBounds(parameter, defaultBounds)) : defaultBounds.copy(), null)
+		]);
+	}
+
+	/** Declared parameters with the bounds that this program's runtime form has (`ThreadModel`). **/
+	static function genericParametersForForm(stated:RustGenericParameters):RustGenericParameters {
+		return !ThreadModel.isSingle() ? stated : RustGenericParameters.of([
+			for (declaration in stated)
+				switch (declaration) {
+					case GenericTypeParam(name, bounds, value): GenericTypeParam(name, ThreadModel.boundsForForm(bounds), value);
+					case other: other;
+				}
+		]);
+	}
+
+	/**
+		The cell of a static variable in the single-thread form.
+
+		The first read makes the cell and keeps it for the rest of the program, as the shared form does. It is
+		leaked on purpose: no thread-local destructor can then run while other code still reads the variable.
+	**/
+	function leakedThreadLocalCell(storage:String, initializer:RustExpr):RustExpr {
+		var leaked = ECall(rustRelativeExpr(["std", "boxed", "Box", "leak"]), [ECall(rustRelativeExpr(["std", "boxed", "Box", "new"]), [initializer])]);
+		return ECall(rustField(rustSingleExpr(storage), "with"), [
+			EClosure([RustClosureParameter.binding("cell")], {
+				stmts: [],
+				tail: EUnary("*", ECall(rustField(rustSingleExpr("cell"), "get_or_init"), [EClosure([], {stmts: [], tail: leaked}, false)]))
+			}, false)
 		]);
 	}
 
@@ -21481,12 +21526,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** The bounds of every value stored as a runtime payload. **/
 	static function ownedPayloadBounds():Array<RustGenericBound>
-		return [
-			GenericTraitBound(RustPath.single("Clone")),
-			GenericTraitBound(RustPath.single("Send")),
-			GenericTraitBound(RustPath.single("Sync")),
-			GenericLifetimeBound(RustLifetime.staticLifetime())
-		];
+		return [GenericTraitBound(RustPath.single("Clone"))].concat(ThreadModel.shareBounds())
+			.concat([GenericLifetimeBound(RustLifetime.staticLifetime())]);
 
 	function rustGenericNeedBounds(parameter:TypeParameter, declared:Array<RustGenericBound>):Array<RustGenericBound> {
 		var classType = GenericNeedAnalyzer.openParameter(parameter.t);
@@ -30598,10 +30639,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  `HxCell<C>`, which has `HxToString` through the `HxObject` impl from `emitHxObjectImpl`.
 	**/
 	function generatedTraitSupertraits():Array<RustGenericBound> {
-		var bounds = [
-			GenericTraitBound(RustPath.single("Send")),
-			GenericTraitBound(RustPath.single("Sync"))
-		];
+		var bounds = ThreadModel.shareBounds();
 		if (!noHxrtEnabled())
 			bounds.push(GenericTraitBound(rustRelativePath(["hxrt", "dynamic", "HxToString"])));
 		return bounds;
@@ -35321,11 +35359,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function rustTraitObjectType(primaryTrait:RustPath, ?extraLifetime:RustLifetime):RustType {
-		var bounds:Array<RustGenericBound> = [
-			GenericTraitBound(primaryTrait),
-			GenericTraitBound(RustPath.single("Send")),
-			GenericTraitBound(RustPath.single("Sync"))
-		];
+		var bounds:Array<RustGenericBound> = [GenericTraitBound(primaryTrait)].concat(ThreadModel.shareBounds());
 		if (extraLifetime != null)
 			bounds.push(GenericLifetimeBound(extraLifetime));
 		return RTraitObject(RustTraitObject.of(bounds));

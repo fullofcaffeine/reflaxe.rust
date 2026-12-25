@@ -15,6 +15,21 @@ This keeps Haxe class/reference semantics while allowing admitted values to cros
 boundaries when the owning API and payload bounds permit it. The opaque handle name alone is not a
 blanket `Send + Sync` promise; see [HxRef Lifecycle and Payload Contract](hxref-lifecycle.md).
 
+### Programs without threads
+
+A program that never starts a second thread can leave this protection out with
+`-D rust_thread_model=single`. Objects then use `Rc` and `RefCell` instead of `Arc` and locks. In a benchmark
+that keeps a binary heap in an object, this made the program about five times faster.
+
+- Rust checks the choice. Nothing in this form can be sent to another thread, and the generated code has no
+  `unsafe`, so the crate does not compile if an object could reach one.
+- Rust cannot check static variables: each thread would silently have its own. The compiler therefore also
+  refuses programs that could run Haxe code on another thread without a Haxe thread: those with their own Rust
+  files and those with `@:rustTest` methods, because Cargo runs each test on its own thread.
+- `__rust__` code in the application is not inspected. Do not start threads there.
+- Where the shared form would wait forever for a lock that the same thread already holds, this form stops with
+  Rust's "already borrowed" message.
+
 This document defines the intended production direction for `sys.thread` in `reflaxe.rust`.
 
 Canonical status note:

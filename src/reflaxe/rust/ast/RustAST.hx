@@ -1442,21 +1442,30 @@ class RustStaticDeclaration {
 	public final type:RustType;
 	public final value:RustExpr;
 
-	private function new(visibility:RustVisibility, name:String, type:RustType, value:RustExpr) {
+	/** Whether each thread has its own (`thread_local!`). **/
+	public final isThreadLocal:Bool;
+
+	private function new(visibility:RustVisibility, name:String, type:RustType, value:RustExpr, isThreadLocal:Bool = false) {
 		if (visibility == null || type == null || value == null)
 			throw "Rust static requires visibility, type, and initializer";
 		this.visibility = visibility;
 		this.name = RustIdentifier.named(name);
 		this.type = type;
 		this.value = value;
+		this.isThreadLocal = isThreadLocal;
 	}
 
 	public static function named(visibility:RustVisibility, name:String, type:RustType, value:RustExpr):RustStaticDeclaration {
 		return new RustStaticDeclaration(visibility, name, type, value);
 	}
 
+	/** A private variable that each thread has for itself. The value must be a constant expression. **/
+	public static function threadLocal(name:String, type:RustType, value:RustExpr):RustStaticDeclaration {
+		return new RustStaticDeclaration(VPrivate, name, type, value, true);
+	}
+
 	public function withValue(next:RustExpr):RustStaticDeclaration {
-		return named(visibility, name.name, type, next);
+		return new RustStaticDeclaration(visibility, name.name, type, next, isThreadLocal);
 	}
 }
 

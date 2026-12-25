@@ -1,5 +1,6 @@
 package reflaxe.rust.emit;
 
+import reflaxe.rust.ThreadModel;
 import reflaxe.rust.analyze.HxrtFeatureAnalyzer;
 import reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason;
 
@@ -26,7 +27,20 @@ import reflaxe.rust.analyze.HxrtFeatureAnalyzer.HxrtFeatureReason;
 	- `renderHxrtDependencyLine(...)` converts that selection into Cargo TOML syntax.
 **/
 class ProjectEmitter {
+	/** With `singleThread`, the runtime has no locks (`ThreadModel`). Its default features include threads, so they are not used. **/
 	public static function selectHxrtFeatureSelection(modulePaths:Array<String>, useDefaultFeatures:Bool, manualFeaturesRaw:Null<String>,
+			disableInference:Bool, singleThread:Bool = false):HxrtFeatureSelection {
+		if (!singleThread)
+			return selectSharedFeatures(modulePaths, useDefaultFeatures, manualFeaturesRaw, disableInference);
+		var selection = selectSharedFeatures(modulePaths, false, manualFeaturesRaw, disableInference);
+		selection.features.push(ThreadModel.FEATURE);
+		selection.features.sort(compareStrings);
+		selection.reasons.push({feature: ThreadModel.FEATURE, sourceKind: "define", source: ThreadModel.DEFINE});
+		sortReasons(selection.reasons);
+		return selection;
+	}
+
+	static function selectSharedFeatures(modulePaths:Array<String>, useDefaultFeatures:Bool, manualFeaturesRaw:Null<String>,
 			disableInference:Bool):HxrtFeatureSelection {
 		var manual = parseManualFeatures(manualFeaturesRaw);
 
@@ -103,8 +117,8 @@ class ProjectEmitter {
 	}
 
 	public static function renderHxrtDependencyLine(modulePaths:Array<String>, useDefaultFeatures:Bool, manualFeaturesRaw:Null<String>,
-			disableInference:Bool):String {
-		var selection = selectHxrtFeatureSelection(modulePaths, useDefaultFeatures, manualFeaturesRaw, disableInference);
+			disableInference:Bool, singleThread:Bool = false):String {
+		var selection = selectHxrtFeatureSelection(modulePaths, useDefaultFeatures, manualFeaturesRaw, disableInference, singleThread);
 		if (selection.useDefaultFeatures)
 			return 'hxrt = { path = "./hxrt" }';
 
