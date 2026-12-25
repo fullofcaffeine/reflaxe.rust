@@ -265,8 +265,17 @@ impl Serialize for DynamicJson<'_> {
         if let Some(arr) = value.downcast_ref::<Array<HxRef<Anon>>>() {
             let mut seq = serializer.serialize_seq(Some(arr.len()))?;
             for item in arr.iter_borrowed() {
-                let item_dynamic = Dynamic::from(item);
+                let item_dynamic = Dynamic::from_ref(item);
                 seq.serialize_element(&DynamicJson(&item_dynamic))?;
+            }
+            return seq.end();
+        }
+
+        // Any other element type, such as `Array<Null<Int>>` or an array of arrays.
+        if let Some((array, elements)) = value.as_array() {
+            let mut seq = serializer.serialize_seq(Some(elements.len(array)))?;
+            for item in crate::untyped_array::values(elements, array) {
+                seq.serialize_element(&DynamicJson(&item))?;
             }
             return seq.end();
         }
@@ -576,6 +585,9 @@ fn dynamic_to_json_value(v: &Dynamic) -> Value {
             arr.to_vec()
                 .into_iter()
                 .map(|obj| {
+                    if obj.is_null() {
+                        return Value::Null;
+                    }
                     let mut out = serde_json::Map::new();
                     for (k, dv) in crate::anon::anon_entries(&obj) {
                         out.insert(k, dynamic_to_json_value(&dv));
@@ -586,16 +598,25 @@ fn dynamic_to_json_value(v: &Dynamic) -> Value {
         );
     }
 
+    if let Some((array, elements)) = v.as_array() {
+        return Value::Array(
+            crate::untyped_array::values(elements, array)
+                .iter()
+                .map(dynamic_to_json_value)
+                .collect(),
+        );
+    }
+
     // Best-effort fallback: stringify and encode as a JSON string.
     Value::String(v.to_haxe_string())
 }
 
 fn apply_json_replacer(
-    key: &str,
+    key: Dynamic,
     value: Dynamic,
     replacer: &dyn Fn(Dynamic, Dynamic) -> Dynamic,
 ) -> Dynamic {
-    let replaced = replacer(replacer_key_dynamic(key), value);
+    let replaced = replacer(key.clone(), value);
 
     if let Some(inner) = replaced.downcast_ref::<Dynamic>() {
         return apply_json_replacer(key, inner.clone(), replacer);
@@ -607,7 +628,7 @@ fn apply_json_replacer(
             crate::anon::anon_set(
                 &out,
                 field.as_str(),
-                apply_json_replacer(field.as_str(), child, replacer),
+                apply_json_replacer(replacer_key_dynamic(field.as_str()), child, replacer),
             );
         }
         return Dynamic::from_ref(out);
@@ -617,7 +638,7 @@ fn apply_json_replacer(
         let out = Array::<Dynamic>::new();
         for (index, child) in arr.to_vec().into_iter().enumerate() {
             out.push(apply_json_replacer(
-                index.to_string().as_str(),
+                Dynamic::from(index as i32),
                 child,
                 replacer,
             ));
@@ -746,7 +767,7 @@ pub fn stringify_pretty<S: AsRef<str>>(value: Dynamic, space: S) -> String {
 /// Semantics:
 /// - The replacer is called first with the root key `""`.
 /// - Object members use their field name as the key.
-/// - Array items use their decimal string index (`"0"`, `"1"`, ...).
+/// - Array items use their index as an `Int` (`0`, `1`, ...).
 /// - The replacer runs before descending into the returned value's children, matching
 ///   upstream `haxe.format.JsonPrinter`.
 pub fn stringify_with_replacer(
@@ -754,7 +775,7 @@ pub fn stringify_with_replacer(
     replacer: HxDynRef<dyn Fn(Dynamic, Dynamic) -> Dynamic + Send + Sync>,
 ) -> String {
     let normalized = json_value_to_dynamic(dynamic_to_json_value(&value));
-    let replaced = apply_json_replacer("", normalized, &*replacer);
+    let replaced = apply_json_replacer(replacer_key_dynamic(""), normalized, &*replacer);
     stringify(replaced)
 }
 
@@ -765,7 +786,7 @@ pub fn stringify_with_replacer_pretty<S: AsRef<str>>(
     space: S,
 ) -> String {
     let normalized = json_value_to_dynamic(dynamic_to_json_value(&value));
-    let replaced = apply_json_replacer("", normalized, &*replacer);
+    let replaced = apply_json_replacer(replacer_key_dynamic(""), normalized, &*replacer);
     stringify_pretty(replaced, space)
 }
 

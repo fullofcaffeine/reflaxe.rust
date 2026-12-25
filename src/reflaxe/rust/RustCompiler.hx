@@ -8833,6 +8833,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TField(_, FStatic(classRef, fieldRef)) if (fieldRef.get().name == "typeof" && classRef.get().module == "Type"):
 					classNames.set(UNTYPED_CALL, true);
 					classNames.set(UNTYPED_ARRAY, true);
+				case TField(_, FStatic(classRef, fieldRef)) if (fieldRef.get().name == "stringify" && classRef.get().module == "haxe.Json"):
+					classNames.set(UNTYPED_ARRAY, true);
 				case TField(_, FStatic(classRef, _)) if (classRef.get().module == "haxe.ds.EnumValueMap" && classRef.get().isExtern):
 					// The runtime compares two enum keys by constructor and arguments, which can be arrays.
 					for (name in ["@enumIndex", "@enumParameters", UNTYPED_ARRAY])
@@ -12951,12 +12953,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							function isDirectLocalAssignTo(target:TVar, expr:TypedExpr):Bool {
 								var ue = unwrapMetaParen(expr);
 								return switch (ue.expr) {
-									case TBinop(OpAssign, lhs, _):
-										switch (unwrapMetaParen(lhs).expr) {
-											case TLocal(v2): v2.id == target.id;
-											case _: false;
-										}
-									case TBinop(OpAssignOp(_), lhs, _):
+									// `x ??= 4` reads the null first: Haxe gives `x = x ?? 4`.
+									case TBinop(OpAssign, lhs, value) if (!TextAccumulatorAnalyzer.mentionsLocal(value, target.id)):
 										switch (unwrapMetaParen(lhs).expr) {
 											case TLocal(v2): v2.id == target.id;
 											case _: false;
@@ -19959,7 +19957,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var parameter = GenericNeedAnalyzer.openParameter(type);
 				parameter != null ? genericNeedsOf(parameter) & GenericNeed.Call != 0 : isStringType(type) || isArrayType(type) || isBytesType(type)
 				|| !classRef.get().isExtern && !RustStructPolicy.isRustStruct(classRef.get());
-			case TAbstract(_, _): TypeHelper.isInt(type) || TypeHelper.isFloat(type) || TypeHelper.isBool(type);
+			case TAbstract(_, _):
+				var plain = Context.followWithAbstracts(type);
+				TypeHelper.isInt(type) || TypeHelper.isFloat(type) || TypeHelper.isBool(type)
+					|| (TypeHelper.isInt(plain) || TypeHelper.isFloat(plain) || TypeHelper.isBool(plain) || isStringType(plain))
+					&& rustTypesEqual(toRustType(type, Context.currentPos()), toRustType(plain, Context.currentPos()));
 			case _: false;
 		};
 	}
@@ -24566,8 +24568,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									var own = effectiveDefaults(objCls, cf.getHaxeName(), methodFieldArity(cf));
 									ownDefault = index -> {
 										var parameter = paramDefs == null ? null : paramDefs[index];
-										parameter == null || sameDefault(declared[index], own[index])
-											|| functionValueParameterType(parameter, cf.pos) == parameter.t ? null : plainDefault(own[index], parameter.t, cf.pos);
+										parameter == null || sameDefault(declared[index], own[index]) ? null : plainDefault(own[index], parameter.t, cf.pos);
 									};
 								}
 								var compiledArgs = compilePositionalArgsFor(paramDefs);
@@ -26473,6 +26474,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function declaredArgument(value:RustExpr, accepted:Type, declared:Type, defaultValue:Null<TypedExpr>, pos:Position, ?ownDefault:RustExpr):RustExpr {
 		var unwraps = !rustTypeIsOption(toRustType(declared, pos)) && rustTypeIsOption(toRustType(accepted, pos));
+		// The method itself applies the default of the object's own class.
+		if (!unwraps && ownDefault != null)
+			return value;
 		if (unwraps && ownDefault != null)
 			return ECall(rustField(value, "unwrap_or_else"), [EClosure([], {stmts: [], tail: ownDefault}, false)]);
 		if (defaultValue == null || isNullConstExpr(defaultValue))
@@ -28799,11 +28803,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  only the variable's class, so it passed that class's default to every subclass, silently.
 
 		What
-		- The positions whose Rust type has no null. A text parameter already travels as null, and the method
-		  itself applies its default (haxe_rust-ceo8). Most methods have none, and their Rust stays as it was.
+		- The positions where a default differs. A parameter that can be null in Rust, such as text or
+		  `?rate:Float = 4.5`, is passed as null, and the method that runs applies its own default. Most
+		  methods have no such position, and their Rust stays as it was.
 
 		How
-		- For each position the trait declares a function without arguments, `overriddenDefaultName`, that
+		- For each other position the trait declares a function without arguments, `overriddenDefaultName`, that
 		  gives the default of the object's class. A call that leaves the argument out asks it.
 		- The positions depend on subclasses anywhere in the program, so the read log records them.
 	**/
@@ -28822,8 +28827,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			overriddenDefaultPositions.set(key, positions);
 		}
 		FactReadLog.record(OverriddenDefaults, key, positions.join(","));
-		return positions.filter(index -> index < parameters.length
-			&& functionValueParameterType(parameters[index], field.pos) != parameters[index].t);
+		return positions.filter(index -> index < parameters.length);
+	}
+
+	/** Whether a parameter of this type can be null in Rust, so that a call can leave the default to the method (`textParameterDefaults`). **/
+	function defaultAppliesInside(type:Type, pos:Position):Bool {
+		var rust = toRustType(type, pos);
+		return rustTypeIsOption(rust) || rustTypeIsNullableStringCarrier(rust) || enumNullValue(type) != null;
 	}
 
 	/** The class whose trait declares the method that a call on a trait object of `receiverClass` reaches. **/
@@ -28849,7 +28859,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var declarer = classTraitDeclarer(receiverClass, field);
 		if (!overriddenDefaults(declarer, field).contains(index))
 			return null;
+		var type = methodParameterType(field, index);
+		if (defaultAppliesInside(type, field.pos))
+			return nullFillExprForType(type, field.pos);
 		return ECall(rustField(receiver, overriddenDefaultName(classTraitMethodName(receiverClass, field), index)), []);
+	}
+
+	function methodParameterType(field:ClassField, index:Int):Type {
+		return switch (followType(field.type)) {
+			case TFun(parameters, _): parameters[index].t;
+			case _: field.type;
+		};
 	}
 
 	/** The trait functions of `overriddenDefaults`; `inherited` leaves out those that the trait's own body answers. **/
@@ -28864,7 +28884,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var own = effectiveDefaults(implementer, name, arity);
 		return [
 			for (index in overriddenDefaults(traitOwner, field))
-				if (!inherited || !sameDefault(base[index], own[index]))
+				if (!defaultAppliesInside(methodParameterType(field, index), field.pos) && (!inherited || !sameDefault(base[index], own[index])))
 					borrowedAssociatedMethod(overriddenDefaultName(slot, index), [], toRustType(types[index], field.pos),
 						{stmts: [], tail: plainDefault(own[index], types[index], field.pos)})
 		];
@@ -30155,11 +30175,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (sig == null)
 				return null;
 
+			// The inherited body applies the same defaults to a null argument as the original.
+			var declaredData = body == null ? null : cf.findFuncData(owner, false);
+			var declared = declaredData == null || declaredData.args.length != sig.args.length ? null : declaredData.args;
 			var args:Array<ClassFuncArg> = [];
 			for (i in 0...sig.args.length) {
 				var a = sig.args[i];
 				var baseName = a.name != null && a.name.length > 0 ? a.name : ("a" + i);
-				args.push(new ClassFuncArg(i, a.t, a.opt, baseName));
+				args.push(declared == null ? new ClassFuncArg(i, a.t, a.opt, baseName) : new ClassFuncArg(i, a.t, a.opt, baseName, null,
+					declared[i].expr, declared[i].tvar));
 			}
 
 			var kind:MethodKind = switch (cf.kind) {

@@ -30,7 +30,7 @@ import hxrt.json.NativeJson;
 	- `stringify` applies `replacer` with upstream Haxe semantics:
 	  - called first with the root key `""`
 	  - object fields use their field name as the key
-	  - array items use their string index (`"0"`, `"1"`, ...)
+	  - array items use their index as an `Int` (`0`, `1`, ...)
 	  - the callback runs before descending into child values
 **/
 class Json {
