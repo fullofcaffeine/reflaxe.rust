@@ -8822,6 +8822,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					classNames.set(name, true);
 					if (name == "length")
 						classNames.set(UNTYPED_ARRAY, true);
+				case TField(object, FAnon(fieldRef)) if (TypedCallableTarget.isUntypedPart(object)):
+					classNames.set(fieldRef.get().name, true);
+					if (fieldRef.get().name == "length")
+						classNames.set(UNTYPED_ARRAY, true);
 				case TField(_, FStatic(classRef, fieldRef)) if (UNTYPED_FUNCTION_TOOLS.contains(fieldRef.get().name) && classRef.get().module == "Reflect"):
 					classNames.set(UNTYPED_CALL, true);
 				case TField(_, FStatic(classRef, fieldRef)) if (fieldRef.get().name == "typeof" && classRef.get().module == "Type"):
@@ -16371,17 +16375,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 						function dynDowncastNonNull(expected:Type):RustExpr {
 							if (isStringType(expected)) {
-								var downStr = ECall(rustGenericField(rustSingleExpr("__hx_dyn"), "downcast_ref", [GenericType(rustNamedType("String"))]), []);
-								var hasStr = ECall(rustField(downStr, "is_some"), []);
-								var strExpr = wrapRustStringExpr(ECall(rustField(ECall(rustField(downStr, "unwrap"), []), "clone"), []));
-
-								var downHxStr = ECall(rustGenericField(rustSingleExpr("__hx_dyn"), "downcast_ref",
-									[GenericType(rustRelativeType(["hxrt", "string", "HxString"]))]), []);
-								var hasHxStr = ECall(rustField(downHxStr, "is_some"), []);
-								var hxStrExpr = useNullableStringRepresentation() ? ECall(rustField(ECall(rustField(downHxStr, "unwrap"), []), "clone"),
-									[]) : ECall(rustField(ECall(rustField(downHxStr, "unwrap"), []), "to_haxe_string"), []);
-
-								return EIf(hasStr, strExpr, EIf(hasHxStr, hxStrExpr, nullAccessThrow()));
+								return untypedText(rustSingleExpr("__hx_dyn"));
 							}
 
 							return dynamicDowncastCloneExpr("__hx_dyn", toRustType(expected, e.pos), expected, e.pos);
@@ -19689,7 +19683,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		`var d:Dynamic = [new Dog()]; d[0]; d.push(x);` // dynamic-usage-guard: allow doc text shows an untyped array
 
 		The table holds three small functions for one element type: to an untyped value, from one, and the value
-		of an empty slot. `hxrt::untyped_array` has every array method on top of them.
+		of an empty slot. `hxrt::withoutTypearray` has every array method on top of them.
 	**/
 	function arrayElementTable(type:Type, pos:Position):Null<RustExpr> {
 		if (callTables == null || noHxrtEnabled())
@@ -19727,8 +19721,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			part("__hx_wrap_", rustElement, rustDynamicType(), convertGenerated("array-element", value, element, dynamicType, pos)),
 			part("__hx_unwrap_", rustDynamicType(), rustElement, convertGenerated("array-element", value, dynamicType, element, pos)),
 			part("__hx_empty_", null, rustElement, defaultValueExprForType(element, pos)),
-			RStatic(RustStaticDeclaration.named(VPrivate, "HX_ELEMENTS_" + index, RNamed(rustRelativePath(["hxrt", "untyped_array", "Elements"], [GenericType(rustElement)])),
-				ECall(rustRelativeExpr(["hxrt", "untyped_array", "Elements", "new"]),
+			RStatic(RustStaticDeclaration.named(VPrivate, "HX_ELEMENTS_" + index, RNamed(rustRelativePath(["hxrt", "withoutTypearray", "Elements"], [GenericType(rustElement)])),
+				ECall(rustRelativeExpr(["hxrt", "withoutTypearray", "Elements", "new"]),
 					[for (name in ["__hx_wrap_", "__hx_unwrap_", "__hx_empty_"]) rustSingleExpr(name + index)]))),
 			RStatic(RustStaticDeclaration.named(VPrivate, table.name, rustRelativeType(["hxrt", "dynamic", "PayloadOps"]),
 				ECall(rustRelativeExpr(["hxrt", "dynamic", "PayloadOps", "array"]), [EUnary("&", rustSingleExpr("HX_ELEMENTS_" + index))])))
@@ -21403,16 +21397,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Untyped data as text. Haxe does not check it: a number that is used as a String prints as the number.
 			if (isStringType(expected)) {
 				var held = rustSingleExpr("__hx_dyn");
-				var text = wrapRustStringExpr(ECall(rustField(held, "to_haxe_string"), []));
-				// Portable text is shared, so the usual value is one more reference to it instead of a copy.
-				if (useNullableStringRepresentation())
-					text = EMatch(ECall(rustGenericField(held, "downcast_ref", [GenericType(rustRelativeType(["hxrt", "string", "HxString"]))]), []), [
-						{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_text")]), expr: ECall(rustField(rustSingleExpr("__hx_text"), "clone"), [])},
-						{pat: PPath(RustPath.single("None")), expr: text}
-					]);
 				return EBlock({
 					stmts: [RLet("__hx_dyn", false, null, compiled)],
-					tail: EIf(ECall(rustField(held, "is_null"), []), useNullableStringRepresentation() ? stringNullExpr() : nullAccessThrow(), text)
+					tail: EIf(ECall(rustField(held, "is_null"), []), useNullableStringRepresentation() ? stringNullExpr() : nullAccessThrow(), untypedText(held))
 				});
 			}
 
@@ -22607,10 +22594,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return ECall(rustField(ECall(rustSingleExpr("Some"), [value]), "filter"), [filter]);
 	}
 
-	/** An element of an untyped array as an untyped value, without the type that Haxe derived from its use. **/
-	function asUntypedElement(object:TypedExpr):TypedExpr {
-		var element = TypedCallableTarget.transparent(object);
-		return element.expr.match(TArray(_, _)) && !mapsToRustDynamic(element.t, element.pos) ? {expr: element.expr, t: haxeDynamicBoundaryType(), pos: element.pos} : object;
+	/** A part of untyped data (`TypedCallableTarget.isUntypedPart`) as an untyped value, without the type that Haxe derived from its use. **/
+	function asUntypedPart(object:TypedExpr):TypedExpr {
+		var part = TypedCallableTarget.transparent(object);
+		return TypedCallableTarget.isUntypedPart(part) && !mapsToRustDynamic(part.t, part.pos) ? {expr: part.expr, t: haxeDynamicBoundaryType(), pos: part.pos} : object;
+	}
+
+	/** A value that generated code read from untyped data, as the type that Haxe gives the expression. **/
+	function untypedResult(value:RustExpr, name:String, fullExpr:TypedExpr):RustExpr {
+		// Nothing uses a result without a type.
+		var withoutType = followType(fullExpr.t).match(TMono(_)) || TypeHelper.isVoid(fullExpr.t) || mapsToRustDynamic(fullExpr.t, fullExpr.pos);
+		return withoutType ? value : convertGenerated(name, value, haxeDynamicBoundaryType(), fullExpr.t, fullExpr.pos);
 	}
 
 	/** `f(arguments...)` or `object.name(arguments...)` where only the running program knows what is called (haxe_rust-nzxk). **/
@@ -22622,7 +22616,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ECall(rustRelativeExpr(["hxrt", "dynamic", "call"]), [EUnary("&", compileExpr(callee)), untypedArguments()]);
 		} else {
 			// The object can be a String, an array, a record or a class instance.
-			var receiver = asUntypedElement(member.object);
+			var receiver = asUntypedPart(member.object);
 			var object = compileExpr(receiver);
 			// A property of a record type calls the accessor of the object that the record is a view of.
 			if (!mapsToRustDynamic(receiver.t, receiver.pos))
@@ -22630,10 +22624,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ECall(rustRelativeExpr(["hxrt", "dynamic", "call_method"], [GenericType(toRustType(Context.getType("String"), fullExpr.pos))]),
 				[ECall(rustRelativeExpr(["hxrt", "dynamic", "not_null"]), [EUnary("&", object)]), ELitString(member.name), untypedArguments()]);
 		};
-		// Nothing uses a result without a type.
-		var untypedResult = followType(fullExpr.t).match(TMono(_)) || TypeHelper.isVoid(fullExpr.t) || mapsToRustDynamic(fullExpr.t, fullExpr.pos);
-		return untypedResult ? call : convertGenerated("untyped-call-result", call,
-			haxeDynamicBoundaryType(), fullExpr.t, fullExpr.pos);
+		return untypedResult(call, "untyped-call-result", fullExpr);
 	}
 
 	/** The argument of the native call being compiled that borrows a field in place. **/
@@ -26247,6 +26238,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// General anonymous objects are lowered to `hxrt::anon::Anon` and accessed via typed `get`.
 					// Structural iterator protocol values remain direct field access.
 					if (cf != null && isAnonObjectType(obj.t)) {
+						// The object can be a String or an array, which are not records. Haxe reads it as a record, so null throws.
+						if (TypedCallableTarget.isUntypedPart(obj) && !followType(cf.type).match(TFun(_, _)))
+							return untypedResult(ECall(rustRelativeExpr(["hxrt", "dynamic", "field_get"]),
+								[ECall(rustRelativeExpr(["hxrt", "dynamic", "not_null"]), [EUnary("&", compileExpr(asUntypedPart(obj)))]), ELitString(cf.getHaxeName())]), "untyped-field", fullExpr);
 						return compileAnonObjectFieldRead(obj, cf, fullExpr.pos);
 					}
 					rustField(compileExpr(obj), cf.getHaxeName());
@@ -28147,15 +28142,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- The same field list and specialized types as the struct (`getAllInstanceVarFieldSpecsForStruct`,
 		  `specializeAncestorType`), so the table and the struct always agree.
+		- A `dynamic function` is a function value in a struct field of its own, so untyped code reads, calls
+		  and replaces it like a function variable.
 	**/
-	function dynamicFieldTable(classType:ClassType):Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}> {
-		var out:Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}> = [];
+	function dynamicFieldTable(classType:ClassType):Array<{key:String, field:ClassField, slot:String, type:Type, optionWrapped:Bool}> {
+		var out:Array<{key:String, field:ClassField, slot:String, type:Type, optionWrapped:Bool}> = [];
 		var names = dynamicFieldAccessNames();
 		var anyName = names.keys().hasNext();
 		FactReadLog.record(AnyDynamicFieldName, "*", anyName ? "1" : "0");
 		if (!anyName)
 			return out;
-		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+		for (spec in dynamicFieldSpecs(classType)) {
 			var key = spec.field.name;
 			var used = names.exists(key);
 			FactReadLog.record(DynamicFieldName, key, used ? "1" : "0");
@@ -28167,12 +28164,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			out.push({
 				key: key,
 				field: spec.field,
+				slot: isDynamicMethodField(spec.field) ? rustDynamicMethodFieldName(classType, spec.field) : rustFieldName(classType, spec.field),
 				type: fieldType,
-				optionWrapped: shouldOptionWrapStructFieldType(fieldType)
+				optionWrapped: !isDynamicMethodField(spec.field) && shouldOptionWrapStructFieldType(fieldType)
 			});
 		}
 		return out;
 	}
+
+	/** The struct fields that a class's `Dynamic` field table can give: its variables and its `dynamic` methods. **/
+	function dynamicFieldSpecs(classType:ClassType):Array<{owner:ClassType, field:ClassField}>
+		return getAllInstanceVarFieldSpecsForStruct(classType).concat(getAllInstanceDynamicMethodFieldSpecsForStorage(classType));
 
 	/**
 		The methods of a class that untyped code can read or call by name (`d.bar(1)`, haxe_rust-nzxk).
@@ -28245,7 +28247,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return false;
 		}
 		for (classType in getEmittedClassesForTypeIdRegistry())
-			for (spec in getAllInstanceVarFieldSpecsForStruct(classType))
+			for (spec in dynamicFieldSpecs(classType))
 				if (names.exists(spec.field.name))
 					typeMentionsClass(specializeAncestorType(classType, spec.owner, spec.field.type), record);
 		return out;
@@ -28298,11 +28300,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  typed source boundary makes. A field stored as `Option` only so that construction can start
 		  empty (`shouldOptionWrapStructFieldType`) reads `None` as null.
 	**/
-	function emitDynamicFieldGet(classType:ClassType, table:Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}>,
+	function emitDynamicFieldGet(classType:ClassType, table:Array<{key:String, field:ClassField, slot:String, type:Type, optionWrapped:Bool}>,
 			methods:Array<{field:ClassField, type:Type}>):RustAssociatedItem {
 		var arms:Array<RustMatchArm> = [];
 		for (entry in table) {
-			var slot = rustField(ECall(rustField(rustSingleExpr("this"), "borrow"), []), rustFieldName(classType, entry.field));
+			var slot = rustField(ECall(rustField(rustSingleExpr("this"), "borrow"), []), entry.slot);
 			var read = isCopyType(entry.type) && !entry.optionWrapped ? slot : ECall(rustField(slot, "clone"), []);
 			var value = if (entry.optionWrapped) {
 				EMatch(rustSingleExpr("__hx_field"), [
@@ -28350,7 +28352,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- The value is converted before the write guard is taken (`dynamicFieldTableValue`). A value that
 		  does not fit the field returns `Err`, which hxrt throws as a catchable Haxe exception.
 	**/
-	function emitDynamicFieldSet(classType:ClassType, table:Array<{key:String, field:ClassField, type:Type, optionWrapped:Bool}>):RustAssociatedItem {
+	function emitDynamicFieldSet(classType:ClassType, table:Array<{key:String, field:ClassField, slot:String, type:Type, optionWrapped:Bool}>):RustAssociatedItem {
 		var arms:Array<RustMatchArm> = [];
 		for (entry in table) {
 			var slotType = toRustType(entry.type, entry.field.pos);
@@ -28364,7 +28366,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var value = ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", "hx_unbox"]), [ECall(rustField(rustSingleExpr("value"), "clone"), [])]);
 				entry.optionWrapped ? ECall(rustSingleExpr("Some"), [value]) : value;
 			} else dynamicFieldTableValue(slotType, entry.type, description);
-			var slot = rustField(ECall(rustField(rustSingleExpr("this"), "borrow_mut"), []), rustFieldName(classType, entry.field));
+			var slot = rustField(ECall(rustField(rustSingleExpr("this"), "borrow_mut"), []), entry.slot);
 			arms.push({
 				pat: PLitString(entry.key),
 				expr: EBlock({
@@ -28495,6 +28497,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function dynamicFieldTableBox(classType:ClassType, field:ClassField, fieldType:Type, value:RustExpr):RustExpr
 		return generatedBoxing(ReflectionRegistryPlan.runtimeName(classType.pack, classType.name) + "." + field.name, value, fieldType, field.pos);
+
+	/**
+		The text of the untyped value `held`, which is not null. Haxe does not check it: a number that is used
+		as a String, as in `"n=" + untyped[0]`, prints as the number.
+	**/
+	function untypedText(held:RustExpr):RustExpr {
+		var text = wrapRustStringExpr(ECall(rustField(held, "to_haxe_string"), []));
+		if (!useNullableStringRepresentation())
+			return text;
+		// Portable text is shared, so the usual value is one more reference to it instead of a copy.
+		return EMatch(ECall(rustGenericField(held, "downcast_ref", [GenericType(rustRelativeType(["hxrt", "string", "HxString"]))]), []), [
+			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_text")]), expr: ECall(rustField(rustSingleExpr("__hx_text"), "clone"), [])},
+			{pat: PPath(RustPath.single("None")), expr: text}
+		]);
+	}
 
 	/** Converts a value that only generated code has, so no saved decision covers boxing it. `name` names it in the audit facts. **/
 	function convertGenerated(name:String, value:RustExpr, from:Type, to:Type, pos:Position):RustExpr {
@@ -30607,6 +30624,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- An assignment block keeps the assigned value in `__tmp`, in the Rust type of `value`. Its result has the
 		  type of `target`: an interface, an `Option`, a Float, or a function value. The block's last value is
 		  converted when the two Rust types differ.
+		- A `Dynamic` target gives a `Dynamic` result. The store already used the saved decision for boxing the
+		  value, so the box of the result is a generated one.
 		- A plain `local = value` is a unit expression in Rust, so the local is read back.
 		- Discarded assignments do not come here (`compileStmt`).
 	**/
@@ -30620,6 +30639,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case EAssign(place, _) if (local != null):
 				var read = isCopyType(local.t) ? place : ECall(rustField(place, "clone"), []);
 				EBlock({stmts: [RSemi(assignment)], tail: read});
+			case EBlock({stmts: stmts, tail: EPath(path)})
+				if (RustPathAnalysis.localIdentifierName(path) == "__tmp" && local == null && mapsToRustDynamic(target.t, target.pos)
+					&& !mapsToRustDynamic(value.t, value.pos)):
+				EBlock({stmts: stmts, tail: isNullConstExpr(value) ? rustDynamicNullExpr() : generatedBoxing("assignment-value", EPath(path), value.t, value.pos)});
 			case EBlock({stmts: stmts, tail: EPath(path)})
 				if (RustPathAnalysis.localIdentifierName(path) == "__tmp" && !isNullConstExpr(value)
 					&& !mapsToRustDynamic(target.t, target.pos)

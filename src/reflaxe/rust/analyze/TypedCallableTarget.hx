@@ -48,12 +48,24 @@ class TypedCallableTarget {
 	public static function untypedMember(callee:TypedExpr):Null<{object:TypedExpr, name:String}> {
 		return switch (transparent(callee).expr) {
 			case TField(object, FDynamic(name)): {object: object, name: name};
-			case TField(object, FAnon(field)):
-				switch (transparent(object).expr) {
-					case TArray(array, _) if (TypeTools.follow(array.t).match(TDynamic(_))): {object: object, name: field.get().name};
-					case _: null;
-				}
+			case TField(object, FAnon(field)) if (isUntypedPart(object)): {object: object, name: field.get().name};
 			case _: null;
+		}
+	}
+
+	/**
+		Whether a value comes directly out of untyped data: an element, a field, or the result of a call. Haxe gives
+		it the type that its use needs, as in `untyped[0].toUpperCase().charAt(0)`, but does not check it.
+	**/
+	public static function isUntypedPart(value:TypedExpr):Bool {
+		function isUntyped(whole:TypedExpr):Bool
+			return TypeTools.follow(whole.t).match(TDynamic(_)) || isUntypedPart(whole);
+		return switch (transparent(value).expr) {
+			case TArray(whole, _): isUntyped(whole);
+			case TField(_, FDynamic(_)): true;
+			case TField(whole, FAnon(_)): isUntypedPart(whole);
+			case TCall(callee, _): isUntyped(callee);
+			case _: false;
 		}
 	}
 

@@ -1411,6 +1411,8 @@ pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
             Ok(false) => {}
             Err(message) => exception::throw(Dynamic::from(message)),
         }
+    } else {
+        throw_text(String::from("Null Access"));
     }
     exception::throw(Dynamic::from(format!(
         "Dynamic field write on unsupported receiver (field: {key})"
