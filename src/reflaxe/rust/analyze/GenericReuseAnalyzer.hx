@@ -2,6 +2,7 @@ package reflaxe.rust.analyze;
 
 #if (macro || reflaxe_runtime)
 import haxe.macro.Type;
+import haxe.macro.TypeTools;
 import haxe.macro.TypedExprTools;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed;
@@ -23,6 +24,9 @@ private typedef TakenLocals = Map<Int, Bool>;
 	  own parameters always have `Clone`.
 	- Reading an element of an `Array<T>`, iterating over it, or calling a method that copies elements needs
 	  the same bound, because the array keeps its elements (haxe_rust-q7m8).
+	- An enum value that holds a `T`, such as an `Option<T>`, counts as such a value too. Reading a part of a
+	  recursive enum (`Node(left, value, right)` of a `Tree<T>`) copies it out of its shared pointer, which
+	  needs the same bound (haxe_rust-eepm).
 	- A read takes the value unless it only looks at it: a comparison, the receiver of a field or method, or
 	  a conversion to `rust.Ref` or `rust.MutRef`.
 
@@ -55,6 +59,16 @@ class GenericReuseAnalyzer {
 			return parameter != null && own.exists(GenericNeedAnalyzer.parameterId(parameter)) ? parameter : null;
 		}
 
+		/** Whether a value of `type` is, or directly holds, a value of an own parameter. **/
+		function holdsOwn(type:Type):Bool {
+			if (ownParameter(type) != null)
+				return true;
+			return switch (TypeTools.follow(withoutNull(type))) {
+				case TEnum(_, arguments): Lambda.exists(arguments, holdsOwn);
+				case _: false;
+			};
+		}
+
 		function addSeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
 			for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Clone, pos))
 				if (own.exists(seed.parameter) && !seeded.exists(seed.parameter)) {
@@ -81,8 +95,7 @@ class GenericReuseAnalyzer {
 			}
 			switch (expression.expr) {
 				case TLocal(local):
-					var parameter = takes ? ownParameter(local.t) : null;
-					if (parameter == null)
+					if (!takes || !holdsOwn(local.t))
 						return;
 					var declared = declaredAt.exists(local.id) ? declaredAt.get(local.id) : 0;
 					if (taken.exists(local.id) || depth > declared)
@@ -92,6 +105,13 @@ class GenericReuseAnalyzer {
 					walk(inner, taken, depth, takes);
 				case TCast(inner, _):
 					walk(inner, taken, depth, takes && !isRustBorrow(expression.t));
+				case TEnumParameter(subject, constructor, index):
+					switch [TypeTools.follow(subject.t), TypeTools.follow(constructor.type)] {
+						case [TEnum(enumRef, _), TFun(declared, _)] if (index < declared.length && holdsEnum(declared[index].t, enumRef, [])):
+							addSeeds(subject.t, expression.pos);
+						case _:
+					}
+					walk(subject, taken, depth, false);
 				case TArray(array, _):
 					if (GenericNeedAnalyzer.arrayElement(array.t) != null)
 						addSeeds(array.t, expression.pos);
@@ -162,6 +182,26 @@ class GenericReuseAnalyzer {
 		return seeds;
 	}
 
+	/** Whether a value of `type` can hold a value of the enum `wanted` without an array or object between. **/
+	static function holdsEnum(type:Type, wanted:Ref<EnumType>, seen:Array<String>):Bool {
+		return switch (TypeTools.followWithAbstracts(type)) {
+			case TEnum(enumRef, arguments):
+				var name = enumRef.toString();
+				if (name == wanted.toString())
+					return true;
+				if (Lambda.exists(arguments, argument -> holdsEnum(argument, wanted, seen)))
+					return true;
+				if (seen.contains(name))
+					return false;
+				seen.push(name);
+				Lambda.exists(enumRef.get().constructs, constructor -> switch (TypeTools.follow(constructor.type)) {
+					case TFun(declared, _): Lambda.exists(declared, argument -> holdsEnum(argument.t, wanted, seen));
+					case _: false;
+				});
+			case _: false;
+		};
+	}
+
 	static function withoutNull(type:Type):Type {
 		return switch (type) {
 			case TLazy(force): withoutNull(force());
@@ -171,7 +211,7 @@ class GenericReuseAnalyzer {
 	}
 
 	static function isRustBorrow(type:Type):Bool {
-		return switch (haxe.macro.TypeTools.follow(type)) {
+		return switch (TypeTools.follow(type)) {
 			case TAbstract(abstractRef, _):
 				var abstractType = abstractRef.get();
 				abstractType.pack.join(".") == "rust" && (abstractType.name == "Ref" || abstractType.name == "MutRef");
