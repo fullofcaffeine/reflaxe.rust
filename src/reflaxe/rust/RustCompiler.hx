@@ -9041,9 +9041,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
-	/** Maps and the other classes of the standard library keep their text. **/
+	/** The other classes of the standard library, such as `haxe.ds.IntMap`, keep their text. **/
 	function canListFields(classType:ClassType):Bool
-		return isApplicationSourceFile(sourceFileForPosition(classType.pos)) && !classType.isInterface && !RustStructPolicy.isExplicitRustStruct(classType);
+		return classType.module == "haxe.ds.StringMap" || isApplicationSourceFile(sourceFileForPosition(classType.pos)) && !classType.isInterface && !RustStructPolicy.isExplicitRustStruct(classType);
 
 	/** The keys of a class, its parents and all their interfaces. **/
 	function ancestorKeys(classType:ClassType):Array<String> {
@@ -9067,7 +9067,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var seeds:Array<GenericNeedSeed> = [];
 		var names = dynamicFieldAccessNames();
 		for (classType in getEmittedClassesForTypeIdRegistry())
-			if (names.exists(LISTED_FIELDS + RustStructPolicy.classKey(classType)))
+			if (canListFields(classType) && names.exists(LISTED_FIELDS + RustStructPolicy.classKey(classType)))
 				for (spec in dynamicFieldSpecs(classType)) {
 					var type = specializeAncestorType(classType, spec.owner, spec.field.type);
 					if (typeMentionsTypeParameter(type) && !followType(type).match(TFun(_, _)))
@@ -9079,6 +9079,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Whether `classType` answers the reserved name `@fields` with the names of its fields. **/
 	function listsFields(classType:ClassType):Bool {
+		if (!canListFields(classType))
+			return false;
 		var key = LISTED_FIELDS + RustStructPolicy.classKey(classType);
 		var listed = dynamicFieldAccessNames().exists(key);
 		FactReadLog.record(DynamicFieldName, key, listed ? "1" : "0");
@@ -28320,7 +28322,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		FactReadLog.record(AnyDynamicFieldName, "*", anyName ? "1" : "0");
 		if (!anyName)
 			return out;
-		var listed = listsFields(classType);
+		// A map answers with its entries, not with the field that stores them.
+		var listed = listsFields(classType) && classType.module != "haxe.ds.StringMap";
 		for (spec in dynamicFieldSpecs(classType)) {
 			var key = spec.field.name;
 			var used = names.exists(key);
@@ -28505,7 +28508,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				expr: ECall(rustSingleExpr("Some"), [dynamicFieldTableBox(classType, method.field, method.type, value)])
 			});
 		}
-		if (listsFields(classType)) {
+		if (listsFields(classType) && classType.module == "haxe.ds.StringMap") {
+			// `record_of(this.borrow().h.iter(), |value| <boxed value>)`.
+			var storage = Lambda.find(classType.fields.get(), field -> field.name == "h");
+			var entries = ECall(rustField(rustField(ECall(rustField(rustSingleExpr("this"), "borrow"), []), rustFieldName(classType, storage)), "iter"), []);
+			var valueType = classType.params[0].t;
+			var box = EClosure([RustClosureParameter.typedBinding("value", toRustType(valueType, classType.pos))],
+				{stmts: [], tail: dynamicFieldTableBox(classType, storage, valueType, rustSingleExpr("value"))}, false);
+			arms.push({
+				pat: PLitString("@record"),
+				expr: ECall(rustSingleExpr("Some"), [ECall(rustRelativeExpr(["hxrt", "dynamic", "record_of"]), [entries, box])])
+			});
+		} else if (listsFields(classType)) {
 			var names = [for (entry in table) if (!followType(entry.type).match(TFun(_, _))) entry.key];
 			var list = ECall(rustRelativeExpr(["hxrt", "dynamic", "name_list"]), [EMacroCall("vec", [for (name in names) ELitString(name)])]);
 			arms.push({pat: PLitString("@fields"), expr: ECall(rustSingleExpr("Some"), [list])});
@@ -28513,7 +28527,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		arms.push({pat: PWildcard, expr: rustSingleExpr("None")});
 		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_field_get", false, RustGenericParameters.empty(), null, [
 			// A class without fields only answers `@fields`.
-			RustFunctionParameter.named(table.length + methods.length > 0 ? "this" : "_this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
+			RustFunctionParameter.named(table.length + methods.length > 0 || classType.module == "haxe.ds.StringMap" ? "this" : "_this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
 			RustFunctionParameter.named("name", RBorrow(rustNamedType("str"), false, null))
 		], rustOptionType(rustDynamicType()), methods.length == 0 ? RustWhereClause.empty() : RustWhereClause.of([
 			// A method value keeps the object.

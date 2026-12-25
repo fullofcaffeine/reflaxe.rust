@@ -1039,12 +1039,27 @@ pub fn name_list(names: Vec<&str>) -> Dynamic {
     ))
 }
 
+/// The answer of `haxe.ds.StringMap` to the reserved field name `@record`: a record with the map's entries.
+pub fn record_of<'a, K: AsRef<str> + 'a, V: Clone + 'a>(
+    entries: impl Iterator<Item = (&'a K, &'a V)>,
+    boxed: impl Fn(V) -> Dynamic,
+) -> Dynamic {
+    let record = crate::cell::HxRef::new(crate::anon::Anon::untyped());
+    for (key, value) in entries {
+        crate::anon::anon_set(&record, key.as_ref(), boxed(value.clone()));
+    }
+    Dynamic::from_ref(record)
+}
+
 /// What `haxe.Json.stringify` writes for a class instance (a record of its fields) or an enum value (the
 /// index of its constructor), or `None` for other values.
 pub(crate) fn json_form(value: &Dynamic) -> Option<Dynamic> {
     let payload = value.0.as_ref()?.as_ref().as_any();
     if let Some(index) = (value.1.enum_value)(payload).and_then(|v| v.__hx_enum_index()) {
         return Some(Dynamic::from(index));
+    }
+    if let Some(record) = (value.1.field_get)(payload, "@record") {
+        return Some(record);
     }
     let names = (value.1.field_get)(payload, "@fields")?;
     let record = crate::cell::HxRef::new(crate::anon::Anon::untyped());
@@ -1996,14 +2011,9 @@ pub fn eq(a: &Dynamic, b: &Dynamic) -> bool {
     if let (Some(x), Some(y)) = (a.downcast_ref::<bool>(), b.downcast_ref::<bool>()) {
         return x == y;
     }
-    if let (Some(x), Some(y)) = (a.downcast_ref::<String>(), b.downcast_ref::<String>()) {
+    // Text is compared by its content: in metal a literal is a `String` and a parsed value an `HxString`.
+    if let (Some(x), Some(y)) = (as_str(a), as_str(b)) {
         return x == y;
-    }
-    if let (Some(x), Some(y)) = (
-        a.downcast_ref::<crate::string::HxString>(),
-        b.downcast_ref::<crate::string::HxString>(),
-    ) {
-        return x.to_haxe_string() == y.to_haxe_string();
     }
 
     // Reference-like values (arrays, objects, bytes, etc.) are identity-equal in Haxe.
