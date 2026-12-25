@@ -6,8 +6,10 @@ use crate::exception;
 use crate::string::HxString;
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
+use serde_json::ser::{CompactFormatter, Formatter, PrettyFormatter};
 use serde_json::Value;
 use std::fmt;
+use std::io::{self, Write};
 
 fn throw_json(msg: String) -> ! {
     exception::throw(Dynamic::from(msg))
@@ -655,19 +657,78 @@ pub fn parse(text: &str) -> Dynamic {
 /// - Returns owned Rust `String` so the higher-level Haxe bridge can preserve the active profile
 ///   string contract without duplicating the serializer path here.
 fn stringify_with_space(value: Dynamic, space: Option<&str>) -> String {
-    if let Some(indent) = space {
-        use serde_json::ser::{PrettyFormatter, Serializer};
+    match space {
+        Some(indent) => write_json(&value, PrettyFormatter::with_indent(indent.as_bytes())),
+        None => write_json(&value, CompactFormatter),
+    }
+}
 
-        let mut buf: Vec<u8> = vec![];
-        let formatter = PrettyFormatter::with_indent(indent.as_bytes());
-        let mut ser = Serializer::with_formatter(&mut buf, formatter);
-        DynamicJson(&value)
-            .serialize(&mut ser)
-            .unwrap_or_else(|e| throw_json(e.to_string()));
-        return String::from_utf8(buf).unwrap_or_else(|e| throw_json(e.to_string()));
+fn write_json<F: Formatter>(value: &Dynamic, layout: F) -> String {
+    let mut buf: Vec<u8> = Vec::with_capacity(128);
+    let mut serializer = serde_json::Serializer::with_formatter(&mut buf, HaxeNumbers(layout));
+    DynamicJson(value)
+        .serialize(&mut serializer)
+        .unwrap_or_else(|e| throw_json(e.to_string()));
+    String::from_utf8(buf).unwrap_or_else(|e| throw_json(e.to_string()))
+}
+
+/// Writes a whole `Float` as Haxe does: `4`, where `serde_json` writes `4.0`.
+///
+/// From 1e16 on, `serde_json` uses an exponent and adds no fraction. Everything else keeps the layout `F`.
+struct HaxeNumbers<F>(F);
+
+impl<F: Formatter> Formatter for HaxeNumbers<F> {
+    fn write_f64<W: ?Sized + Write>(&mut self, writer: &mut W, value: f64) -> io::Result<()> {
+        if value.fract() == 0.0 && value.abs() < 1e16 {
+            write!(writer, "{value}")
+        } else {
+            self.0.write_f64(writer, value)
+        }
     }
 
-    serde_json::to_string(&DynamicJson(&value)).unwrap_or_else(|e| throw_json(e.to_string()))
+    fn begin_array<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0.begin_array(writer)
+    }
+
+    fn end_array<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0.end_array(writer)
+    }
+
+    fn begin_array_value<W: ?Sized + Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        self.0.begin_array_value(writer, first)
+    }
+
+    fn end_array_value<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0.end_array_value(writer)
+    }
+
+    fn begin_object<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0.begin_object(writer)
+    }
+
+    fn end_object<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0.end_object(writer)
+    }
+
+    fn begin_object_key<W: ?Sized + Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        self.0.begin_object_key(writer, first)
+    }
+
+    fn begin_object_value<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0.begin_object_value(writer)
+    }
+
+    fn end_object_value<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0.end_object_value(writer)
+    }
 }
 
 /// Encode a Haxe `Dynamic` value as compact JSON.
