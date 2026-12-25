@@ -197,6 +197,14 @@ class RustNaming {
 	 * - We do not try to "re-case" already-camel segments (e.g. `URLValue` stays `URLValue`).
 	 * - Empty segments are ignored, so `Foo__Bar_` becomes `FooBar`.
 	 */
+	/** Names that generated code uses for Rust's own types and traits without a path. **/
+	static final PRELUDE_TYPES = ["Clone", "Copy", "Default", "Fn", "FnMut", "FnOnce", "Option", "Result", "Send", "Sized", "Sync", "Vec"];
+
+	/**
+		The Rust name of a Haxe class or enum. A type named like one of Rust's own (`PRELUDE_TYPES`) gets the
+		prefix `Hx`: in its own file it would hide the Rust one, so `v:Null<Int>` as `Option<i32>` would name the
+		Haxe class.
+	**/
 	public static function typeIdent(name:String):String {
 		var sanitized = sanitizeIdent(name);
 		var parts = sanitized.split("_");
@@ -213,7 +221,7 @@ class RustNaming {
 		var s = out.toString();
 		if (s.length == 0)
 			s = "_";
-		return escapeKeyword(s);
+		return PRELUDE_TYPES.contains(s) ? "Hx" + s : escapeKeyword(s);
 	}
 
 	public static function stableUnique(base:String, used:Map<String, Bool>):String {
