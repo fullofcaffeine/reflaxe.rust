@@ -16761,7 +16761,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (ctorParamDefs != null) {
 						for (i in 0...ctorParamDefs.length) {
 							var p = ctorParamDefs[i];
+							// The class's type arguments decide how a value of `T` is null and whether it can be moved.
+							var applied = typeParams != null
+								&& cls.params.length == typeParams.length ? TypeTools.applyTypeParameters(p.t, cls.params, typeParams) : p.t;
+							// The Rust type of an interface or parent class names its type arguments.
+							var slotType = traitObjectRustType(nullInnerType(p.t) ?? p.t, e.pos) != null ? applied : p.t;
 							var explicitDefault:Null<TypedExpr> = (p.opt && ctorParamDefaultExprs != null && i < ctorParamDefaultExprs.length) ? ctorParamDefaultExprs[i] : null;
+							// The `null` of a left-out argument or default has the type that the class declares, with its own `T`.
+							if (slotType != p.t && (i >= args.length || isNullConstExpr(args[i])) && (explicitDefault == null || isNullConstExpr(explicitDefault))) {
+								outArgs.push(nullFillExprForType(slotType, e.pos));
+								continue;
+							}
 							if (i < args.length && explicitDefault != null && TypedExprEmissionPolicy.slotTakesDefault(args[i], explicitDefault)) {
 								// A skipped optional argument or a literal `null` takes the declared default.
 								if (ctorParamDefaultFamilies == null || i >= ctorParamDefaultFamilies.length)
@@ -16769,16 +16779,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var slotFamily = ctorParamDefaultFamilies[i];
 								var slotDefault = explicitDefault;
 								outArgs.push(withSavedCrossingReplay(slotFamily, savedCrossingEmissionId("constructor-default-call-" + i, e.pos), () -> {
-									var value = compileExprWithExpectedFunction(slotDefault, p.t);
-									return coerceArgForParam(value, slotDefault, p.t);
+									var value = compileExprWithExpectedFunction(slotDefault, slotType);
+									return coerceArgForParam(value, slotDefault, slotType);
 								}));
 								continue;
 							}
 							if (i < args.length) {
 								var a = args[i];
-								// The class's type arguments decide how a value of `T` is null and whether it can be moved.
-								var applied = typeParams != null
-									&& cls.params.length == typeParams.length ? TypeTools.applyTypeParameters(p.t, cls.params, typeParams) : p.t;
 								var compiled = compileExprWithExpectedFunction(a, applied);
 								var openNull = compileOpenNullArgument(compiled, a, p.t, applied);
 								// The parameter is `T`: a nullable `T` keeps its `Option` (haxe_rust-9cnv), and an object becomes
@@ -16786,9 +16793,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// the given type.
 								var appliedDecides = isNullConstExpr(a) || nullOptionInnerType(applied, a.pos) != null || traitObjectRustType(applied, a.pos) != null
 									|| TypeHelper.isFloat(followType(applied));
-								// A function gets an adapter to the signature that this call gives it, such as `Int->String`.
+								// A function gets an adapter to the signature that this call gives it, such as `Int->String`, and
+								// an object becomes the interface or parent class that this call names, such as `Repo<Int>`.
 								var target = followType(p.t).match(TFun(_, _) | TAnonymous(_))
-									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : p.t;
+									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : slotType;
 								outArgs.push(openNull ?? nullableArgumentOrDefault(compiled, a, target, explicitDefault) ?? coerceArgForParam(compiled, a, target));
 							} else if (p.opt) {
 								var def:Null<TypedExpr> = (ctorParamDefaultExprs != null && i < ctorParamDefaultExprs.length) ? ctorParamDefaultExprs[i] : null;
@@ -16797,8 +16805,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										throw "Constructor default lowering is missing its typed source definition identity";
 									var family = ctorParamDefaultFamilies[i];
 									var compiled = withSavedCrossingReplay(family, savedCrossingEmissionId("constructor-default-call-" + i, e.pos), () -> {
-										var value = compileExprWithExpectedFunction(def, p.t);
-										return coerceArgForParam(value, def, p.t);
+										var value = compileExprWithExpectedFunction(def, slotType);
+										return coerceArgForParam(value, def, slotType);
 									});
 									outArgs.push(compiled);
 									continue;
@@ -16806,7 +16814,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// Optional-without-default: implicit `null`.
 								// Important: this is NOT always `None` because many Rust
 								// representations have their own explicit null value.
-								outArgs.push(nullFillExprForType(p.t, e.pos));
+								outArgs.push(nullFillExprForType(slotType, e.pos));
 							} else {
 								// Typechecker should prevent this; keep a deterministic fallback.
 								outArgs.push(defaultValueFallbackExpression(p.t, e.pos));

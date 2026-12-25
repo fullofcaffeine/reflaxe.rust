@@ -157,6 +157,19 @@ class CloneElisionPass implements RustPass {
 		};
 	}
 
+	/**
+		A block inside an expression only decides about the locals it declares. It cannot see whether a local
+		of an outer block is used after it: `list.push({ record.set("to", from(name.clone())) }); list.push(name)`.
+		The outer block visits it again and does see that (`rewriteLastUseCloneBlock`).
+	**/
+	function rewriteNestedBlock(block:RustBlock, disableLastUseElision:Bool):RustBlock {
+		var outer = currentMovableBindings;
+		currentMovableBindings = [];
+		var rewritten = rewriteBlock(block, disableLastUseElision);
+		currentMovableBindings = outer;
+		return rewritten;
+	}
+
 	function rewriteStmt(stmt:RustStmt, disableLastUseElision:Bool):RustStmt {
 		return switch (stmt) {
 			case SOrigin(origin, inner): SOrigin(origin, rewriteStmt(inner, disableLastUseElision));
@@ -203,7 +216,7 @@ class CloneElisionPass implements RustPass {
 			case EStructLit(path, fields):
 				EStructLit(path, [for (field in fields) rewriteStructField(field, disableLastUseElision)]);
 			case EBlock(block):
-				EBlock(rewriteBlock(block, disableLastUseElision));
+				EBlock(rewriteNestedBlock(block, disableLastUseElision));
 			case EIf(cond, thenExpr, elseExpr):
 				EIf(rewriteExpr(cond, disableLastUseElision), rewriteExpr(thenExpr, disableLastUseElision),
 					elseExpr == null ? null : rewriteExpr(elseExpr, disableLastUseElision));
