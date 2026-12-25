@@ -26414,14 +26414,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/**
 		`let label = if label.is_null() { "base" } else { label };` for each parameter `label:String = "base"` that
-		`body` reads: a caller may pass a variable that holds null (haxe_rust-ceo8).
+		`body` reads: a caller may pass a variable that holds null (haxe_rust-ceo8). The same for a parameter of an
+		enum type that holds null in this program.
 	**/
 	function textParameterDefaults(parameters:Array<{name:String, type:Type, variable:Null<TVar>, defaultValue:Null<TypedExpr>}>,
 			body:TypedExpr):Array<RustStmt> {
 		return [
 			for (parameter in parameters)
-				if (parameter.defaultValue != null && !isNullConstExpr(parameter.defaultValue)
-					&& rustTypeIsNullableStringCarrier(toRustType(parameter.type, body.pos))
+				if (parameter.defaultValue != null
+					&& !isNullConstExpr(parameter.defaultValue)
+					&& (enumNullValue(parameter.type) != null || rustTypeIsNullableStringCarrier(toRustType(parameter.type, body.pos)))
 					&& (parameter.variable == null || TextAccumulatorAnalyzer.mentionsLocal(body, parameter.variable.id))) {
 					var name = rustArgIdent(parameter.name);
 					RLet(name, false, null, declaredArgument(rustSingleExpr(name), parameter.type, parameter.type, parameter.defaultValue, body.pos));
@@ -26479,7 +26481,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				[fallback]) : ECall(rustField(value, "unwrap_or_else"), [EClosure([], {stmts: [], tail: fallback}, false)]);
 		if (rustTypeIsOption(toRustType(declared, pos)))
 			return ECall(rustField(value, "or"), [fallback]);
-		return EIf(ECall(rustField(value, "is_null"), []), fallback, value);
+		var enumNull = enumNullValue(declared);
+		var isNull = enumNull != null ? EMacroCall("matches", [value, enumNull]) : ECall(rustField(value, "is_null"), []);
+		return followType(declared).match(TEnum(_, _)) && enumNull == null ? value : EIf(isNull, fallback, value);
 	}
 
 	/** A function value that keeps `receiver` as `__recv`; `call` gives the method call for its arguments. **/

@@ -59,7 +59,8 @@ class TypedExprEmissionPolicy {
 		  saves the default's representation actions) and lowering both ask this one question, so they agree
 		  on every slot. `argument` is `null` for an omitted trailing argument.
 		- A `null` that arrives at run time through a variable is not decided here. A number takes the default at
-		  the call (`RustCompiler.nullableArgumentOrDefault`), text inside the function (`textParameterDefaults`).
+		  the call (`RustCompiler.nullableArgumentOrDefault`), text and an enum inside the function
+		  (`textParameterDefaults`).
 	**/
 	public static function slotTakesDefault(argument:Null<TypedExpr>, defaultExpression:Null<TypedExpr>):Bool {
 		if (!defaultArgumentIsCallsiteSafe(defaultExpression))
@@ -77,7 +78,8 @@ class TypedExprEmissionPolicy {
 			return false;
 		var current = unwrap(expression);
 		return switch (current.expr) {
-			case TConst(_):
+			// `shade:Shade = Dark`
+			case TConst(_) | TField(_, FEnum(_, _)):
 				true;
 			case TArrayDecl(values):
 				all(values, defaultArgumentIsCallsiteSafe);
