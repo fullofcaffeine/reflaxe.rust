@@ -6212,7 +6212,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			].concat(enumNullArms(enumType));
 			methods.push(AssocFunction(RustAssociatedFunction.declaration(VPrivate, ENUM_VALUE_METHODS.get(name), false,
-				RustGenericParameters.empty(), ReceiverBorrowed(false, null), [], rustOptionType(result), RustWhereClause.empty(),
+				RustGenericParameters.empty(), ReceiverBorrowed(false, null), [],
+				// The enum can be named `Option` itself.
+				enumTypeName == "Option" ? rustRelativeType(["std", "option", "Option"], [result]) : rustOptionType(result), RustWhereClause.empty(),
 				{stmts: [], tail: ECall(rustSingleExpr("Some"), [EMatch(ESelf, arms)])})));
 		}
 		add("enumConstructor", RBorrow(rustNamedType("str"), false, RustLifetime.staticLifetime()), (option, _) -> ELitString(option.field.name));
@@ -19712,7 +19714,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		`var d:Dynamic = [new Dog()]; d[0]; d.push(x);` // dynamic-usage-guard: allow doc text shows an untyped array
 
 		The table holds three small functions for one element type: to an untyped value, from one, and the value
-		of an empty slot. `hxrt::withoutTypearray` has every array method on top of them.
+		of an empty slot. `hxrt::untyped_array` has every array method on top of them.
 	**/
 	function arrayElementTable(type:Type, pos:Position):Null<RustExpr> {
 		if (callTables == null || noHxrtEnabled())
@@ -19750,8 +19752,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			part("__hx_wrap_", rustElement, rustDynamicType(), convertGenerated("array-element", value, element, dynamicType, pos)),
 			part("__hx_unwrap_", rustDynamicType(), rustElement, convertGenerated("array-element", value, dynamicType, element, pos)),
 			part("__hx_empty_", null, rustElement, defaultValueExprForType(element, pos)),
-			RStatic(RustStaticDeclaration.named(VPrivate, "HX_ELEMENTS_" + index, RNamed(rustRelativePath(["hxrt", "withoutTypearray", "Elements"], [GenericType(rustElement)])),
-				ECall(rustRelativeExpr(["hxrt", "withoutTypearray", "Elements", "new"]),
+			RStatic(RustStaticDeclaration.named(VPrivate, "HX_ELEMENTS_" + index, RNamed(rustRelativePath(["hxrt", "untyped_array", "Elements"], [GenericType(rustElement)])),
+				ECall(rustRelativeExpr(["hxrt", "untyped_array", "Elements", "new"]),
 					[for (name in ["__hx_wrap_", "__hx_unwrap_", "__hx_empty_"]) rustSingleExpr(name + index)]))),
 			RStatic(RustStaticDeclaration.named(VPrivate, table.name, rustRelativeType(["hxrt", "dynamic", "PayloadOps"]),
 				ECall(rustRelativeExpr(["hxrt", "dynamic", "PayloadOps", "array"]), [EUnary("&", rustSingleExpr("HX_ELEMENTS_" + index))])))
@@ -22376,7 +22378,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function inferAppliedFunctionTypeArguments(field:ClassField, appliedType:Type):Null<Array<Type>> {
 		if (field == null)
 			return null;
-		return inferAppliedTypeArguments(field.params, field.type, appliedType);
+		// `id(null)` as `Null<Int>` calls `id` with `Option<i32>`, the type of its argument.
+		return inferAppliedTypeArguments(field.params, field.type, appliedType, false, field);
 	}
 
 	/**
