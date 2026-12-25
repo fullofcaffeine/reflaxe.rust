@@ -1593,6 +1593,10 @@ class RepresentationDecisionAnalyzer {
 							onInferredStructCrossing([classType], classType.pos);
 						var modulePath = moduleName(classType.module, classType.pack, classType.name);
 						scanFields(modulePath, classType, TypedClassExecutableFields.collect(classType), classType.statics.get());
+						// Read as a value, a `dynamic` method is a function that keeps its object.
+						if (Lambda.exists(classType.fields.get(), field -> field.kind.match(FMethod(MethDynamic))))
+							for (parameter in classType.params)
+								addSharedObjectNeeds(parameter.t, classType.pos);
 						reported = true;
 					}
 				case TAbstract(abstractRef):

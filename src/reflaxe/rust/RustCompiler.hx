@@ -5670,7 +5670,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
 				structFields.push({
 					name: rustDynamicMethodFieldName(classType, cf),
-					ty: toRustType(fieldType, cf.pos),
+					ty: rustOptionType(toRustType(fieldType, cf.pos)),
 					isPub: false,
 					vis: RustVisibility.VPubCrate
 				});
@@ -5725,6 +5725,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (isDynamicMethodField(f.field)) {
 					implFunctions.push(compileDynamicInstanceMethodDefault(classType, f, owner));
 					implFunctions.push(compileDynamicInstanceMethodWrapper(classType, f));
+					implFunctions.push(compileDynamicInstanceMethodValue(classType, f));
 					continue;
 				}
 				var hasTrait = inheritedOwner == null ? hasClassTrait : classHasSubclasses(owner);
@@ -10775,14 +10776,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						});
 					}
 				}
-				for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType)) {
-					var cf = spec.field;
-					var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
-					fieldInits.push({
-						name: rustDynamicMethodFieldName(classType, cf),
-						expr: defaultValueExprForType(fieldType, cf.pos)
-					});
-				}
+				for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType))
+					fieldInits.push({name: rustDynamicMethodFieldName(classType, spec.field), expr: rustSingleExpr("None")});
 				if (classNeedsPhantomForUnusedTypeParams(classType)) {
 					fieldInits.push({
 						name: "__hx_phantom",
@@ -10791,57 +10786,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 				var structInitExpr = EStructLit(RustPath.single(rustSelfType), fieldInits);
 				stmts.push(RLet("self_", false, selfRefTy, ECall(rustCrateExpr(["HxRef", "new"]), [structInitExpr])));
-				for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType)) {
-					var cf = spec.field;
-					var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
-					var recvExpr = rustSingleExpr("self_");
-					var recvName = "__hx_dyn_recv_" + rustMethodName(classType, cf);
-					var fieldName = rustDynamicMethodFieldName(classType, cf);
-					var defaultName = rustDynamicMethodDefaultName(classType, cf);
-					var fnInfo = switch (followType(fieldType)) {
-						case TFun(params, ret): {params: params, ret: ret};
-						case _: null;
-					};
-					if (fnInfo == null)
-						continue;
-
-					var declared = cf.findFuncData(spec.owner, false);
-					var argParts:Array<RustClosureParameter> = [];
-					var callArgs:Array<RustExpr> = [];
-					for (i in 0...fnInfo.params.length) {
-						var p = fnInfo.params[i];
-						var argName = "a" + i;
-						var accepted = functionValueParameterType(p, cf.pos);
-						argParts.push(typedClosureParameter(argName, toRustType(accepted, cf.pos)));
-						callArgs.push(declaredArgument(rustSingleExpr(argName), accepted, p.t, declared == null ? null : declared.args[i].expr, cf.pos));
-					}
-
-					var defaultPath = rustGeneratedClassMemberExpr(classType, defaultName);
-					var defaultCallArgs:Array<RustExpr> = [EUnary("&", EUnary("*", rustSingleExpr(recvName)))];
-					for (a in callArgs)
-						defaultCallArgs.push(a);
-
-					var closureBody:RustBlock = if (TypeHelper.isVoid(fnInfo.ret)) {
-						{stmts: [RSemi(ECall(defaultPath, defaultCallArgs))], tail: null};
-					} else {
-						{stmts: [], tail: ECall(defaultPath, defaultCallArgs)};
-					};
-
-					var fnTraitType = rustFunctionTraitObjectType([for (p in functionValueParameters(fnInfo.params, cf.pos)) toRustType(p.t, cf.pos)],
-						TypeHelper.isVoid(fnInfo.ret) ? null : toRustType(fnInfo.ret, cf.pos));
-
-					stmts.push(RSemi(EBlock({
-						stmts: [
-							RLet(recvName, false, null, ECall(rustField(recvExpr, "clone"), [])),
-							RLet("__hx_dyn_rc", false, rustRcType(fnTraitType),
-								ECall(rustRcMemberExpr("new"), [EClosure(argParts, closureBody, true)])),
-							RSemi(EAssign(rustField(ECall(rustField(recvExpr, "borrow_mut"), []), fieldName),
-								ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__hx_dyn_rc")])))
-						],
-						tail: null
-					})));
-				}
-
 				function unwrapLeadingSuperCall(e:TypedExpr):Null<Array<TypedExpr>> {
 					var cur = unwrapMetaParen(e);
 					return switch (cur.expr) {
@@ -11525,6 +11469,86 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return fn;
 	}
 
+	/**
+		The function value that a `dynamic` method holds, for code that reads the method instead of calling it.
+
+		Why / What / How
+		- The slot of a `dynamic` method is `None` until the program assigns it, and a call then runs the class's
+		  own body. So an object holds no closure over itself: such a cycle is never freed (haxe_rust-fxol).
+		- A read then makes a new function value that keeps the object, as for any other method. Like the Haxe
+		  interpreter, two such reads are not equal; two reads of an assigned function are.
+		- `Some` of a null function is a method that the program set to null.
+	**/
+	function compileDynamicInstanceMethodValue(classType:ClassType, f:ClassFuncData):reflaxe.rust.ast.RustAST.RustFunction {
+		var cf = f.field;
+		var spec = Lambda.find(getAllInstanceDynamicMethodFieldSpecsForStorage(classType), found -> found.field.getHaxeName() == cf.getHaxeName());
+		var signature = switch (followType(specializeAncestorType(classType, spec.owner, spec.field.type))) {
+			case TFun(parameters, result): {parameters: parameters, result: result};
+			case _: throw "a dynamic method has a function type";
+		};
+		var accepted = functionValueParameters(signature.parameters, cf.pos);
+		var returnsNothing = TypeHelper.isVoid(signature.result);
+		var call = ECall(rustGeneratedClassMemberExpr(classType, rustDynamicMethodDefaultName(classType, cf)),
+			[EUnary("&", EUnary("*", rustSingleExpr("__hx_recv")))].concat([
+				for (i in 0...accepted.length)
+					declaredArgument(rustSingleExpr("a" + i), accepted[i].t, signature.parameters[i].t, f.args[i].expr, cf.pos)
+			]));
+		var closure = EClosure([for (i in 0...accepted.length) typedClosureParameter("a" + i, toRustType(accepted[i].t, cf.pos))],
+			returnsNothing ? {stmts: [RSemi(call)], tail: null} : {stmts: [], tail: call}, true);
+		var slot = rustDynamicMethodFieldName(classType, cf);
+		var self = rustSingleExpr("self_");
+		return {
+			name: rustDynamicMethodValueName(classType, cf),
+			isPub: false,
+			vis: RustVisibility.VPubCrate,
+			generics: RustGenericParameters.empty(),
+			args: [{name: "self_", ty: rustBorrowedRefCellClassInstType(classType)}],
+			ret: toRustType(specializeAncestorType(classType, spec.owner, spec.field.type), cf.pos),
+			body: {
+				stmts: [
+					RLet("__hx_dyn", false, null, ECall(rustField(rustField(ECall(rustField(self, "borrow"), []), slot), "clone"), []))
+				],
+				tail: EMatch(rustSingleExpr("__hx_dyn"), [
+					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_dyn")]), expr: rustSingleExpr("__hx_dyn")},
+					{
+						pat: PPath(RustPath.single("None")),
+						expr: EBlock({
+							stmts: [
+								RLet("__hx_recv", false, null, ECall(rustField(self, "self_ref"), [])),
+								RLet("__hx_rc", false,
+									rustRcType(rustFunctionTraitObjectType([for (parameter in accepted) toRustType(parameter.t, cf.pos)],
+										returnsNothing ? null : toRustType(signature.result, cf.pos))),
+									ECall(rustRcMemberExpr("new"), [closure]))
+							],
+							tail: ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__hx_rc")])
+						})
+					}
+				])
+			}
+		};
+	}
+
+	function storeDynamicMethod(object:RustExpr, slot:String, value:RustExpr):RustStmt
+		return RSemi(EAssign(rustField(ECall(rustField(object, "borrow_mut"), []), slot), ECall(rustSingleExpr("Some"), [value])));
+
+	/** The class-trait functions that read and assign the `dynamic` methods declared for the trait of `traitOwner`. **/
+	function dynamicMethodAccessors(traitOwner:ClassType, implementer:ClassType, bodies:Bool):Array<RustAssociatedItem> {
+		var associated:Array<RustAssociatedItem> = [];
+		var parent = classTraitParent(traitOwner);
+		for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(traitOwner)) {
+			if (parent != null && classKey(spec.owner) != classKey(traitOwner))
+				continue;
+			var type = toRustType(specializeAncestorType(implementer, spec.owner, spec.field.type), spec.field.pos);
+			associated.push(borrowedAssociatedMethod(rustDynamicMethodValueName(traitOwner, spec.field), [], type, bodies ? {
+				stmts: [],
+				tail: ECall(rustGeneratedClassMemberExpr(implementer, rustDynamicMethodValueName(implementer, spec.field)), [ESelf])
+			} : null));
+			associated.push(borrowedAssociatedMethod(rustDynamicMethodSetterName(traitOwner, spec.field), [RustFunctionParameter.named("v", type)], null,
+				bodies ? {stmts: [storeDynamicMethod(ESelf, rustDynamicMethodFieldName(implementer, spec.field), rustSingleExpr("v"))], tail: null} : null));
+		}
+		return associated;
+	}
+
 	function compileDynamicInstanceMethodWrapper(classType:ClassType, f:ClassFuncData):reflaxe.rust.ast.RustAST.RustFunction {
 		var args:Array<reflaxe.rust.ast.RustAST.RustFnArg> = [];
 		var selfTy = rustBorrowedRefCellClassInstType(classType);
@@ -11540,7 +11564,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		var fieldName = rustDynamicMethodFieldName(classType, f.field);
-		var invoke = ECall(rustSingleExpr("__hx_dyn"), callArgs);
+		var ownBody = ECall(rustGeneratedClassMemberExpr(classType, rustDynamicMethodDefaultName(classType, f.field)),
+			[for (arg in args) rustSingleExpr(arg.name)]);
+		var invoke = EMatch(rustSingleExpr("__hx_dyn"), [
+			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_dyn")]), expr: ECall(rustSingleExpr("__hx_dyn"), callArgs)},
+			{pat: PPath(RustPath.single("None")), expr: ownBody}
+		]);
 		var dynValue = ECall(rustField(rustField(ECall(rustField(rustSingleExpr("self_"), "borrow"), []), fieldName), "clone"), []);
 		var body:RustBlock = {
 			stmts: [RLet("__hx_dyn", false, null, dynValue)],
@@ -26259,17 +26288,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileInstanceMethodValue(obj:TypedExpr, owner:ClassType, cf:ClassField, fullExpr:TypedExpr):RustExpr {
-		if (isDynamicMethodField(cf) && (isThisExpr(obj) || !isPolymorphicClassType(obj.t))) {
+		if (isDynamicMethodField(cf) && !isThisExpr(obj) && isPolymorphicClassType(obj.t))
+			return ECall(rustField(compileExpr(obj), rustDynamicMethodValueName(owner, cf)), []);
+		if (isDynamicMethodField(cf)) {
 			var recvCls = if (isThisExpr(obj) && currentClassType != null) currentClassType else owner;
 			var recvName = "__hx_dyn_recv";
 			var recvExpr = maybeCloneForReuseValue(compileExpr(obj), obj);
-			var fieldName = rustDynamicMethodFieldName(recvCls, cf);
 			return EBlock({
-				stmts: [
-					RLet(recvName, false, null, recvExpr),
-					RLet("__hx_dyn", false, null, ECall(rustField(rustField(ECall(rustField(rustSingleExpr(recvName), "borrow"), []), fieldName), "clone"), []))
-				],
-				tail: rustSingleExpr("__hx_dyn")
+				stmts: [RLet(recvName, false, null, recvExpr)],
+				tail: ECall(rustGeneratedClassMemberExpr(recvCls, rustDynamicMethodValueName(recvCls, cf)), [EUnary("&", EUnary("*", rustSingleExpr(recvName)))])
 			});
 		}
 
@@ -28166,7 +28193,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				field: spec.field,
 				slot: isDynamicMethodField(spec.field) ? rustDynamicMethodFieldName(classType, spec.field) : rustFieldName(classType, spec.field),
 				type: fieldType,
-				optionWrapped: !isDynamicMethodField(spec.field) && shouldOptionWrapStructFieldType(fieldType)
+				optionWrapped: isDynamicMethodField(spec.field) || shouldOptionWrapStructFieldType(fieldType)
 			});
 		}
 		return out;
@@ -28306,7 +28333,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		for (entry in table) {
 			var slot = rustField(ECall(rustField(rustSingleExpr("this"), "borrow"), []), entry.slot);
 			var read = isCopyType(entry.type) && !entry.optionWrapped ? slot : ECall(rustField(slot, "clone"), []);
-			var value = if (entry.optionWrapped) {
+			if (isDynamicMethodField(entry.field))
+				read = ECall(rustGeneratedClassMemberExpr(classType, rustDynamicMethodValueName(classType, entry.field)), [rustSingleExpr("this")]);
+			var value = if (entry.optionWrapped && !isDynamicMethodField(entry.field)) {
 				EMatch(rustSingleExpr("__hx_field"), [
 					{
 						pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_value")]),
@@ -29356,6 +29385,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			associated.push(borrowedAssociatedMethod(rustGetterName(classType, field), [], rustType, null));
 			associated.push(borrowedAssociatedMethod(rustSetterName(classType, field), [RustFunctionParameter.named("v", rustType)], null, null));
 		}
+		associated = associated.concat(dynamicMethodAccessors(classType, classType, false));
 		for (f in funcFields) {
 			// Abstract methods are part of the trait: subclasses implement them (haxe_rust-vdm6).
 			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
@@ -29440,6 +29470,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			associated.push(borrowedAssociatedMethod(rustSetterName(classType, field), [RustFunctionParameter.named("v", rustType)], null,
 				structuralFieldSetter(classType, field, fieldType)));
 		}
+		associated = associated.concat(dynamicMethodAccessors(classType, classType, true));
 		for (f in funcFields) {
 			if (f.isStatic || f.field.getHaxeName() == "new" || f.expr == null && !isAbstractMethod(f.field))
 				continue;
@@ -29742,6 +29773,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			associated.push(borrowedAssociatedMethod(rustSetterName(baseType, field), [RustFunctionParameter.named("v", rustType)], null,
 				structuralFieldSetter(subType, field, fieldType, slot == null ? null : slot.toOwn)));
 		}
+		associated = associated.concat(dynamicMethodAccessors(baseType, subType, true));
 
 		// Base traits include inherited methods (see `emitClassTrait` using `effectiveFuncFields`).
 		// Implement the same surface here: baseType declared methods with bodies plus inherited base bodies.
@@ -30016,6 +30048,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function rustDynamicMethodFieldName(classType:ClassType, cf:ClassField):String {
 		return "__hx_dyn_" + rustMethodName(classType, cf);
 	}
+
+	function rustDynamicMethodValueName(classType:ClassType, cf:ClassField):String
+		return "__hx_dyn_value_" + rustMethodName(classType, cf);
+
+	function rustDynamicMethodSetterName(classType:ClassType, cf:ClassField):String
+		return "__hx_dyn_set_" + rustMethodName(classType, cf);
 
 	function rustDynamicMethodDefaultName(classType:ClassType, cf:ClassField):String {
 		return "__hx_dyn_default_" + rustMethodName(classType, cf);
@@ -30943,9 +30981,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								case FVar(_, _):
 									compileInstanceFieldAssign(obj, owner, cf, rightOperand, leftOperand.t);
 								case FMethod(MethDynamic): {
-										if (!isThisExpr(obj) && isPolymorphicClassType(obj.t)) {
-											return unsupported(fullExpr, "dynamic method assign (polymorphic)");
-										}
+										var throughTrait = !isThisExpr(obj) && isPolymorphicClassType(obj.t);
 										var recvCls = if (isThisExpr(obj) && currentClassType != null) currentClassType else owner;
 										var recvName = "__hx_obj";
 										var recvExpr:RustExpr = isThisExpr(obj) ? currentThisPathExpr() : rustSingleExpr(recvName);
@@ -30953,10 +30989,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										var stmts:Array<RustStmt> = [];
 										if (!isThisExpr(obj))
 											stmts.push(RLet(recvName, false, null, ECall(rustField(compileExpr(obj), "clone"), [])));
-										var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(rightOperand, cf.type), rightOperand);
+										var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(rightOperand, leftOperand.t), rightOperand);
 										stmts.push(RLet("__tmp", false, null, rhsExpr));
-										stmts.push(RSemi(EAssign(rustField(ECall(rustField(recvExpr, "borrow_mut"), []), fieldName),
-											ECall(rustField(rustSingleExpr("__tmp"), "clone"), []))));
+										var assigned = ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
+										stmts.push(throughTrait ? RSemi(ECall(rustField(recvExpr, rustDynamicMethodSetterName(recvCls, cf)),
+											[assigned])) : storeDynamicMethod(recvExpr, fieldName, assigned));
 										return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 									}
 								case _:
