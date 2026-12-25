@@ -6021,6 +6021,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  parameters), stored as `HxRc<E>`; `RecursiveEnumArgNullableShared` for `Null<E>` when it lowers to
 		  `Option<E>`, stored as `Option<HxRc<E>>`; `RecursiveEnumArgPlain` otherwise. The same enum with
 		  other type arguments (`tail:Odd<Int>` inside `Odd<T>`) is recursive too.
+		- The same holds for an argument of another enum that leads back to this one: `Expr` has a `Value`
+		  argument and `Value` has an `Expr` one, or `Chain` has an `Option<Chain>` (haxe_rust-w7p0). Every
+		  argument on such a circle is shared.
 
 		How
 		- `HxRc` rather than `Box`: Haxe enum values are immutable and shared, and generated code clones an
@@ -6032,17 +6035,48 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  type specialized at the use site.
 	**/
 	function recursiveEnumArgStorage(enumType:EnumType, declaredArgType:Type, pos:Position):RecursiveEnumArgStorage {
-		var key = enumKey(enumType);
-		function isSameEnum(t:Type):Bool {
-			return switch (followType(t)) {
-				case TEnum(enumRef, _): enumKey(enumRef.get()) == key;
-				case _: false;
-			};
-		}
 		// `followType` also strips `Null<...>`, so the Rust type tells a nullable argument (`Option<E>`) apart.
-		if (!isSameEnum(declaredArgType))
+		if (!enumsHeldBy(declaredArgType).exists(enumKey(enumType)))
 			return RecursiveEnumArgPlain;
 		return rustTypeIsOption(toRustType(declaredArgType, pos)) ? RecursiveEnumArgNullableShared : RecursiveEnumArgShared;
+	}
+
+	/** For each enum key, the enums that `enumsHeldBy` finds from it. **/
+	final heldEnumsByKey:Map<String, Map<String, Bool>> = [];
+
+	/**
+		The keys of the enums that a value of `type` can contain without a pointer between: the enum itself and
+		those of its constructor arguments, step by step. A type argument counts as contained, because
+		`Option<E>` holds an `E`. `Array<E>` and objects hold a pointer, so they contain none.
+	**/
+	function enumsHeldBy(type:Type):Map<String, Bool> {
+		function visit(type:Type, found:Map<String, Bool>):Void {
+			switch (followType(type)) {
+				case TEnum(enumRef, arguments):
+					for (argument in arguments)
+						visit(argument, found);
+					var key = enumKey(enumRef.get());
+					if (found.exists(key))
+						return;
+					found.set(key, true);
+					for (constructor in enumRef.get().constructs)
+						for (argument in enumConstructorDeclaredArgTypes(constructor))
+							visit(argument, found);
+				case _:
+			}
+		}
+		var key = switch (followType(type)) {
+			case TEnum(enumRef, []): enumKey(enumRef.get());
+			case TEnum(_, _): null;
+			case _: return [];
+		};
+		if (key != null && heldEnumsByKey.exists(key))
+			return heldEnumsByKey.get(key);
+		var found:Map<String, Bool> = [];
+		visit(type, found);
+		if (key != null)
+			heldEnumsByKey.set(key, found);
+		return found;
 	}
 
 	/** The declared argument types of one enum constructor, or an empty array for a constructor without arguments. **/
@@ -20585,15 +20619,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var parameter = boxedOpenTypeParameter(type);
 		if (parameter == null || genericNeedsOf(parameter) & GenericNeed.Call == 0)
 			return null;
-		var untypedValue = generatedBoxing("cast-to-parameter", maybeCloneForReuseValue(value, source), source.t, pos);
-		function read(from:RustExpr):RustExpr
-			return ECall(rustRelativeExpr([parameter.name, "hx_unbox"]), [from]);
-		if (nullInnerType(type) == null)
-			return read(untypedValue);
+		return readBoxedParameter(parameter, generatedBoxing("cast-to-parameter", maybeCloneForReuseValue(value, source), source.t, pos), nullInnerType(type) != null);
+	}
+
+	/** An untyped value as the type parameter, or as a `Null` of it, which Rust stores as an `Option`. **/
+	function readBoxedParameter(parameter:ClassType, value:RustExpr, nullable:Bool):RustExpr {
+		if (!nullable)
+			return ECall(rustRelativeExpr([parameter.name, "hx_unbox"]), [value]);
 		return EBlock({
-			stmts: [RLet("__hx_dyn", false, null, untypedValue)],
+			stmts: [RLet("__hx_dyn", false, null, value)],
 			tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), rustSingleExpr("None"),
-				ECall(rustSingleExpr("Some"), [read(rustSingleExpr("__hx_dyn"))]))
+				ECall(rustSingleExpr("Some"), [
+					ECall(rustRelativeExpr([parameter.name, "hx_unbox"]), [rustSingleExpr("__hx_dyn")])
+				]))
 		});
 	}
 
@@ -20601,7 +20639,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function unboxOpenType(value:RustExpr, type:Type):Null<RustExpr> {
 		var parameter = boxedOpenTypeParameter(type);
 		return parameter != null
-			&& genericNeedsOf(parameter) & GenericNeed.Call != 0 ? ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", "hx_unbox"]), [value]) : null;
+			&& genericNeedsOf(parameter) & GenericNeed.Call != 0 ? readBoxedParameter(parameter, value, nullInnerType(type) != null) : null;
 	}
 
 	/**
@@ -24301,6 +24339,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									case _:
 										ECall(rustCrateExpr(["__hx_enum_constructs"]), [reflectionHandleExpr(args[0], "Type.getEnumConstructs")]);
 								};
+							}
+
+						case "allEnums" if (args.length == 1): {
+								// The compiler knows the constructors without arguments of an enum that the source names.
+								switch (unwrapMetaParen(args[0]).expr) {
+									case TTypeExpr(TEnumDecl(enumRef)) if (shouldEmitEnum(enumRef.get())):
+										var enumType = enumRef.get();
+										return ECall(rustRelativeExpr(["hxrt", "array", "Array", "from_vec"]), [
+											EMacroCall("vec", [
+												for (name in enumConstructorNames(enumType))
+													if (enumFieldArgCount(enumType.constructs.get(name)) == 0) EPath(rustEnumVariantPath(enumType, name))
+											])
+										]);
+									case _:
+								}
+								rejectApplicationReflectionOperation("Type.allEnums of an enum that is only known when the program runs", fullExpr);
+								return unsupportedReflectionRuntimeExpr("Type.allEnums", args, fullExpr);
+							}
+
+						case "createEnumIndex" if (args.length == 2 || args.length == 3): {
+								rejectApplicationReflectionOperation("Type.createEnumIndex", fullExpr);
+								return unsupportedReflectionRuntimeExpr("Type.createEnumIndex", args, fullExpr);
 							}
 
 						case "createEnum": {
