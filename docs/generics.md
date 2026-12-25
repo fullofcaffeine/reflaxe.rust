@@ -247,6 +247,8 @@ This keeps generic classes usable without introducing unsafe initialization.
 
 ## Current limitations (v1)
 
+- A function declared inside another function cannot have type parameters: a Rust closure has one type.
+  The compiler reports `HXRS-LOCAL-GENERIC-FUNCTION`. Make it a static function of the class.
 - Call generic instance methods through concrete class values. Calls through polymorphic base-class
   values remain unsupported and are tracked by `haxe_rust-1adt`.
 - Some patterns that depend on Rust lifetimes (borrowing across scopes) must be expressed using `rust.Ref<T>` / `rust.MutRef<T>` and scope-based helpers (see `docs/metal-profile.md`).

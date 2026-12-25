@@ -116,6 +116,7 @@ run_error_case test/negative/field_mutating_call_nullable compile.hxml HXRS-FIEL
 run_error_case test/negative/field_mutating_call_array compile.hxml HXRS-FIELD-MUTATING-CALL 'Cannot call the mutating method `push` on an array element' field_mutating_call_array
 run_error_case test/negative/field_mutating_call_anon compile.hxml HXRS-FIELD-MUTATING-CALL 'Cannot call the mutating method `push` on `values`: it is a field of an anonymous structure' field_mutating_call_anon
 run_error_case test/negative/shared_nullable_array compile.hxml HXRS-SHARED-ARRAY-ELEMENTS 'Main\.hx:8: .*`Array<Null<Int>>` is used as `Array<Int>`.*Pass a copy with' shared_nullable_array
+run_error_case test/negative/local_generic_function compile.hxml HXRS-LOCAL-GENERIC-FUNCTION 'Main\.hx:7: .*local function `last<T>` has type parameters.*static function of the class' local_generic_function
 run_error_case test/negative/type_create_enum_unsupported compile.hxml HXRS-REFLECTION-UNSUPPORTED 'Type\.createEnum is outside the admitted reflection contract' reflection-create-enum
 run_error_case test/negative/type_create_empty_instance_unsupported compile.hxml HXRS-REFLECTION-UNSUPPORTED 'Type\.createEmptyInstance is outside the admitted reflection contract' reflection-create-empty-instance
 run_error_case test/negative/rust_struct_shape_not_final compile.hxml HXRS-RUST-STRUCT-SHAPE 'must be declared `final class`' rust-struct-shape

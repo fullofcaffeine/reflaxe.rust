@@ -64,6 +64,7 @@ enum abstract RustDiagnosticId(String) to String {
 	var FieldMutableBorrow = "HXRS-FIELD-MUTABLE-BORROW";
 	var FieldMutatingCall = "HXRS-FIELD-MUTATING-CALL";
 	var SharedArrayElements = "HXRS-SHARED-ARRAY-ELEMENTS";
+	var LocalGenericFunction = "HXRS-LOCAL-GENERIC-FUNCTION";
 	var ReflectionUnsupported = "HXRS-REFLECTION-UNSUPPORTED";
 	var ReflectionRegistryCollision = "HXRS-REFLECTION-REGISTRY-COLLISION";
 	var RustStructShape = "HXRS-RUST-STRUCT-SHAPE";

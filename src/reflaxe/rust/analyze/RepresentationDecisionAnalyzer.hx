@@ -404,6 +404,21 @@ class RepresentationDecisionAnalyzer {
 			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));
 		}
 
+		/**
+			Stops at `function last<T>(items:Array<T>)` inside a function (haxe_rust-pc67).
+
+			It lowers to a Rust closure, which has one type for all calls and cannot name `T`.
+		**/
+		function rejectLocalGenericFunction(variable:TVar, pos:haxe.macro.Expr.Position):Void {
+			var parameters = variable.extra == null ? null : variable.extra.params;
+			if (parameters == null || parameters.length == 0 || !RepresentationTypeAnalyzer.containsTypeParameter(variable.t))
+				return;
+			RustDiagnostic.error(RustDiagnosticId.LocalGenericFunction,
+				"the local function `" + variable.name + "<" + [for (parameter in parameters) parameter.name].join(", ")
+				+ ">` has type parameters, which Rust does not allow for a function inside a function. Make it a static function of the class, and pass the local variables that it uses as arguments.",
+				pos);
+		}
+
 		function addNeedSeed(seed:GenericNeedAnalyzer.GenericNeedSeed):Void
 			current.genericNeedSeeds.push(seed);
 
@@ -1351,6 +1366,7 @@ class RepresentationDecisionAnalyzer {
 						return;
 					case TVar(variable, initializer):
 						if (variable != null) {
+							rejectLocalGenericFunction(variable, current.pos);
 							addType(modulePath, "local-" + variable.id, variable.t, current.pos);
 							if (initializer != null && isNullConstant(initializer))
 								nullLocals.set(variable.id, true);
