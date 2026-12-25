@@ -540,9 +540,10 @@ class RepresentationDecisionAnalyzer {
 			`rust_no_hxrt` has no runtime to do that, so such a value keeps Rust's `Debug` text there.
 		**/
 		function addGenericTextNeeds(type:Type, pos:haxe.macro.Expr.Position):Bool {
-			var seeds = noHxrt ? [] : GenericNeedAnalyzer.seedsOf(type, pos, true);
-			if (seeds.length == 0)
+			// A plain record mentions `T` but asks nothing of it: its fields are untyped values already.
+			if (noHxrt || !RepresentationTypeAnalyzer.containsTypeParameter(type))
 				return false;
+			var seeds = GenericNeedAnalyzer.seedsOf(type, pos, true);
 			for (seed in seeds)
 				current.genericNeedSeeds.push(seed);
 			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));

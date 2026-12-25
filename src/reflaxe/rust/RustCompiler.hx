@@ -6208,13 +6208,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (index in 0...opt.args.length) {
 				var name = "__hx_arg_" + index;
 				bindings.push(PBind(name));
-				texts.push(typeHasHaxeText(opt.args[index].type, opt.field.pos, ownParams)
+				texts.push(typeHasHaxeText(opt.args[index].type, opt.field.pos, ownParams, true)
 					? ECall(rustField(rustSingleExpr("__hx_nesting"), "text"), [rustSingleExpr(name)])
 					: ECall(rustRelativeExpr(["hxrt", "dynamic", "marker_text"]), [rustSingleExpr(name)]));
 			}
 			var template = opt.field.name + "(" + [for (_ in texts) "{}"].join(",") + ")";
 			var text = EMacroCall("format", [ELitString(template)].concat(texts));
-			var nests = Lambda.exists(opt.args, argument -> typeHasHaxeText(argument.type, opt.field.pos, ownParams));
+			var nests = Lambda.exists(opt.args, argument -> typeHasHaxeText(argument.type, opt.field.pos, ownParams, true));
 			arms.push({
 				pat: PTupleStruct(variant, bindings),
 				expr: nests ? EBlock({
@@ -6305,23 +6305,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  hxrt's `Option` impl, which prints `None` as `null`), and any other type parameter.
 
 		How
+		- `ofEnum` says that the question is about the text of a generated enum itself.
 		- The Haxe type gives the structure, and `toRustType` confirms each carrier, so a type whose Rust form
 		  changes (an inferred value struct, an abstract over a native type) answers false.
 	**/
-	function typeHasHaxeText(t:Type, pos:Position, ownParams:Array<String>):Bool {
+	function typeHasHaxeText(t:Type, pos:Position, ownParams:Array<String>, ofEnum:Bool):Bool {
 		if (noHxrtEnabled() || t == null)
 			return false;
 		switch (t) {
 			case TMono(ref):
 				// `var o:Dynamic = Leaf;` leaves `T` open; such a case holds untyped values. // dynamic-usage-guard: allow doc text names Haxe's type
 				var bound = ref.get();
-				return bound == null || typeHasHaxeText(bound, pos, ownParams);
+				return bound == null || typeHasHaxeText(bound, pos, ownParams, ofEnum);
 			case TLazy(force):
-				return typeHasHaxeText(force(), pos, ownParams);
+				return typeHasHaxeText(force(), pos, ownParams, ofEnum);
 			case TType(_, _):
-				return typeHasHaxeText(TypeTools.follow(t, true), pos, ownParams);
+				return typeHasHaxeText(TypeTools.follow(t, true), pos, ownParams, ofEnum);
 			case TAbstract(abstractRef, [inner]) if (abstractRef.get().pack.length == 0 && abstractRef.get().name == "Null"):
-				return typeHasHaxeText(inner, pos, ownParams);
+				return typeHasHaxeText(inner, pos, ownParams, ofEnum);
 			case TInst(classRef, params):
 				var cls = classRef.get();
 				switch (cls.kind) {
@@ -6333,12 +6334,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					return true;
 				var rust = toRustType(t, pos);
 				if (cls.pack.length == 0 && cls.name == "Array")
-					return rustTypeIsArrayCarrier(rust) && params.length == 1 && typeHasHaxeText(params[0], pos, ownParams);
+					return rustTypeIsArrayCarrier(rust) && params.length == 1 && typeHasHaxeText(params[0], pos, ownParams, ofEnum);
 				if (cls.isExtern)
 					return false;
 				// A generic class's `HxObject` impl needs `Send + Sync` on its arguments, which an enum's own type
-				// parameters do not promise.
-				if (typeMentionsTypeParameter(t))
+				// parameters do not promise. Outside an enum's own impl, a value of type `Box<T>` can only exist where
+				// `T` has the bounds of the class, and the impl asks for the same bounds (haxe_rust-mtcq).
+				if (ofEnum && typeMentionsTypeParameter(t))
 					return false;
 				if (rustTypeIsHxRef(rust)) {
 					// Whether the class has a constructor (part of its shape) decides whether it has an `HxObject` impl.
@@ -6351,7 +6353,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (isBuiltinEnum(en) || !shouldEmitEnum(en))
 					return false;
 				for (param in params)
-					if (!typeHasHaxeText(param, pos, ownParams))
+					if (!typeHasHaxeText(param, pos, ownParams, ofEnum))
 						return false;
 				return true;
 			case TFun(_, _):
@@ -20152,7 +20154,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var staticTypeId = staticDynamicBoundaryTypeIdExpr(valueType);
 		if (staticTypeId != null) {
 			// An enum value keeps its Haxe text through Dynamic (haxe_rust-a5e5).
-			if (!byRef && followType(valueType).match(TEnum(_, _)) && typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context))) {
+			if (!byRef && followType(valueType).match(TEnum(_, _)) && typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context), false)) {
 				// `Gen::Nil` alone does not say which `Gen` it is.
 				var typeArguments = switch [followType(valueType), RustOriginTools.withoutExpressionOrigin(value)] {
 					case [TEnum(_, params), EPath(_)] if (params.length > 0 && !Lambda.exists(params, p -> TypeTools.follow(p).match(TMono(_)))): [GenericType(toRustType(valueType, context.pos))];
@@ -20172,7 +20174,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (elementTable != null)
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_array"]), [value, EUnary("&", elementTable)]);
 		if (byRef && isArrayType(valueType) && !runtimeKnowsArrayText(valueType, context.pos)
-			&& typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context)))
+			&& typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context), false))
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref_with_text"]), [value]);
 		return ECall(rustDynamicBoxFunctionExpr(byRef, false), [value]);
 	}
@@ -20744,7 +20746,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var seeds = snapshot.genericNeedSeeds().concat(listedFieldSeeds());
 		if (noHxrtEnabled())
 			seeds = seeds.filter(seed -> seed.needs == GenericNeed.Clone || seed.needs == GenericNeed.Eq || seed.needs == GenericNeed.Null);
-		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, []), typeHoldsNull,
+		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, [], false), typeHoldsNull,
 			type -> RepresentationTypeAnalyzer.payloadStorageProblem(type, useNullableStringRepresentation(), classHasSubclasses), isKeptClass, declaredGenericNeeds,
 			libraryModules);
 		if (found.structs.length > 0) {
@@ -20929,10 +20931,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Whether a value whose type mentions type parameters can be boxed under their Rust bounds. **/
 	function canBoxOpenType(type:Type, pos:Position):Bool {
+		var parameters = GenericNeedAnalyzer.openParameters(type);
+		// A plain record holds its fields as untyped values already, so `{v: a}` asks nothing of the type of `a`.
+		if (parameters.length == 0)
+			return !noHxrtEnabled() && RepresentationTypeAnalyzer.containsTypeParameter(type);
 		if (genericNeeds.isEmpty())
 			return false;
 		// Each read is logged, so a changed answer lowers the caller again.
-		for (parameter in GenericNeedAnalyzer.openParameters(type))
+		for (parameter in parameters)
 			genericNeedsOf(parameter);
 		return genericNeeds.canBox(type, pos);
 	}
@@ -21130,7 +21136,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					concrete = TEnum(enumRef, [for (parameter in enumType.params) parameter.t]);
 					var names = [for (parameter in enumType.params) parameter.name];
-					if (names.length > 0 && typeHasHaxeText(concrete, pos, names))
+					if (names.length > 0 && typeHasHaxeText(concrete, pos, names, true))
 						text = names;
 					openWith(enumType.params, null, (GenericNeed.Own : Int) | (text.length > 0 ? (GenericNeed.Text : Int) | GenericNeed.Eq : 0));
 				case _:
