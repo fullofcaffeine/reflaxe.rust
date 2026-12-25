@@ -14005,10 +14005,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return null;
 
 							var arraySourceLocal = localFromExpr(arraySource);
-							// `for (x in items)` over a directly stored array reads the elements through the object.
-							if (arraySourceLocal == null || isDirectArray(arraySource)
-								|| Lambda.exists(es, statement -> isDirectArrayName(statement)))
+							if (arraySourceLocal == null)
 								return null;
+							// `for (x in items)` over an array that its object stores directly.
+							withoutDirectArrayNames(es);
+							var isDirect = isDirectArray(arraySource);
 
 							var aliasIds:Map<Int, Bool> = [];
 							aliasIds.set(arraySourceLocal.id, true);
@@ -14019,10 +14020,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									case TVar(arrVar, init) if (init != null && isArrayType(arrVar.t)):
 										{
 											aliasIds.set(arrVar.id, true);
-											var sourceLocal = localFromExpr(init);
-											if (sourceLocal != null)
-												aliasIds.set(sourceLocal.id, true);
-											preludeStmt = compileStmt(es[1]);
+											if (!isDirect || !isDirectArrayName(es[1])) {
+												var sourceLocal = localFromExpr(init);
+												if (sourceLocal != null)
+													aliasIds.set(sourceLocal.id, true);
+												preludeStmt = compileStmt(es[1]);
+											}
 										}
 									case _:
 										return null;
@@ -14069,7 +14072,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 
 							// An owned local array (haxe_rust-wmo1) is a plain `Vec`: iterate its elements directly.
-							var iterExpr = if (isOwnedArrayLocal(arraySource)) {
+							var iterExpr = if (isDirect) {
+								directArrayElements(arraySource);
+							} else if (isOwnedArrayLocal(arraySource)) {
 								var elementType = arrayElementType(arraySource.t);
 								ECall(rustField(ECall(rustField(ownedArrayRef(arraySource), "iter"), []), isCopyType(elementType) ? "copied" : "cloned"), []);
 							} else {
@@ -16357,6 +16362,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					case _: statement;
 				}
 		];
+	}
+
+	/**
+		The elements of a directly stored array: `(0..usize::MAX).map_while(|__i| object.items.get(__i).cloned())`.
+
+		Opens the object once for each element and never while the loop's own code runs. Like Haxe, it sees elements
+		that the loop adds or removes.
+	**/
+	function directArrayElements(array:TypedExpr):RustExpr {
+		var element = DirectArrayField.call(directArrayRead(array), "get", [rustSingleExpr("__i")], isCopyType(arrayElementType(array.t)));
+		return ECall(rustField(ERange(ELitInt(0), rustRelativeExpr(["usize", "MAX"])), "map_while"), [
+			EClosure([RustClosureParameter.binding("__i")], switch (element) {
+				case EBlock(block): block;
+				case _: {stmts: [], tail: element};
+			}, false)
+		]);
 	}
 
 	/** `array[index]` as an `Option`, which is empty outside the array. **/

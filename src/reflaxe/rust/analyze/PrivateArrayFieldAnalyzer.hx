@@ -3,6 +3,7 @@ package reflaxe.rust.analyze;
 #if (macro || reflaxe_runtime)
 import haxe.macro.Type;
 import haxe.macro.TypedExprTools;
+import haxe.macro.TypeTools;
 import reflaxe.rust.TypedFieldBodies;
 
 /**
@@ -18,7 +19,10 @@ import reflaxe.rust.TypedFieldBodies;
 	  can use the object, and every use of it is one of: `items[i]`, `items[i] = v`, `items.length`, and the
 	  calls in `CALLS`. So the field is never null and never replaced, and its array never leaves the object.
 	- `for (x in items)` gives the array a second name, `var _g1 = this.items`. That is allowed when the name
-	  is only used for `_g1[i]` and `_g1.length`: the field is never replaced, so both always mean the same.
+	  has the field's own type and is only used for `_g1[i]` and `_g1.length`: the field is never replaced, so both
+	  always mean the same.
+	- The object of a use is `this` or a local that the body never assigns again. The index and the value are computed
+	  before the object is opened, so `o.items.push({ o = other; 7; })` would change the wrong object.
 	- Every other use keeps the shared array.
 
 	How
@@ -127,6 +131,9 @@ private class FieldUseWalk {
 	/** The loop names of the arrays: variable id to field name and the function depth of the declaration. **/
 	var names:Map<Int, {field:String, depth:Int}> = [];
 
+	/** The locals that the current body assigns after their declaration, by variable id. **/
+	var assigned:Map<Int, Bool> = [];
+
 	public function new(owner:ClassType, fields:Map<String, Bool>) {
 		this.owner = owner;
 		this.fields = fields;
@@ -135,6 +142,7 @@ private class FieldUseWalk {
 	/** The constructor, whose first assignment of each field in `set` creates its array. **/
 	public function constructorBody(body:TypedExpr, set:Array<String>):Void {
 		var first = set.copy();
+		collectAssigned(body);
 		switch (body.expr) {
 			case TFunction({expr: {expr: TBlock(statements)}}):
 				for (statement in statements)
@@ -149,8 +157,26 @@ private class FieldUseWalk {
 		}
 	}
 
-	public function body(expression:TypedExpr):Void
+	public function body(expression:TypedExpr):Void {
+		collectAssigned(expression);
 		visit(expression, 0);
+	}
+
+	function collectAssigned(expression:TypedExpr):Void {
+		assigned = [];
+		function collect(e:TypedExpr):Void {
+			switch (e.expr) {
+				case TBinop(OpAssign | OpAssignOp(_), target, _):
+					switch (PrivateArrayFieldAnalyzer.unwrap(target).expr) {
+						case TLocal(local): assigned.set(local.id, true);
+						case _:
+					}
+				case _:
+			}
+			TypedExprTools.iter(e, collect);
+		}
+		collect(expression);
+	}
 
 	/** The candidate field that `e` reads directly, as in `this.items` or `other.items`. **/
 	function fieldOf(e:TypedExpr):Null<String> {
@@ -162,13 +188,18 @@ private class FieldUseWalk {
 	}
 
 	/**
-		Checks the object of the field read `e`: only `this` or a local, so that nothing runs between finding the
-		object and changing its array. A nested function must not use a loop name.
+		Checks the object of the field read `e`: only `this` or a local that keeps its object, so that nothing changes
+		between finding the object and changing its array. A nested function must not use a loop name.
 	**/
 	function visitObject(e:TypedExpr, depth:Int):Void {
 		switch (PrivateArrayFieldAnalyzer.unwrap(e).expr) {
 			case TField(object, _):
-				if (!PrivateArrayFieldAnalyzer.unwrap(object).expr.match(TConst(TThis) | TLocal(_)))
+				var keepsObject = switch (PrivateArrayFieldAnalyzer.unwrap(object).expr) {
+					case TConst(TThis): true;
+					case TLocal(local): !assigned.exists(local.id);
+					case _: false;
+				};
+				if (!keepsObject)
 					fields.remove(fieldOf(e));
 				visit(object, depth);
 			case TLocal(local) if (names.get(local.id).depth != depth): fields.remove(names.get(local.id).field);
@@ -203,7 +234,7 @@ private class FieldUseWalk {
 				visitObject(array, depth);
 				for (argument in args)
 					visit(argument, depth);
-			case TVar(local, value) if (value != null && fieldOf(value) != null && isThisField(value)):
+			case TVar(local, value) if (value != null && fieldOf(value) != null && isThisField(value) && sameType(local.t, value.t)):
 				names.set(local.id, {field: fieldOf(value), depth: depth});
 			case TLocal(local) if (names.exists(local.id)):
 				fields.remove(names.get(local.id).field);
@@ -219,6 +250,10 @@ private class FieldUseWalk {
 				TypedExprTools.iter(e, child -> visit(child, depth));
 		}
 	}
+
+	/** Haxe lets `var a:Array<Null<Int>> = items` and `var d:Dynamic = items` share the array under another type. **/ // dynamic-usage-guard: allow doc text names a Haxe type
+	static function sameType(left:Type, right:Type):Bool
+		return TypeTools.toString(TypeTools.follow(left)) == TypeTools.toString(TypeTools.follow(right));
 
 	static function isThisField(e:TypedExpr):Bool
 		return switch (PrivateArrayFieldAnalyzer.unwrap(e).expr) {
