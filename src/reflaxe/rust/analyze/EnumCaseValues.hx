@@ -4,10 +4,12 @@ package reflaxe.rust.analyze;
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
 
-/** One value of an enum case that must become another type: its place in the case, the value, and that type. **/
+/** One value of an enum case that must become another type: its place, the value, its declared, present and wanted type. **/
 typedef EnumCaseValue = {
 	final index:Int;
 	final value:TypedExpr;
+	final declared:Type;
+	final given:Type;
 	final wanted:Type;
 }
 
@@ -55,7 +57,13 @@ class EnumCaseValues {
 					var from = TypeTools.applyTypeParameters(declared[index], parameters, given);
 					var to = TypeTools.applyTypeParameters(declared[index], parameters, applied);
 					if (isUntyped(to) && !isUntyped(from))
-						found.push({index: index, value: arguments[index], wanted: to});
+						found.push({
+							index: index,
+							value: arguments[index],
+							declared: declared[index],
+							given: from,
+							wanted: to
+						});
 				}
 				found;
 			case _: [];

@@ -81,6 +81,7 @@ import reflaxe.rust.analyze.InlinedMapReceiver;
 import reflaxe.rust.analyze.OpenMapValue;
 import reflaxe.rust.analyze.DceLiveness;
 import reflaxe.rust.analyze.EnumCaseValues;
+import reflaxe.rust.analyze.EnumCaseValues.EnumCaseValue;
 import reflaxe.rust.analyze.GenericNeedAnalyzer;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds;
@@ -990,15 +991,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- Metadata text is parsed once by `RustMetadataSyntax`; typed arguments remain structural from
 		  `toRustType` through the printer.
+		- A path that has arguments already is an error, unless the caller asks to `replace` them.
 	**/
-	function rustPathWithFinalArguments(path:RustPath, arguments:Array<RustGenericArgument>):RustPath {
+	function rustPathWithFinalArguments(path:RustPath, arguments:Array<RustGenericArgument>, replace:Bool = false):RustPath {
 		if (path == null)
 			throw "Rust path cannot be null";
 		if (arguments == null || arguments.length == 0)
 			return path;
 		var segments = [for (segment in path) segment];
 		var finalSegment = segments[segments.length - 1];
-		if (finalSegment.argumentStyle != PathArgumentsNone)
+		if (finalSegment.argumentStyle != PathArgumentsNone && !replace)
 			throw "Extern Rust path already owns generic arguments";
 		segments[segments.length - 1] = RustPathSegment.angleIdentifier(finalSegment.identifier, arguments);
 		return switch (path.root) {
@@ -6039,20 +6041,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return variant;
 		var declared = enumConstructorDeclaredArgTypes(ef);
 		var storages = [for (t in declared) recursiveEnumArgStorage(en, t, fullExpr.pos)];
-		if (!Lambda.exists(storages, storage -> storage != RecursiveEnumArgPlain))
-			return variant;
 		var specialized = switch (followType(fullExpr.t)) {
 			case TFun(args, _): args;
 			case _: null;
 		};
 		if (specialized == null || specialized.length != declared.length)
 			return variant;
+		// `var f:String->Many<String> = Opt` with `Opt(v:Null<T>)` stores the text as an `Option`.
+		var slots = [
+			for (index in 0...declared.length)
+				openNullTraitSlot(declared[index], specializeCurrentMethodType(specialized[index].t), fullExpr.pos)
+		];
+		if (!Lambda.exists(storages, storage -> storage != RecursiveEnumArgPlain) && !Lambda.exists(slots, slot -> slot != null))
+			return variant;
 		var parameters:Array<RustClosureParameter> = [];
 		var stored:Array<RustExpr> = [];
 		for (index in 0...declared.length) {
 			var name = "__hx_ctor_arg_" + index;
 			parameters.push(RustClosureParameter.typedBinding(name, toRustType(specialized[index].t, fullExpr.pos)));
-			stored.push(storeRecursiveEnumArg(rustSingleExpr(name), storages[index]));
+			var given = rustSingleExpr(name);
+			stored.push(storeRecursiveEnumArg(slots[index] == null ? given : slots[index].toTrait(given), storages[index]));
 		}
 		return EClosure(parameters, {stmts: [], tail: ECall(variant, stored)}, false);
 	}
@@ -6064,6 +6072,37 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case RecursiveEnumArgNullableShared: ECall(rustField(value, "map"), [rustRcMemberExpr("new")]);
 			case RecursiveEnumArgPlain: value;
 		};
+	}
+
+	/**
+		A value of an enum case converted to an untyped one (`EnumCaseValues`).
+
+		`Opt(v:Null<T>)` stores an `Option<T>`, so its value was compiled as one. The conversion takes the plain
+		value out of that form and puts the untyped result into it again.
+	**/
+	function convertCaseValue(compiled:RustExpr, argument:EnumCaseValue):RustExpr {
+		var value = argument.value;
+		var target = openNullTraitSlot(argument.declared, argument.wanted, value.pos);
+		if (target == null)
+			return coerceExprToExpected(compiled, value, argument.wanted);
+		var wrapped = openNullTraitSlot(argument.declared, argument.given, value.pos) != null;
+		function plain(current:RustExpr):RustExpr
+			return switch (current) {
+				case EOrigin(origin, inner): EOrigin(origin, plain(inner));
+				case ECall(EPath(path), [inner]) if (rustPathIsRelative(path, ["Some"])): inner;
+				case ECall(EField(inner, member), [_]) if (wrapped
+					&& (RustPathAnalysis.matchesPlainMember(member, "filter") || RustPathAnalysis.matchesPlainMember(member, "map"))): plain(inner);
+				case ECall(EField(ECall(EField(inner, first), []), second), []) if (wrapped
+					&& RustPathAnalysis.matchesPlainMember(first, "as_arc_opt")
+					&& RustPathAnalysis.matchesPlainMember(second, "cloned")): inner;
+				case _: current;
+			};
+		if (isNullConstExpr(value)) {
+			// The conversion only uses up its saved decision; null is `None` in every type.
+			coerceExprToExpected(compiled, value, argument.wanted);
+			return rustSingleExpr("None");
+		}
+		return target.toTrait(coerceExprToExpected(wrapped || !isNullType(value.t) ? plain(compiled) : compiled, value, argument.wanted));
 	}
 
 	/** Reads an owned stored constructor argument back as the enum value (or `Option` of it). **/
@@ -20847,8 +20886,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var converted = values.copy();
 					for (argument in toConvert)
 						if (argument.index < values.length)
-							converted[argument.index] = coerceExprToExpected(values[argument.index], argument.value, argument.wanted);
-					return ECall(EPath(variant), converted);
+							converted[argument.index] = convertCaseValue(values[argument.index], argument);
+					return ECall(namedNullCase(EPath(variant), converted, expected, valueExpr.pos), converted);
 				}
 			case EBlock({stmts: statements, tail: tail}) if (tail != null):
 				switch (castValue.expr) {
@@ -21809,6 +21848,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return emptyEnumCaseOf(compiled, argument, given);
 	}
 
+	/** `Opt(null)`: like a case without values, this leaves `T` open for rustc, so the case names it (`Many::Opt::<i32>(None)`). **/
+	function namedNullCase(variant:RustExpr, values:Array<RustExpr>, type:Type, pos:Position):RustExpr {
+		var isNull = Lambda.exists(values, value -> switch (value) {
+			case EPath(path): rustPathIsRelative(path, ["None"]);
+			case _: false;
+		});
+		return switch [variant, followType(type)] {
+			case [EPath(path), TEnum(_, parameters)] if (isNull && parameters.length > 0):
+				// A case that becomes an untyped one was named with its first type.
+				EPath(rustPathWithFinalArguments(path, enumTypeArguments(parameters, pos), true));
+			case _: variant;
+		};
+	}
+
+	/** The Rust type arguments of an enum. An argument that Haxe left open holds untyped values. **/
+	function enumTypeArguments(parameters:Array<Type>, pos:Position):Array<RustGenericArgument>
+		return rustTypeArguments([
+			for (parameter in parameters)
+				TypeTools.follow(parameter).match(TMono(_)) ? rustDynamicType() : toRustType(parameter, pos)
+		]);
+
 	/**
 		`compiled` with the type arguments of `given` when `argument` is an enum case without values.
 
@@ -21827,10 +21887,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 		return switch [compiled, followType(given)] {
 			case [EPath(path), TEnum(_, parameters)] if (isCase && parameters.length > 0):
-				EPath(rustPathWithFinalArguments(path, rustTypeArguments([
-					for (parameter in parameters)
-						TypeTools.follow(parameter).match(TMono(_)) ? rustDynamicType() : toRustType(parameter, argument.pos)
-				])));
+				EPath(rustPathWithFinalArguments(path, enumTypeArguments(parameters, argument.pos)));
 			case _: compiled;
 		};
 	}
@@ -21972,12 +22029,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// A recursive argument is stored behind `HxRc` and read back as the enum value (haxe_rust-ldbv).
 		var storage = en != null && shouldEmitEnum(en) && index >= 0 && index < declared.length
 			? recursiveEnumArgStorage(en, declared[index], pos) : RecursiveEnumArgPlain;
+		// `Opt(v:Null<T>)` holds an `Option<T>`; a `Many<String>` gives text that has its own null.
+		var slot = switch (followType(e1.t)) {
+			case TEnum(_, parameters) if (index >= 0 && index < declared.length && parameters.length == en.params.length):
+				openNullTraitSlot(declared[index], specializeCurrentMethodType(TypeTools.applyTypeParameters(declared[index], en.params, parameters)), pos);
+			case _: null;
+		};
+		function read(stored:RustExpr):RustExpr {
+			var value = loadRecursiveEnumArg(stored, storage);
+			return slot == null ? value : slot.toOwn(value);
+		}
 		switch (unwrapMetaParen(e1).expr) {
 			case TLocal(v) if (currentEnumParamBinds != null):
 				{
 					var key = v.id + ":" + ef.name + ":" + index;
 					if (currentEnumParamBinds.exists(key)) {
-						return loadRecursiveEnumArg(rustSingleExpr(currentEnumParamBinds.get(key)), storage);
+						return read(rustSingleExpr(currentEnumParamBinds.get(key)));
 					}
 				}
 			case _:
@@ -22010,7 +22077,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (nullable)
 			pat = PTupleStruct(RustPath.single("Some"), [pat]);
 
-		var arms:Array<RustMatchArm> = [{pat: pat, expr: loadRecursiveEnumArg(rustSingleExpr(bindName), storage)}].concat(enumNullArms(en));
+		var arms:Array<RustMatchArm> = [{pat: pat, expr: read(rustSingleExpr(bindName))}].concat(enumNullArms(en));
 
 		// If the enum only has a single constructor, this match is exhaustive and we should not emit a
 		// wildcard arm (it becomes statically unreachable and triggers `unreachable_patterns` warnings).
@@ -24663,6 +24730,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var declaredFnType:Null<Type> = switch (callExpr.expr) {
 			case TField(_, FStatic(_, fieldRef)) | TField(_, FInstance(_, _, fieldRef)): fieldRef.get().type;
+			// `Opt(v:Null<T>)` stores an `Option<T>` for every `T`.
+			case TField(_, FEnum(_, enumField)): enumField.type;
 			case _: null;
 		};
 		var declaredParams = declaredFnType == null ? null : funParamDefs(declaredFnType);
@@ -24722,6 +24791,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				for (i in 0...a.length)
 					if (i < declared.length)
 						a[i] = storeRecursiveEnumArg(a[i], recursiveEnumArgStorage(enumRef.get(), declared[i], fullExpr.pos));
+				if (Lambda.exists(declared, isOpenNullParameter))
+					f = namedNullCase(f, a, specializeCurrentMethodType(fullExpr.t), fullExpr.pos);
 			case _:
 		}
 
