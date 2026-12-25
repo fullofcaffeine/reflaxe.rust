@@ -113,7 +113,8 @@ class PrintedStdTypes {
 		}
 	}
 
-	static function isString(type:Type):Bool {
+	/** Whether `type` is Haxe's `String` or `Null<String>`, also through a typedef. **/
+	public static function isString(type:Type):Bool {
 		return switch (TypeTools.follow(type)) {
 			case TInst(classRef, _): classRef.get().name == "String" && classRef.get().pack.length == 0;
 			case _: false;

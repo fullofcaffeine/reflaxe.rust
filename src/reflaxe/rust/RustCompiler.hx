@@ -22181,6 +22181,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return classTraitObjectCarrierUpcast(compiled, toRustType(sourceType, valueExpr.pos), toRustType(expected, valueExpr.pos));
 	}
 
+	/** The local that holds the field name of a `Reflect` call; a literal name needs none. **/
+	function reflectNameLocal(name:TypedExpr):Array<RustStmt>
+		return isStringLiteralExpr(name) ? [] : [RLet("__name", false, null, maybeCloneForReuseValue(compileExpr(name), name))];
+
+	/** The field name of a `Reflect` call as `&str`. **/
+	function reflectNameText(name:TypedExpr):RustExpr {
+		return switch (unwrapMetaParen(name).expr) {
+			case TConst(TString(text)): ELitString(text);
+			case _: ECall(rustField(rustSingleExpr("__name"), "as_str"), []);
+		};
+	}
+
 	function isStringLiteralExpr(e:TypedExpr):Bool {
 		var u = unwrapMetaParen(e);
 		return switch (u.expr) {
@@ -24626,36 +24638,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									};
 								return EBlock({
 									stmts: [
-										RLet("__obj", false, null, compileExprAsDynamic(args[0])),
-										RLet("__name", false, null, maybeCloneForReuseValue(compileExpr(args[1]), args[1]))
-									],
+										RLet("__obj", false, null, compileExprAsDynamic(args[0]))
+										].concat(reflectNameLocal(args[1])),
 									tail: ECall(rustRelativeExpr(["hxrt", "dynamic", "field_has"]),
-										[EUnary("&", rustSingleExpr("__obj")), ECall(rustField(rustSingleExpr("__name"), "as_str"), [])])
+										[EUnary("&", rustSingleExpr("__obj")), reflectNameText(args[1])])
 								});
 							}
 
 						case "getProperty" if (args.length == 2):
 							return EBlock({
 								stmts: [
-									RLet("__obj", false, null, compileExprAsDynamic(args[0])),
-									RLet("__name", false, null, maybeCloneForReuseValue(compileExpr(args[1]), args[1]))
-								],
+									RLet("__obj", false, null, compileExprAsDynamic(args[0]))
+									].concat(reflectNameLocal(args[1])),
 								tail: ECall(rustRelativeExpr(["hxrt", "dynamic", "property_get"]),
-									[EUnary("&", rustSingleExpr("__obj")), ECall(rustField(rustSingleExpr("__name"), "as_str"), [])])
+									[EUnary("&", rustSingleExpr("__obj")), reflectNameText(args[1])])
 							});
 
 						case "setProperty" if (args.length == 3):
 							return EBlock({
 								stmts: [
-									RLet("__obj", false, null, compileExprAsDynamic(args[0])),
-									RLet("__name", false, null, maybeCloneForReuseValue(compileExpr(args[1]), args[1])),
+									RLet("__obj", false, null, compileExprAsDynamic(args[0]))
+								].concat(reflectNameLocal(args[1])).concat([
 									RLet("__value", false, null, compileExprAsDynamic(args[2])),
 									RSemi(ECall(rustRelativeExpr(["hxrt", "dynamic", "property_set"]), [
 										EUnary("&", rustSingleExpr("__obj")),
-										ECall(rustField(rustSingleExpr("__name"), "as_str"), []),
+										reflectNameText(args[1]),
 										rustSingleExpr("__value")
 									]))
-								],
+								]),
 								tail: null
 							});
 
@@ -24695,11 +24705,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case "deleteField":
 							return EBlock({
 								stmts: [
-									RLet("__obj", false, null, compileExprAsDynamic(args[0])),
-									RLet("__name", false, null, maybeCloneForReuseValue(compileExpr(args[1]), args[1]))
-								],
+									RLet("__obj", false, null, compileExprAsDynamic(args[0]))
+									].concat(reflectNameLocal(args[1])),
 								tail: ECall(rustRelativeExpr(["hxrt", "dynamic", "field_delete"]),
-									[EUnary("&", rustSingleExpr("__obj")), ECall(rustField(rustSingleExpr("__name"), "as_str"), [])])
+									[EUnary("&", rustSingleExpr("__obj")), reflectNameText(args[1])])
 							});
 
 						case "compare": {
@@ -24718,8 +24727,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									return ECall(rustField(order, "map_or"), [ELitInt(-1), EClosure([RustClosureParameter.binding("__hx_order")], number, false)]);
 								}
 
-								var lhs = maybeCloneForReuseValue(compileExpr(args[0]), args[0]);
-								var rhs = maybeCloneForReuseValue(compileExpr(args[1]), args[1]);
+								// Two locals or literals are only read, so they need no copy.
+								function isPlainRead(value:TypedExpr):Bool
+									return switch (unwrapMetaParen(value).expr) {
+										case TLocal(_) | TConst(_): true;
+										case _: false;
+									};
+								var borrows = !lhsNumeric && !rhsNumeric && isPlainRead(args[0]) && isPlainRead(args[1]);
+								function operand(value:TypedExpr):RustExpr
+									return borrows ? EUnary("&", compileExpr(value)) : maybeCloneForReuseValue(compileExpr(value), value);
+								var lhs = operand(args[0]);
+								var rhs = operand(args[1]);
 								if (lhsNumeric && rhsNumeric && (TypeHelper.isFloat(lhsType) || TypeHelper.isFloat(rhsType))) {
 									var floatTy = Context.getType("Float");
 									lhs = coerceExprToExpected(lhs, args[0], floatTy);
@@ -24728,6 +24746,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 								var equal = EBinary("==", rustSingleExpr("__lhs"), rustSingleExpr("__rhs"));
 								var greater = EBinary(">", rustSingleExpr("__lhs"), rustSingleExpr("__rhs"));
+								// A null and a text have no order, which gives -1, as in Haxe's interpreter.
+								if (!lhsNumeric && !rhsNumeric && useNullableStringRepresentation() && !isStringLiteralExpr(args[1]))
+									greater = EBinary("&&", greater, EUnary("!", ECall(rustField(rustSingleExpr("__rhs"), "is_null"), [])));
 								return EBlock({
 									stmts: [RLet("__lhs", false, null, lhs), RLet("__rhs", false, null, rhs)],
 									tail: EIf(equal, ELitInt(0), EIf(greater, ELitInt(1), ELitInt(-1)))

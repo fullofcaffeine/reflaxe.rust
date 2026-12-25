@@ -1770,7 +1770,7 @@ class RepresentationDecisionAnalyzer {
 	/** Whether `Reflect.compare` compares two numbers or two strings, which needs no Dynamic value. **/
 	public static function isDirectReflectCompare(left:Type, right:Type, nullableStrings:Bool):Bool {
 		function isText(type:Type):Bool
-			return TypeHelper.isString(TypeTools.follow(type)) && (nullableStrings || !RepresentationTypeAnalyzer.isNullWrapper(type));
+			return PrintedStdTypes.isString(type) && (nullableStrings || !RepresentationTypeAnalyzer.isNullWrapper(type));
 		return RepresentationTypeAnalyzer.isPlainNumericType(left) && RepresentationTypeAnalyzer.isPlainNumericType(right)
 			|| isText(left) && isText(right);
 	}
