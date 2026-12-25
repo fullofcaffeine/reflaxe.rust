@@ -69,6 +69,14 @@ class TypedCallableTarget {
 		}
 	}
 
+	/** The value inside parentheses, metadata and casts. **/
+	public static function withoutCasts(value:TypedExpr):TypedExpr {
+		return switch (value.expr) {
+			case TParenthesis(inner) | TMeta(_, inner) | TCast(inner, _): withoutCasts(inner);
+			case _: value;
+		};
+	}
+
 	static function sameFunctionType(outer:Type, inner:Type):Bool {
 		if (outer == null || inner == null)
 			return false;

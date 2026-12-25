@@ -1029,6 +1029,38 @@ pub fn is_function(value: &Dynamic) -> bool {
     value.1.call.is_some()
 }
 
+/// The answer of a generated class to the reserved field name `@fields`.
+pub fn name_list(names: Vec<&str>) -> Dynamic {
+    Dynamic::from_ref(crate::array::Array::from_vec(
+        names
+            .into_iter()
+            .map(crate::string::HxString::from)
+            .collect::<Vec<crate::string::HxString>>(),
+    ))
+}
+
+/// What `haxe.Json.stringify` writes for a class instance (a record of its fields) or an enum value (the
+/// index of its constructor), or `None` for other values.
+pub(crate) fn json_form(value: &Dynamic) -> Option<Dynamic> {
+    let payload = value.0.as_ref()?.as_ref().as_any();
+    if let Some(index) = (value.1.enum_value)(payload).and_then(|v| v.__hx_enum_index()) {
+        return Some(Dynamic::from(index));
+    }
+    let names = (value.1.field_get)(payload, "@fields")?;
+    let record = crate::cell::HxRef::new(crate::anon::Anon::untyped());
+    for name in names
+        .downcast_ref::<crate::array::Array<crate::string::HxString>>()?
+        .to_vec()
+    {
+        let name = name.as_deref()?;
+        let field = field_get(value, name);
+        if !is_function(&field) {
+            crate::anon::anon_set(&record, name, field);
+        }
+    }
+    Some(Dynamic::from_ref(record))
+}
+
 /// `Reflect.getProperty(object, name)`: calls the getter when the class has one.
 pub fn property_get(object: &Dynamic, name: &str) -> Dynamic {
     let getter = field_get(object, &format!("get_{name}"));

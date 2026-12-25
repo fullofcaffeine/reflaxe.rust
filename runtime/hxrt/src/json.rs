@@ -280,6 +280,10 @@ impl Serialize for DynamicJson<'_> {
             return seq.end();
         }
 
+        if let Some(plain) = crate::dynamic::json_form(value) {
+            return DynamicJson(&plain).serialize(serializer);
+        }
+
         serializer.serialize_str(&value.to_haxe_string())
     }
 }
@@ -605,6 +609,10 @@ fn dynamic_to_json_value(v: &Dynamic) -> Value {
                 .map(dynamic_to_json_value)
                 .collect(),
         );
+    }
+
+    if let Some(plain) = crate::dynamic::json_form(v) {
+        return dynamic_to_json_value(&plain);
     }
 
     // Best-effort fallback: stringify and encode as a JSON string.

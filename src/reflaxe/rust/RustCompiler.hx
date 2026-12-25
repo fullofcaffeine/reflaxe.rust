@@ -84,6 +84,7 @@ import reflaxe.rust.analyze.EnumCaseValues;
 import reflaxe.rust.analyze.EnumCaseValues.EnumCaseValue;
 import reflaxe.rust.analyze.GenericNeedAnalyzer;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed;
+import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeeds;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner;
 import reflaxe.rust.analyze.EnumNullPolicy;
@@ -8812,6 +8813,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		function recordDynamicFieldName(expr:TypedExpr):Void {
 			switch (expr.expr) {
+				case TCall({expr: TField(_, FStatic(classRef, fieldRef))}, args)
+					if (args.length > 0 && fieldRef.get().name == "stringify" && classRef.get().module == "haxe.Json"):
+					classNames.set(UNTYPED_ARRAY, true);
+					// The type before the conversion to the untyped parameter says which classes can arrive.
+					jsonParts(TypedCallableTarget.withoutCasts(args[0]).t, part -> classNames.set(part, true));
 				case TCall(callee, _) if (TypedCallableTarget.untypedMember(callee) != null):
 					classNames.set(UNTYPED_CALL, true);
 					classNames.set(UNTYPED_ARRAY, true);
@@ -8833,6 +8839,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TField(_, FStatic(classRef, fieldRef)) if (fieldRef.get().name == "typeof" && classRef.get().module == "Type"):
 					classNames.set(UNTYPED_CALL, true);
 					classNames.set(UNTYPED_ARRAY, true);
+				// `stringify` as a function value.
 				case TField(_, FStatic(classRef, fieldRef)) if (fieldRef.get().name == "stringify" && classRef.get().module == "haxe.Json"):
 					classNames.set(UNTYPED_ARRAY, true);
 				case TField(_, FStatic(classRef, _)) if (classRef.get().module == "haxe.ds.EnumValueMap" && classRef.get().isExtern):
@@ -8954,9 +8961,128 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				registry = true;
 		}
 
+		addListedClasses(dynamicFieldNames);
 		cachedNeedsReflectionSupport = registry;
 		cachedDynamicFieldNames = dynamicFieldNames;
 		cachedCaughtClasses = caughtClasses;
+	}
+
+	/** `LISTED_FIELDS + classKey`: the class says which fields it has, for `haxe.Json.stringify`. **/
+	static inline final LISTED_FIELDS = "@fields ";
+
+	/** `LISTED_FIELDS` for a value whose class the types do not say. **/
+	static inline final LISTED_FIELDS_OF_ANY = "@fields *";
+
+	/**
+		Reports the names for `dynamicFieldAccessNames` that writing a value of `type` as JSON needs: the classes
+		in it, `LISTED_FIELDS_OF_ANY` for an untyped part, and `@enumIndex` for an enum, which JSON shows as its
+		constructor's index.
+	**/
+	function jsonParts(type:Type, report:String->Void):Void {
+		var records:Map<String, Bool> = [];
+		function visit(current:Type):Void {
+			if (current == null)
+				return;
+			var followed = OpenMapValue.follow(current);
+			switch (followed) {
+				case TDynamic(_) | TMono(_):
+					report(LISTED_FIELDS_OF_ANY);
+					report("@enumIndex");
+				case TInst(classRef, _):
+					report(classRef.get().kind.match(KTypeParameter(_)) ? LISTED_FIELDS_OF_ANY : LISTED_FIELDS + RustStructPolicy.classKey(classRef.get()));
+					if (classRef.get().kind.match(KTypeParameter(_)))
+						report("@enumIndex");
+				case TEnum(_, _):
+					report("@enumIndex");
+					return;
+				case TAnonymous(_):
+					var name = TypeTools.toString(followed);
+					if (records.exists(name))
+						return;
+					records.set(name, true);
+				case TFun(_, _):
+					return;
+				case _:
+			}
+			TypeTools.iter(followed, visit);
+		}
+		visit(type);
+	}
+
+	/**
+		Adds every class that a value written as JSON can contain: the classes that `names` holds, their
+		subclasses and implementations, and the classes in their fields.
+
+		This runs over the whole program after the scan of each class, because the saved scan of a class does not
+		know when a field of another class changes.
+	**/
+	function addListedClasses(names:Map<String, Bool>):Void {
+		var classes = [for (candidate in getEmittedClassesForTypeIdRegistry()) if (canListFields(candidate)) candidate];
+		var pending = [for (name in names.keys()) if (StringTools.startsWith(name, LISTED_FIELDS)) name];
+		if (pending.length == 0)
+			return;
+		var parents = [for (candidate in classes) {cls: candidate, keys: ancestorKeys(candidate)}];
+		var done:Map<String, Bool> = [];
+		while (pending.length > 0) {
+			var name = pending.pop();
+			for (candidate in parents) {
+				var own = LISTED_FIELDS + RustStructPolicy.classKey(candidate.cls);
+				if (done.exists(own) || name != LISTED_FIELDS_OF_ANY && !candidate.keys.contains(name.substr(LISTED_FIELDS.length)))
+					continue;
+				done.set(own, true);
+				names.set(own, true);
+				for (spec in dynamicFieldSpecs(candidate.cls))
+					jsonParts(specializeAncestorType(candidate.cls, spec.owner, spec.field.type), part -> {
+						names.set(part, true);
+						if (StringTools.startsWith(part, LISTED_FIELDS))
+							pending.push(part);
+					});
+			}
+		}
+	}
+
+	/** Maps and the other classes of the standard library keep their text. **/
+	function canListFields(classType:ClassType):Bool
+		return isApplicationSourceFile(sourceFileForPosition(classType.pos)) && !classType.isInterface && !RustStructPolicy.isExplicitRustStruct(classType);
+
+	/** The keys of a class, its parents and all their interfaces. **/
+	function ancestorKeys(classType:ClassType):Array<String> {
+		var keys:Array<String> = [];
+		function add(current:ClassType):Void {
+			var key = RustStructPolicy.classKey(current);
+			if (keys.contains(key))
+				return;
+			keys.push(key);
+			if (current.superClass != null)
+				add(current.superClass.t.get());
+			for (entry in current.interfaces)
+				add(entry.t.get());
+		}
+		add(classType);
+		return keys;
+	}
+
+	/** `class Box<T> { var value:T; }` written as JSON converts `value` to an untyped value. **/
+	function listedFieldSeeds():Array<GenericNeedSeed> {
+		var seeds:Array<GenericNeedSeed> = [];
+		var names = dynamicFieldAccessNames();
+		for (classType in getEmittedClassesForTypeIdRegistry())
+			if (names.exists(LISTED_FIELDS + RustStructPolicy.classKey(classType)))
+				for (spec in dynamicFieldSpecs(classType)) {
+					var type = specializeAncestorType(classType, spec.owner, spec.field.type);
+					if (typeMentionsTypeParameter(type) && !followType(type).match(TFun(_, _)))
+						for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Box, spec.field.pos))
+							seeds.push(seed);
+				}
+		return seeds;
+	}
+
+	/** Whether `classType` answers the reserved name `@fields` with the names of its fields. **/
+	function listsFields(classType:ClassType):Bool {
+		var key = LISTED_FIELDS + RustStructPolicy.classKey(classType);
+		var listed = dynamicFieldAccessNames().exists(key);
+		FactReadLog.record(DynamicFieldName, key, listed ? "1" : "0");
+		return listed;
 	}
 
 	/**
@@ -20086,7 +20212,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function collectGenericNeeds(snapshot:RustRepresentationAnalysisSnapshot, userModules:Array<ModuleType>,
 			rejectInferred:(Array<ClassType>, haxe.macro.Expr.Position) -> Void):GenericNeeds {
-		var seeds = snapshot.genericNeedSeeds();
+		var seeds = snapshot.genericNeedSeeds().concat(listedFieldSeeds());
 		if (noHxrtEnabled())
 			seeds = seeds.filter(seed -> seed.needs == GenericNeed.Clone || seed.needs == GenericNeed.Eq || seed.needs == GenericNeed.Null);
 		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, []), typeHoldsNull,
@@ -28071,10 +28197,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var items = [toString];
 		var table = dynamicFieldTable(classType);
 		var methods = dynamicMethodTable(classType);
-		if (table.length > 0 || methods.length > 0)
+		if (table.length > 0 || methods.length > 0 || listsFields(classType))
 			items.push(emitDynamicFieldGet(classType, table, methods));
-		if (table.length > 0)
-			items.push(emitDynamicFieldSet(classType, table));
+		// A field that is only listed for `haxe.Json.stringify` is never written by name.
+		var setter = emitDynamicFieldSet(classType, table.filter(entry -> dynamicFieldAccessNames().exists(entry.key)));
+		if (setter != null)
+			items.push(setter);
 		var convert = emitObjectConvert(classType);
 		if (convert != null)
 			items.push(convert);
@@ -28192,13 +28320,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		FactReadLog.record(AnyDynamicFieldName, "*", anyName ? "1" : "0");
 		if (!anyName)
 			return out;
+		var listed = listsFields(classType);
 		for (spec in dynamicFieldSpecs(classType)) {
 			var key = spec.field.name;
 			var used = names.exists(key);
 			FactReadLog.record(DynamicFieldName, key, used ? "1" : "0");
-			if (!used)
-				continue;
 			var fieldType = specializeAncestorType(classType, spec.owner, spec.field.type);
+			if (!used && !(listed && (typeMentionsTypeParameter(fieldType) || fitsUntypedValue(fieldType))))
+				continue;
 			if (typeMentionsRustStruct(fieldType) || typeMentionsTypeParameter(fieldType) && !canBoxOpenType(fieldType, spec.field.pos))
 				continue;
 			out.push({
@@ -28288,7 +28417,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		for (classType in getEmittedClassesForTypeIdRegistry())
 			for (spec in dynamicFieldSpecs(classType))
-				if (names.exists(spec.field.name))
+				if (names.exists(spec.field.name) || names.exists(LISTED_FIELDS + RustStructPolicy.classKey(classType)))
 					typeMentionsClass(specializeAncestorType(classType, spec.owner, spec.field.type), record);
 		return out;
 	}
@@ -28376,9 +28505,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				expr: ECall(rustSingleExpr("Some"), [dynamicFieldTableBox(classType, method.field, method.type, value)])
 			});
 		}
+		if (listsFields(classType)) {
+			var names = [for (entry in table) if (!followType(entry.type).match(TFun(_, _))) entry.key];
+			var list = ECall(rustRelativeExpr(["hxrt", "dynamic", "name_list"]), [EMacroCall("vec", [for (name in names) ELitString(name)])]);
+			arms.push({pat: PLitString("@fields"), expr: ECall(rustSingleExpr("Some"), [list])});
+		}
 		arms.push({pat: PWildcard, expr: rustSingleExpr("None")});
 		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_field_get", false, RustGenericParameters.empty(), null, [
-			RustFunctionParameter.named("this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
+			// A class without fields only answers `@fields`.
+			RustFunctionParameter.named(table.length + methods.length > 0 ? "this" : "_this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
 			RustFunctionParameter.named("name", RBorrow(rustNamedType("str"), false, null))
 		], rustOptionType(rustDynamicType()), methods.length == 0 ? RustWhereClause.empty() : RustWhereClause.of([
 			// A method value keeps the object.
@@ -28394,7 +28529,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- The value is converted before the write guard is taken (`dynamicFieldTableValue`). A value that
 		  does not fit the field returns `Err`, which hxrt throws as a catchable Haxe exception.
 	**/
-	function emitDynamicFieldSet(classType:ClassType, table:Array<{key:String, field:ClassField, slot:String, type:Type, optionWrapped:Bool}>):RustAssociatedItem {
+	function emitDynamicFieldSet(classType:ClassType, table:Array<{key:String, field:ClassField, slot:String, type:Type, optionWrapped:Bool}>):Null<RustAssociatedItem> {
 		var arms:Array<RustMatchArm> = [];
 		for (entry in table) {
 			var slotType = toRustType(entry.type, entry.field.pos);
@@ -28420,6 +28555,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				})
 			});
 		}
+		if (arms.length == 0)
+			return null;
 		arms.push({pat: PWildcard, expr: ECall(rustSingleExpr("Ok"), [ELitBool(false)])});
 		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_field_set", false, RustGenericParameters.empty(), null, [
 			RustFunctionParameter.named("this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
