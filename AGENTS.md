@@ -1063,6 +1063,12 @@ A change that makes compilation or generated programs slower needs a measured re
   can report stale counts in a dirty worktree where new snapshot directories are still untracked.
   For intended-stack validation before staging, use a temporary full index (`GIT_INDEX_FILE=... git add -A`) and run `npm run docs:check:evidence` under that index.
   Once cases are staged, the repo pre-commit hook requires both generated summary artifacts to be staged, free of unstaged edits, and byte-for-byte current.
+- Comparison-program gotcha: `test/run-semantic-diff.py` compiles both programs with `-D no-traces`, so a
+  program that prints with `trace` compares nothing. Print with `Sys.println`. The runner fails a program
+  that prints nothing.
+- Array-field gotcha (haxe_rust-sckw): `items.length`, `items[i]` and similar operations on a field run
+  inside the field's borrow (`lower/BorrowedArrayField`) instead of copying the array handle. Only add an
+  operation there that runs no Haxe code, and never admit an argument that can take a lock.
 - Snapshot-selection gotcha: `test/run-snapshots.sh --case NAME` must fail when no runnable case matches.
   A successful empty selection is not validation evidence. Keep the stub-tool regression in
   `test/scripts/ci-harness-workflow.test.js` covering missing arguments, empty suites, and default/variant cases.

@@ -515,21 +515,20 @@ impl<T> Array<T> {
         self.last_index_of(value, from_index)
     }
 
+    /// Haxe `Array.sort`: a stable merge sort.
+    ///
+    /// - The comparator is Haxe code and may read this array, so no lock is held while it runs
+    ///   (haxe_rust-at68). When it throws, the array keeps its old order.
+    /// - Rust's own `sort_by` panics when the answers contradict each other, as in the common shuffle
+    ///   `a.sort((x, y) -> Std.random(3) - 1)`. This one always ends, with all the elements.
     pub fn sort(&self, compare: HxDynRef<dyn Fn(T, T) -> i32 + Send + Sync>)
     where
         T: Clone,
     {
-        let mut inner = self.inner.borrow_mut();
-        inner.sort_by(|a, b| {
-            let r = (*compare)(a.clone(), b.clone());
-            if r < 0 {
-                std::cmp::Ordering::Less
-            } else if r > 0 {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        });
+        let items = self.inner.borrow().clone();
+        let in_order = |a: &T, b: &T| (*compare)(a.clone(), b.clone()) <= 0;
+        let sorted = merge_sort(items, &in_order);
+        *self.inner.borrow_mut() = sorted;
     }
 
     /// Haxe `Array.join`. The elements are copied out before they are formatted, so an element's
@@ -657,6 +656,41 @@ pub fn with_slice<T, R>(array: &Array<T>, f: SliceCallback<T, R>) -> R {
 pub fn with_mut_slice<T, R>(array: &Array<T>, f: MutSliceCallback<T, R>) -> R {
     let mut borrow = array.inner.borrow_mut();
     f(borrow.as_mut_slice())
+}
+
+/// Sorts `items` so that `in_order` holds for neighbors, and keeps the order of equal elements.
+fn merge_sort<T>(mut items: Vec<T>, in_order: &impl Fn(&T, &T) -> bool) -> Vec<T> {
+    const SMALL: usize = 8;
+    if items.len() <= SMALL {
+        for end in 1..items.len() {
+            let mut at = end;
+            while at > 0 && !in_order(&items[at - 1], &items[at]) {
+                items.swap(at - 1, at);
+                at -= 1;
+            }
+        }
+        return items;
+    }
+    let right = items.split_off(items.len() / 2);
+    let mut left = merge_sort(items, in_order);
+    let mut right = merge_sort(right, in_order);
+    if in_order(&left[left.len() - 1], &right[0]) {
+        left.append(&mut right);
+        return left;
+    }
+    let mut merged = Vec::with_capacity(left.len() + right.len());
+    let mut left = left.into_iter().peekable();
+    let mut right = right.into_iter().peekable();
+    while let (Some(a), Some(b)) = (left.peek(), right.peek()) {
+        merged.extend(if in_order(a, b) {
+            left.next()
+        } else {
+            right.next()
+        });
+    }
+    merged.extend(left);
+    merged.extend(right);
+    merged
 }
 
 #[cfg(test)]

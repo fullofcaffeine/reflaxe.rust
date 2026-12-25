@@ -183,6 +183,7 @@ import reflaxe.rust.facts.RetypedLog;
 import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.facts.ProgramModules;
 import reflaxe.rust.facts.ProgramModules.ModuleSourceRoot;
+import reflaxe.rust.lower.BorrowedArrayField;
 import reflaxe.rust.lower.StringLowering;
 
 using reflaxe.helpers.BaseTypeHelper;
@@ -10414,6 +10415,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function compileConstructorDefault(owner:ClassType, index:Int, def:TypedExpr, paramType:Type, pos:haxe.macro.Expr.Position,
 			site:String):RustExpr {
+		def = nullOfType(def, paramType);
 		return withSavedCrossingReplay(TypedExprReplayFamily.constructorDefault(owner, index),
 			savedCrossingEmissionId("constructor-default-super-" + index + site, pos), () -> {
 				var value = compileExprWithExpectedFunction(def, paramType);
@@ -10462,13 +10464,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/** `let mut c = c;` for each argument that the function assigns and that no shared cell holds. **/
+	function mutableArgumentLocals():Array<RustStmt> {
+		var cellArgs = currentCapturedCellArgs;
+		return [
+			for (name in (currentMutatedArgs == null ? [] : currentMutatedArgs))
+				if (name != null && name.length > 0 && (cellArgs == null || !cellArgs.contains(name)) && !["_", "self_", "_self_"].contains(name))
+					RLet(name, true, null, rustSingleExpr(name))
+		];
+	}
+
 	/**
 		The default `null` of a parameter such as `?init:Array<T>`, with the type that the call gives it.
-		Haxe types it with the callee's own `T`, which does not exist at the caller. A bare `T` has its own null.
+		Haxe types it with the callee's own `T`, which does not exist at the caller. A bare `T` has its own null,
+		unless this call or a child class makes it a type such as String, which has another one (haxe_rust-vfva).
 	**/
 	function nullOfType(argument:TypedExpr, wanted:Type):TypedExpr {
 		if (!isNullConstExpr(argument)
 			|| GenericNeedAnalyzer.openParameter(nullInnerType(argument.t) ?? argument.t) != null
+			&& GenericNeedAnalyzer.openParameter(nullInnerType(wanted) ?? wanted) != null
 			|| GenericNeedAnalyzer.openParameters(argument.t).length == 0)
 			return argument;
 		return {expr: TConst(TNull), pos: argument.pos, t: wanted};
@@ -10868,6 +10882,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				// This keeps the rest of the constructor body intact (side effects, control flow), and is
 				// conservative: we only lift the *leading* assignments.
 				var liftedFieldInit:Map<String, RustExpr> = new Map();
+				var liftedOrder:Array<String> = [];
+				var liftedHasEffects = false;
 				var remainingExprs:Null<Array<TypedExpr>> = null;
 
 				var exprU = unwrapMetaParen(f.expr);
@@ -11084,6 +11100,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								while (end < exprs.length && !mentionsThis(exprs[end]) && !TypedExprControlFlow.returnsFromItself(exprs[end]))
 									end++;
 								if (end > start && end < exprs.length && assignsThisField(exprs[end])) {
+									// These statements can assign an argument, so it becomes a mutable local before them.
+									for (stmt in mutableArgumentLocals())
+										stmts.push(stmt);
+									currentMutatedArgs = null;
 									for (stmt in compileBlock(exprs.slice(start, end), false).stmts)
 										stmts.push(stmt);
 									exprs = exprs.slice(0, start).concat(exprs.slice(end));
@@ -11102,8 +11122,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 								if (lifting) {
 									var lifted = tryLift(e);
-									if (lifted != null) {
+									// A second value for the same field must not hide what the first one does.
+									if (lifted != null && !liftedFieldInit.exists(lifted.field)) {
 										liftedFieldInit.set(lifted.field, lifted.rhs);
+										liftedOrder.push(lifted.field);
+										switch (u.expr) {
+											case TBinop(_, _, value) if (!RustStructMutation.isSideEffectFree(value)): liftedHasEffects = true;
+											case _:
+										}
 										continue;
 									}
 									lifting = false;
@@ -11118,6 +11144,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 
 				var fieldInits:Array<RustStructLitField> = [];
+				var liftedRustNames:Map<String, String> = [];
 				var ctorAssignedFields:Map<String, Bool> = collectThisAssignedFields(f.expr);
 				var superSeeds:Null<Map<String, TypedExpr>> = null;
 				for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
@@ -11125,6 +11152,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
 					var haxeName = cf.getHaxeName();
 					if (liftedFieldInit.exists(haxeName)) {
+						liftedRustNames.set(haxeName, rustFieldName(classType, cf));
 						fieldInits.push({
 							name: rustFieldName(classType, cf),
 							expr: liftedFieldInit.get(haxeName)
@@ -11172,6 +11200,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						name: "__hx_phantom",
 						expr: rustRelativeExpr(["std", "marker", "PhantomData"])
 					});
+				}
+				// Rust evaluates the fields in the order written here, which must be the order of the constructor's
+				// statements when one of them does more than give a value (haxe_rust-im96).
+				if (liftedHasEffects && liftedOrder.length > 1) {
+					var rank = [for (index => name in liftedOrder) liftedRustNames.get(name) => index];
+					var ordered = fieldInits.filter(init -> rank.exists(init.name));
+					ordered.sort((a, b) -> rank.get(a.name) - rank.get(b.name));
+					fieldInits = fieldInits.filter(init -> !rank.exists(init.name)).concat(ordered);
 				}
 				var structInitExpr = EStructLit(RustPath.single(rustSelfType), fieldInits);
 				stmts.push(RLet("self_", false, selfRefTy, ECall(rustCrateExpr(["HxRef", "new"]), [structInitExpr])));
@@ -13108,13 +13144,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// mutated locals do (haxe_rust-oq8a).
 			if (!currentCapturedCellArgsCreated)
 				prefix = prefix.concat(capturedCellArgPrefix());
-			for (a in (currentMutatedArgs == null ? [] : currentMutatedArgs)) {
-				if (a == null || a.length == 0 || cellArgs.indexOf(a) >= 0)
-					continue;
-				if (a == "_" || a == "self_" || a == "_self_")
-					continue;
-				prefix.push(RLet(a, true, null, rustSingleExpr(a)));
-			}
+			prefix = prefix.concat(mutableArgumentLocals());
 			if (prefix.length > 0) {
 				out = {stmts: prefix.concat(out.stmts), tail: out.tail};
 			}
@@ -17126,7 +17156,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// If the expression is typed as `Null<T>`, represent array access as `Option<T>`.
 					// This avoids Rust panics on out-of-bounds and matches Haxe’s “nullable access” typing.
 					if (isNullOptionType(e.t, e.pos)) {
-						var getCall = ECall(rustField(compileExpr(arr), "get"), [idx]);
+						var getCall = BorrowedArrayField.call(ECall(rustField(compileExpr(arr), "get"), [idx]));
 						// If the element type is already nullable (`Null<U>`), avoid a nested `Option<Option<U>>`
 						// by flattening the out-of-bounds `None` into the inner null (`None`).
 						var elem = arrayElementType(arr.t);
@@ -17140,7 +17170,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 						getCall;
 					} else {
-						arrayElementOrMissing(ECall(rustField(compileExpr(arr), "get"), [idx]), arrayElementType(arr.t), e.pos);
+						arrayElementOrMissing(BorrowedArrayField.call(ECall(rustField(compileExpr(arr), "get"), [idx])), arrayElementType(arr.t), e.pos);
 					}
 				}
 
@@ -23844,6 +23874,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 														t: TypeTools.applyTypeParameters(p.t, owner.params, actualParams)
 													});
 												}
+											} else if (cls2 != null && cls2.params.length > 0 && cls2.params.length == actualParams.length) {
+												// An inherited method: `params` name the child's own parameters by now, as `Array<U>`.
+												effectiveParams = [
+													for (p in params)
+														{name: p.name, opt: p.opt, t: TypeTools.applyTypeParameters(p.t, cls2.params, actualParams)}
+												];
 											}
 										}
 									case _:
@@ -25525,6 +25561,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										}
 									}
 									var externCall = ECall(EField(recv, rustMember), compilePositionalArgsFor(paramDefs));
+									if (isArrayType(obj.t))
+										externCall = BorrowedArrayField.call(externCall);
 									var ret:Null<Type> = switch (TypeTools.follow(cf.type)) {
 										case TFun(_, r): r;
 										case _: null;
@@ -27332,7 +27370,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 					// Haxe Array length: `arr.length` -> `arr.len() as i32`
 					if (isArrayType(obj.t) && cf.getHaxeName() == "length") {
-						var lenCall = ECall(rustField(compileExpr(obj), "len"), []);
+						var lenCall = BorrowedArrayField.call(ECall(rustField(compileExpr(obj), "len"), []));
 						return ECast(lenCall, RI32);
 					}
 
@@ -28441,7 +28479,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var stmts:Array<RustStmt> = [];
 		var elementType = arrayElementType(arr.t);
 		var array:Null<RustExpr> = null;
-		if (receiverBeforeValue(arr, rhs) || !RustStructMutation.isSideEffectFree(arr) && !isConstant(index)) {
+		// `items[replace()] = value` stores into the array that `items` held before `replace()`.
+		if (RustStructMutation.isSideEffectFree(arr) ? indexBeforeValue(arr, index) || indexBeforeValue(arr, rhs) : !isConstant(index) || !isConstant(rhs)) {
 			stmts.push(RLet("__hx_array", false, null, maybeCloneForReuseValue(compileExpr(arr), arr)));
 			array = rustSingleExpr("__hx_array");
 		}
@@ -28460,7 +28499,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		rhsVal = coerceExprToExpected(rhsVal, rhs, elementType);
 		var fill = nullFillExprForType(elementType, rhs.pos);
 		var fillFn = EClosure([], {stmts: [], tail: fill}, true);
-		stmts.push(RSemi(ECall(rustField(array ?? compileExpr(arr), "set_haxe"), [idx, rhsVal, fillFn])));
+		stmts.push(RSemi(BorrowedArrayField.call(ECall(rustField(array ?? compileExpr(arr), "set_haxe"), [idx, rhsVal, fillFn]))));
 
 		return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 	}
