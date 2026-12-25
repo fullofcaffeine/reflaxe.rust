@@ -1,0 +1,4 @@
+class Animal { public function new() {} } class Cat extends Animal {} enum Color { Red; Hex(v:Int); }
+class Main { static function kind<T>(v:T):String return if (Std.isOfType(v, String)) "text"; else if (Std.isOfType(v, Int)) "int"; else if (Std.isOfType(v, Float)) "float"; else if (Std.isOfType(v, Bool)) "bool"; else if (Std.isOfType(v, Cat)) "cat"; else if (Std.isOfType(v, Animal)) "animal"; else if (Std.isOfType(v, Color)) "color"; else "?";
+	static function only<T, S:T>(a:Array<T>, c:Class<S>):Int { var n = 0; for (x in a) if (Std.isOfType(x, c)) n++; return n; }
+	static function main() { Sys.println([kind("a"), kind(1), kind(1.5), kind(true), kind(new Cat()), kind(new Animal()), kind(Hex(2)), kind([1]), kind((null : Null<String>))].join(" ")); var pets:Array<Animal> = [new Cat(), new Animal(), new Cat()]; Sys.println(only(pets, Cat) + " " + only(pets, Animal)); var n:Null<Int> = null; Sys.println(kind(n)); n = 3; Sys.println(kind(n)); } }

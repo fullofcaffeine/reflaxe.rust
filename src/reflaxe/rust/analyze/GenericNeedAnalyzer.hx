@@ -102,6 +102,9 @@ typedef GenericNeedSeed = {
 #if (macro || reflaxe_runtime)
 /** A type argument given to a parameter somewhere in the program. **/
 private typedef GenericUse = {
+	/** The use is in library code, where a type that cannot be converted is not the user's mistake. **/
+	var optional:Bool;
+
 	var parameter:String;
 	var argument:Type;
 	var pos:Position;
@@ -355,11 +358,16 @@ class GenericNeedAnalyzer {
 		  has none.
 	**/
 	public static function analyze(seeds:Array<GenericNeedSeed>, moduleTypes:Array<ModuleType>, hasHaxeText:(Type, Position) -> Bool,
-			hasNull:(Type, Position) -> Bool, typeProblem:Type->Null<String>, isKept:ClassType->Bool, declaredNeeds:GenericParameterOwner->Null<Int>):GenericNeeds {
+			hasNull:(Type, Position) -> Bool, typeProblem:Type->Null<String>, isKept:ClassType->Bool, declaredNeeds:GenericParameterOwner->Null<Int>,
+			otherModules:Array<ModuleType>):GenericNeeds {
 		if (seeds.length == 0 && !Lambda.exists(moduleTypes, declaresParameters))
 			return GenericNeeds.none();
 		var analyzer = new GenericNeedAnalyzer(hasHaxeText, hasNull, typeProblem, isKept, declaredNeeds);
 		for (moduleType in moduleTypes)
+			analyzer.collectModuleType(moduleType);
+		// `sys.db.ResultSet` uses `List<Dynamic>`, so `List` has to work for that type too. // dynamic-usage-guard: allow doc text names a library type
+		analyzer.usesOnly = true;
+		for (moduleType in otherModules)
 			analyzer.collectModuleType(moduleType);
 		return analyzer.solve(seeds);
 	}
@@ -733,6 +741,30 @@ class GenericNeedAnalyzer {
 		};
 	}
 
+	/**
+		Whether `cast value` turns a value of another, typed kind into a type parameter, as `cast widget` does in
+		`find<T:Widget>(type:Class<T>):Array<T>`. Rust cannot see that the two types are the same at run time.
+	**/
+	public static function castsToParameter(value:TypedExpr, target:Type):Bool {
+		var wanted = openParameter(withoutNull(target));
+		if (wanted == null || TypeTools.follow(value.t).match(TDynamic(_) | TMono(_)))
+			return false;
+		var given = openParameter(withoutNull(value.t));
+		return (given == null || parameterId(given) != parameterId(wanted)) && !value.expr.match(TConst(TNull));
+	}
+
+	/** The type parameter `T` in `items.resize(length)` on an `Array<T>`, or null for every other expression. **/
+	public static function resizedOpenElement(call:TypedExpr):Null<Type> {
+		return switch (call.expr) {
+			case TCall({expr: TField(array, FInstance(_.get() => {name: "Array", pack: []}, _, _.get().name => "resize"))}, [_]):
+				switch (TypeTools.follow(array.t)) {
+					case TInst(_, [element]) if (openParameter(element) != null): element;
+					case _: null;
+				}
+			case _: null;
+		};
+	}
+
 	/** `type` with every type parameter replaced by Dynamic, so closed-type questions can be asked about it. **/
 	static function closed(type:Type):Type {
 		// `TypeTools.map` fails on a plain Dynamic, whose inner type is null.
@@ -823,7 +855,12 @@ class GenericNeedAnalyzer {
 		visit(type, needs);
 	}
 
+	/** Whether the class being read only shows which types it gives to other classes (`analyze`). **/
+	var usesOnly = false;
+
 	function addOwner(parameters:Array<TypeParameter>, owner:String, meta:Null<MetaAccess>, pos:Position):Void {
+		if (usesOnly)
+			return;
 		for (parameter in parameters) {
 			var classType = openParameter(parameter.t);
 			if (classType == null)
@@ -846,7 +883,7 @@ class GenericNeedAnalyzer {
 		var same = openParameter(argument);
 		if (same != null && parameterId(same) == id)
 			return;
-		var use:GenericUse = {parameter: id, argument: argument, pos: pos};
+		var use:GenericUse = {parameter: id, argument: argument, pos: pos, optional: usesOnly};
 		uses.push(use);
 		if (!usesByParameter.exists(id))
 			usesByParameter.set(id, []);
@@ -1197,6 +1234,8 @@ class GenericNeedAnalyzer {
 			var owner = owners.get(use.parameter);
 			var place = places.get(use.parameter);
 			var structClasses = RustStructPolicy.mentionedStructClasses(use.argument);
+			if (use.optional && argumentProblem(use.argument, needed, use.pos) != null)
+				continue;
 			if (structClasses.length > 0 && !Lambda.exists(structClasses, RustStructPolicy.isExplicitRustStruct)) {
 				structs.push({classes: structClasses, pos: use.pos});
 				continue;
@@ -1294,7 +1333,7 @@ class GenericNeedAnalyzer {
 		return found;
 	}
 
-	static function withoutNull(type:Type):Type {
+	public static function withoutNull(type:Type):Type {
 		return switch (TypeTools.follow(type)) {
 			case TAbstract(abstractRef, [inner]) if (isNullAbstract(abstractRef.get())): withoutNull(inner);
 			case followed: followed;

@@ -1,0 +1,1 @@
+class Main { static function put<K>(k:K, m:Map<K, Int>):Map<K, Int> { m[k] = 1; return m; } static function main() { var g = put("a", new Map<String, Int>()); Sys.println(g["a"]); Sys.println(g.exists("b")); } }

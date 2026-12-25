@@ -23,6 +23,13 @@ impl<T> RcPtrEq for HxRef<T> {
     }
 }
 
+// Metal holds an object of a class with subclasses, or an interface value, directly as an `Arc`.
+impl<T: ?Sized> RcPtrEq for std::sync::Arc<T> {
+    fn rc_ptr_eq(&self, other: &Self) -> bool {
+        self.ptr_usize() == other.ptr_usize()
+    }
+}
+
 /// `hxrt::array::Array<T>`
 ///
 /// Shared, mutable array storage matching Haxe `Array<T>` semantics.
@@ -405,9 +412,16 @@ impl<T> Array<T> {
     where
         T: Default,
     {
-        let mut inner = self.inner.borrow_mut();
-        let len = len.max(0) as usize;
-        inner.resize_with(len, T::default);
+        self.resize_with(len, T::default);
+    }
+
+    /// `resize` for an element type without a Rust default: `fill` gives each added element.
+    ///
+    /// Generic code uses it, because only the compiler knows what Haxe's null is for a `T`.
+    pub fn resize_with(&self, len: i32, fill: impl FnMut() -> T) {
+        self.inner
+            .borrow_mut()
+            .resize_with(len.max(0) as usize, fill);
     }
 
     pub fn contains(&self, value: T) -> bool

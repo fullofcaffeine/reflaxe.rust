@@ -1,0 +1,6 @@
+interface Shape { function area():Float; }
+class Sq implements Shape { final s:Float; public function new(s) this.s = s; public function area() return s * s; }
+class Ro implements Shape { public function new() {} public function area() return 3.0; public function spin() return "spin"; }
+class Registry { final m = new Map<String, Dynamic>(); final all:Array<Shape> = []; public function new() {} public function add(s:Shape) { all.push(s); return this; } public function first<T:Shape>(c:Class<T>):Null<T> { for (s in all) if (Std.isOfType(s, c)) return cast s; return null; } public function each<T:Shape>(c:Class<T>, f:T->Void) for (s in all) if (Std.isOfType(s, c)) f(cast s); } // dynamic-usage-guard: allow a class held in an untyped variable
+class Main { static function zero<T>(like:T):T return Std.isOfType(like, String) ? cast "zero" : cast 0; static function conv<A, B>(a:A):B return cast a;
+	static function main() { var r = new Registry().add(new Sq(2)).add(new Ro()).add(new Sq(3)); Sys.println(r.first(Ro).spin()); Sys.println(r.first(Sq).area()); r.each(Sq, s -> Sys.println(s.area())); r.each(Shape, s -> Sys.println("any " + s.area())); Sys.println(zero("a")); Sys.println(zero(5) + 1); var n:Int = conv(7); Sys.println(n); var a = r.first(Sq); Sys.println(a == r.first(Sq)); } }

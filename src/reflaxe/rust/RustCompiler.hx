@@ -2883,7 +2883,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				valueStructInference.accepted, rejectInferred, isKeptClass, classType -> !isFrameworkStdClass(classType));
 			var holdersChanged = installEnumNullHolders(snapshot.enumNullSeeds(), allModules);
 			if (late.length == 0 && !holdersChanged)
-				genericNeeds = collectGenericNeeds(snapshot, userModules, rejectInferred);
+				genericNeeds = collectGenericNeeds(snapshot, userModules, otherLibraryModules(allModules, userModules), rejectInferred);
 			var rejects = late.length > 0 && valueStructInference.rejectLate != null;
 			if (!rejects && !holdersChanged)
 				return snapshot;
@@ -2894,6 +2894,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			RepresentationTypeAnalyzer.resetCaches();
 			RepresentationDecisionAnalyzer.resetCaches();
 		}
+	}
+
+	/** The library classes in the program that `analyzed` leaves out because they state their own Rust bounds. **/
+	function otherLibraryModules(all:Array<ModuleType>, analyzed:Array<ModuleType>):Array<ModuleType> {
+		var known = [for (moduleType in analyzed) moduleType.getUniqueId() => true];
+		return all.filter(moduleType -> switch (moduleType) {
+			case TClassDecl(ref): isFrameworkStdClass(ref.get()) && isKeptClass(ref.get()) && !known.exists(moduleType.getUniqueId());
+			case _: false;
+		});
 	}
 
 	static function hasSourceFile(pos:haxe.macro.Expr.Position):Bool {
@@ -8791,7 +8800,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var classType = classRef.get();
 								var field = fieldRef.get();
 								if (classType == null || field == null || classType.pack.length != 0 || classType.name != "Type")
-									false;
+									// A class held in a variable, not named in the source (`compileIsOfClassValue`).
+									classType != null
+									&& classType.pack.length == 0
+									&& classType.name == "Std"
+									&& field.name == "isOfType"
+									&& args.length == 2
+									&& !unwrapMetaParen(args[1]).expr.match(TTypeExpr(_))
+									&& (mapsToRustDynamic(args[0].t, args[0].pos)
+										|| mapsToRustDynamic(args[1].t, args[1].pos)
+										|| GenericNeedAnalyzer.openParameter(GenericNeedAnalyzer.withoutNull(args[0].t)) != null);
 								else switch (field.name) {
 									case "resolveClass" | "resolveEnum": true;
 									case "getClassName" | "getEnumName" | "getEnumConstructs":
@@ -8906,6 +8924,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (classRef.get().pack.length == 0 && classRef.get().name == "Std" && fieldRef.get().name == "downcast"):
 					addObjectTarget(expr.t);
 				case TCast(value, _) if (objectCastKind(value.t, expr.t) == ObjectDowncast):
+					addObjectTarget(expr.t);
+				case TCall(_, _) | TField(_, FInstance(_, _, _)) if (openMapMember(expr) != null):
 					addObjectTarget(expr.t);
 				// Untyped code can store a `Dog` in a `pet:Pet` field, and only this read knows about `Pet`.
 				case TField(_, FAnon(_)):
@@ -9109,8 +9129,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// An untyped call converts its arguments to whatever the called function takes.
 		if (hasUntypedCalls())
 			return true;
-		return dynamicObjectTargets.exists(key) || cachedCaughtClasses.exists(key) || dynamicFieldTableValueClasses().exists(key);
+		return dynamicObjectTargets.exists(key) || cachedCaughtClasses.exists(key) || dynamicFieldTableValueClasses().exists(key)
+			|| parameterCastTargets().exists(key);
 	}
+
+	/** The classes given for a type parameter that untyped values are read as: `cast widget` as a `T` gives a `Label`. **/
+	function parameterCastTargets():Map<String, Bool> {
+		if (cachedParameterCastTargets != null && cachedParameterCastTargets.needs == genericNeeds)
+			return cachedParameterCastTargets.keys;
+		var keys:Map<String, Bool> = [];
+		if (genericNeeds != null && genericNeeds.needsUnboxing())
+			for (argument in genericNeeds.boxArguments) {
+				var key = RepresentationTypeAnalyzer.objectTargetKey(argument.type);
+				if (key != null)
+					keys.set(key, true);
+			}
+		cachedParameterCastTargets = {needs: genericNeeds, keys: keys};
+		return keys;
+	}
+
+	var cachedParameterCastTargets:Null<{needs:Null<GenericNeeds>, keys:Map<String, Bool>}> = null;
 
 	/**
 		Returns the validated immutable reflection plan for this compilation.
@@ -9306,6 +9344,40 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			{pat: PPath(RustPath.single("None")), expr: ECast(ELitInt(0), rustNamedType("u32"))},
 			{pat: PWildcard, expr: id}
 		] : [{pat: PWildcard, expr: id}]);
+	}
+
+	/** The untyped form of a value that is untyped already or has the type of a type parameter. **/
+	function untypedOperand(value:TypedExpr):RustExpr {
+		var compiled = maybeCloneForReuseValue(compileExpr(value), value);
+		return mapsToRustDynamic(value.t, value.pos) ? compiled : generatedBoxing("is-of-type", compiled, value.t, value.pos);
+	}
+
+	/**
+		`Std.isOfType(value, type)` where `type` is a class held in a variable, as in `find(Label)` (haxe_rust-dk4j).
+
+		How: the value reports its class id, and the same table that answers for a class named in the source says
+		whether that class is `type`. An untyped value can hold an enum value too, whose id must be equal.
+	**/
+	function compileIsOfClassValue(value:TypedExpr, type:TypedExpr, fullExpr:TypedExpr):RustExpr {
+		var isUntyped = mapsToRustDynamic(value.t, value.pos) || boxedOpenTypeParameter(value.t) != null;
+		var wanted = "__hx_wanted";
+		var stmts:Array<RustStmt> = [];
+		var actual = if (isUntyped) {
+			stmts.push(RLet("__hx_value", false, null, untypedOperand(value)));
+			EMatch(ECall(rustField(rustSingleExpr("__hx_value"), "type_id"), []), [
+				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_id")]), expr: rustSingleExpr("__hx_id")},
+				{pat: PPath(RustPath.single("None")), expr: untypedClassHandle("__hx_value")}
+			]);
+		} else {
+			compileGetClass(value, fullExpr);
+		};
+		stmts.push(RLet("__hx_actual", false, null, actual));
+		stmts.push(RLet(wanted, false, null, reflectionHandleExpr(type, "Std.isOfType")));
+		return EBlock({
+			stmts: stmts,
+			tail: EBinary("&&", EBinary("!=", rustSingleExpr("__hx_actual"), ELitInt(0)),
+				ECall(rustCrateExpr(["__hx_is_subtype_type_id"]), [rustSingleExpr("__hx_actual"), rustSingleExpr(wanted)]))
+		});
 	}
 
 	function compileGetClass(value:TypedExpr, fullExpr:TypedExpr):RustExpr {
@@ -10725,7 +10797,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 																			&& (isPolymorphicClassType(haxeFieldType) || isInterfaceType(haxeFieldType)))
 																			return true;
 																				var expectedRust = toRustType(haxeFieldType, source.pos);
-																				var actualRust = toRustType(source.t, source.pos);
+																				// Haxe wraps an initializer in a cast to the field's type; the value inside keeps its own.
+																				var actualRust = toRustType(unwrapStructuralSourceExpr(source).t, source.pos);
 																				return !rustTypesEqual(expectedRust, actualRust);
 																	}
 																	function coerceLiftedFieldRhs(source:TypedExpr, compiled:RustExpr):RustExpr {
@@ -13878,6 +13951,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										return null;
 									}
 
+									// An object with its own hasNext and next is not a Rust iterator, and code after the loop
+									// can still use it. It keeps Haxe's loop (haxe_rust-5cze).
+									switch (followType(calledIteratorType(itInit))) {
+										case TInst(classRef, _) if (!classRef.get().isExtern && haxeArrayIteratorKind(classRef.get()) == null):
+											return null;
+										case _:
+									}
+
 									var it = extractRustForIterable(itInit);
 									// If we can't recover a Rust-native iterable, fall back to using the iterator value
 									// directly. `hxrt::iter::Iter<T>` implements `IntoIterator`, so Rust `for` loops can
@@ -16800,7 +16881,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				EBlock(compileBlock(exprs, true, blockTailType(e, exprs)));
 
 			case TCall(callExpr, args):
-				typedDataResult(compileCall(callExpr, args, e), callExpr, e.t, e.pos);
+				knownMap(typedDataResult(compileCall(callExpr, args, e), callExpr, e.t, e.pos), openMapMember(e), e);
 
 			case TNew(clsRef, typeParams, args): {
 					var cls = clsRef.get();
@@ -16868,7 +16949,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var applied = typeParams != null
 								&& cls.params.length == typeParams.length ? TypeTools.applyTypeParameters(p.t, cls.params, typeParams) : p.t;
 							// `Array<T>` or `Repo<T>` names the class's own `T`, which does not exist here. Rust finds a bare `T` itself.
-							var slotType = GenericNeedAnalyzer.openParameter(nullInnerType(p.t) ?? p.t) != null ? p.t : applied;
+							var slotType = GenericNeedAnalyzer.openParameter(nullInnerType(p.t) ?? p.t) != null ? p.t : openMapInterface(p.t,
+								applied);
 							var explicitDefault:Null<TypedExpr> = (p.opt && ctorParamDefaultExprs != null && i < ctorParamDefaultExprs.length) ? ctorParamDefaultExprs[i] : null;
 							// The `null` of a left-out argument or default has the type that the class declares, with its own `T`.
 							if (slotType != p.t && (i >= args.length || isNullConstExpr(args[i])) && (explicitDefault == null || isNullConstExpr(explicitDefault))) {
@@ -16934,7 +17016,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				compileTypeExpr(mt, e);
 
 			case TField(obj, fa):
-				compileField(obj, fa, e);
+				knownMap(compileField(obj, fa, e), openMapMember(e), e);
 
 			case TWhile(_, _, _) | TFor(_, _, _):
 				// Loops are statements in Rust; if they appear in expression position, wrap in a block.
@@ -17140,6 +17222,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							case _: null;
 						}
 					}
+
+					var parameterCast = GenericNeedAnalyzer.castsToParameter(e1, e.t) ? castToParameter(inner, e1, e.t, e.pos) : null;
+					if (parameterCast != null)
+						return parameterCast;
 
 					var objectCast = compileObjectCast(inner, e1, e);
 
@@ -19961,7 +20047,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		`var d:Dynamic = [new Dog()]; d[0]; d.push(x);` // dynamic-usage-guard: allow doc text shows an untyped array
 
 		The table holds three small functions for one element type: to an untyped value, from one, and the value
-		of an empty slot. `hxrt::untyped_array` has every array method on top of them.
+		of an empty slot. `hxrt::isUntypedarray` has every array method on top of them.
 	**/
 	function arrayElementTable(type:Type, pos:Position):Null<RustExpr> {
 		if (callTables == null || noHxrtEnabled())
@@ -19999,8 +20085,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			part("__hx_wrap_", rustElement, rustDynamicType(), convertGenerated("array-element", value, element, dynamicType, pos)),
 			part("__hx_unwrap_", rustDynamicType(), rustElement, convertGenerated("array-element", value, dynamicType, element, pos)),
 			part("__hx_empty_", null, rustElement, defaultValueExprForType(element, pos)),
-			RStatic(RustStaticDeclaration.named(VPrivate, "HX_ELEMENTS_" + index, RNamed(rustRelativePath(["hxrt", "untyped_array", "Elements"], [GenericType(rustElement)])),
-				ECall(rustRelativeExpr(["hxrt", "untyped_array", "Elements", "new"]),
+			RStatic(RustStaticDeclaration.named(VPrivate, "HX_ELEMENTS_" + index, RNamed(rustRelativePath(["hxrt", "isUntypedarray", "Elements"], [GenericType(rustElement)])),
+				ECall(rustRelativeExpr(["hxrt", "isUntypedarray", "Elements", "new"]),
 					[for (name in ["__hx_wrap_", "__hx_unwrap_", "__hx_empty_"]) rustSingleExpr(name + index)]))),
 			RStatic(RustStaticDeclaration.named(VPrivate, table.name, rustRelativeType(["hxrt", "dynamic", "PayloadOps"]),
 				ECall(rustRelativeExpr(["hxrt", "dynamic", "PayloadOps", "array"]), [EUnary("&", rustSingleExpr("HX_ELEMENTS_" + index))])))
@@ -20334,13 +20420,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return unwrapMetaParen(operand).expr.match(TLocal(_)) ? result : EBlock({stmts: [RLet("_", false, null, value)], tail: result});
 	}
 
-	function collectGenericNeeds(snapshot:RustRepresentationAnalysisSnapshot, userModules:Array<ModuleType>,
+	function collectGenericNeeds(snapshot:RustRepresentationAnalysisSnapshot, userModules:Array<ModuleType>, libraryModules:Array<ModuleType>,
 			rejectInferred:(Array<ClassType>, haxe.macro.Expr.Position) -> Void):GenericNeeds {
 		var seeds = snapshot.genericNeedSeeds().concat(listedFieldSeeds());
 		if (noHxrtEnabled())
 			seeds = seeds.filter(seed -> seed.needs == GenericNeed.Clone || seed.needs == GenericNeed.Eq || seed.needs == GenericNeed.Null);
 		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, []), typeHoldsNull,
-			type -> RepresentationTypeAnalyzer.payloadStorageProblem(type, useNullableStringRepresentation(), classHasSubclasses), isKeptClass, declaredGenericNeeds);
+			type -> RepresentationTypeAnalyzer.payloadStorageProblem(type, useNullableStringRepresentation(), classHasSubclasses), isKeptClass, declaredGenericNeeds,
+			libraryModules);
 		if (found.structs.length > 0) {
 			for (use in found.structs)
 				rejectInferred(use.classes, use.pos);
@@ -20442,6 +20529,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var inner = nullInnerType(type);
 		var parameter = GenericNeedAnalyzer.openParameter(inner == null ? type : inner);
 		return parameter != null && genericNeedsOf(parameter) & GenericNeed.Box != 0 ? parameter : null;
+	}
+
+	/** `cast widget` as a `T` or `Null<T>`, through an untyped value (haxe_rust-dk4j). Null when `T` cannot be read from one. **/
+	function castToParameter(value:RustExpr, source:TypedExpr, type:Type, pos:Position):Null<RustExpr> {
+		var parameter = boxedOpenTypeParameter(type);
+		if (parameter == null || genericNeedsOf(parameter) & GenericNeed.Call == 0)
+			return null;
+		var untypedValue = generatedBoxing("cast-to-parameter", maybeCloneForReuseValue(value, source), source.t, pos);
+		function read(from:RustExpr):RustExpr
+			return ECall(rustRelativeExpr([parameter.name, "hx_unbox"]), [from]);
+		if (nullInnerType(type) == null)
+			return read(untypedValue);
+		return EBlock({
+			stmts: [RLet("__hx_dyn", false, null, untypedValue)],
+			tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), rustSingleExpr("None"),
+				ECall(rustSingleExpr("Some"), [read(rustSingleExpr("__hx_dyn"))]))
+		});
 	}
 
 	/** `function load<T>(text):T return haxe.Json.parse(text)`: an untyped value as a `T` or `Null<T>`, or null for other types. **/
@@ -23065,6 +23169,34 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/**
+		The type arguments that a method call must name, or null when Rust finds them itself.
+
+		`panel.find(Label)`: a class value is a number in Rust, so no argument says what `T` is (haxe_rust-dk4j).
+	**/
+	function erasedMethodTypeArguments(field:ClassField, signature:Type, called:Type, pos:Position):Null<Array<RustGenericArgument>> {
+		if (field.params.length == 0 || field.meta.has(":rustGeneric"))
+			return null;
+		var declared = switch (followType(signature)) {
+			case TFun(parameters, _): parameters;
+			case _: return null;
+		};
+		if (!Lambda.exists([for (index in 0...field.params.length) index],
+			index -> isFunctionTypeParameterErasedFromRustArguments(field, index, declared, pos)))
+			return null;
+		var applied = inferAppliedTypeArguments(field.params, signature, called, false, field);
+		return applied == null ? null : [for (argument in applied) GenericType(toRustType(argument, pos))];
+	}
+
+	/** `callee::<A, B>`, or `callee` when it cannot take type arguments. **/
+	function withCalleeTypeArguments(callee:RustExpr, arguments:Array<RustGenericArgument>):RustExpr {
+		return switch (callee) {
+			case EPath(path): EPath(rustPathWithFinalArguments(path, arguments));
+			case EField(receiver, member): member.isPlain() ? EField(receiver, RustMember.genericIdentifier(member.identifier, arguments)) : callee;
+			case _: callee;
+		};
+	}
+
 	function compileCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
 		callExpr = withCallTypes(callExpr, args, fullExpr.t);
 		var borrowed = nativeCollectionArgument(callExpr, args, fullExpr);
@@ -23114,6 +23246,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function compileOrdinaryCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
 		callExpr = onMapClass(callExpr);
 		convertReceiverUpcast(callExpr);
+		var resized = GenericNeedAnalyzer.resizedOpenElement(fullExpr);
+		if (resized != null && lacksDefaultBound(resized, fullExpr.pos)) {
+			var array = switch (callExpr.expr) {
+				case TField(array, _): array;
+				case _: callExpr;
+			};
+			var fill = openNullValue(resized) ?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
+				[boxCompilerGeneratedStringLiteral("generic-null-access", "Null Access")]);
+			return ECall(rustField(compileExpr(array), "resize_with"), [
+				compileExpr(args[0]),
+				EClosure([], {stmts: [], tail: fill}, false)
+			]);
+		}
 		var untypedMember = TypedCallableTarget.untypedMember(callExpr);
 		if (untypedMember != null || mapsToRustDynamic(callExpr.t, fullExpr.pos))
 			return compileUntypedCall(callExpr, untypedMember, args, fullExpr);
@@ -23688,6 +23833,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										null;
 								};
 
+								if (!unwrapMetaParen(typeExpr).expr.match(TTypeExpr(_)))
+									return compileIsOfClassValue(valueExpr, typeExpr, fullExpr);
+
 								var actualClass:Null<ClassType> = switch (followType(valueExpr.t)) {
 									case TInst(cls2Ref, _): cls2Ref.get();
 									case _: null;
@@ -23720,9 +23868,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// Upstream stdlib relies on this for e.g. `haxe.Unserializer` validating object keys
 								// (`Std.isOfType(k, String)` where `k` is a `Dynamic` returned from `unserialize()`).
 								if ((expectedClass != null || expectedEnum != null || expectedPrimitive != null)
-									&& isDynamicType(valueExpr.t)) {
+									&& (isDynamicType(valueExpr.t) || boxedOpenTypeParameter(valueExpr.t) != null)) {
 									var stmts:Array<RustStmt> = [];
-									stmts.push(RLet("__dyn", false, null, maybeCloneForReuseValue(compileExpr(valueExpr), valueExpr)));
+									stmts.push(RLet("__dyn", false, null, untypedOperand(valueExpr)));
 
 									function dynamicTypeIdPredicate(expectedTypeId:RustExpr, allowSubtypes:Bool):RustExpr {
 										return EMatch(ECall(rustField(rustSingleExpr("__dyn"), "type_id"), []), [
@@ -24928,7 +25076,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									}
 								}
 								var rustName = rustMethodName(objCls, cf);
-								var call = ECall(rustGeneratedClassMemberExpr(objCls, rustName), callArgs);
+								var typeArguments = erasedMethodTypeArguments(cf, methodType, callExpr.t, fullExpr.pos);
+								var method = rustGeneratedClassMemberExpr(objCls, rustName);
+								var call = ECall(typeArguments == null ? method : withCalleeTypeArguments(method, typeArguments), callArgs);
 								if (structCallPrelude.length > 0)
 									call = EBlock({stmts: structCallPrelude, tail: call});
 
@@ -25034,13 +25184,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					if (needsExplicit) {
 						if (applied != null && applied.length == field.params.length) {
-							var appliedArguments = [for (typeArg in applied) GenericType(toRustType(typeArg, fullExpr.pos))];
-							f = switch (f) {
-								case EPath(path): EPath(rustPathWithFinalArguments(path, appliedArguments));
-								case EField(receiver, member):
-									member.isPlain() ? EField(receiver, RustMember.genericIdentifier(member.identifier, appliedArguments)) : f;
-								case _: f;
-							}
+							f = withCalleeTypeArguments(f, [for (typeArg in applied) GenericType(toRustType(typeArg, fullExpr.pos))]);
 						}
 					}
 				}
@@ -25266,6 +25410,47 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _: applied;
 		};
 	}
+
+	/**
+		The declared type of what a call returns or a field holds, when that is a map whose key type the function or
+		the object leaves open while this place knows it. Null for everything else.
+	**/
+	function openMapMember(expression:TypedExpr):Null<Type> {
+		if (!OpenMapValue.follow(TypeTools.follow(GenericNeedAnalyzer.withoutNull(expression.t))).match(TInst(_.get() => {pack: ["haxe", "ds"]}, _)))
+			return null;
+		var isCall = false;
+		var member = switch (expression.expr) {
+			case TCall(callee, _):
+				isCall = true;
+				unwrapMetaParen(callee);
+			case _: expression;
+		};
+		var declared = switch (member.expr) {
+			case TField(_, FStatic(_, field)): field.get().type;
+			case TField(object, FInstance(owner, _, field)) if (!owner.get().isExtern):
+				switch (followType(object.t)) {
+					// A child class has its own copy of the member, with the types that it gives its parent.
+					case TInst(actual, _) if (actual.get().kind.match(KNormal)): specializeAncestorType(actual.get(), owner.get(), field.get().type);
+					case _: field.get().type;
+				}
+			case _: return null;
+		};
+		if (isCall)
+			declared = switch (followType(declared)) {
+				case TFun(_, result): result;
+				case _: return null;
+			};
+		declared = GenericNeedAnalyzer.withoutNull(declared);
+		var applied = GenericNeedAnalyzer.withoutNull(expression.t);
+		return isInterfaceType(applied) || openMapInterface(declared, applied) == applied ? null : declared;
+	}
+
+	/** A map that a generic function or object gives back as `IMap<K, V>`, as the map class that this place knows (haxe_rust-nkpx). **/
+	function knownMap(value:RustExpr, declared:Null<Type>, expression:TypedExpr):RustExpr
+		return declared == null ? value : ECall(rustRelativeExpr(["hxrt", "hxref", "cast_ref"], [
+			GenericInfer,
+			GenericType(toRustType(expression.t, expression.pos))
+		]), [EUnary("&", value)]);
 
 	/**
 		A function value as one with the signature `expected`, or null when both signatures are the same Rust type.
@@ -27490,7 +27675,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function writtenFieldType(obj:TypedExpr, owner:ClassType, cf:ClassField):Type {
 		var nullInner = nullOptionInnerType(cf.type, cf.pos);
 		if (GenericNeedAnalyzer.openParameter(nullInner != null ? nullInner : cf.type) == null)
-			return cf.type;
+			return isThisExpr(obj) || isSuperExpr(obj) ? cf.type : writtenMapType(obj, owner, cf.type) ?? cf.type;
 		if (isThisExpr(obj) || isSuperExpr(obj))
 			return currentClassType == null ? cf.type : specializeAncestorType(currentClassType, owner, cf.type);
 		return switch (followType(obj.t)) {
@@ -27503,6 +27688,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				|| TypeHelper.isFloat(followType(appliedInner != null ? appliedInner : applied)) ? applied : hasFieldAccessors(obj.t) ? cf.type : inherited;
 			case _: cf.type;
 		}
+	}
+
+	/** The type of a written field that is a map whose key type the object's class leaves open, or null for other fields. **/
+	function writtenMapType(obj:TypedExpr, owner:ClassType, declared:Type):Null<Type> {
+		return switch (followType(obj.t)) {
+			case TInst(classRef, arguments):
+				var receiver = classRef.get();
+				var inherited = GenericNeedAnalyzer.withoutNull(specializeAncestorType(receiver, owner, declared));
+				var applied = TypeTools.applyTypeParameters(inherited, receiver.params, arguments);
+				var map = openMapInterface(inherited, applied);
+				map == applied ? null : map;
+			case _: null;
+		};
 	}
 
 	/**

@@ -404,6 +404,15 @@ class RepresentationDecisionAnalyzer {
 			addCoverage(RustRuntimeRequirementCoverage.family(RustRuntimeRequirementKind.RuntimeDynamic, "hxrt.dynamic"));
 		}
 
+		function addNeedSeed(seed:GenericNeedAnalyzer.GenericNeedSeed):Void
+			current.genericNeedSeeds.push(seed);
+
+		/** Saves that a value of the open type `type` is read from an untyped value. **/
+		function addUntypedReadNeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
+			for (seed in GenericNeedAnalyzer.needSeedsOf(type, cast((GenericNeed.Box : Int) | GenericNeed.Write), pos))
+				current.genericNeedSeeds.push(seed);
+		}
+
 		/** Saves what reading a record field asks of the type parameters in its type (haxe_rust-f94f). **/
 		function addRecordReadNeeds(field:ClassField, pos:haxe.macro.Expr.Position):Void {
 			// A method of a record is a stored function, except those of a native iterator.
@@ -1080,6 +1089,11 @@ class RepresentationDecisionAnalyzer {
 							case _:
 						}
 						addConstraintViews(declaredCallField, arguments);
+						// A longer array gets nulls. `resize(0)` adds none.
+						var resized = GenericNeedAnalyzer.resizedOpenElement(current);
+						if (resized != null && !arguments[0].expr.match(TConst(TInt(0))))
+							for (seed in GenericNeedAnalyzer.needSeedsOf(resized, GenericNeed.NullValue, current.pos))
+								addNeedSeed(seed);
 						var stdStringCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.length == 0
 							&& intrinsicOwner.name == "Std" && intrinsicField.name == "string";
 						var stdIsOfTypeCall = intrinsicOwner != null && intrinsicField != null && intrinsicOwner.pack.length == 0
@@ -1253,6 +1267,9 @@ class RepresentationDecisionAnalyzer {
 								addCrossing(modulePath, "reflect-compare-" + index + "-boundary", argument, Context.getType("Dynamic")); // dynamic-usage-guard: allow Reflect.compare orders values of any type
 							// `Std.isOfType` is a typed compiler intrinsic: its value and type-token arguments are
 							// inspected directly and never boxed merely because the Haxe signature says Dynamic.
+							// Only the untyped form of a type parameter's value says what it is.
+							if (stdIsOfTypeCall && index == 0 && GenericNeedAnalyzer.openParameter(GenericNeedAnalyzer.withoutNull(argument.t)) != null)
+								addGenericNeeds("is-of-type", argument.t, TDynamic(null), argument.pos);
 							var needsSavedCrossing = !stdIsOfTypeCall && !directReflectReceiver && !directReflectValue && (!stdStringCall
 								|| RepresentationTypeAnalyzer.stringFormattingNeedsDynamic(argument.t, nullableStringCompat, classHasSubclasses)
 								|| isUntypedControlValue(argument))
@@ -1460,6 +1477,11 @@ class RepresentationDecisionAnalyzer {
 						// `cast a > b` with nothing that says what it becomes gives an untyped value.
 						var target = TypeTools.follow(current.t).match(TMono(_)) ? Context.getType("Dynamic") : current.t; // dynamic-usage-guard: allow an undecided cast target is untyped
 						addCrossing(modulePath, "cast-boundary", value, target);
+						if (GenericNeedAnalyzer.castsToParameter(value, target)) {
+							// `cast widget` as a `T` goes through an untyped value (haxe_rust-dk4j).
+							addGenericNeeds("cast-to-parameter", value.t, TDynamic(null), current.pos);
+							addUntypedReadNeeds(target, current.pos);
+						}
 					case TObjectDecl(fields):
 						var declaredFields:Map<String, Type> = [];
 						switch (TypeTools.follow(current.t)) {

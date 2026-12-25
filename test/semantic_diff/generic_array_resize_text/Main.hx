@@ -1,0 +1,3 @@
+class Pool<T> { var items:Array<T> = []; public function new() {} public function add(v:T) { items.push(v); return this; } public function clear() items.resize(0); public function keep(n:Int) items.resize(n); public function text() return "" + items.length + items; }
+class Main { static function cut<T>(a:Array<T>, n:Int):Array<T> { a.resize(n); return a; }
+	static function main() { var p = new Pool<Int>().add(1).add(2).add(3); p.keep(2); Sys.println(p.text()); p.clear(); Sys.println(p.text()); var s = new Pool<String>().add("a"); s.keep(3); Sys.println(s.text()); Sys.println(s.text()); Sys.println(cut(["x", "y"], 1)); Sys.println(cut([1.5], 0)); var o = cut([{n: 1}], 2); Sys.println(o[1] == null); } }
