@@ -21425,7 +21425,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(actualMethod)), callArgs);
 					} else if (isInterfaceType(valueExpr.t) || isPolymorphicClassType(valueExpr.t)) {
 						ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(valueExpr.t, actualCls), actualMethod)),
-							callArgs);
+							isInterfaceType(valueExpr.t) ? [for (i in 0...callArgs.length) rustSingleExpr("a" + i)] : callArgs);
 					} else {
 						var path = rustGeneratedClassMemberExpr(actualCls, rustMethodName(actualCls, actualMethod));
 						var receiverArg = RustStructPolicy.isRustStruct(actualCls) ? structMethodReceiverOfOwned(actualCls,
@@ -22663,6 +22663,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var out:Array<RustExpr> = [];
 			if (params != null && isFunctionValueCallee(callExpr))
 				params = functionValueParameters(params, fullExpr.pos);
+			switch (unwrapMetaParen(callExpr).expr) {
+				case TField(_, FInstance(ownerRef, _, _)) if (params != null):
+					params = traitParameters(ownerRef.get(), params, fullExpr.pos);
+				case _:
+			}
 			var effectiveParams = params;
 
 			// Apply class type parameters for instance methods so generic params like `Array<T>.push(x:T)`
@@ -26138,7 +26143,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return boundFunctionValue(recvExpr, sig.params, sig.ret, fullExpr.pos, callArgs -> if (isExternInstanceType(obj.t)) {
 			ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(cf)), callArgs);
 		} else if ((isInterfaceType(obj.t) || isPolymorphicClassType(obj.t)) && !isThisExpr(obj)) {
-			ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(obj.t, owner), cf)), callArgs);
+			ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(obj.t, owner), cf)),
+				isInterfaceType(obj.t) ? [for (i in 0...callArgs.length) rustSingleExpr("a" + i)] : callArgs);
 		} else {
 			var recvOwner = if (isThisExpr(obj) && currentClassType != null) currentClassType else owner;
 			var path = rustGeneratedClassMemberExpr(recvOwner, rustMethodName(recvOwner, cf));
@@ -28334,9 +28340,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		for (f in funcFields) {
 			if (f.isStatic || f.expr != null)
 				continue;
-			var arguments = structuralClassMethodArguments(f);
-			associated.push(borrowedAssociatedMethod(traitMethodIdent(rustMethodName(classType, f.field)), arguments.parameters,
-				rustReturnTypeForField(f.field, f.ret, f.field.pos), null));
+			var signature = interfaceMethodSignature(classType, f.field, (type:Type) -> type, (type:Type) -> type);
+			associated.push(borrowedAssociatedMethod(traitMethodIdent(rustMethodName(classType, f.field)), signature.parameters,
+				signature.returnType, null));
 		}
 		// A child interface declares the methods it inherits and its conversions to its parents (haxe_rust-uqt7).
 		for (method in interfaceInheritedMethods(classType)) {
@@ -28749,14 +28755,31 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var parameters:Array<RustFunctionParameter> = [];
 		var usedArgNames:Map<String, Bool> = [];
+		methodParams = traitParameters(owner, [for (parameter in methodParams) {name: parameter.name, opt: parameter.opt, t: toTarget(parameter.t)}],
+			field.pos);
 		for (index in 0...methodParams.length) {
 			var parameter = methodParams[index];
 			var baseName = parameter.name != null && parameter.name.length > 0 ? parameter.name : ("a" + index);
 			var argumentName = RustNaming.stableUnique(RustNaming.snakeIdent(baseName), usedArgNames);
-			parameters.push(RustFunctionParameter.named(argumentName, toRustType(toTarget(parameter.t), field.pos)));
+			parameters.push(RustFunctionParameter.named(argumentName, toRustType(parameter.t, field.pos)));
 		}
 		return {parameters: parameters, returnType: rustReturnTypeForField(field, toTarget(methodReturn), field.pos)};
 	}
+
+	/**
+		The parameters of an interface method as its trait declares them (haxe_rust-ur44).
+
+		Why
+		- `price(rate:Float = 1.0)` called through an interface without `rate` uses the default of the method that
+		  runs, which only the implementing class knows.
+
+		What / How
+		- An optional parameter whose Rust type has no null is an `Option` in the trait. The trait implementation
+		  applies its class's default; the class's own method keeps the plain type for direct calls.
+		- An extern interface is a Rust trait that somebody else wrote.
+	**/
+	function traitParameters(owner:ClassType, parameters:Array<{name:String, opt:Bool, t:Type}>, pos:Position):Array<{name:String, opt:Bool, t:Type}>
+		return owner.isInterface && !owner.isExtern ? functionValueParameters(parameters, pos) : parameters;
 
 	/**
 		The return type of `field` as the trait of `receiver` declares it.
@@ -29264,6 +29287,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var argumentName = RustNaming.stableUnique(RustNaming.snakeIdent(baseName), usedArgNames);
 				var applied = applyInterfaceParameters(parameter.t);
 				var slot = openNullTraitSlot(parameter.t, applied, ifaceField.pos);
+				var accepted = traitParameters(ifaceType, [{name: parameter.name, opt: parameter.opt, t: applied}], ifaceField.pos)[0].t;
+				if (slot == null && accepted != applied) {
+					parameters.push(RustFunctionParameter.named(argumentName, toRustType(accepted, ifaceField.pos)));
+					callArguments.push(declaredArgument(rustSingleExpr(argumentName), accepted, applied, implementation.args[index].expr, ifaceField.pos));
+					continue;
+				}
 				parameters.push(RustFunctionParameter.named(argumentName, slot == null ? toRustType(applied, ifaceField.pos) : slot.type));
 				callArguments.push(slot == null ? rustSingleExpr(argumentName) : slot.toOwn(rustSingleExpr(argumentName)));
 			}
