@@ -66,6 +66,13 @@ enum abstract GenericNeed(Int) to Int {
 	/** `crate::hx_box::HxNumber`: the parameter is declared `T:Float` or `T:Int`, so it can be calculated with (haxe_rust-ni3a). **/
 	var Number = 2048;
 
+	/**
+		No Rust bound: an untyped array becomes an `Array<T>` (`function all<T>(text):Array<T> return haxe.Json.parse(text)`).
+		Rust does not see which record type `T` is, so the caller, which knows it, converts the fields of the records
+		(haxe_rust-a7j3).
+	**/
+	var UntypedArray = 4096;
+
 	/** The needs that say something about the value itself, not about what it holds. **/
 	var ValueOnly = 64 | 512 | 1024 | 2048;
 
@@ -653,6 +660,14 @@ class GenericNeedAnalyzer {
 	public static function recordReadSeedsOf(type:Type, pos:Position):Array<GenericNeedSeed> {
 		return openParameter(withoutNull(type)) != null ? needSeedsOf(type,
 			cast((GenericNeed.Box : Int) | GenericNeed.Read), pos) : needSeedsOf(type, GenericNeed.Own, pos);
+	}
+
+	/** The type parameter `T` that `type` holds as `Array<T>`, at any depth of arrays, or null. **/
+	public static function arrayParameter(type:Type):Null<ClassType> {
+		return switch (TypeTools.follow(withoutNull(type))) {
+			case TInst(_.get() => {name: "Array", pack: []}, [element]): openParameter(withoutNull(element)) ?? arrayParameter(element);
+			case _: null;
+		};
 	}
 
 	/** The type parameters inside a value of `type` that its Rust payload holds. **/

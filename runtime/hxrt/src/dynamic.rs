@@ -1718,61 +1718,112 @@ pub fn to_array<T: Clone + Send + Sync + 'static>(
 /// The array in `value` as an `Array<T>`, for generic code that does not know `T`:
 /// `function load<T>(text):T return haxe.Json.parse(text)`.
 ///
-/// The elements of a new array can be plain values, records, and arrays of those, which is what untyped data
-/// holds. An element of another kind must have the type `T` already.
+/// The elements of a new array can be plain values, records, the same with null, and up to four levels of
+/// arrays of those, which is what untyped data holds. An element of another kind must have the type `T` already.
 pub fn to_open_array<T: Any + Clone>(value: &Dynamic) -> Array<T> {
-    fn items<T: Any + Clone>(value: &Dynamic) -> Option<Array<T>> {
-        if let Some(exact) = value.downcast_ref::<Array<T>>() {
+    if let Some(exact) = value.downcast_ref::<Array<T>>() {
+        return exact.clone();
+    }
+    if value.is_null() {
+        return Array::null();
+    }
+    let Some((array, elements)) = value.as_array() else {
+        cast_failure(value.to_haxe_string())
+    };
+    let items = (0..elements.len(array)).map(|index| {
+        let item = elements.get(array, index).unwrap_or_else(Dynamic::null);
+        if let Some(exact) = item.downcast_ref::<T>() {
+            return exact.clone();
+        }
+        let plain = plain_as(std::any::TypeId::of::<T>(), &item);
+        match plain.as_deref().and_then(|plain| plain.downcast_ref::<T>()) {
+            Some(plain) => plain.clone(),
+            None => cast_failure(value.to_haxe_string()),
+        }
+    });
+    Array::from_vec(items.collect())
+}
+
+/// `value` as the plain type `wanted`, for [`to_open_array`]. It works on type ids, so that this runtime
+/// crate compiles it once instead of each program once for each type.
+fn plain_as(wanted: std::any::TypeId, value: &Dynamic) -> Option<Box<dyn Any>> {
+    use std::any::TypeId;
+    type Record = HxRef<crate::anon::Anon>;
+    type Read<K> = fn(&Dynamic) -> Option<K>;
+
+    fn array<K: Any + Clone>(
+        value: &Dynamic,
+        read: impl Fn(&Dynamic) -> Option<K>,
+    ) -> Option<Array<K>> {
+        if let Some(exact) = value.downcast_ref::<Array<K>>() {
             return Some(exact.clone());
         }
         if value.is_null() {
             return Some(Array::null());
         }
         let (array, elements) = value.as_array()?;
-        let items: Option<Vec<T>> = (0..elements.len(array))
-            .map(|index| element(&elements.get(array, index).unwrap_or_else(Dynamic::null)))
+        let items: Option<Vec<K>> = (0..elements.len(array))
+            .map(|index| read(&elements.get(array, index).unwrap_or_else(Dynamic::null)))
             .collect();
         items.map(Array::from_vec)
     }
-    fn nested<K: Any + Clone, T: Any + Clone>(value: &Dynamic) -> Option<T> {
-        if std::any::TypeId::of::<T>() != std::any::TypeId::of::<Array<K>>() {
-            return None;
+    fn levels<K: Any + Clone>(
+        wanted: TypeId,
+        value: &Dynamic,
+        read: Read<K>,
+    ) -> Option<Box<dyn Any>> {
+        let one = |value: &Dynamic| array(value, read);
+        let two = |value: &Dynamic| array(value, one);
+        let three = |value: &Dynamic| array(value, two);
+        if wanted == TypeId::of::<K>() {
+            return Some(Box::new(read(value)?));
         }
-        (&items::<K>(value)? as &dyn Any)
-            .downcast_ref::<T>()
-            .cloned()
+        if wanted == TypeId::of::<Array<K>>() {
+            return Some(Box::new(one(value)?));
+        }
+        if wanted == TypeId::of::<Array<Array<K>>>() {
+            return Some(Box::new(two(value)?));
+        }
+        if wanted == TypeId::of::<Array<Array<Array<K>>>>() {
+            return Some(Box::new(three(value)?));
+        }
+        None
     }
-    fn element<T: Any + Clone>(value: &Dynamic) -> Option<T> {
-        type Record = HxRef<crate::anon::Anon>;
-        fn as_type<S: Any, T: Any + Clone>(value: S) -> Option<T> {
-            (&value as &dyn Any).downcast_ref::<T>().cloned()
-        }
+    fn plain<K: Any + Clone>(value: &Dynamic) -> Option<K> {
         value
-            .downcast_ref::<T>()
+            .downcast_ref::<K>()
             .cloned()
-            .or_else(|| as_type(value.clone()))
             .or_else(|| crate::anon::converted(value))
-            .or_else(|| as_type(try_ref::<Record>(value)?))
-            .or_else(|| nested::<Dynamic, T>(value))
-            .or_else(|| nested::<i32, T>(value))
-            .or_else(|| nested::<f64, T>(value))
-            .or_else(|| nested::<bool, T>(value))
-            .or_else(|| nested::<String, T>(value))
-            .or_else(|| nested::<crate::string::HxString, T>(value))
-            .or_else(|| nested::<Record, T>(value))
     }
-    items(value).unwrap_or_else(|| cast_failure(value.to_haxe_string()))
+    fn nullable<K: Any + Clone>(value: &Dynamic) -> Option<Option<K>> {
+        if value.is_null() {
+            return Some(None);
+        }
+        plain(value).map(Some)
+    }
+
+    levels::<Dynamic>(wanted, value, |value| Some(value.clone()))
+        .or_else(|| levels::<i32>(wanted, value, plain))
+        .or_else(|| levels::<f64>(wanted, value, plain))
+        .or_else(|| levels::<bool>(wanted, value, plain))
+        .or_else(|| levels::<String>(wanted, value, plain))
+        .or_else(|| levels::<crate::string::HxString>(wanted, value, plain))
+        .or_else(|| levels::<Record>(wanted, value, try_ref))
+        .or_else(|| levels::<Option<i32>>(wanted, value, nullable))
+        .or_else(|| levels::<Option<f64>>(wanted, value, nullable))
+        .or_else(|| levels::<Option<bool>>(wanted, value, nullable))
+        .or_else(|| levels::<Option<String>>(wanted, value, nullable))
 }
 
-/// [`to_array`] for records that [`crate::anon::convert_record`] converts. An array that has this type may
-/// hold records that were read as another record type, so `convert` sees them too.
-pub fn to_record_array(
-    value: &Dynamic,
-    convert: fn(Dynamic) -> HxRef<crate::anon::Anon>,
-) -> Array<HxRef<crate::anon::Anon>> {
-    if let Some(exact) = value.downcast_ref::<Array<HxRef<crate::anon::Anon>>>() {
-        for record in exact.to_vec() {
-            convert(Dynamic::from_ref(record));
+/// [`to_array`] for records that [`crate::anon::convert_record`] converts, and for arrays of them. An array
+/// that has this type may hold records that were read as another record type, so `convert` sees them too.
+pub fn to_record_array<T>(value: &Dynamic, convert: fn(Dynamic) -> T) -> Array<T>
+where
+    T: hxref::HxRefLike + Clone + Send + Sync + 'static,
+{
+    if let Some(exact) = value.downcast_ref::<Array<T>>() {
+        for item in exact.to_vec() {
+            convert(Dynamic::from_ref(item));
         }
     }
     to_array(value, convert)

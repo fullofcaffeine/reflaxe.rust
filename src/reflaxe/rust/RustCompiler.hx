@@ -19732,7 +19732,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var dynamicReference = RBorrow(rustDynamicType(), false, null);
 		var element = arrayElementType(type);
 		if (element != null && isArrayType(type)) {
-			var holdsRecords = isAnonObjectType(element) && readsUntypedData(element, pos, []);
+			var innermost = element;
+			while (isArrayType(innermost) && arrayElementType(innermost) != null)
+				innermost = arrayElementType(innermost);
+			var holdsRecords = isAnonObjectType(innermost) && readsUntypedData(innermost, pos, []);
 			table.items = [
 				reader("__hx_read_item_" + index, rustDynamicType(), toRustType(element, pos),
 					{stmts: [], tail: convertGenerated("array-element", value, dynamicType, element, pos)}),
@@ -20125,7 +20128,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		The result of a call whose declared result is a type parameter that the callee fills with untyped data.
+		The result of a call whose declared result is a type parameter `T`, or an `Array<T>`, that the callee fills
+		with untyped data.
 
 		`load` knows only that `T` is a record. Its caller knows which one, so the caller converts the arrays in it
 		(`untypedDataReader`).
@@ -20138,8 +20142,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			case _: null;
 		};
-		var parameter = declared == null ? null : boxedOpenTypeParameter(declared);
-		if (parameter == null || genericNeedsOf(parameter) & GenericNeed.Call == 0 || nullOptionInnerType(type, pos) != null)
+		if (declared == null || nullOptionInnerType(type, pos) != null)
+			return call;
+		var parameter = boxedOpenTypeParameter(declared);
+		var filled = if (parameter != null && genericNeedsOf(parameter) & GenericNeed.Call != 0) true else {
+			var open = GenericNeedAnalyzer.arrayParameter(declared) ?? GenericNeedAnalyzer.openParameter(nullInnerType(declared) ?? declared);
+			open != null && genericNeedsOf(open) & GenericNeed.UntypedArray != 0;
+		};
+		if (!filled)
 			return call;
 		var reader = untypedDataReader(type, pos);
 		return reader == null ? call : ECall(reader, [EUnary("&", ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref"]), [call]))]);
@@ -22419,6 +22429,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return GenericNeedAnalyzer.openParameter(nullInnerType(declared)) != null;
 	}
 
+	/** Whether `type` is a type parameter of the code around it, with any number of `Null` around it: one `Option<T>`. **/
+	function holdsOpenParameter(type:Type):Bool {
+		var inner = nullInnerType(type);
+		return inner == null ? GenericNeedAnalyzer.openParameter(type) != null : holdsOpenParameter(inner);
+	}
+
 	/**
 		Compiles an argument for a generic parameter declared `Null<T>`, or answers null for any other one.
 
@@ -22443,7 +22459,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var unresolved = GenericNeedAnalyzer.openParameter(specialized);
 		if (unresolved != null && GenericNeedAnalyzer.parameterId(unresolved) == GenericNeedAnalyzer.parameterId(GenericNeedAnalyzer.openParameter(nullInnerType(declared))))
 			specialized = argType;
-		if (GenericNeedAnalyzer.openParameter(specialized) != null)
+		// A child's copy of an inherited method gives the parent's `T` its own type.
+		specialized = specializeCurrentMethodType(specialized);
+		if (holdsOpenParameter(specialized))
 			return null;
 		if (isNullConstExpr(arg))
 			return rustSingleExpr("None");
@@ -22452,9 +22470,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return isNullType(arg.t) ? ECall(rustField(ECall(rustField(compiled, "as_arc_opt"), []), "cloned"),
 				[]) : ECall(rustSingleExpr("Some"), [coerceArgForParam(compiled, arg, specialized)]);
 		}
+		var value = coerceArgForParam(compiled, arg, specialized);
+		// `T` is itself `Null<Int>`: the value is an `Option` in an `Option`, and null is always the outer `None`.
+		if (nullOptionInnerType(specialized, arg.pos) != null)
+			return unwrapMetaParen(arg).expr.match(TConst(_)) ? ECall(rustSingleExpr("Some"), [value]) : ECall(rustField(value, "map"),
+				[rustSingleExpr("Some")]);
 		if (explicitNullExprForExpected(specialized, arg.pos) == null)
 			return null;
-		var value = coerceArgForParam(compiled, arg, specialized);
 		if (isStringLiteralExpr(arg) || isArrayLiteralExpr(arg) || isNewExpr(arg) || unwrapMetaParen(arg).expr.match(TTypeExpr(_) | TConst(_)))
 			return ECall(rustSingleExpr("Some"), [value]);
 		return someUnlessNull(value, specialized);
@@ -22810,8 +22832,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (declaredReturn == null || nullOptionInnerType(declaredReturn, fullExpr.pos) == null)
 				return call;
 
-			var retApplied = specializeMethodParameters(applyReceiverTypeParameters(declaredReturn, owner, receiverType));
-			if (isOpenNullParameter(declaredReturn) && nullOptionInnerType(nullInnerType(retApplied), fullExpr.pos) != null)
+			var retApplied = specializeCurrentMethodType(specializeMethodParameters(applyReceiverTypeParameters(declaredReturn, owner, receiverType)));
+			if (isOpenNullParameter(declaredReturn)
+				&& !holdsOpenParameter(retApplied)
+				&& nullOptionInnerType(nullInnerType(retApplied), fullExpr.pos) != null)
 				return ECall(rustField(call, "flatten"), []);
 			if (nullOptionInnerType(retApplied, fullExpr.pos) != null)
 				return call;
@@ -24412,7 +24436,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									var recvExpr = compileExpr(obj);
 									RustStructPolicy.isRustStruct(objCls) ? [recvExpr] : [classCellReceiverArg(obj, recvExpr)];
 								};
-								var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (TypeTools.follow(cf.type)) {
+								// A subclass has its own copy of an inherited method, with the types that it gives its parent.
+								var methodType = specializeAncestorType(objCls, owner, cf.type);
+								var paramDefs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (TypeTools.follow(methodType)) {
 									case TFun(params, _): params;
 									case _: null;
 								};
@@ -24443,12 +24469,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								//
 								// This is required for upstream stdlib code like `Serializer.serialize(map.get(k))`
 								// where `Map.get` returns `Null<Dynamic>` but `serialize` expects `Dynamic`.
-								call = coerceOptionDynamicReturn(call, switch (followType(cf.type)) {
+								call = coerceOptionDynamicReturn(call, switch (followType(methodType)) {
 									case TFun(_, r): r;
 									case _: null;
 								}, owner, obj.t);
 
-								var coercedReturnType:Null<Type> = switch (followType(cf.type)) {
+								var coercedReturnType:Null<Type> = switch (followType(methodType)) {
 									case TFun(_, r): r;
 									case _: null;
 								};
@@ -24730,9 +24756,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var returned = funReturnType(fnTypeForParams);
 					// `T` is itself `Null<Int>`: "no value" and "a null value" are both null (haxe_rust-m4yf).
 					// Haxe's type of the called function keeps that inner `Null`; `returned` has lost it.
-					var typedValue = nullInnerType(funReturnType(callExpr.t));
-					if (typedValue != null && nullOptionInnerType(typedValue, fullExpr.pos) != null)
+					var typedValue = nullInnerType(specializeCurrentMethodType(funReturnType(callExpr.t)));
+					if (typedValue != null && !holdsOpenParameter(typedValue) && nullOptionInnerType(typedValue, fullExpr.pos) != null)
 						return ECall(rustField(call, "flatten"), []);
+					returned = returned == null ? null : specializeCurrentMethodType(returned);
 					var concrete = returned == null ? null : nullInnerType(returned) ?? returned;
 					if (concrete != null && GenericNeedAnalyzer.openParameter(concrete) != null)
 						concrete = mapsToRustDynamic(fullExpr.t, fullExpr.pos) ? fullExpr.t : null;
@@ -26158,7 +26185,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var recvExpr = maybeCloneForReuseValue(compileExpr(obj), obj);
 		var recvName = "__recv";
 
-		return boundFunctionValue(recvExpr, sig.params, sig.ret, fullExpr.pos, callArgs -> if (isExternInstanceType(obj.t)) {
+		var throughTrait = !isThisExpr(obj) && (isInterfaceType(obj.t) || isPolymorphicClassType(obj.t));
+		var receiverClass = isThisExpr(obj) ? currentClassType : switch (followType(obj.t)) {
+			case TInst(classRef, _): classRef.get();
+			case _: null;
+		};
+		// `cell.put` of a `Cell<String>`: the method takes `Option<T>`, and the function value takes text (haxe_rust-a7j3).
+		// For a function value, Haxe names the object's class as the owner of an inherited method.
+		var declaring = receiverClass == null ? null : instanceMember(receiverClass, cf.getHaxeName());
+		var generic = switch (followType(throughTrait
+			|| declaring == null ? traitMemberType(obj.t, owner, cf) : specializeAncestorType(receiverClass, declaring.owner, declaring.field.type))) {
+			case TFun(params, ret) if (params.length == sig.params.length): {params: params, ret: ret};
+			case _: null;
+		};
+		function methodArguments(values:Array<RustExpr>):Array<RustExpr>
+			return [for (i in 0...values.length) {
+				var slot = generic == null ? null : openNullTraitSlot(generic.params[i].t, sig.params[i].t, fullExpr.pos);
+				slot == null ? values[i] : slot.toTrait(values[i]);
+			}];
+		function methodResult(value:RustExpr):RustExpr {
+			var slot = generic == null ? null : openNullTraitSlot(generic.ret, sig.ret, fullExpr.pos);
+			return slot == null ? value : slot.toOwn(value);
+		}
+
+		return boundFunctionValue(recvExpr, sig.params, sig.ret, fullExpr.pos, given -> { var callArgs = methodArguments(given); methodResult(if (isExternInstanceType(obj.t)) {
 			ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(cf)), callArgs);
 		} else if ((isInterfaceType(obj.t) || isPolymorphicClassType(obj.t)) && !isThisExpr(obj)) {
 			ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(obj.t, owner), cf)),
@@ -26170,7 +26220,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var receiverArg = RustStructPolicy.isRustStruct(recvOwner) ? structMethodReceiverOfOwned(recvOwner,
 				rustSingleExpr(recvName)) : EUnary("&", EUnary("*", rustSingleExpr(recvName)));
 			ECall(path, [receiverArg].concat(callArgs));
-		}, parameterDefaults(fullExpr));
+		}); }, parameterDefaults(fullExpr));
 	}
 
 	/** The declared defaults of the method that `method` names, by position; a missing entry has none. **/
@@ -26931,19 +26981,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		That is the declared type, except for a field declared as a bare `T` on an object whose `T` is a class
 		with subclasses or an interface, or whose `T` is `Float`, which also takes an `Int`. Any other `Null<T>`
-		field keeps its declared type, which generic Rust code stores as `Option<T>`.
+		field keeps its declared type, which generic Rust code stores as `Option<T>`. A subclass stores an inherited
+		field with the types that it gives its parent.
 	**/
 	function writtenFieldType(obj:TypedExpr, owner:ClassType, cf:ClassField):Type {
 		var nullInner = nullOptionInnerType(cf.type, cf.pos);
-		if (isThisExpr(obj) || isSuperExpr(obj) || GenericNeedAnalyzer.openParameter(nullInner != null ? nullInner : cf.type) == null)
+		if (GenericNeedAnalyzer.openParameter(nullInner != null ? nullInner : cf.type) == null)
 			return cf.type;
+		if (isThisExpr(obj) || isSuperExpr(obj))
+			return currentClassType == null ? cf.type : specializeAncestorType(currentClassType, owner, cf.type);
 		return switch (followType(obj.t)) {
 			case TInst(classRef, arguments):
 				var receiver = classRef.get();
-				var applied = TypeTools.applyTypeParameters(specializeAncestorType(receiver, owner, cf.type), receiver.params, arguments);
+				var inherited = specializeAncestorType(receiver, owner, cf.type);
+				var applied = TypeTools.applyTypeParameters(inherited, receiver.params, arguments);
 				var appliedInner = nullOptionInnerType(applied, cf.pos);
 				(nullInner == null && isNullableTraitObject(applied))
-				|| TypeHelper.isFloat(followType(appliedInner != null ? appliedInner : applied)) ? applied : cf.type;
+				|| TypeHelper.isFloat(followType(appliedInner != null ? appliedInner : applied)) ? applied : hasFieldAccessors(obj.t) ? cf.type : inherited;
 			case _: cf.type;
 		}
 	}

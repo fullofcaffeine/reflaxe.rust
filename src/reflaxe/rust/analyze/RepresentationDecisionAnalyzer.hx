@@ -674,8 +674,12 @@ class RepresentationDecisionAnalyzer {
 			if (GenericNeedAnalyzer.openParameters(expected).length > 0
 				&& RepresentationTypeAnalyzer.classify(actual.t, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic) {
 				var isParameter = (GenericNeedAnalyzer.nullableParameter(expected) ?? GenericNeedAnalyzer.openParameter(expected)) != null;
-				for (seed in GenericNeedAnalyzer.needSeedsOf(expected, isParameter ? GenericNeed.Write : GenericNeed.Own, actual.pos))
+				var arrayParameter = GenericNeedAnalyzer.arrayParameter(expected);
+				for (seed in GenericNeedAnalyzer.needSeedsOf(expected, isParameter ? GenericNeed.Write : GenericNeed.Own, actual.pos)) {
+					if (arrayParameter != null && seed.parameter == GenericNeedAnalyzer.parameterId(arrayParameter))
+						seed.needs |= GenericNeed.UntypedArray;
 					current.genericNeedSeeds.push(seed);
+				}
 			}
 			// `var f = untyped; f(1)`: Haxe gives `f` a function type.
 			if (TypeTools.follow(expected).match(TFun(_, _))
