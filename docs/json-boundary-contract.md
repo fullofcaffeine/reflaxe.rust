@@ -99,6 +99,11 @@ The following coverage is the minimum contract that future JSON optimization wor
   - `haxe.Json.parseValue` stays a typed `haxe.json.Value` boundary
   - pretty stringify remains stable on parsed/mutated dynamic objects
 
+- `test/semantic_diff/json_class_values`, `json_map_values`, `json_maps_in_objects`, `json_map_in_class`
+  - a class instance is written as an object of its fields, and a `Map<String, V>` as an object of its entries
+- `test/semantic_diff/json_beside_map`
+  - a map elsewhere in the program does not change what `haxe.Json.stringify` writes
+
 ### Optimization targets that are allowed
 
 - reduce avoidable allocations/clones inside `runtime/hxrt/src/json.rs`

@@ -826,6 +826,35 @@ A change that makes compilation or generated programs slower needs a measured re
   which tries the exact form and then asks the object (`HxObject::__hx_convert`). The generated method
   covers only types that `RepresentationDecisionAnalyzer.addObjectTarget` saved, so a new lowering path
   that converts to a class must also reach `addCrossing`; otherwise the conversion throws a cast error.
+- Runtime lock gotcha (haxe_rust-oope): a lock guard that generated code makes inside an expression lives until
+  the end of the whole Rust statement. `f(b.borrow().get(0))` therefore holds the lock while `f` runs, and the
+  program waits for itself for ever when `f` changes `b`. Read a runtime object through a function that takes and
+  releases the lock itself (`hxrt::bytes::get(&b, 0)`), or end the read in a block of its own.
+- Generic needs (`analyze/GenericNeedAnalyzer`): what generic code does with a value of type `T` decides the Rust
+  bounds of `T` (`GenericNeed.Box`, `Eq`, `Text`, `Number`, `As`, `Null`, ...), and the needs travel through calls to
+  the types that callers give. A new lowering that treats a `T` in a new way must seed the matching need in the
+  analyzer first; the generated `src/hx_box.rs` then has the implementations. `GenericNeed.Element` is for elements of an
+  `Array<T>` that becomes untyped or text; its operations are the `ELEMENTS`/`ARRAY` constants of `HxBox`.
+- Type parameters in children: the body of an inherited method or constructor is emitted again in the child, where
+  `T` is the child's type argument. Ask `toRustType(type)` in that context instead of testing the Haxe type for a
+  parameter, and compile the arguments of a `super(...)` call as code of the class that wrote the call.
+- Generic constructors (haxe_rust-sbsl): a field of type `T` has no placeholder, so its value must exist before the
+  object does. Statements that come first and do not use `this` run before the object is made; literal
+  field initializers may move after them. Do not move anything whose effect a program can see.
+- Array conversion gotcha: an array converts to another element type only when nobody else holds it
+  (`analyze/UnsharedArray`), because both names must keep sharing one array. A shared one is rejected with
+  `HXRS-SHARED-ARRAY-ELEMENTS`. Text of an array never converts it: use its element operations.
+- Evaluation order: Haxe evaluates the target of an assignment first, then the value. Use `targetBeforeValue` or
+  `assignmentValue` when both have effects.
+- Reads that can miss (`parts[1]` outside the array, a missing map key) give null only where the receiver accepts it.
+  The expected type decides: go through `withNullableFieldReads`, `nullableArrayRead` and `someValue`, not a test on
+  the source type alone.
+- JSON text of a `Map<String, V>` is an object. A type written as JSON that mentions such a map records `LISTED_MAP`,
+  so that `V` gets the conversion it needs; an unrelated map in the same program must not change.
+- Enums that contain each other hold the inner value behind `HxRc` (`enumsHeldBy`), because Rust rejects a type of
+  unlimited size.
+- A caught exception that is thrown again keeps its original value (`haxe.ValueException`, `Exception.rethrown`), so an
+  outer `catch (s:String)` still matches.
 - String move semantics: many generated Rust functions take `String` by value; to preserve Haxe’s “strings are re-usable after calls” behavior, callsites currently clone String arguments based on the callee’s parameter types.
 - No-hxrt string-shape gotcha: in `metal + rust_no_hxrt` fixtures, even simple Haxe string helpers
   can pull in runtime support. Concrete example: `stdout.length` lowered through

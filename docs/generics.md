@@ -242,11 +242,15 @@ To avoid requiring `T: Default` for common generic patterns (e.g. `class Box<T> 
 - If the constructor body starts with one or more assignments like:
   - `this.value = value;`
 - Those leading assignments are lifted into the struct literal used during allocation.
+- For a class with a field of type `T`, code that comes first and does not use `this` runs before the
+  object is made. `var data:Dynamic = haxe.Json.parse(text); value = data.value;` therefore works.
 
 This keeps generic classes usable without introducing unsafe initialization.
 
 ## Current limitations (v1)
 
+- `Array<Null<T>>` and `Map<String, Null<T>>` do not yet work when the caller gives a type that holds its own null,
+  such as `String` in portable. `Null<T>` alone works. Tracked by `haxe_rust-au1k`.
 - A function declared inside another function cannot have type parameters: a Rust closure has one type.
   The compiler reports `HXRS-LOCAL-GENERIC-FUNCTION`. Make it a static function of the class.
 - Call generic instance methods through concrete class values. Calls through polymorphic base-class
