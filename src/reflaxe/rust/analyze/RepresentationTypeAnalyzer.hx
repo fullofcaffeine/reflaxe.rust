@@ -1324,11 +1324,45 @@ class RepresentationTypeAnalyzer {
 						nullable = true;
 						current = parameters[0];
 						changed = true;
+					} else {
+						var stored = abstractOverNull(abstractRef, parameters);
+						if (stored != null) {
+							current = stored;
+							changed = true;
+						}
 					}
 				case _:
 			}
 		}
 		return {type: current, nullable: nullable};
+	}
+
+	/** Abstracts without type parameters that are known not to store a `Null<T>`, by path, for this request. **/
+	static final abstractsWithoutNull:Map<String, Bool> = [];
+
+	/** Forgets the remembered abstracts of the previous request. **/
+	public static function beginRequest():Void
+		abstractsWithoutNull.clear();
+
+	/**
+		The type that an abstract stores when that is a `Null<T>`, as in `abstract Maybe(Null<Int>)`, or null.
+
+		Such an abstract is its `Null<Int>` at run time, so its Rust type must hold null too (haxe_rust-ofsa).
+		Reading a declaration is slow and this is asked about every `Int`, so a negative answer is remembered.
+	**/
+	public static function abstractOverNull(abstractRef:Ref<AbstractType>, parameters:Array<Type>):Null<Type> {
+		var path = abstractRef.toString();
+		if (abstractsWithoutNull.exists(path))
+			return null;
+		var abstractType = abstractRef.get();
+		if (!abstractType.meta.has(":coreType")) {
+			var stored = TypeTools.applyTypeParameters(abstractType.type, abstractType.params, parameters);
+			if (unwrapAliasesAndNull(stored).nullable)
+				return stored;
+		}
+		if (parameters.length == 0 && DeclarationPaths.canRemember("A", path))
+			abstractsWithoutNull.set(path, true);
+		return null;
 	}
 
 	/**

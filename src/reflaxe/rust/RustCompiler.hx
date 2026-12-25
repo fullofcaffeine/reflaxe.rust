@@ -3282,6 +3282,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Haxe has applied `@:native` names by now, so printed declaration paths are final. A previous
 		// warm request's prefixes are dropped: a path unique then may not be unique now.
 		DeclarationPaths.start([for (moduleType in typedModuleSnapshotByIdentity) moduleType]);
+		RepresentationTypeAnalyzer.beginRequest();
 		classKeyPrefixByPath.clear();
 		enumKeyPrefixByPath.clear();
 		typedefKeyPrefixByPath.clear();
@@ -19410,6 +19411,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (params.length == 1 && DeclarationPaths.isStdNull(absRef)) {
 						return params[0];
 					}
+					var stored = RepresentationTypeAnalyzer.abstractOverNull(absRef, params);
+					return stored == null ? null : nullInnerType(stored);
 				}
 			// A type argument that Haxe worked out for this use, such as `T` in a call of a generic function.
 			case TMono(ref):
@@ -19428,6 +19431,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return nullInnerType(under);
 					}
 				}
+			// In a method that `Nums extends Store<Null<Int>>` inherits, `T` is `Null<Int>` (haxe_rust-dqv2).
+			case TInst(classRef, []) if (currentMethodOwnerType != null && currentClassType != null && classRef.get().kind.match(KTypeParameter(_))):
+				var given = specializeCurrentMethodType(t);
+				return GenericNeedAnalyzer.openParameter(given) != null ? null : nullInnerType(given);
 			case _:
 		}
 
@@ -19435,7 +19442,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Gives `Null<T>` itself for a typedef of it (`typedef MaybeCount = Null<Int>`), and any other type unchanged.
+		Gives `Null<T>` itself for a typedef of it (`typedef MaybeCount = Null<Int>`) or an abstract over it, and any
+		other type unchanged.
 
 		Why / What / How
 		- `TypeTools.follow` opens a typedef and the `Null` behind it in one step, so `MaybeCount` came out as
@@ -19446,11 +19454,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (nullInnerType(t) == null)
 			return t;
 		return switch (t) {
+			case TInst(_, _): openNullTypedef(specializeCurrentMethodType(t));
 			case TMono(ref): openNullTypedef(ref.get());
 			case TLazy(f): openNullTypedef(f());
 			case TType(typeRef, params):
 				var alias = typeRef.get();
 				openNullTypedef(TypeTools.applyTypeParameters(alias.type, alias.params, params));
+			case TAbstract(abstractRef, params) if (!DeclarationPaths.isStdNull(abstractRef)):
+				openNullTypedef(RepresentationTypeAnalyzer.abstractOverNull(abstractRef, params));
 			case _: t;
 		};
 	}
@@ -21089,10 +21100,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return bounds;
 	}
 
+	/**
+		The type parameter that `type` or `Null<type>` is, or null.
+
+		Asks for `T` itself first: in an inherited method it can stand for a nullable type.
+	**/
+	function openOrNullableParameter(type:Type):Null<ClassType> {
+		var parameter = GenericNeedAnalyzer.openParameter(type);
+		if (parameter != null)
+			return parameter;
+		var inner = nullInnerType(type);
+		return inner == null ? null : GenericNeedAnalyzer.openParameter(inner);
+	}
+
 	/** The type parameter that `type` or `Null<type>` is, when its values are boxed through `HxBox`. **/
 	function boxedOpenTypeParameter(type:Type):Null<ClassType> {
-		var inner = nullInnerType(type);
-		var parameter = GenericNeedAnalyzer.openParameter(inner == null ? type : inner);
+		var parameter = openOrNullableParameter(type);
 		return parameter != null && genericNeedsOf(parameter) & GenericNeed.Box != 0 ? parameter : null;
 	}
 
@@ -27302,8 +27325,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Whether a record field of `type` is read through `HxBox.hx_read` (`T` or `Null<T>`, haxe_rust-f94f). **/
 	function readsRecordFieldAsTypeParameter(type:Type):Bool {
-		var inner = nullInnerType(type);
-		var parameter = GenericNeedAnalyzer.openParameter(inner == null ? type : inner);
+		var parameter = openOrNullableParameter(type);
 		return parameter != null && genericNeedsOf(parameter) & GenericNeed.Read != 0;
 	}
 
