@@ -22458,7 +22458,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							if (isIteratorStructType(sig.ret) && !isIteratorStructType(actualResult) && !isArrayType(source.t))
 								call = convertGenerated("structural-result:" + haxeName, call, actualResult, sig.ret, valueExpr.pos);
 							else if (isIteratorStructType(sig.ret))
-								call = iteratorWithItems(call, isArrayType(source.t) ? arrayElementType(source.t) : iteratorElementType(actualResult),
+								call = iteratorWithItems(call,
+									isArrayType(source.t) && haxeName == "iterator" ? arrayElementType(source.t) : iteratorElementType(actualResult),
 									iteratorElementType(sig.ret), valueExpr.pos);
 						case _:
 					}
