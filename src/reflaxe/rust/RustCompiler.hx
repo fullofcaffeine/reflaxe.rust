@@ -21961,6 +21961,31 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return (fromInner == null) != (toInner == null) && rustTypesEqual(toRustType(fromInner ?? from, pos), toRustType(toInner ?? to, pos));
 	}
 
+	/**
+		Stops at `Cell<Null<Int>>` used as `Cell<Int>`, or the other way around.
+
+		Haxe treats both as one type. In Rust they are two types, and an object cannot be converted: other code
+		can hold the same object. Haxe often adds the `Null` itself, as in `new Cell(() -> Std.parseInt(text))`.
+	**/
+	function rejectNullableTypeArgument(value:TypedExpr, expected:Type):Void {
+		#if eval
+		switch [followType(value.t), followType(expected)] {
+			case [TInst(actualRef, given), TInst(expectedRef, wanted)]
+				if (given.length > 0 && !isArrayType(value.t) && classKey(actualRef.get()) == classKey(expectedRef.get()) && !isNullConstExpr(value)):
+				for (index => type in given) {
+					var from = nullOptionInnerType(type, value.pos);
+					var to = nullOptionInnerType(wanted[index], value.pos);
+					if ((from == null) != (to == null)
+						&& rustTypesEqual(toRustType(from ?? type, value.pos), toRustType(to ?? wanted[index], value.pos)))
+						RustDiagnostic.error(RustDiagnosticId.NullableTypeArgument,
+							'This `${TypeTools.toString(followType(value.t))}` is used as `${TypeTools.toString(followType(expected))}`, but in Rust these are different types and an object cannot be converted. State the type where the object is made, for example `new ${TypeTools.toString(followType(expected))}(...)`, or use the same type in both places.',
+							value.pos);
+				}
+			case _:
+		}
+		#end
+	}
+
 	function rejectSharedArrayElements(actual:Type, expected:Type, pos:haxe.macro.Expr.Position):Void {
 		#if eval
 		RustDiagnostic.error(RustDiagnosticId.SharedArrayElements,
@@ -22085,6 +22110,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var otherElements = arrayWithOtherNullElements(compiled, valueExpr, expected);
 		if (otherElements != null)
 			return otherElements;
+		rejectNullableTypeArgument(valueExpr, expected);
 
 		var constraint = GenericNeedAnalyzer.constraintFor(valueExpr.t, expected);
 		if (constraint != null && genericNeedsOf(GenericNeedAnalyzer.openParameter(valueExpr.t)) & GenericNeed.As != 0) {
