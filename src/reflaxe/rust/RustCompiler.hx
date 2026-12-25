@@ -10178,6 +10178,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return rustSingleExpr("None");
 		if (defaults.families == null || index >= defaults.families.length)
 			throw "Method default lowering is missing its typed source definition identity";
+		def = nullOfType(def, paramType);
 		return withSavedCrossingReplay(defaults.families[index], savedCrossingEmissionId("method-default-call-" + index, pos), () -> {
 			var value = compileExprWithExpectedFunction(def, paramType);
 			return coerceArgForParam(value, def, paramType);
@@ -10246,6 +10247,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 				false;
 		};
+	}
+
+	/**
+		The default `null` of a parameter such as `?init:Array<T>`, with the type that the call gives it.
+		Haxe types it with the callee's own `T`, which does not exist at the caller. A bare `T` has its own null.
+	**/
+	function nullOfType(argument:TypedExpr, wanted:Type):TypedExpr {
+		if (!isNullConstExpr(argument)
+			|| GenericNeedAnalyzer.openParameter(nullInnerType(argument.t) ?? argument.t) != null
+			|| GenericNeedAnalyzer.openParameters(argument.t).length == 0)
+			return argument;
+		return {expr: TConst(TNull), pos: argument.pos, t: wanted};
 	}
 
 	function nullFillExprForType(t:Type, pos:haxe.macro.Expr.Position):RustExpr {
@@ -16770,8 +16783,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							// The class's type arguments decide how a value of `T` is null and whether it can be moved.
 							var applied = typeParams != null
 								&& cls.params.length == typeParams.length ? TypeTools.applyTypeParameters(p.t, cls.params, typeParams) : p.t;
-							// The Rust type of an interface or parent class names its type arguments.
-							var slotType = traitObjectRustType(nullInnerType(p.t) ?? p.t, e.pos) != null ? applied : p.t;
+							// `Array<T>` or `Repo<T>` names the class's own `T`, which does not exist here. Rust finds a bare `T` itself.
+							var slotType = GenericNeedAnalyzer.openParameter(nullInnerType(p.t) ?? p.t) != null ? p.t : applied;
 							var explicitDefault:Null<TypedExpr> = (p.opt && ctorParamDefaultExprs != null && i < ctorParamDefaultExprs.length) ? ctorParamDefaultExprs[i] : null;
 							// The `null` of a left-out argument or default has the type that the class declares, with its own `T`.
 							if (slotType != p.t && (i >= args.length || isNullConstExpr(args[i])) && (explicitDefault == null || isNullConstExpr(explicitDefault))) {
@@ -23061,7 +23074,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (effectiveParams != null && i < effectiveParams.length && effectiveParams[i].opt) {
 					var slotDefault = ownDefault != null
 						&& isNullConstExpr(arg) ? ownDefault(i) : null;
-					slotDefault = slotDefault ?? compileDefaultForSlot(slotDefaults, i, arg, effectiveParams[i].t, fullExpr.pos, params[i].t);
+					slotDefault = slotDefault ?? compileDefaultForSlot(slotDefaults, i, arg, specializeMethodParameters(effectiveParams[i].t), fullExpr.pos, params[i].t);
 					if (slotDefault != null) {
 						out.push(slotDefault);
 						continue;
@@ -23095,7 +23108,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (!effectiveParams[i].opt)
 						break;
 					var filled = ownDefault == null ? null : ownDefault(i);
-					filled = filled ?? compileDefaultForSlot(slotDefaults, i, null, effectiveParams[i].t, fullExpr.pos, params[i].t);
+					filled = filled ?? compileDefaultForSlot(slotDefaults, i, null, specializeMethodParameters(effectiveParams[i].t), fullExpr.pos, params[i].t);
 					if (filled == null)
 						filled = isOpenNullParameter(params[i].t) ? rustSingleExpr("None") : nullFillExprForType(effectiveParams[i].t, fullExpr.pos);
 					out.push(filled);
