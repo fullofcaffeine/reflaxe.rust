@@ -1,4 +1,4 @@
-//! Random numbers for Haxe `Math.random` and `Std.random`.
+//! Random numbers for Haxe `Math.random` and `Std.random`, and the remainder of whole numbers.
 //!
 //! Why
 //! - Rust's standard library has no random number generator, and these two Haxe APIs need only a
@@ -53,9 +53,36 @@ pub fn random_int(max: i32) -> i32 {
     (next_u64() % max as u64) as i32
 }
 
+/// Haxe `left % right` for two `Int` values whose divisor is only known when the program runs.
+///
+/// Why: Rust's `%` stops the program for a divisor of zero. No `Int` can stand for the result, so Haxe code
+/// gets an exception that it can catch, which needs the runtime. `i32::MIN % -1` is 0 in Haxe, and Rust's `%`
+/// also stops there. The test for zero costs nothing extra: Rust makes the same one.
+#[inline]
+pub fn int_remainder(left: i32, right: i32) -> i32 {
+    if right == 0 {
+        division_by_zero()
+    }
+    left.wrapping_rem(right)
+}
+
+#[cold]
+#[inline(never)]
+fn division_by_zero() -> ! {
+    crate::exception::throw(crate::dynamic::from(String::from("Division by zero")))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{random, random_int};
+    use super::{int_remainder, random, random_int};
+
+    #[test]
+    fn remainder_of_whole_numbers() {
+        assert_eq!(int_remainder(-7, 3), -1);
+        assert_eq!(int_remainder(i32::MIN, -1), 0);
+        let caught = crate::exception::catch_unwind(|| int_remainder(7, 0));
+        assert_eq!(caught.unwrap_err().to_haxe_string(), "Division by zero");
+    }
 
     #[test]
     fn values_stay_in_their_ranges() {

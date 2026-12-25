@@ -41,9 +41,12 @@ The profile setting cannot help when:
 - `-D rust_cargo_deps` or `rust_cargo_deps_file` text adds its own `[profile.dev]`
   table (Cargo rejects the duplicate table).
 
-`-2147483648 % -1` gives `0`, as in Haxe: a divisor that could be `-1` lowers to
-`i32::wrapping_rem(x, y)`, and any other literal divisor or a `length` keeps `x % y`. `x % 0`
-on `Int` still panics in every build, where Haxe's interpreter gives `NaN`; see haxe_rust-zmxk.
+`-2147483648 % -1` gives `0`, as in Haxe. `x % 0` on `Int` throws "Division by zero", which a program
+can catch as a `String` or a `haxe.Exception`. This differs from Haxe's interpreter, which gives `NaN`: no
+`Int` can hold that value in Rust. A divisor that is only known when the program runs lowers to
+`hxrt::math::int_remainder(x, y)`. A literal divisor other than `0` and `-1` keeps `x % y`. With
+`-D rust_no_hxrt` there are no exceptions, so a zero divisor still panics. `Float` remainders give `NaN`,
+as in Haxe.
 
 `UInt` keeps the same 32-bit pattern, but both `UInt >>` and `UInt >>>` shift in
 zero bits. Haxe's standard `UInt` abstraction supplies that distinction before

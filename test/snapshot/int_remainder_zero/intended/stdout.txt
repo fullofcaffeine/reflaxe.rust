@@ -1,0 +1,6 @@
+1
+-1
+0
+caught Division by zero
+text Division by zero, index 4
+1

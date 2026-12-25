@@ -31876,18 +31876,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		`left % right` for two `Int` values.
 
-		`-2147483648 % -1` is 0 in Haxe. Rust's `%` panics there in every build, because the matching division
-		overflows, and `i32::wrapping_rem` gives 0 at the same cost. A divisor that cannot be -1, which is any other
-		literal or a length, keeps `%`. A zero divisor still panics (haxe_rust-zmxk).
+		A divisor of zero throws an exception that the program can catch (owner decision, haxe_rust-zmxk): no `Int` can
+		hold the interpreter's NaN. `-2147483648 % -1` is 0 in Haxe. Rust's `%` panics for both in every build, so
+		`hxrt::math::int_remainder` handles them. A literal divisor other than 0 and -1 keeps `%`. Without the runtime
+		there are no exceptions, and a zero divisor panics.
 	**/
 	function intRemainder(left:RustExpr, right:RustExpr):RustExpr {
-		var divisor = RustOriginTools.withoutExpressionOrigin(right);
-		var cannotOverflow = switch (divisor) {
-			case ELitInt(value): value != -1;
-			case ECast(ECall(EField(_, member), []), RI32): RustPathAnalysis.matchesPlainMember(member, "len");
-			case _: false;
+		return switch (RustOriginTools.withoutExpressionOrigin(right)) {
+			case ELitInt(value) if (value != 0 && value != -1): EBinary("%", left, right);
+			case _: ECall(rustRelativeExpr(noHxrtEnabled() ? ["i32", "wrapping_rem"] : ["hxrt", "math", "int_remainder"]), [left, right]);
 		};
-		return cannotOverflow ? EBinary("%", left, right) : ECall(rustRelativeExpr(["i32", "wrapping_rem"]), [left, right]);
 	}
 
 	/** The value that `target++` or `target--` stores. **/
