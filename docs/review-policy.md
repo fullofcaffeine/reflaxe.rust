@@ -43,7 +43,7 @@ the Beads export.
 ## Choose the tier
 
 Go down the list. Take the first tier that matches. When you cannot decide between two
-tiers, take the stricter one.
+tiers, take the stricter one. One exception for small fixes follows the Tier 2 list.
 
 ### Tier 0: no review
 
@@ -77,6 +77,18 @@ These need judgment. Write one sentence that says why you answered yes or no:
 | J2 | The unit adds or widens a public claim: "stable", "supported", "safe", a speed or memory number, or a parity statement in `README.md`, `docs/faq.md`, or another user-facing page. |
 | J3 | The unit gives a measured reason for making compilation or generated programs slower. |
 | J4 | An earlier round of this unit found a confirmed fault of severity `error`. The unit is complex from then on. |
+
+#### A small fix stays simple
+
+Most compiler fixes touch a path in C3 or carry the label in C1. That alone does not make a
+small fix complex. A unit is Tier 1 when all of these are true:
+
+- its only triggers are C1, C3, or C5;
+- it changes at most 60 authored lines, tests not counted;
+- a test in the unit failed before the fix and passes after it;
+- you can answer no to J1 to J4 and say why in one sentence each.
+
+A `thinking:xhigh` unit never uses this exception.
 
 ### Tier 1: Fable alone
 
