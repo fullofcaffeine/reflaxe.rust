@@ -84,6 +84,12 @@ Use a `thinking:*` label on active beads so execution effort matches task risk.
 Agent policy:
 
 - When a bead has a `thinking:*` label, match reasoning depth to that label automatically.
+- Review every finished unit of work as `docs/review-policy.md` says. That page decides, without
+  asking the owner, whether the unit needs no review, a Fable review, or independent Carbon and Fable
+  reviews; what a unit is; what each reviewer receives; how many rounds; and how to record the result.
+  When Carbon cannot be reached, continue, and record `Carbon review: missing (REASON)`; a Fable
+  review never counts as Carbon's. A review is never the owner's approval. The Oracle rules below are
+  unchanged.
 - If a claimed bead has no `thinking:*` label, infer one immediately and add it before substantial work.
 - Use `show-me-your-work` for long-running, unattended, or multi-phase work that a human will review
   after the fact. Keep its decision log and run the skill's required fresh-context subagent review
@@ -897,7 +903,8 @@ A change that makes compilation or generated programs slower needs a measured re
   lint, schema, freshness, workflow, or security guards as behavior owners, and do not add test volume
   merely to improve a percentage.
 - High-risk changes to representation, runtime, ABI, packages, security, migration, exact locations, or
-  public claims require a review pass distinct from implementation. Challenge whether the test would fail
+  public claims require a review pass distinct from implementation. `docs/review-policy.md` names the
+  reviewers and the checks that decide "high-risk". Challenge whether the test would fail
   under the bug, whether its expected answer is independent, whether negative cases or real boundaries are
   missing, whether a selector could skip the owner, and whether the claim is broader than what ran.
 - CI health is a hard prerequisite for downstream consumer work such as the codex-hxrust sibling checkout. If CI is reported or observed failing, stop downstream feature work, inspect the failing run, fix the compiler/runtime/tests here first, commit and push the fix, and verify CI is passing or record an explicit equivalent green validation before resuming downstream work.
