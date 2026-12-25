@@ -1074,6 +1074,23 @@ A change that makes compilation or generated programs slower needs a measured re
   before you emit the type, a default value or a read of an array field. A read of the whole array has no Rust
   form and stops with an internal compiler error, so a new use must first be admitted by the analyzer. Every
   question about the rest of the program must be one that `FactReadLog` records.
+  The object of such a use must be `this` or a local that nothing assigns again: the index and the value run before
+  the object is opened, so `o.items.push({ o = other; 7; })` would change the wrong object. A second name
+  (`var a = items`) keeps the array direct only when it has exactly the field's type.
+- Null inside an abstract gotcha (haxe_rust-ofsa): `abstract Maybe(Null<Int>)` is its `Null<Int>` at run time. Ask
+  `RepresentationTypeAnalyzer.nullInnerType` or `unwrapAliasesAndNull` whether a type holds null, never the outer type
+  name. `abstractOverNull` remembers its negative answers for one request, and `beginRequest` clears them.
+  In an inherited method, `T` means the type that the child gives it (`specializeCurrentMethodType`).
+- Nullable type argument rule (haxe_rust-s2r6): `Cell<Null<Int>>` and `Cell<Int>` are one Haxe type and two Rust types.
+  An object cannot be converted, so the compiler stops with `HXRS-NULLABLE-TYPE-ARGUMENT` at the Haxe line. Haxe
+  often adds the `Null` itself: `new Cell(() -> Std.parseInt(text))`.
+- Untyped array fact gotcha: arrays of plain values are always readable as untyped arrays. For other elements the
+  compiler adds the access table only when the program reads an untyped array somewhere (`UNTYPED_ARRAY` in
+  `RustCompiler`). A new way to read or ask about an untyped array must set that fact, or it silently answers
+  "not an array". Test it in a program that has no other untyped array use.
+- Assignment statement rule: `lower/DiscardedAssignment` removes the copy that an assignment keeps for its value when
+  the assignment is only a statement. It keeps the `__tmp` name when the value may hold a read guard, because that
+  guard would block the write.
 - Array-loop gotcha: a Haxe `for (x in items)` checks the length for each element. Code that the loop calls can
   change the array, so never fix the length or copy the elements when a loop starts.
 - Snapshot-selection gotcha: `test/run-snapshots.sh --case NAME` must fail when no runnable case matches.
