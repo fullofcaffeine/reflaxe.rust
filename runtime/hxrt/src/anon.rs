@@ -334,6 +334,10 @@ impl crate::dynamic::HxObject for Anon {
             .collect();
         crate::dynamic::object_fields_to_haxe_string(entries)
     }
+
+    fn __hx_text(this: &crate::cell::HxCell<Self>) -> String {
+        Self::__hx_to_string(this)
+    }
 }
 
 #[inline]

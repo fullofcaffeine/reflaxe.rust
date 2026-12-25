@@ -370,6 +370,12 @@ pub trait HxToString {
 pub trait HxObject: Sized {
     fn __hx_to_string(this: &HxCell<Self>) -> String;
 
+    /// The text of the object inside another value. A Haxe `toString` counts nesting from zero again.
+    fn __hx_text(this: &HxCell<Self>) -> String {
+        let _outer = Nesting::restart();
+        Self::__hx_to_string(this)
+    }
+
     fn __hx_field_get(_this: &HxCell<Self>, _name: &str) -> Option<Dynamic>
     where
         Self: 'static,
@@ -389,10 +395,55 @@ pub trait HxObject: Sized {
     }
 }
 
+thread_local! {
+    /// How many arrays, records and enum values enclose the value whose text is being built.
+    static NESTING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts the values around the one that is being printed (haxe_rust-nw3h).
+///
+/// Why
+/// - An array or record can contain itself. Without a limit its text overflows the stack, which ends the
+///   process and which Haxe code cannot catch.
+///
+/// What
+/// - Like Haxe, values inside six others print as `<...>`.
+///
+/// How
+/// - A container calls `enter` before it prints its parts and `text` for each part. Dropping the value
+///   restores the count, also when a part throws.
+pub struct Nesting(u32);
+
+impl Nesting {
+    const LIMIT: u32 = 5;
+
+    pub fn enter() -> Nesting {
+        Nesting(NESTING.with(|depth| depth.replace(depth.get() + 1)))
+    }
+
+    /// Counts from zero until the result is dropped.
+    fn restart() -> Nesting {
+        Nesting(NESTING.with(|depth| depth.replace(0)))
+    }
+
+    pub fn text<T: HxToString + ?Sized>(&self, part: &T) -> String {
+        if self.0 >= Self::LIMIT {
+            return String::from("<...>");
+        }
+        part.__hx_to_string()
+    }
+}
+
+impl Drop for Nesting {
+    fn drop(&mut self) {
+        NESTING.with(|depth| depth.set(self.0));
+    }
+}
+
 impl<T: HxObject> HxToString for HxCell<T> {
     #[inline]
     fn __hx_to_string(&self) -> String {
-        T::__hx_to_string(self)
+        T::__hx_text(self)
     }
 
     #[inline]
@@ -419,7 +470,7 @@ impl<T: HxObject> HxToString for HxCell<T> {
 impl<T: HxObject> HxToString for HxRef<T> {
     fn __hx_to_string(&self) -> String {
         match self.as_arc_opt() {
-            Some(cell) => T::__hx_to_string(cell),
+            Some(cell) => T::__hx_text(cell),
             None => String::from("null"),
         }
     }
@@ -529,10 +580,11 @@ impl<T: HxToString + Clone> HxToString for Array<T> {
         if self.is_null() {
             return String::from("null");
         }
+        let nesting = Nesting::enter();
         let parts: Vec<String> = self
             .to_vec()
             .iter()
-            .map(|item| item.__hx_to_string())
+            .map(|item| nesting.text(item))
             .collect();
         format!("[{}]", parts.join(","))
     }
@@ -568,9 +620,10 @@ display_to_haxe_string!(i32, i64, f64, bool, String);
 /// `{a: 1, b: x}`, as Haxe prints an anonymous or dynamic object. Callers pass entries they have
 /// already copied out of the object, so a field's `toString` runs without the object's lock held.
 pub(crate) fn object_fields_to_haxe_string(entries: Vec<(String, Dynamic)>) -> String {
+    let nesting = Nesting::enter();
     let parts: Vec<String> = entries
         .iter()
-        .map(|(key, value)| format!("{}: {}", key, value.to_haxe_string()))
+        .map(|(key, value)| format!("{}: {}", key, nesting.text(value)))
         .collect();
     format!("{{{}}}", parts.join(", "))
 }
@@ -796,19 +849,19 @@ impl Dynamic {
 
         // Common `Array<T>` instantiations (kept concrete so we can downcast).
         if let Some(v) = self.downcast_ref::<crate::array::Array<i32>>() {
-            return v.toString();
+            return v.__hx_to_string();
         }
         if let Some(v) = self.downcast_ref::<crate::array::Array<f64>>() {
-            return v.toString();
+            return v.__hx_to_string();
         }
         if let Some(v) = self.downcast_ref::<crate::array::Array<bool>>() {
-            return v.toString();
+            return v.__hx_to_string();
         }
         if let Some(v) = self.downcast_ref::<crate::array::Array<String>>() {
-            return v.toString();
+            return v.__hx_to_string();
         }
         if let Some(v) = self.downcast_ref::<crate::array::Array<crate::string::HxString>>() {
-            return v.toString();
+            return v.__hx_to_string();
         }
 
         if let Some(v) = self.downcast_ref::<crate::io::Error>() {
@@ -1053,6 +1106,7 @@ pub fn record_of<'a, K: AsRef<str> + 'a, V: Clone + 'a>(
 
 /// What `haxe.Json.stringify` writes for a class instance (a record of its fields) or an enum value (the
 /// index of its constructor), or `None` for other values.
+#[cfg(feature = "json")]
 pub(crate) fn json_form(value: &Dynamic) -> Option<Dynamic> {
     let payload = value.0.as_ref()?.as_ref().as_any();
     if let Some(index) = (value.1.enum_value)(payload).and_then(|v| v.__hx_enum_index()) {

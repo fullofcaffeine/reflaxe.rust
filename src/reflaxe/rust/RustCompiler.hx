@@ -6163,11 +6163,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var name = "__hx_arg_" + index;
 				bindings.push(PBind(name));
 				texts.push(typeHasHaxeText(opt.args[index].type, opt.field.pos, ownParams)
-					? ECall(rustRelativeExpr(["hxrt", "dynamic", "HxToString", "__hx_to_string"]), [rustSingleExpr(name)])
+					? ECall(rustField(rustSingleExpr("__hx_nesting"), "text"), [rustSingleExpr(name)])
 					: ECall(rustRelativeExpr(["hxrt", "dynamic", "marker_text"]), [rustSingleExpr(name)]));
 			}
 			var template = opt.field.name + "(" + [for (_ in texts) "{}"].join(",") + ")";
-			arms.push({pat: PTupleStruct(variant, bindings), expr: EMacroCall("format", [ELitString(template)].concat(texts))});
+			var text = EMacroCall("format", [ELitString(template)].concat(texts));
+			var nests = Lambda.exists(opt.args, argument -> typeHasHaxeText(argument.type, opt.field.pos, ownParams));
+			arms.push({
+				pat: PTupleStruct(variant, bindings),
+				expr: nests ? EBlock({
+					stmts: [RLet("__hx_nesting", false, null, ECall(rustRelativeExpr(["hxrt", "dynamic", "Nesting", "enter"]), []))],
+					tail: text
+				}) : text
+			});
 		}
 		if (EnumNullPolicy.holdsNull(EnumNullPolicy.enumPath(enumType)))
 			arms.push({

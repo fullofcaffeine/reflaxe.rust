@@ -155,9 +155,10 @@ pub(crate) fn text(elements: &dyn UntypedArray, array: &dyn Any) -> String {
 }
 
 fn join(elements: &dyn UntypedArray, array: &dyn Any, separator: &str) -> String {
+    let nesting = crate::dynamic::Nesting::enter();
     let texts: Vec<String> = values(elements, array)
         .iter()
-        .map(Dynamic::to_haxe_string)
+        .map(|value| nesting.text(value))
         .collect();
     texts.join(separator)
 }
