@@ -44,9 +44,7 @@ private class ChildSession extends BaseSession {
 class Main {
 	static function main():Void {
 		final session:Session = new ChildSession(new EchoTransport());
-		if (session.value() != "base")
-			throw "inherited value mismatch";
-		if (session.callTransport() != "deliver:base")
-			throw "inherited interface transport mismatch";
+		Sys.println(session.value());
+		Sys.println(session.callTransport());
 	}
 }
