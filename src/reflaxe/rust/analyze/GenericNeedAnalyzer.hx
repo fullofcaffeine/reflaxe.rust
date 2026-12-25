@@ -804,6 +804,12 @@ class GenericNeedAnalyzer {
 	static function isNullAbstract(abstractType:AbstractType):Bool
 		return abstractType.pack.length == 0 && abstractType.name == "Null";
 
+	static function isArray(type:Type):Bool
+		return switch (withoutNull(type)) {
+			case TInst(classRef, [_]): classRef.get().pack.length == 0 && classRef.get().name == "Array";
+			case _: false;
+		};
+
 	/**
 		Reports the needs that a need on `type` puts on each type parameter inside it.
 
@@ -855,6 +861,9 @@ class GenericNeedAnalyzer {
 					// An untyped call converts the arguments and the result.
 					for (part in [for (arg in args) arg.t].concat([ret]))
 						visit(part, need & GenericNeed.Box != 0 && openParameter(withoutNull(part)) != null ? (GenericNeed.Own : Int) | GenericNeed.Call : GenericNeed.Own);
+					// An array result is converted with the operations of its element type.
+					if (need & GenericNeed.Box != 0 && isArray(ret))
+						visit(ret, (GenericNeed.Own : Int) | GenericNeed.Element);
 				case TAnonymous(anonymous):
 					var fields = anonymous.get().fields;
 					if (Lambda.exists(fields, field -> field.kind.match(FMethod(_))))
