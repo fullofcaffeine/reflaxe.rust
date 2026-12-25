@@ -1,10 +1,29 @@
-// Text handling: word wrap, justified columns, roman numerals, run-length coding, hex dumps, and number formats.
-using StringTools;
-class Main { static function wrap(text:String, width:Int):Array<String> { var lines = [], line = ""; for (word in ~/\s+/g.split(text)) { if (line != "" && line.length + 1 + word.length > width) { lines.push(line); line = ""; } line += (line == "" ? "" : " ") + word; } if (line != "") lines.push(line); return lines; }
-	static function justify(line:String, width:Int) { var w = line.split(" "); if (w.length == 1) return line; var gaps = w.length - 1, spaces = width - line.length + gaps; var out = new StringBuf(); for (i => x in w) { out.add(x); if (i < gaps) for (_ in 0...Std.int(spaces / gaps) + (i < spaces % gaps ? 1 : 0)) out.addChar(" ".code); } return out.toString(); }
-	static final numerals = [{v: 1000, s: "M"}, {v: 900, s: "CM"}, {v: 500, s: "D"}, {v: 400, s: "CD"}, {v: 100, s: "C"}, {v: 90, s: "XC"}, {v: 50, s: "L"}, {v: 40, s: "XL"}, {v: 10, s: "X"}, {v: 9, s: "IX"}, {v: 5, s: "V"}, {v: 4, s: "IV"}, {v: 1, s: "I"}];
-	static function roman(n:Int):String { var out = ""; for (e in numerals) while (n >= e.v) { out += e.s; n -= e.v; } return out; } static function unroman(s:String):Int { var n = 0, i = 0; for (e in numerals) while (s.substr(i, e.s.length) == e.s) { n += e.v; i += e.s.length; } return n; }
-	static function pack(s:String):String { var out = "", i = 0; while (i < s.length) { var j = i; while (j < s.length && s.charAt(j) == s.charAt(i)) j++; out += (j - i > 1 ? '${j - i}' : "") + s.charAt(i); i = j; } return out; } static function unpack(s:String):String return ~/(\d+)(\D)/g.map(s, r -> "".rpad(r.matched(2), Std.parseInt(r.matched(1))));
-	static function money(cents:Int):String { var neg = cents < 0, c = neg ? -cents : cents; var whole = Std.string(Std.int(c / 100)), parts = []; while (whole.length > 3) { parts.unshift(whole.substr(-3)); whole = whole.substr(0, whole.length - 3); } parts.unshift(whole); return (neg ? "-" : "") + "$" + parts.join(",") + "." + Std.string(c % 100).lpad("0", 2); }
-	static function dump(b:haxe.io.Bytes) { var i = 0; while (i < b.length) { var hex = [for (j in i...i + 8) j < b.length ? b.get(j).hex(2) : "  "], txt = [for (j in i...Std.int(Math.min(i + 8, b.length))) { var c = b.get(j); c >= 32 && c < 127 ? String.fromCharCode(c) : "."; }]; Sys.println(i.hex(4) + "  " + hex.join(" ") + "  " + txt.join("")); i += 8; } }
-	static function main() { for (l in wrap("The quick brown fox jumps over the lazy dog and runs away from   it all", 20)) Sys.println("|" + justify(l, 20) + "|"); for (n in [1994, 2026, 49]) Sys.println(roman(n) + " " + (unroman(roman(n)) == n)); Sys.println(pack("aaabccdddd") + " " + unpack(pack("aaabccdddd"))); for (c in [5, 123456789, -100050]) Sys.println(money(c)); dump(haxe.io.Bytes.ofString("Hello, World!\n\x01")); Sys.println("Title Case Me".split(" ").map(w -> w.charAt(0).toLowerCase() + w.substr(1).toUpperCase()).join("_")); var counts = [for (c in 0...26) 0]; for (i in 0..."hello".length) counts["hello".charCodeAt(i) - "a".code]++; Sys.println([for (i => n in counts) if (n > 0) String.fromCharCode(97 + i) + n].join(" ")); Sys.println("abc" < "abd" && "Z" < "a" && !("b" < "a")); } }
+import haxe.ds.StringMap;
+// Text tools: edit distance, a trie, run lengths, a simple diff, roman numbers, wrapping and a state machine.
+class Trie { final next = new StringMap<Trie>(); var word = false; public function new() {}
+	public function add(s:String) { var t = this; for (i in 0...s.length) { var c = s.charAt(i); if (!t.next.exists(c)) t.next.set(c, new Trie()); t = t.next.get(c); } t.word = true; }
+	public function find(prefix:String):Array<String> { var t = this; for (c in prefix.split("")) { t = t.next.get(c); if (t == null) return []; } var out = []; t.collect(prefix, out); out.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0); return out; }
+	function collect(s:String, out:Array<String>) { if (word) out.push(s); for (c => t in next) t.collect(s + c, out); } }
+enum Change { Keep(s:String); Add(s:String); Drop(s:String); }
+class Main {
+	static function distance(a:String, b:String):Int { var row = [for (j in 0...b.length + 1) j]; for (i in 1...a.length + 1) { var last = row[0]; row[0] = i; for (j in 1...b.length + 1) { var held = row[j]; row[j] = Std.int(Math.min(Math.min(row[j] + 1, row[j - 1] + 1), last + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1))); last = held; } } return row[b.length]; }
+	static function runs(s:String):String { var out = new StringBuf(), i = 0; while (i < s.length) { var j = i; while (j < s.length && s.charCodeAt(j) == s.charCodeAt(i)) j++; out.add(j - i); out.addChar(s.charCodeAt(i)); i = j; } return out.toString(); }
+	static function unruns(s:String):String { var r = ~/([0-9]+)(.)/; var out = ""; while (r.match(s)) { out += [for (_ in 0...Std.parseInt(r.matched(1))) r.matched(2)].join(""); s = r.matchedRight(); } return out; }
+	static function diff<T>(a:Array<T>, b:Array<T>, show:T->String):Array<Change> {
+		var t = [for (_ in 0...a.length + 1) [for (_ in 0...b.length + 1) 0]]; var i = a.length, j = b.length;
+		while (--i >= 0) { j = b.length; while (--j >= 0) t[i][j] = a[i] == b[j] ? t[i + 1][j + 1] + 1 : t[i + 1][j] > t[i][j + 1] ? t[i + 1][j] : t[i][j + 1]; }
+		var out = []; i = j = 0;
+		while (i < a.length || j < b.length) if (i < a.length && j < b.length && a[i] == b[j]) { out.push(Keep(show(a[i]))); i++; j++; } else if (j < b.length && (i == a.length || t[i][j + 1] > t[i + 1][j])) out.push(Add(show(b[j++]))) else out.push(Drop(show(a[i++])));
+		return out;
+	}
+	static function roman(n:Int):String { var out = ""; for (p in [{v: 10, s: "X"}, {v: 9, s: "IX"}, {v: 5, s: "V"}, {v: 4, s: "IV"}, {v: 1, s: "I"}]) while (n >= p.v) { out += p.s; n -= p.v; } return out; }
+	static function comments(s:String):String { var state = 0, out = ""; for (c in StringTools.iterator(s)) { var ch = String.fromCharCode(c); switch [state, ch] { case [0, "/"]: state = 1; case [0, '"']: state = 4; out += ch; case [1, "*"]: state = 2; case [1, _]: state = 0; out += "/" + ch; case [2, "*"]: state = 3; case [3, "/"]: state = 0; case [3, "*"]: case [3, _]: state = 2; case [4, '"']: state = 0; out += ch; case [2, _]: case _: out += ch; } } return out; }
+	static function main() {
+		Sys.println([for (p in [["kitten", "sitting"], ["", "abc"], ["same", "same"]]) distance(p[0], p[1])]);
+		var t = new Trie(); for (w in ["car", "card", "care", "cat", "dog"]) t.add(w); Sys.println(t.find("car") + " " + t.find("ca").length + " " + t.find("x"));
+		var r = runs("aaabccdddd"); Sys.println(r + " " + unruns(r));
+		Sys.println([for (c in diff("a b c d".split(" "), "b c x d".split(" "), s -> s)) switch c { case Keep(s): " " + s; case Add(s): "+" + s; case Drop(s): "-" + s; }].join(""));
+		Sys.println([for (c in diff([1, 2, 3], [1, 3, 4], n -> "" + n)) Std.string(c)].join(" "));
+		Sys.println([for (i in [1, 4, 9, 14, 38]) roman(i)].join(" ")); Sys.println(comments('a /* x ** */ b / c "/* no */" d'));
+	}
+}

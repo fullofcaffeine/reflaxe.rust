@@ -1,12 +1,54 @@
-// A small spreadsheet: formula parser, dependency tracking, cycles, ranges and error values.
-using StringTools;
-enum Cell { Num(v:Float); Text(s:String); Bad(why:String); Empty; }
-enum Expr { Const(c:Cell); Ref(name:String); Range(from:String, to:String); Bin(op:String, a:Expr, b:Expr); Call(fn:String, args:Array<Expr>); }
-class Parser { final src:String; var pos = 0; public function new(src) this.src = src; function peek():String { while (src.charAt(pos) == " ") pos++; return src.charAt(pos); } function eat(c:String):Bool { if (peek() != c) return false; pos++; return true; } function word(ok:EReg):String { peek(); var start = pos; while (pos < src.length && ok.match(src.charAt(pos))) pos++; return src.substring(start, pos); }
-	public function parse():Expr { var e = sum(); if (peek() != "") throw 'unexpected ${peek()} at $pos'; return e; } function sum():Expr { var l = product(); while (true) { if (eat("+")) l = Bin("+", l, product()); else if (eat("-")) l = Bin("-", l, product()); else return l; } } function product():Expr { var l = atom(); while (true) { if (eat("*")) l = Bin("*", l, atom()); else if (eat("/")) l = Bin("/", l, atom()); else return l; } }
-	function atom():Expr { if (eat("(")) { var e = sum(); if (!eat(")")) throw "missing )"; return e; } if (~/[0-9]/.match(peek())) return Const(Num(Std.parseFloat(word(~/[0-9.]/)))); if (eat("'")) { var end = src.indexOf("'", pos), s = src.substring(pos, end); pos = end + 1; return Const(Text(s)); } var name = word(~/[A-Z0-9]/i); if (name == "") throw 'unexpected end'; if (eat("(")) { var args = []; if (!eat(")")) { do args.push(sum()) while (eat(",")); if (!eat(")")) throw "missing )"; } return Call(name.toUpperCase(), args); } if (eat(":")) return Range(name, word(~/[A-Z0-9]/i)); return Ref(name); } }
-class Sheet { final raw = new Map<String, String>(); final cache = new Map<String, Cell>(); final busy = new Map<String, Bool>(); public var evaluations = 0; public function new() {} public function set(name:String, v:String):Sheet { raw[name] = v; cache.clear(); return this; }
-	public function get(name:String):Cell { switch cache[name] { case null: case c: return c; } if (busy.exists(name)) return Bad("cycle"); busy[name] = true; evaluations++; var v = switch raw[name] { case null: Empty; case s if (s.startsWith("=")): try eval(new Parser(s.substr(1)).parse()) catch (e:String) Bad(e); case s: var f = Std.parseFloat(s); Math.isNaN(f) ? Text(s) : Num(f); } busy.remove(name); cache[name] = v; return v; }
-	function eval(e:Expr):Cell return switch e { case Const(c): c; case Ref(n): get(n); case Range(_, _): Bad("range"); case Bin(op, a, b): switch [op, eval(a), eval(b)] { case [_, b = Bad(_), _] | [_, _, b = Bad(_)]: b; case ["+", Text(x), y] | ["+", y, Text(x)] if (!y.match(Num(_))): Text(show(eval(a)) + show(eval(b))); case ["+", Text(_), _] | ["+", _, Text(_)]: Text(show(eval(a)) + show(eval(b))); case ["/", _, Num(0)]: Bad("div"); case [o, x, y]: var p = num(x), q = num(y); Num(switch o { case "+": p + q; case "-": p - q; case "*": p * q; case _: p / q; }); } case Call(f, args): var vs = [for (a in args) for (v in spread(a)) v]; switch f { case "SUM": Num(Lambda.fold(vs, (v, t) -> t + num(v), 0.0)); case "MAX": vs.length == 0 ? Bad("empty") : Num(Lambda.fold(vs, (v, t) -> Math.max(t, num(v)), Math.NEGATIVE_INFINITY)); case "COUNT": Num(vs.filter(v -> v.match(Num(_))).length); case "IF" if (vs.length == 3): num(vs[0]) != 0 ? vs[1] : vs[2]; case _: Bad('no $f'); } }
-	function spread(e:Expr):Array<Cell> return switch e { case Range(a, b): [for (c in a.charCodeAt(0)...b.charCodeAt(0) + 1) for (r in Std.parseInt(a.substr(1))...Std.parseInt(b.substr(1)) + 1) get(String.fromCharCode(c) + r)]; case _: [eval(e)]; } static function num(c:Cell):Float return switch c { case Num(v): v; case _: 0; } public static function show(c:Cell):String return switch c { case Num(v): "" + v; case Text(s): s; case Bad(w): "#" + w; case Empty: ""; } }
-class Main { static function main() { var s = new Sheet().set("A1", "2").set("A2", "3.5").set("A3", "hi").set("B1", "=A1*(A2+1)-1").set("B2", "=SUM(A1:B1, 10)").set("B3", "=A3+' '+A1").set("C1", "=C2+1").set("C2", "=C1").set("C3", "=1/(A1-2)").set("D1", "=MAX(A1:A3)").set("D2", "=IF(A9, 1, 'no')").set("D3", "=COUNT(A1:D2)").set("E1", "=1+").set("E2", "=(1").set("E3", "=NOPE(1)").set("E4", "=1 2"); for (c in "ABCDE".split("")) Sys.println([for (r in 1...5) c + r + "=" + Sheet.show(s.get(c + r))].join(" | ")); var n = s.evaluations; s.get("B2"); Sys.println(s.evaluations == n); s.set("A1", "4"); Sys.println(Sheet.show(s.get("B2")) + " " + s.get("C3")); } }
+// A spreadsheet: cells with formulas, dependency order, cycles, and undo by snapshots.
+enum Cell { Empty; Text(s:String); Number(v:Float); Formula(source:String, parts:Array<Part>); }
+enum Part { Lit(v:Float); Ref(at:Pos); Sum(from:Pos, to:Pos); Op(c:String); }
+enum Outcome { Value(v:Float); Failure(why:String); }
+@:structInit class PosData { public final col:Int; public final row:Int; }
+abstract Pos(PosData) from PosData {
+	public var col(get, never):Int; public var row(get, never):Int; inline function get_col() return this.col; inline function get_row() return this.row;
+	@:from static function parse(s:String):Pos { var d:PosData = {col: s.charCodeAt(0) - "A".code, row: Std.parseInt(s.substr(1)) - 1}; return d; }
+	@:to public function toString():String return String.fromCharCode("A".code + this.col) + (this.row + 1);
+	@:op(A == B) static function same(a:Pos, b:Pos):Bool return a.col == b.col && a.row == b.row;
+}
+class Sheet {
+	var cells:Map<String, Cell> = []; final history:Array<Map<String, Cell>> = [];
+	public function new() {}
+	public function set(at:Pos, text:String):Sheet { history.push(cells.copy()); cells[at] = read(text); return this; }
+	public function undo():Bool { var old = history.pop(); if (old == null) return false; cells = old; return true; }
+	static function read(s:String):Cell {
+		if (s == "") return Empty;
+		var n = Std.parseFloat(s); if (!Math.isNaN(n)) return Number(n);
+		if (s.charAt(0) != "=") return Text(s);
+		var parts = [], e = ~/^\s*(SUM\(([A-Z][0-9]+):([A-Z][0-9]+)\)|[A-Z][0-9]+|[0-9.]+|[-+*\/])/, rest = s.substr(1);
+		while (rest.length > 0 && e.match(rest)) { var t = e.matched(1); parts.push(if (e.matched(2) != null && e.matched(2) != "") Sum(e.matched(2), e.matched(3)) else if (~/^[A-Z]/.match(t)) Ref(t) else if (~/^[0-9]/.match(t)) Lit(Std.parseFloat(t)) else Op(t)); rest = e.matchedRight(); }
+		return Formula(s, parts);
+	}
+	public function get(at:Pos, ?busy:Array<Pos>):Outcome {
+		if (busy == null) busy = [];
+		for (b in busy) if (b == at) return Failure("cycle " + busy.map(p -> p.toString()).join(">"));
+		return switch cells[at] {
+			case null | Empty: Value(0); case Text(_): Failure('text in $at'); case Number(v): Value(v);
+			case Formula(_, parts): calc(parts, busy.concat([at]));
+		};
+	}
+	function calc(parts:Array<Part>, busy:Array<Pos>):Outcome {
+		var total = 0.0, op = "+";
+		for (p in parts) {
+			var v = switch p {
+				case Op(c): op = c; continue;
+				case Lit(v): v;
+				case Ref(at): switch get(at, busy) { case Value(v): v; case f = Failure(_): return f; };
+				case Sum(a, b): var s = 0.0; for (r in a.row...b.row + 1) for (c in a.col...b.col + 1) switch get(({col: c, row: r} : PosData), busy) { case Value(v): s += v; case Failure(why) if (why.indexOf("text") == 0): case f: return f; } s;
+			}
+			total = switch op { case "+": total + v; case "-": total - v; case "*": total * v; case "/" if (v == 0): return Failure("division by zero"); case _: total / v; };
+		}
+		return Value(total);
+	}
+	public function show(names:Array<Pos>):String return [for (n in names) n + "=" + switch get(n) { case Value(v): "" + v; case Failure(w): "#" + w; }].join(" ");
+}
+class Main {
+	static function main() {
+		var s = new Sheet().set("A1", "10").set("A2", "2.5").set("A3", "note").set("B1", "=A1*A2-5").set("B2", "=SUM(A1:A3)").set("C1", "=B1/B2");
+		var all:Array<Pos> = ["A1", "A3", "B1", "B2", "C1", "D9"];
+		Sys.println(s.show(all)); s.set("A2", "=C1"); Sys.println(s.show(all)); s.undo(); s.set("A1", "0").set("A2", ""); Sys.println(s.show(all)); while (s.undo()) {} Sys.println(s.show(all));
+	}
+}

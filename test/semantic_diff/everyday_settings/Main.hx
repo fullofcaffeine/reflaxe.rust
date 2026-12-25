@@ -1,11 +1,41 @@
-// A typed settings store: validation errors as exceptions, custom exception classes, iterators, caching closure.
-class ValidationError extends haxe.Exception { public final field:String; public function new(field:String, message:String, ?previous:haxe.Exception) { super(message, previous); this.field = field; } }
-class Range { final a:Int; final b:Int; public function new(a, b) { this.a = a; this.b = b; } public function iterator():Iterator<Int> { var i = a; return { hasNext: () -> i < b, next: () -> i++ }; } }
-class Settings { final values = new Map<String, String>(); public function new() {} public function set(k:String, v:String) { if (k.length == 0) throw new ValidationError("key", "empty key"); values[k] = v; return this; } public function int(k:String, ?or:Int):Int { var v = values[k]; if (v == null) { if (or != null) return or; throw new ValidationError(k, "missing"); } var n = Std.parseInt(v); if (n == null) throw new ValidationError(k, 'not a number: "$v"'); return n; } }
+import haxe.Json;
+using StringTools;
+// Settings: JSON in, checked records, merged defaults, a text template and JSON out.
+typedef Limits = {?cpu:Float, ?memory:Int, ?tags:Array<String>};
+typedef Service = {name:String, port:Int, ?limits:Limits, ?env:haxe.DynamicAccess<String>, ?enabled:Bool};
+typedef Config = {version:Int, services:Array<Service>, ?owner:{name:String, ?mail:String}};
+class Invalid extends haxe.Exception { public final path:String; public function new(path, message) { super(message); this.path = path; } }
 class Main {
-	static function memo<K, V>(f:K->V, key:K->String):K->V { var cache = new Map<String, V>(); return k -> { var s = key(k); if (!cache.exists(s)) cache.set(s, f(k)); return cache.get(s); }; }
-	static function attempt<T>(name:String, f:() -> T) { try { Sys.println(name + " = " + f()); } catch (e:ValidationError) { Sys.println(name + " failed: " + e.field + ": " + e.message); } catch (e:haxe.Exception) { Sys.println(name + " other: " + e.message); } }
-	static function main() { var s = new Settings().set("port", "80").set("host", "here"); attempt("port", () -> s.int("port")); attempt("host", () -> s.int("host")); attempt("none", () -> s.int("none")); attempt("default", () -> s.int("none", 7)); attempt("key", () -> s.set("", "x").int("")); attempt("plain", () -> { throw "text"; 1; });
-		var calls = 0; var sq = memo((n:Int) -> { calls++; return n * n; }, n -> "" + n); var total = 0; for (i in new Range(0, 4)) total += sq(i) + sq(3); Sys.println(total + " " + calls);
-		try { try s.int("host") catch (e:ValidationError) throw new ValidationError("outer", "wrapped", e); } catch (e:ValidationError) { Sys.println(e.field + " <- " + e.previous.message); }
-		var it = [1, 2, 3].iterator(); it.next(); var rest = [for (x in it) x]; Sys.println(rest); Sys.println([for (i in new Range(2, 5)) if (i != 3) i * 10]); } }
+	static function need(ok:Bool, path:String, message:String) if (!ok) throw new Invalid(path, message);
+	static function check(c:Config):Config {
+		need(c.version == 2, "version", 'unsupported ${c.version}');
+		var ports = new Map<Int, String>();
+		for (i => s in c.services) {
+			need(s.name != null && s.name != "", 'services[$i].name', "missing");
+			need(!ports.exists(s.port), 'services[$i].port', 'used by ${ports[s.port]}');
+			ports[s.port] = s.name;
+		}
+		return c;
+	}
+	static function merged(s:Service, base:Limits):Limits return {cpu: s.limits?.cpu ?? base.cpu, memory: s.limits?.memory ?? base.memory, tags: (base.tags ?? []).concat(s.limits?.tags ?? [])};
+	static function render(text:String, vars:Map<String, String>):String return ~/\$\{([a-zA-Z.]+)(:([^}]*))?\}/g.map(text, r -> vars[r.matched(1)] ?? r.matched(3) ?? "?" + r.matched(1));
+	static function load(text:String):String {
+		return try { var c = check(Json.parse(text)); 'ok ${c.services.length} ${c.owner?.mail ?? c.owner?.name ?? "nobody"}'; }
+		catch (e:Invalid) '${e.path}: ${e.message}' catch (e:haxe.Exception) "not json";
+	}
+	static function main() {
+		Sys.println(load('{"version":2,"services":[{"name":"a","port":1}],"owner":{"name":"Ann"}}'));
+		Sys.println(load('{"version":1,"services":[]}')); Sys.println(load('{"version":2,"services":[{"name":"a","port":1},{"name":"b","port":1}]}')); Sys.println(load('{"version":2,"services":[{"port":1}]}')); Sys.println(load('{"version'));
+		var c:Config = check(Json.parse('{"version":2,"services":[{"name":"web","port":80,"limits":{"cpu":1.5,"tags":["x"]},"env":{"HOME":"/srv","A":"1"}},{"name":"db","port":5432,"enabled":false}]}'));
+		for (s in c.services) {
+			var l = merged(s, {cpu: 0.5, memory: 256, tags: ["all"]});
+			var vars = ["name" => s.name, "port" => "" + s.port, "limits.cpu" => "" + l.cpu];
+			if (s.env != null) for (k => v in s.env) vars["env." + k] = v;
+			Sys.println(render("${name}:${port} cpu=${limits.cpu} home=${env.HOME:none} ${missing}", vars) + " " + l.memory + " " + l.tags + " " + (s.enabled ?? true));
+		}
+		c.services[1].limits = {memory: 1024}; c.services[0].env["B"] = "two"; c.services[0].env.remove("A");
+		c.services = c.services.filter(s -> s.enabled != false || s.limits.memory > 1000);
+		var again:Config = Json.parse(Json.stringify(c)); Sys.println(again.services[1].limits.memory + " " + again.services[0].env["B"] + " " + again.services[0].env.exists("A") + " " + again.services.length);
+		Sys.println(Json.stringify([1, 2.5, -0.125, 1e21]) + Json.stringify("tab\t\"q\" \\ é\n") + Json.stringify({only: [null, true]}));
+	}
+}
