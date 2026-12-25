@@ -184,6 +184,7 @@ import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.facts.ProgramModules;
 import reflaxe.rust.facts.ProgramModules.ModuleSourceRoot;
 import reflaxe.rust.lower.BorrowedArrayField;
+import reflaxe.rust.lower.DiscardedAssignment;
 import reflaxe.rust.lower.StringLowering;
 
 using reflaxe.helpers.BaseTypeHelper;
@@ -14470,7 +14471,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TBinop(OpAssign, lhs, rhs):
 				// A discarded assignment needs only the write. Keep direct Rust statements
 				// so declaration folding remains available; nested RHS expressions still need values.
-				RSemi(compileBinop(OpAssign, lhs, rhs, e, false));
+				RSemi(DiscardedAssignment.statement(compileBinop(OpAssign, lhs, rhs, e, false)));
 			case TBinop(OpAssignOp(OpAdd), lhs, rhs) if (isStringType(followType(e.t)) || isStringType(followType(lhs.t)) || isStringType(followType(rhs.t))): {
 					// Statement-position `x += y` where the result is unused.
 					//
@@ -21500,10 +21501,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** `T::hx_from_int(value)`. It names `T`, because Rust cannot find it from `2 * v` (haxe_rust-ivbz). **/
 	function numberFromInt(value:RustExpr, parameter:Type, pos:Position):RustExpr
-		return ECall(switch (toRustType(parameter, pos)) {
-			case RNamed(path): EPath(path.append(RustPathSegment.plain("hx_from_int")));
-			case _: rustCrateExpr([HX_BOX_MODULE, "HxNumber", "hx_from_int"]);
-		}, [value]);
+		return switch (toRustType(parameter, pos)) {
+			case RI32: value;
+			case RF64: ECast(value, RF64);
+			case RNamed(path): ECall(EPath(path.append(RustPathSegment.plain("hx_from_int"))), [value]);
+			case _: ECall(rustCrateExpr([HX_BOX_MODULE, "HxNumber", "hx_from_int"]), [value]);
+		};
 
 	/**
 		The `HxNumber` trait, with its implementations for Int and Float (haxe_rust-ni3a).
@@ -24452,6 +24455,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										return EBlock({stmts: stmts, tail: EBinary("||", isString, isHxString)});
 									}
 
+									// Arrays and bytes are runtime values without a class id.
+									if (expectedClass != null) {
+										var check = isCanonicalArrayClass(expectedClass) ? "is_array" : isBytesClass(expectedClass) ? "is_bytes" : null;
+										if (check != null)
+											return EBlock({
+												stmts: stmts,
+												tail: ECall(rustRelativeExpr(["hxrt", "dynamic", check]), [EUnary("&", rustSingleExpr("__dyn"))])
+											});
+									}
+
 									if (expectedPrimitive != null) {
 										switch (expectedPrimitive) {
 											case "Bool": {
@@ -26195,9 +26208,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** A `Null<Int>` where `Null<Float>` is expected, with null kept. Any other value is returned as it is. **/
 	function widenNullableInt(compiled:RustExpr, source:TypedExpr, expectedInner:Type):RustExpr {
-		if (!TypeHelper.isFloat(followType(expectedInner)) || isNullConstExpr(source))
+		if (isNullConstExpr(source))
 			return compiled;
 		var sourceInner = nullOptionInnerType(source.t, source.pos);
+		// `var f:Null<Float> = v`, where `v` is a `Null<T>` and `T:Float`.
+		if (sourceInner != null && isPlainNumericType(expectedInner) && GenericNeedAnalyzer.numberParameter(sourceInner) != null)
+			return ECall(rustField(compiled, "map"), [
+				EClosure([RustClosureParameter.binding("__v")], {
+					stmts: [],
+					tail: numberParameterAs(rustSingleExpr("__v"), sourceInner, expectedInner, source.pos)
+				}, false)
+			]);
+		if (!TypeHelper.isFloat(followType(expectedInner)))
+			return compiled;
 		return sourceInner != null
 			&& TypeHelper.isInt(followType(sourceInner)) ? ECall(rustField(compiled, "map"), [rustRelativeExpr(["f64", "from"])]) : compiled;
 	}
@@ -28265,7 +28288,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		The type that a write to `obj.field` converts its value to.
 
 		That is the declared type, except for a field declared as a bare `T` on an object whose `T` is a class
-		with subclasses or an interface, or whose `T` is `Float`, which also takes an `Int`. Any other `Null<T>`
+		with subclasses or an interface, `Null<Int>` or the like, or `Float`, which also takes an `Int`. Any other `Null<T>`
 		field keeps its declared type, which generic Rust code stores as `Option<T>`. A subclass stores an inherited
 		field with the types that it gives its parent.
 	**/
@@ -28281,7 +28304,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var inherited = specializeAncestorType(receiver, owner, cf.type);
 				var applied = TypeTools.applyTypeParameters(inherited, receiver.params, arguments);
 				var appliedInner = nullOptionInnerType(applied, cf.pos);
-				(nullInner == null && isNullableTraitObject(applied))
+				(nullInner == null && (appliedInner != null || isNullableTraitObject(applied)))
 				|| TypeHelper.isFloat(followType(appliedInner != null ? appliedInner : applied)) ? applied : hasFieldAccessors(obj.t) ? cf.type : inherited;
 			case _: cf.type;
 		}
@@ -31531,7 +31554,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function nullableNumberType(value:TypedExpr):Null<Type> {
 		var inner = nullOptionInnerType(value.t, value.pos);
-		if (inner == null || !isPlainNumericType(inner) || isArithmetic(value))
+		if (inner == null || !isPlainNumericType(inner) && GenericNeedAnalyzer.numberParameter(inner) == null || isArithmetic(value))
 			return null;
 		return inner;
 	}
@@ -34643,6 +34666,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (decision != null)
 			return decision.representation == RustRepresentationKind.RepresentationDynamicPayload;
 		return rustTypeIsDynamicCarrier(toRustType(t, pos));
+	}
+
+	function isCanonicalArrayClass(cls:ClassType):Bool {
+		return cls.pack.length == 0 && cls.module == "Array" && cls.name == "Array";
 	}
 
 	function isBytesClass(cls:ClassType):Bool {
