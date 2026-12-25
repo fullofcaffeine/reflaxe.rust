@@ -26398,12 +26398,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TFun(params, result) if (isItem && isBare):
 				var types = functionValueParameters(params, valueExpr.pos);
 				var defaults = parameterDefaults(core);
-				if (Lambda.exists(params, p -> p.opt && !isNullConstExpr(defaults[params.indexOf(p)]) && defaults[params.indexOf(p)] != null)) {
+				// `missing<T>(v:Null<T>)` as a function on text: the Rust function takes an `Option` of it (haxe_rust-9dbt).
+				var generic = structuralTailCore(compiled).match(EClosure(_, _, _)) ? null : functionItemSignature(core, params.length);
+				var slots = [for (i in 0...params.length) generic == null ? null : openNullTraitSlot(generic.params[i].t, params[i].t, valueExpr.pos)];
+				var resultSlot = generic == null ? null : openNullTraitSlot(generic.result, result, valueExpr.pos);
+				if (resultSlot != null
+					|| Lambda.exists(slots, slot -> slot != null)
+					|| Lambda.exists(params, p -> p.opt && !isNullConstExpr(defaults[params.indexOf(p)]) && defaults[params.indexOf(p)] != null)) {
 					var arguments = [
-						for (i in 0...params.length)
-							declaredArgument(rustSingleExpr("a" + i), types[i].t, params[i].t, defaults[i], valueExpr.pos)
+						for (i in 0...params.length) {
+							var given = declaredArgument(rustSingleExpr("a" + i), types[i].t, params[i].t, defaults[i], valueExpr.pos);
+							slots[i] == null ? given : slots[i].toTrait(given);
+						}
 					];
 					var call = ECall(compiled, arguments);
+					if (resultSlot != null)
+						call = resultSlot.toOwn(call);
 					compiled = EClosure([for (i in 0...params.length) typedClosureParameter("a" + i, toRustType(types[i].t, valueExpr.pos))],
 						TypeHelper.isVoid(result) ? {stmts: [RSemi(call)], tail: null} : {stmts: [], tail: call}, true);
 				}
@@ -26414,6 +26424,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					tail: ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__rc")])
 				});
 			case _: compiled;
+		};
+	}
+
+	/** The declared signature of a static function or enum constructor, with its type parameters, or null. **/
+	function functionItemSignature(item:TypedExpr, arity:Int):Null<{params:Array<{name:String, opt:Bool, t:Type}>, result:Type}> {
+		var declared = switch (item.expr) {
+			case TField(_, FEnum(_, constructor)): constructor.type;
+			case TField(_, FStatic(_, fieldRef)): fieldRef.get().type;
+			case _: null;
+		};
+		return switch (declared == null ? null : TypeTools.follow(declared)) {
+			case TFun(params, result) if (params.length == arity): {params: params, result: result};
+			case _: null;
 		};
 	}
 
