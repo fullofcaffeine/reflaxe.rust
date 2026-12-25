@@ -1,0 +1,9 @@
+// An LRU cache with a doubly linked list, statistics, and a string interner.
+class Entry<K, V> { public final key:K; public var value:V; public var prev:Null<Entry<K, V>>; public var next:Null<Entry<K, V>>; public function new(k, v) { key = k; value = v; } }
+class Lru<V> { final cap:Int; final map = new Map<String, Entry<String, V>>(); var head:Null<Entry<String, V>>; var tail:Null<Entry<String, V>>; public var hits(default, null) = 0; public var misses(default, null) = 0; public var onEvict:Null<(String, V)->Void>; var count = 0; public function new(cap) this.cap = cap;
+	function unlink(e:Entry<String, V>) { if (e.prev != null) e.prev.next = e.next; else head = e.next; if (e.next != null) e.next.prev = e.prev; else tail = e.prev; e.prev = e.next = null; }
+	function front(e:Entry<String, V>) { e.next = head; if (head != null) head.prev = e; head = e; if (tail == null) tail = e; }
+	public function get(k:String):Null<V> { var e = map[k]; if (e == null) { misses++; return null; } hits++; unlink(e); front(e); return e.value; }
+	public function set(k:String, v:V) { var e = map[k]; if (e != null) { e.value = v; unlink(e); front(e); return; } e = new Entry(k, v); map[k] = e; front(e); if (++count > cap) { var old = tail; unlink(old); map.remove(old.key); count--; if (onEvict != null) onEvict(old.key, old.value); } }
+	public function keys() { var out = []; var e = head; while (e != null) { out.push(e.key); e = e.next; } return out; } }
+class Main { static function main() { var c = new Lru<Int>(3); var gone = []; c.onEvict = (k, v) -> gone.push(k + v); for (i => k in ["a", "b", "c", "a", "d", "e", "b"]) { if (c.get(k) == null) c.set(k, i); } Sys.println(c.keys().join("")); Sys.println(gone); Sys.println(c.hits + "/" + c.misses); c.set("d", 40); Sys.println(c.get("d") + " " + c.keys()); var s = new Lru<Array<String>>(1); s.set("x", ["1"]); s.get("x").push("2"); Sys.println(s.get("x")); s.set("y", []); Sys.println(s.get("x") == null); } }
