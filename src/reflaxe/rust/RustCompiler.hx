@@ -15925,7 +15925,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Haxe index assignment on an owned local array, with the runtime array's `set_haxe` semantics.
 
 		Why / What / How
-		- The value is evaluated first, then the index. Inside the array the element is replaced; at or past
+		- The value is evaluated first, then the index, unless the program can see the difference
+		  (`indexBeforeValue`). Inside the array the element is replaced; at or past
 		  the end the array grows, filling any gap with the element type's fill value, and the value is pushed.
 		- The expression's value is the assigned value, as in Haxe.
 	**/
@@ -15933,9 +15934,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var elementType = arrayElementType(array.t);
 		var vec = ownedArrayRef(array);
 		var stmts:Array<RustStmt> = [];
+		var indexFirst = indexBeforeValue(index, rhs);
+		if (indexFirst)
+			stmts.push(RLet("__hx_index", false, null, compileArrayIndex(index)));
 		var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(rhs, elementType), rhs);
 		stmts.push(RLet("__tmp", false, null, rhsExpr));
-		stmts.push(RLet("__hx_index", false, null, compileArrayIndex(index)));
+		if (!indexFirst)
+			stmts.push(RLet("__hx_index", false, null, compileArrayIndex(index)));
 		var value:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 		value = coerceExprToExpected(value, rhs, elementType);
 		var at = rustSingleExpr("__hx_index");
@@ -16976,6 +16981,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var original = undoneUpcastSource(e1, e);
 					if (original != null)
 						return compileExpr(original);
+					// A map key of type `K:String` reaches the map through a cast that Haxe adds.
+					if (isStringType(e.t) && GenericNeedAnalyzer.constraintFor(e1.t, e.t) != null)
+						return coerceExprToExpected(compileExpr(e1), e1, e.t);
 					var inner = compileExprWithExpectedFunction(e1, e.t);
 					if (rustExprAlwaysDiverges(inner))
 						return inner;
@@ -27097,6 +27105,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return EBlock({stmts: prelude, tail: rustSingleExpr("__new")});
 	}
 
+	/** Adds `let __hx_target = receiver;` when the receiver must be worked out before the value, and gives its name. **/
+	function targetBeforeValue(receiver:TypedExpr, value:TypedExpr, statements:Array<RustStmt>):Null<RustExpr> {
+		if (!receiverBeforeValue(receiver, value))
+			return null;
+		statements.push(RLet("__hx_target", false, null, maybeCloneForReuseValue(compileExpr(receiver), receiver)));
+		return rustSingleExpr("__hx_target");
+	}
+
 	function compileInstanceFieldAssign(obj:TypedExpr, owner:ClassType, cf:ClassField, rhs:TypedExpr, applied:Type):RustExpr {
 		if (RustStructPolicy.isRustStruct(owner)) {
 			var local = currentRustStructCtorFieldLocals != null && isThisExpr(obj) ? currentRustStructCtorFieldLocals.get(cf.getHaxeName()) : null;
@@ -27260,6 +27276,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Haxe assignment returns the RHS value.
 			// `{ let __tmp = rhs; obj.__hx_set_field(__tmp.clone()); __tmp }`
 			var stmts:Array<RustStmt> = [];
+			var target = targetBeforeValue(obj, rhs, stmts);
 			var rhsExpr = compileExprWithExpectedFunction(rhs, fieldType);
 			rhsExpr = maybeCloneForReuseValue(rhsExpr, rhs);
 			stmts.push(RLet("__tmp", false, null, rhsExpr));
@@ -27268,7 +27285,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// `Null<T>` of a generic parent: the value first becomes the concrete type, which holds its own null.
 			if (openNullTraitSlot(traitMemberType(obj.t, owner, cf), applied, rhs.pos) != null) {
 				var given = isNullConstExpr(rhs) ? ECall(rustField(rustSingleExpr("__tmp"), "clone"), []) : coerceExprToExpected(rhsVal, rhs, applied);
-				return afterStatements(stmts, accessorWrite(compileExpr(obj), obj.t, owner, cf, applied, given, rustSingleExpr("__tmp")));
+				return afterStatements(stmts, accessorWrite(target ?? compileExpr(obj), obj.t, owner, cf, applied, given, rustSingleExpr("__tmp")));
 			}
 			if (!rhsIsNullish) {
 				var coerceExpected:Type = fieldType;
@@ -27286,25 +27303,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (fieldIsOptionWrapped && rhsIsNullish && !isNullConstExpr(rhs))
 				rhsVal = requiredFromOptionStorage(nullableValueAsOptionStorage(rhsVal, rhs, fieldType));
 			var assigned = (fieldIsNullOpt && !rhsIsNullish && !rhsDynamicToNullable) ? ECall(rustSingleExpr("Some"), [rhsVal]) : rhsVal;
-			return afterStatements(stmts, accessorWrite(compileExpr(obj), obj.t, owner, cf, fieldType, assigned, rustSingleExpr("__tmp")));
+			return afterStatements(stmts, accessorWrite(target ?? compileExpr(obj), obj.t, owner, cf, fieldType, assigned, rustSingleExpr("__tmp")));
 		}
 
 		// Important: evaluate RHS before taking a mutable borrow to avoid RefCell borrow panics.
 		// `{ let __tmp = rhs; obj.borrow_mut().field = __tmp.clone(); __tmp }`
 		var stmts:Array<RustStmt> = [];
+		var target = targetBeforeValue(obj, rhs, stmts);
 
 		var rhsExpr = compileExprWithExpectedFunction(rhs, fieldType);
 		rhsExpr = maybeCloneForReuseValue(rhsExpr, rhs);
 		stmts.push(RLet("__tmp", false, null, rhsExpr));
 
-		var recv = compileExpr(obj);
+		var recv = target ?? compileExpr(obj);
 		var borrowed = ECall(rustField(recv, "borrow_mut"), []);
 		var access = rustField(borrowed, rustFieldName(owner, cf));
 		var rhsVal:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 		var slot = openNullFieldSlot(obj, owner, cf, applied);
 		if (slot != null) {
 			if (isNullConstExpr(rhs))
-				stmts = [RLet("__tmp", false, toRustType(applied, rhs.pos), rhsExpr)];
+				stmts[stmts.length - 1] = RLet("__tmp", false, toRustType(applied, rhs.pos), rhsExpr);
 			stmts.push(RSemi(EAssign(access, isNullConstExpr(rhs) ? rustSingleExpr("None") : slot.toTrait(coerceExprToExpected(rhsVal, rhs, applied)))));
 			return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 		}
@@ -27463,6 +27481,67 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 	}
 
+	/**
+		Whether `list[index] = value` must work out the index before the value, as Haxe does.
+
+		In `list[i++] = list[i] + 10` the value reads the new `i`. When neither side can change what the other
+		reads, the order cannot be seen, and the index stays inside the call.
+	**/
+	function indexBeforeValue(index:TypedExpr, value:TypedExpr):Bool {
+		if (!RustStructMutation.isSideEffectFree(index))
+			return true;
+		if (RustStructMutation.isSideEffectFree(value))
+			return false;
+		// The value calls or changes something. Only a plain local that it does not assign stays the same.
+		var changes = false;
+		function readsChangedPlace(read:TypedExpr):Void {
+			switch (read.expr) {
+				case TLocal(variable):
+					if (isCapturedCellLocal(variable) || assignsLocal(value, variable))
+						changes = true;
+				case TField(_, _) | TArray(_, _):
+					changes = true;
+				case _:
+					TypedExprTools.iter(read, readsChangedPlace);
+			}
+		}
+		readsChangedPlace(index);
+		return changes;
+	}
+
+	/** Whether `getBox().field = value` must work out `getBox()` before the value, as Haxe does. **/
+	function receiverBeforeValue(receiver:TypedExpr, value:TypedExpr):Bool
+		return !RustStructMutation.isSideEffectFree(receiver) && !isConstant(value);
+
+	static function isConstant(value:TypedExpr):Bool
+		return switch (value.expr) {
+			case TConst(_): true;
+			case TParenthesis(inner) | TMeta(_, inner) | TCast(inner, null): isConstant(inner);
+			case _: false;
+		};
+
+	static function assignsLocal(expression:TypedExpr, variable:TVar):Bool {
+		function isVariable(target:TypedExpr):Bool
+			return switch (target.expr) {
+				case TLocal(other): other.id == variable.id;
+				case TParenthesis(inner) | TMeta(_, inner) | TCast(inner, null): isVariable(inner);
+				case _: false;
+			};
+		var found = false;
+		function look(current:TypedExpr):Void {
+			switch (current.expr) {
+				case TBinop(OpAssign | OpAssignOp(_), target, _) | TUnop(OpIncrement | OpDecrement, _, target) if (isVariable(target)):
+					found = true;
+				case _:
+			}
+			if (!found)
+				TypedExprTools.iter(current, look);
+		}
+		look(expression);
+		return found;
+	}
+
+
 	function compileArrayIndexAssign(arr:TypedExpr, index:TypedExpr, rhs:TypedExpr):RustExpr {
 		if (isOwnedArrayLocal(arr))
 			return compileOwnedArrayIndexAssign(arr, index, rhs);
@@ -27472,16 +27551,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// `{ let __tmp = rhs; arr.set(idx, __tmp.clone()); __tmp }`
 		var stmts:Array<RustStmt> = [];
 		var elementType = arrayElementType(arr.t);
+		var array:Null<RustExpr> = null;
+		if (receiverBeforeValue(arr, rhs) || !RustStructMutation.isSideEffectFree(arr) && !isConstant(index)) {
+			stmts.push(RLet("__hx_array", false, null, maybeCloneForReuseValue(compileExpr(arr), arr)));
+			array = rustSingleExpr("__hx_array");
+		}
+		var idx:Null<RustExpr> = null;
+		if (indexBeforeValue(index, rhs)) {
+			stmts.push(RLet("__hx_index", false, null, compileArrayIndex(index)));
+			idx = rustSingleExpr("__hx_index");
+		}
 		var rhsExpr = compileExprWithExpectedFunction(rhs, elementType);
 		rhsExpr = maybeCloneForReuseValue(rhsExpr, rhs);
 		stmts.push(RLet("__tmp", false, null, rhsExpr));
 
-		var idx = compileArrayIndex(index);
+		if (idx == null)
+			idx = compileArrayIndex(index);
 		var rhsVal:RustExpr = isCopyType(rhs.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 		rhsVal = coerceExprToExpected(rhsVal, rhs, elementType);
 		var fill = nullFillExprForType(elementType, rhs.pos);
 		var fillFn = EClosure([], {stmts: [], tail: fill}, true);
-		stmts.push(RSemi(ECall(rustField(compileExpr(arr), "set_haxe"), [idx, rhsVal, fillFn])));
+		stmts.push(RSemi(ECall(rustField(array ?? compileExpr(arr), "set_haxe"), [idx, rhsVal, fillFn])));
 
 		return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 	}

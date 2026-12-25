@@ -427,6 +427,7 @@ class GenericNeedAnalyzer {
 		return switch (parameter.kind) {
 			case KTypeParameter(constraints):
 				[for (constraint in constraints) if (switch (TypeTools.follow(constraint)) {
+					case TInst(_.get() => {module: "String", name: "String"}, _): true;
 					case TInst(classRef, _): !classRef.get().isExtern && !classRef.get().kind.match(KTypeParameter(_));
 					case TAnonymous(anonymous): anonymous.get().fields.length > 0;
 					case _: false;
@@ -617,7 +618,40 @@ class GenericNeedAnalyzer {
 			case TUnop(op = OpIncrement | OpDecrement, postFix, operand):
 				var changed = field(operand);
 				changed == operand ? expression : {expr: TUnop(op, postFix, changed), pos: expression.pos, t: expression.t};
+			case TBinop(op, left, right) if (textOperands(expression).length > 0):
+				var texts = textOperands(expression);
+				function text(operand:TypedExpr):TypedExpr
+					return texts.contains(operand) ? asConstraint(operand, textConstraint(operand.t)) : operand;
+				{expr: TBinop(op, text(left), text(right)), pos: expression.pos, t: expression.t};
+			case TSwitch(subject, cases, otherwise) if (textOperands(expression).length > 0):
+				{expr: TSwitch(asConstraint(subject, textConstraint(subject.t)), cases, otherwise), pos: expression.pos, t: expression.t};
 			case _: expression;
+		};
+	}
+
+	/** `String` when `type` is a parameter declared `K:String`, else null. **/
+	static function textConstraint(type:Type):Null<Type> {
+		var parameter = openParameter(type);
+		return parameter == null ? null : Lambda.find(constraintsOf(parameter), isText);
+	}
+
+	static function isText(type:Type):Bool
+		return TypeTools.follow(type).match(TInst(_.get() => {module: "String", name: "String"}, _));
+
+	/**
+		The operands of a comparison or switch that must be read as text: `key == "id"` and `a < b` with
+		`K:String`. Two values of the same `K` are compared for equality as they are.
+	**/
+	public static function textOperands(expression:TypedExpr):Array<TypedExpr> {
+		return switch (expression.expr) {
+			case TBinop(op = OpEq | OpNotEq | OpLt | OpLte | OpGt | OpGte, left, right):
+				var leftIsKey = textConstraint(left.t) != null;
+				var rightIsKey = textConstraint(right.t) != null;
+				var ordered = !op.match(OpEq | OpNotEq);
+				if (leftIsKey && rightIsKey) ordered ? [left, right] : []; else if (leftIsKey && isText(right.t)) [left]; else if (rightIsKey
+					&& isText(left.t)) [right]; else [];
+			case TSwitch(subject, _, _) if (textConstraint(subject.t) != null): [subject];
+			case _: [];
 		};
 	}
 

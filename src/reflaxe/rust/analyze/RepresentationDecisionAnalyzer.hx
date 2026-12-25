@@ -1374,6 +1374,9 @@ class RepresentationDecisionAnalyzer {
 						addConstraintNeeds(receiver);
 					case TField(_, FAnon(fieldRef)):
 						addRecordReadNeeds(fieldRef.get(), current.pos);
+					case TBinop(OpEq | OpNotEq | OpLt | OpLte | OpGt | OpGte, _, _) | TSwitch(_, _, _) if (GenericNeedAnalyzer.textOperands(current).length > 0):
+						for (operand in GenericNeedAnalyzer.textOperands(current))
+							addConstraintNeeds(operand);
 					case TBinop(OpAssign, left, right):
 						var expected = left.t;
 						switch (unwrapMetaParen(left).expr) {
