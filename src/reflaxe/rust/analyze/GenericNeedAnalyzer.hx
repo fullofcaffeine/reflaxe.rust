@@ -815,8 +815,11 @@ class GenericNeedAnalyzer {
 
 		A plain anonymous record holds its fields as already boxed values, so its own type arguments do not
 		reach the payload. A structural iterator is a typed Rust value and does.
+
+		`asBound` says that `type` fills in a type parameter with these needs as Rust bounds. An array then has
+		text only when its elements do; an array that is printed directly converts its elements instead.
 	**/
-	static function spread(type:Type, needs:Int, onParameter:(ClassType, Int) -> Void):Void {
+	static function spread(type:Type, needs:Int, onParameter:(ClassType, Int) -> Void, asBound:Bool = false):Void {
 		var active:Map<String, Bool> = [];
 		// What a value inside a payload needs. Copying the payload copies what it holds.
 		inline function inside(need:Int):Int
@@ -848,13 +851,17 @@ class GenericNeedAnalyzer {
 					var held = need & ~((GenericNeed.Eq : Int) | GenericNeed.ValueOnly);
 					var element = need & CONVERTED != 0 && classType.pack.length == 0 && classType.name == "Array" ? (GenericNeed.Element : Int) : 0;
 					for (param in params)
-						visit(param, held == 0 ? 0 : inside(held) | element);
+						visit(param, held == 0 ? 0 : inside(held) | element | (asBound && isArray(current) ? need & GenericNeed.Text : 0));
 				case TEnum(_, params):
 					var inner = need & ~(GenericNeed.ValueOnly : Int);
 					if (need & CONVERTED != 0)
 						inner = (inner & ~((GenericNeed.Box : Int) | GenericNeed.Element | GenericNeed.Read | GenericNeed.Call | GenericNeed.Write)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
+					// The text of `Two(items)` comes from the bound of its type arguments.
+					var wasBound = asBound;
+					asBound = true;
 					for (param in params)
 						visit(param, inner);
+					asBound = wasBound;
 				// A function value and a record are shared handles, so copying or comparing one needs nothing from `T`.
 				case TFun(_, _) | TAnonymous(_) if (need & ~COPY_OR_COMPARE == 0):
 				case TFun(args, ret):
@@ -1283,7 +1290,7 @@ class GenericNeedAnalyzer {
 					passed = passed & ~(GenericNeed.Box : Int) | GenericNeed.Element;
 				if (found != null)
 					for (use in found)
-						spread(use.argument, passed, (parameter, needed) -> add(parameterId(parameter), needed, places.get(id)));
+						spread(use.argument, passed, (parameter, needed) -> add(parameterId(parameter), needed, places.get(id)), true);
 			}
 		}
 		propagate();
@@ -1343,7 +1350,7 @@ class GenericNeedAnalyzer {
 		for (id => needed in stated)
 			for (use in (usesByParameter.exists(id) ? usesByParameter.get(id) : []))
 				if (needed != 0)
-					spread(use.argument, cast needed, (parameter, asked) -> add(parameterId(parameter), asked, places.exists(id) ? places.get(id) : ""));
+					spread(use.argument, cast needed, (parameter, asked) -> add(parameterId(parameter), asked, places.exists(id) ? places.get(id) : ""), true);
 		propagate();
 		var solved = new GenericNeeds(needs, places, [for (id in ownerOrder) if (needs.exists(id)) owners.get(id)], boxArguments, nullArguments, failures, structs);
 		solved.untypedCalls = untypedCalls;

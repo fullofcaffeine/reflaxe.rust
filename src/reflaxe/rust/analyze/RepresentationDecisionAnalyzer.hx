@@ -1323,11 +1323,19 @@ class RepresentationDecisionAnalyzer {
 							if (enumValue != null) {
 								if (intrinsicField.name == "enumParameters")
 									switch (TypeTools.follow(enumValue.t)) {
-										case TEnum(_, values):
+										case TEnum(enumRef, values):
 											// `Node(left, right)` holds the enum itself, too.
 											addBoxNeeds(enumValue.t, argument.pos);
 											for (held in values)
 												addBoxNeeds(held, argument.pos);
+											// `Arr(items:Array<T>)` boxes an array of `T`, not a `T`.
+											for (constructor in enumRef.get().constructs)
+												switch (TypeTools.follow(EnumCaseValues.constructorType(constructor, enumValue.t))) {
+													case TFun(parts, _):
+														for (part in parts)
+															addBoxNeeds(part.t, argument.pos);
+													case _:
+												}
 										case _:
 									}
 								visit(enumValue, false, false, true, expectedReturn);
@@ -1353,7 +1361,8 @@ class RepresentationDecisionAnalyzer {
 					case TNew(classRef, typeParameters, arguments):
 						if (classRef.get().constructor != null)
 							addConstraintViews(classRef.get().constructor.get(), arguments);
-						if (isTraitObject(current.t))
+						// Each step of `items.keyValueIterator()` gives a record that stores the element.
+						if (isTraitObject(current.t) || classRef.get().module == "haxe.iterators.ArrayKeyValueIterator")
 							addSharedObjectNeeds(current.t, current.pos);
 						var expectedArguments = constructorArgumentTypes(classRef, typeParameters);
 						var defaultExpressions:Array<Null<TypedExpr>> = [];

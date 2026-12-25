@@ -22983,6 +22983,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/**
+		`Left(1)` whose other type argument nothing in the program states: names the arguments
+		(`Either::Left::<i32, Dynamic>(1)`), because rustc cannot choose the open one. // dynamic-usage-guard: allow doc text names Haxe's type
+	**/
+	function openEnumCase(compiled:RustExpr, value:TypedExpr, given:Type):RustExpr {
+		var parameters = switch (TypeTools.follow(given)) {
+			case TEnum(_, stated): stated;
+			case _: [];
+		};
+		if (!Lambda.exists(parameters, parameter -> TypeTools.follow(parameter).match(TMono(_))) || !unwrapMetaParen(value).expr.match(TCall({expr: TField(_, FEnum(_, _))}, _)))
+			return compiled;
+		return switch (structuralTailCore(compiled)) {
+			case ECall(EPath(path), held):
+				replaceStructuralTailCore(compiled, ECall(EPath(rustPathWithFinalArguments(path, enumTypeArguments(parameters, value.pos))), held));
+			case _: compiled;
+		};
+	}
+
 	function enumTypeFromType(t:Type):Null<EnumType> {
 		var ft = followType(t);
 		return switch (ft) {
@@ -23034,7 +23052,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// In metal, `haxe.ds.Option` is Rust's own enum, which has no `HxToString` code of ours. The code of a
 			// generic enum does not know the types of its values, but this place does.
 			var given = specializeCurrentMethodType(typed.t);
-			EMatch(EUnary("&", compileExpr(typed)), [
+			EMatch(EUnary("&", openEnumCase(compileExpr(typed), typed, given)), [
 				for (constructorName in enumType.names) {
 					var constructor = enumType.constructs.get(constructorName);
 					var count = enumFieldArgCount(constructor);
