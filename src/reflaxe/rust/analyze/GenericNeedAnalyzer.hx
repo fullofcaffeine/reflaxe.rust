@@ -755,10 +755,16 @@ class GenericNeedAnalyzer {
 
 	/** The type parameter `T` in `items.resize(length)` on an `Array<T>`, or null for every other expression. **/
 	public static function resizedOpenElement(call:TypedExpr):Null<Type> {
+		var element = resizedElement(call);
+		return element != null && openParameter(element) != null ? element : null;
+	}
+
+	/** The element type of the array in `items.resize(length)`, or null for every other expression. **/
+	public static function resizedElement(call:TypedExpr):Null<Type> {
 		return switch (call.expr) {
 			case TCall({expr: TField(array, FInstance(_.get() => {name: "Array", pack: []}, _, _.get().name => "resize"))}, [_]):
 				switch (TypeTools.follow(array.t)) {
-					case TInst(_, [element]) if (openParameter(element) != null): element;
+					case TInst(_, [element]): element;
 					case _: null;
 				}
 			case _: null;

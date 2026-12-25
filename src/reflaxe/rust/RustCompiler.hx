@@ -9042,6 +9042,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** `LISTED_FIELDS + classKey`: the class says which fields it has, for `haxe.Json.stringify`. **/
 	static inline final LISTED_FIELDS = "@fields ";
 
+	/** A type that is written as JSON mentions `Map<String, V>`, so `V` needs the conversion to an untyped value. **/
+	static inline final LISTED_MAP = "@entries";
+
 	/** `LISTED_FIELDS` for a value whose class the types do not say. **/
 	static inline final LISTED_FIELDS_OF_ANY = "@fields *";
 
@@ -9064,6 +9067,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					report(classRef.get().kind.match(KTypeParameter(_)) ? LISTED_FIELDS_OF_ANY : LISTED_FIELDS + RustStructPolicy.classKey(classRef.get()));
 					if (classRef.get().kind.match(KTypeParameter(_)))
 						report("@enumIndex");
+					if (classRef.get().module == "haxe.ds.StringMap")
+						report(LISTED_MAP);
 				case TEnum(_, _):
 					report("@enumIndex");
 					return;
@@ -9138,7 +9143,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function listedFieldSeeds():Array<GenericNeedSeed> {
 		var seeds:Array<GenericNeedSeed> = [];
 		var names = dynamicFieldAccessNames();
-		for (classType in getEmittedClassesForTypeIdRegistry())
+		for (classType in getEmittedClassesForTypeIdRegistry()) {
+			if (classType.module == "haxe.ds.StringMap" && names.exists(LISTED_MAP))
+				for (seed in GenericNeedAnalyzer.needSeedsOf(classType.params[0].t, GenericNeed.Box, classType.pos))
+					seeds.push(seed);
 			if (canListFields(classType) && names.exists(LISTED_FIELDS + RustStructPolicy.classKey(classType)))
 				for (spec in dynamicFieldSpecs(classType)) {
 					var type = specializeAncestorType(classType, spec.owner, spec.field.type);
@@ -9146,6 +9154,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Box, spec.field.pos))
 							seeds.push(seed);
 				}
+		}
 		return seeds;
 	}
 
@@ -15635,7 +15644,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var element = arrayElementType(array.t);
 				var found = ECall(rustField(ownedArrayRef(array), "get"), [compileArrayIndex(index)]);
 				var copied = ECall(rustField(found, isCopyType(element) ? "copied" : "cloned"), []);
-				return arrayElementOrMissing(copied, element, e.pos);
+				return isNullOptionType(e.t, e.pos)
+					&& !isNullOptionType(element, e.pos) ? copied : arrayElementOrMissing(copied, element, e.pos);
 			case TField(owner, FInstance(_, _, field)) if (isOwnedArrayLocal(owner) && field.get().name == "length"):
 				return ECast(ECall(rustField(ownedArrayRef(owner), "len"), []), rustNamedType("i32"));
 			case TCall(callee, [value]):
@@ -16035,6 +16045,48 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				|| rustTypeIsArrayCarrier(stored)
 				|| rustTypeIsDynRefCarrier(stored);
 		}
+	}
+
+	/**
+		`Some(value)`, for a value that is stored as `Null<T>`.
+
+		`found.unwrap_or_else(|| throw "Null Access")` is a read that may find nothing, such as `parts[1]`. As
+		a `Null<T>` it is simply `found`, so nothing there gives null, as in Haxe (haxe_rust-8gdj).
+	**/
+	function someValue(value:RustExpr):RustExpr {
+		return readThatCanMiss(value) ?? ECall(rustSingleExpr("Some"), [value]);
+	}
+
+	/** The `Option` that `value` takes its result from, when nothing there throws "Null Access"; else null. **/
+	function readThatCanMiss(value:RustExpr):Null<RustExpr> {
+		return switch (value) {
+			case EOrigin(origin, inner):
+				var option = readThatCanMiss(inner);
+				option == null ? null : EOrigin(origin, option);
+			case ECall(EField(option, member), [EClosure([], {stmts: [], tail: ECall(EPath(failure), _)}, _)])
+				if (RustPathAnalysis.matchesPlainMember(member, "unwrap_or_else")
+					&& rustPathIsRelative(failure, ["hxrt", "exception", "throw"])): option;
+			case _: null;
+		};
+	}
+
+	/**
+		`value` as `expected` when it reads an array element into a `Null<T>`: `text = parts[1]`.
+
+		The read then gives null outside the array. Other elements, such as `Int`, read as their default there.
+	**/
+	function nullableArrayRead(value:TypedExpr, expected:Type):TypedExpr {
+		return switch (unwrapMetaParen(value).expr) {
+			case TArray(array, index)
+				if (isArrayType(array.t)
+					&& isNullOptionType(expected, value.pos)
+					&& !isNullOptionType(value.t, value.pos)
+					&& enumNullValue(value.t) == null
+					&& !missingElementIsDefault(arrayElementType(array.t), value.pos)
+					&& rustTypesEqual(toRustType(nullOptionInnerType(expected, value.pos), value.pos),
+						toRustType(value.t, value.pos))): {expr: TArray(array, index), pos: value.pos, t: expected};
+			case _: value;
+		};
 	}
 
 	/** Reads the element that `a[i] += v` or `a[i]++` updates; the array and index are bound locals. **/
@@ -16579,7 +16631,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _: false;
 		};
 		if (!functionLiteral)
-			return compileExpr(expression);
+			return compileExpr(withNullableFieldReads(expression, expected));
 		var previous = currentFunctionLiteralExpectedType;
 		currentFunctionLiteralExpectedType = expected;
 		try {
@@ -16591,6 +16643,35 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			throw error;
 		}
 	}
+
+	/**
+		Marks `parts[1]` in the literal `{arg: parts[1]}` when the record that receives it declares
+		`arg:Null<String>`. Haxe gives the literal itself the plain element type.
+	**/
+	function withNullableFieldReads(value:TypedExpr, expected:Type):TypedExpr {
+		var fields = switch (unwrapMetaParen(value).expr) {
+			case TObjectDecl(fields): fields;
+			case _: return value;
+		};
+		var declared = switch (followType(nullInnerType(expected) ?? expected)) {
+			case TAnonymous(anonymous): anonymous.get().fields;
+			case _: return value;
+		};
+		var changed = false;
+		var marked = [
+			for (field in fields) {
+				var wanted = Lambda.find(declared, other -> other.name == field.name);
+				if (wanted != null && nullableArrayRead(field.expr, wanted.type) != field.expr) {
+					changed = true;
+					{name: field.name, expr: {expr: TMeta({name: NULLABLE_READ, pos: field.expr.pos}, field.expr), pos: field.expr.pos, t: wanted.type}};
+				} else field;
+			}
+		];
+		return changed ? {expr: TObjectDecl(marked), pos: value.pos, t: unwrapMetaParen(value).t} : value;
+	}
+
+	/** Metadata that `withNullableFieldReads` puts on an array read. **/
+	static inline var NULLABLE_READ = ":rustNullableRead";
 
 	function compileExpr(e:TypedExpr):RustExpr {
 		// Target code injection: __rust__("...{0}...", arg0, ...)
@@ -17352,8 +17433,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					for (f in fields) {
 						var valueExpr = f.expr;
 						var declaredType = declaredFields.get(f.name);
-						var compiled = declaredType == null ? compileExpr(valueExpr) : compileExprWithExpectedFunction(valueExpr, declaredType);
-						var compiledVal = anonymousFieldStorageValue(compiled, valueExpr, declaredType, true);
+						switch (valueExpr.expr) {
+							case TMeta({name: NULLABLE_READ}, read):
+								declaredType = valueExpr.t;
+								valueExpr = read;
+							case _:
+						}
+						// `{arg: parts[1]}` with `arg:Null<String>` stores null when nothing is there.
+						var arrayRead = declaredType == null ? valueExpr : nullableArrayRead(valueExpr, declaredType);
+						var compiledVal = if (arrayRead != valueExpr) {
+							var present = anonymousFieldStorageValue(rustSingleExpr("__hx_present"), valueExpr, declaredType, true);
+							ECall(rustField(compileExpr(arrayRead), "map_or_else"), [
+								rustRelativeExpr(["hxrt", "dynamic", "Dynamic", "null"]), // dynamic-usage-guard: allow the runtime null of an anonymous field
+								EClosure([RustClosureParameter.binding("__hx_present")], {stmts: [], tail: present}, false)
+							]);
+						} else {
+							var compiled = declaredType == null ? compileExpr(valueExpr) : compileExprWithExpectedFunction(valueExpr, declaredType);
+							anonymousFieldStorageValue(compiled, valueExpr, declaredType, true);
+						}
 						innerStmts.push(RSemi(ECall(rustField(rustSingleExpr("__b"), "set_dyn"), [ELitString(f.name), compiledVal])));
 					}
 					stmts.push(RSemi(EBlock({stmts: innerStmts, tail: null})));
@@ -21514,8 +21611,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				});
 			}
 			if (!isNullType(valueExpr.t) && !isNullConstExpr(valueExpr)) {
-				var innerCoerced = coerceExprToExpected(compiled, valueExpr, innerType);
-				return ECall(rustSingleExpr("Some"), [innerCoerced]);
+				return someValue(coerceExprToExpected(compiled, valueExpr, innerType));
 			}
 			return widenNullableInt(compiled, valueExpr, innerType);
 		}
@@ -21612,7 +21708,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			&& requiredTraitExpectedInner != null
 			&& requiredTraitSourceInner != null
 			&& rustTypesEqual(requiredTraitExpectedInner, requiredTraitSourceInner)) {
-			return ECall(rustDynRefMemberExpr("new"), [compiled]);
+			var found = readThatCanMiss(compiled);
+			return found == null ? ECall(rustDynRefMemberExpr("new"),
+				[compiled]) : ECall(rustField(found, "map_or_else"), [rustDynRefMemberExpr("null"), rustDynRefMemberExpr("new")]);
 		}
 
 		// `Null<T>` (Option<T>) used where a non-null `T` is expected.
@@ -23332,6 +23430,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return callee;
 	}
 
+	/** Whether the Rust type of an array element has no `Default`: an enum, a value struct, or a metal class with subclasses. **/
+	function lacksRustDefault(element:Type, pos:haxe.macro.Expr.Position):Bool {
+		return !missingElementIsDefault(element, pos) && !isStringType(element);
+	}
+
 	/** Whether a call goes through a function value, not to a method, a constructor or a native function. **/
 	function isFunctionValueCallee(callee:TypedExpr):Bool {
 		return switch (unwrapMetaParen(callee).expr) {
@@ -23345,13 +23448,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function compileOrdinaryCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
 		callExpr = onMapClass(callExpr);
 		convertReceiverUpcast(callExpr);
-		var resized = GenericNeedAnalyzer.resizedOpenElement(fullExpr);
-		if (resized != null && lacksDefaultBound(resized, fullExpr.pos)) {
+		var resized = GenericNeedAnalyzer.resizedElement(fullExpr);
+		var openElement = resized != null && GenericNeedAnalyzer.openParameter(resized) != null;
+		if (resized != null && (openElement ? lacksDefaultBound(resized, fullExpr.pos) : lacksRustDefault(resized, fullExpr.pos))) {
 			var array = switch (callExpr.expr) {
 				case TField(array, _): array;
 				case _: callExpr;
 			};
-			var fill = openNullValue(resized) ?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
+			var fill = (openElement ? openNullValue(resized) : enumNullValue(resized)) ?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
 				[boxCompilerGeneratedStringLiteral("generic-null-access", "Null Access")]);
 			return ECall(rustField(compileExpr(array), "resize_with"), [
 				compileExpr(args[0]),
@@ -25778,7 +25882,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return wrapBorrowIfNeeded(coerceExprToExpected(compiled, argExpr, paramType), rustParamTy, argExpr);
 			if (!isNullType(argExpr.t) && !isNullConstExpr(argExpr)) {
 				var innerCoerced = coerceArgForParam(compiled, argExpr, nullInner);
-				return wrapBorrowIfNeeded(ECall(rustSingleExpr("Some"), [innerCoerced]), rustParamTy, argExpr);
+				return wrapBorrowIfNeeded(someValue(innerCoerced), rustParamTy, argExpr);
 			}
 			// A local holding a non-Copy `Option`, such as a `Null<Enum>`, stays usable after the call, as a
 			// plain enum local does below (haxe_rust-8os3): a closure may run again, and Haxe may read it again.
@@ -29099,6 +29203,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function emitDynamicFieldGet(classType:ClassType, table:Array<{key:String, field:ClassField, slot:String, type:Type, optionWrapped:Bool}>,
 			methods:Array<{field:ClassField, type:Type}>):RustAssociatedItem {
 		var arms:Array<RustMatchArm> = [];
+		// Untyped JSON can hold any class. When no map of the program becomes an untyped value, the values of a
+		// map have no conversion, and none is needed.
+		var isMap = classType.module == "haxe.ds.StringMap";
+		var writesEntries = isMap && listsFields(classType) && canBoxOpenType(classType.params[0].t, classType.pos);
 		for (entry in table) {
 			var slot = rustField(ECall(rustField(rustSingleExpr("this"), "borrow"), []), entry.slot);
 			var read = isCopyType(entry.type) && !entry.optionWrapped ? slot : ECall(rustField(slot, "clone"), []);
@@ -29132,7 +29240,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				expr: ECall(rustSingleExpr("Some"), [dynamicFieldTableBox(classType, method.field, method.type, value)])
 			});
 		}
-		if (listsFields(classType) && classType.module == "haxe.ds.StringMap") {
+		if (writesEntries) {
 			// `record_of(this.borrow().h.iter(), |value| <boxed value>)`.
 			var storage = Lambda.find(classType.fields.get(), field -> field.name == "h");
 			var entries = ECall(rustField(rustField(ECall(rustField(rustSingleExpr("this"), "borrow"), []), rustFieldName(classType, storage)), "iter"), []);
@@ -29143,7 +29251,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				pat: PLitString("@record"),
 				expr: ECall(rustSingleExpr("Some"), [ECall(rustRelativeExpr(["hxrt", "dynamic", "record_of"]), [entries, box])])
 			});
-		} else if (listsFields(classType)) {
+		} else if (!isMap && listsFields(classType)) {
 			var names = [for (entry in table) if (!followType(entry.type).match(TFun(_, _))) entry.key];
 			var list = ECall(rustRelativeExpr(["hxrt", "dynamic", "name_list"]), [EMacroCall("vec", [for (name in names) ELitString(name)])]);
 			arms.push({pat: PLitString("@fields"), expr: ECall(rustSingleExpr("Some"), [list])});
@@ -29151,7 +29259,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		arms.push({pat: PWildcard, expr: rustSingleExpr("None")});
 		return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "__hx_field_get", false, RustGenericParameters.empty(), null, [
 			// A class without fields only answers `@fields`.
-			RustFunctionParameter.named(table.length + methods.length > 0 || classType.module == "haxe.ds.StringMap" ? "this" : "_this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
+			RustFunctionParameter.named(table.length + methods.length > 0 || writesEntries ? "this" : "_this", RBorrow(rustRefCellType(rustClassTypeInstType(classType)), false, null)),
 			RustFunctionParameter.named("name", RBorrow(rustNamedType("str"), false, null))
 		], rustOptionType(rustDynamicType()), methods.length == 0 ? RustWhereClause.empty() : RustWhereClause.of([
 			// A method value keeps the object.
@@ -31545,7 +31653,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function compileBinop(op:Binop, leftOperand:TypedExpr, rightOperand:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool = true):RustExpr {
 		convertReceiverUpcast(leftOperand);
 		if (op == OpAssign && !mapsToRustDynamic(leftOperand.t, leftOperand.pos))
-			rightOperand = withPlainNumberType(rightOperand);
+			rightOperand = nullableArrayRead(withPlainNumberType(rightOperand), leftOperand.t);
 		function unwrapAssignLocal(e:TypedExpr):Null<TVar> {
 			var cur = unwrapMetaParen(e);
 			while (true) {
