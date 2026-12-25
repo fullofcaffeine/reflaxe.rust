@@ -16235,6 +16235,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return readThatCanMiss(value) ?? ECall(rustSingleExpr("Some"), [value]);
 	}
 
+	/** `items.get(5)` for `items.get(5).cloned()`: a test for a missing element needs no copy of it. **/
+	function withoutCopy(option:RustExpr):RustExpr {
+		return switch (structuralTailCore(option)) {
+			case ECall(EField(read, member), [])
+				if (RustPathAnalysis.matchesPlainMember(member, "cloned") || RustPathAnalysis.matchesPlainMember(member, "copied")): read;
+			case _: option;
+		};
+	}
+
 	/** The `Option` that `value` takes its result from, when nothing there throws "Null Access"; else null. **/
 	function readThatCanMiss(value:RustExpr):Null<RustExpr> {
 		return switch (value) {
@@ -16566,6 +16575,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var at = rustSingleExpr("__hx_index");
 		var len = ECall(rustField(vec, "len"), []);
 		var fill = EClosure([], {stmts: [], tail: nullFillExprForType(elementType, rhs.pos)}, true);
+		if (!noHxrtEnabled()) {
+			// The runtime's write also refuses a negative index with an error that Haxe code can catch.
+			stmts.push(RSemi(ECall(rustRelativeExpr(["hxrt", "array", "store"]), [EUnary("&mut ", vec), at, value, fill])));
+			return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
+		}
 		var grow = EBlock({
 			stmts: [
 				RSemi(EIf(EBinary(">", at, len), EBlock({stmts: [RSemi(ECall(rustField(vec, "resize_with"), [at, fill]))], tail: null}), null)),
@@ -20991,6 +21005,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var test = EMacroCall("matches", [value, nullValue]);
 			return isEqual ? test : EUnary("!", test);
 		}
+		// `shades[5] == null`: outside the array there is no value, so the read itself answers (haxe_rust-uc8r).
+		var found = readThatCanMiss(value);
+		if (found != null)
+			return ECall(rustField(withoutCopy(found), isEqual ? "is_none" : "is_some"), []);
 		// No value of this enum is null in this program.
 		var result = ELitBool(!isEqual);
 		return unwrapMetaParen(operand).expr.match(TLocal(_)) ? result : EBlock({stmts: [RLet("_", false, null, value)], tail: result});
