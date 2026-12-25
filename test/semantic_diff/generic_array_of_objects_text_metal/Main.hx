@@ -12,14 +12,14 @@ class Main {
 	static function joined<A>(a:A):String return [new Box(a), new Named("n", a)].join("+") + [{v: a}].join(",");
 	static function std<A>(a:A):String return Std.string([new Named("s", a)]);
 	static function plain<A>(a:A):String return "" + [new Plain(a)];
-	static function print<A>(items:Array<{key:String, value:A}>):Void trace(items);
+	static function print<A>(items:Array<{key:String, value:A}>):Void Sys.println(items);
 	static function main() {
-		trace(boxes(1) + boxes("a") + boxes(2.5) + boxes([1, 2]));
-		trace(nested(true) + nested("x"));
-		trace(records(1) + records("r") + one(3) + one("o"));
-		trace(trees(4) + trees("t"));
-		trace(joined(5) + joined("j"));
-		trace(std(6) + plain(1) + plain("p"));
+		Sys.println(boxes(1) + boxes("a") + boxes(2.5) + boxes([1, 2]));
+		Sys.println(nested(true) + nested("x"));
+		Sys.println(records(1) + records("r") + one(3) + one("o"));
+		Sys.println(trees(4) + trees("t"));
+		Sys.println(joined(5) + joined("j"));
+		Sys.println(std(6) + plain(1) + plain("p"));
 		print([{key: "a", value: 1}]); print([{key: "b", value: "two"}]);
 	}
 }

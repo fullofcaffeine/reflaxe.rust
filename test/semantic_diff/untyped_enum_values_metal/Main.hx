@@ -10,12 +10,12 @@ class Main {
 	static function main() {
 		var known:Opt<Int> = Yes(1);
 		var none:Opt<Int> = No;
-		trace(render(known) + render(Yes("a")) + render(none));
+		Sys.println(render(known) + render(Yes("a")) + render(none));
 		var kept:Opt<Dynamic> = known; // dynamic-usage-guard: allow untyped enum values are the subject
-		trace(render(kept) + known);
-		trace(tree(2));
+		Sys.println(render(kept) + known);
+		Sys.println(tree(2));
 		var typed:Tree<String> = Node(Leaf("a"), Node(Leaf("b"), Leaf("c")));
-		trace(show(typed) + " " + typed);
-		trace(items(4));
+		Sys.println(show(typed) + " " + typed);
+		Sys.println(items(4));
 	}
 }

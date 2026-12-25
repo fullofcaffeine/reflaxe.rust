@@ -13362,8 +13362,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 
 			// An inlined `map[key] = "text"` ends with the assigned text, which nobody reads here. Rust would
-			// build the string and warn about it (haxe_rust-x7n5).
-			if (isStringLiteralExpr(e))
+			// build the string and warn about it (haxe_rust-x7n5). With `-D no-traces`, `trace(...)` leaves a `null`.
+			if (isStringLiteralExpr(e) || isNullConstExpr(e))
 				continue;
 
 			// Rust warns on `unused_assignments` if we emit default initializers that are immediately
@@ -14487,6 +14487,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return switch (e.expr) {
 			case TBlock(exprs):
 				compileBlock(exprs, false);
+			case _ if (isNullConstExpr(e)):
+				{stmts: [], tail: null};
 			case _:
 				{stmts: [compileStmt(e)], tail: null};
 		}
@@ -21262,6 +21264,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		for (argument in genericNeeds.boxArguments)
 			if (argument.asElement)
 				addArgument(argument.type, argument.pos, true);
+		// Generic code that turns an `Array<Array<T>>` into text uses this implementation, also when nothing calls it.
+		var openPlace = genericNeeds.openArrays ? genericNeeds.boxedPlace() : null;
+		if (openPlace != null)
+			switch (Context.getType("Array")) {
+				case TInst(arrayRef, _): addArgument(TInst(arrayRef, [haxeDynamicBoundaryType()]), openPlace, true);
+				case _:
+			}
 
 		var supertraits = ownedPayloadBounds();
 		var arrayItems:Array<RustAssociatedItem> = !genericNeeds.openArrays ? [] : {
@@ -21792,6 +21801,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 		}
 		compiled = functionItemValue(compiled, valueExpr);
+		// `var items = range.iterator()`, where an inlined function reads `range` as an `Iterable<T>`, but its
+		// `iterator()` returns an object of a class.
+		if (isIteratorStructType(expected) && isIteratorStructType(valueExpr.t)) {
+			var called = calledIteratorType(valueExpr);
+			switch (followType(called)) {
+				case TInst(classRef, _) if (haxeArrayIteratorKind(classRef.get()) == null && !classRef.get().isExtern):
+					var element = iteratorElementType(called);
+					var structural = TypeTools.applyTypeParameters(iteratorTypedef.type, iteratorTypedef.params, [element]);
+					return iteratorWithItems(convertGenerated("called-iterator", compiled, called, structural, valueExpr.pos), element,
+						iteratorElementType(expected), valueExpr.pos);
+				case _:
+			}
+		}
 		// `var some:Option<Int>; render(some)` with `render(o:Option<Dynamic>)` // dynamic-usage-guard: allow doc text names Haxe's type
 		var untypedEnum = enumWithUntypedValues(compiled, valueExpr, expected);
 		if (untypedEnum != null)
@@ -22848,18 +22870,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function compileEnumValueCall(name:String, value:TypedExpr):RustExpr {
 		var typed = EnumValueArgument.known(name, value);
-		var nativeEnum = typed == null ? null : enumTypeFromType(typed.t);
-		if (nativeEnum != null && shouldEmitEnum(nativeEnum))
-			nativeEnum = null;
-		var answer = if (nativeEnum != null) {
-			// In metal, `haxe.ds.Option` is Rust's own enum, which has no `HxToString` code of ours.
-			if (name == "enumParameters")
-				return unsupported(value, "Type.enumParameters of " + nativeEnum.name);
-			var constructors = [for (constructor in nativeEnum.names) nativeEnum.constructs.get(constructor)];
+		var enumType = typed == null ? null : enumTypeFromType(typed.t);
+		var answer = if (enumType != null && (!shouldEmitEnum(enumType) || enumType.params.length > 0)) {
+			// In metal, `haxe.ds.Option` is Rust's own enum, which has no `HxToString` code of ours. The code of a
+			// generic enum does not know the types of its values, but this place does.
+			var given = specializeCurrentMethodType(typed.t);
 			EMatch(EUnary("&", compileExpr(typed)), [
-				for (constructor in constructors)
-					{pat: enumFieldToPattern(nativeEnum, constructor), expr: name == "enumIndex" ? ELitInt(constructor.index) : ELitString(constructor.name)}
-			]);
+				for (constructorName in enumType.names) {
+					var constructor = enumType.constructs.get(constructorName);
+					var count = enumFieldArgCount(constructor);
+					{
+						pat: name == "enumParameters" || count == 0 ? enumFieldToPattern(enumType, constructor) : PTupleStruct(rustEnumVariantPath(enumType,
+							constructor.name), [for (_ in 0...count) PWildcard]),
+						expr: switch (name) {
+							case "enumIndex": ELitInt(constructor.index);
+							case "enumConstructor": ELitString(constructor.name);
+							case _: EMacroCall("vec", untypedEnumValues(enumType, constructor, given, value.pos));
+						}
+					};
+				}
+			].concat(enumNullArms(enumType)));
 		} else if (typed != null) {
 			var method = rustRelativeExpr(["hxrt", "dynamic", "HxToString", ENUM_VALUE_METHODS.get(name)]);
 			ECall(rustField(ECall(method, [EUnary("&", compileExpr(typed))]), "unwrap_or_default"), []);
@@ -22876,6 +22906,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case "enumParameters": ECall(rustArrayMemberExpr(rustDynamicType(), "from_vec"), [answer]);
 			case _: answer;
 		};
+	}
+
+	/** The values that the pattern `enumFieldToPattern` binds, converted to untyped ones. `given` is the enum's applied type. **/
+	function untypedEnumValues(enumType:EnumType, constructor:EnumField, given:Type, pos:Position):Array<RustExpr> {
+		var declared = enumConstructorDeclaredArgTypes(constructor);
+		var types = enumArgumentTypes(constructor, given);
+		return [
+			for (index in 0...types.length) {
+				var stored = ECall(rustField(rustSingleExpr(types.length == 1 ? "__p" : "__p" + index), "clone"), []);
+				var storage = shouldEmitEnum(enumType) ? recursiveEnumArgStorage(enumType, declared[index], pos) : RecursiveEnumArgPlain;
+				var slot = openNullTraitSlot(declared[index], types[index], pos);
+				var own = loadRecursiveEnumArg(stored, storage);
+				generatedBoxing("enum-parameter", slot == null ? own : slot.toOwn(own), types[index], pos);
+			}
+		];
 	}
 
 	function compileEnumIndex(e1:TypedExpr, pos:haxe.macro.Expr.Position):RustExpr {

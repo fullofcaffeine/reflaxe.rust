@@ -17,32 +17,32 @@ class Main {
 	static function pick(first:Bool, other:Option<Int>):Option<Dynamic> return first ? Some(1) : other; // dynamic-usage-guard: allow untyped enum values are the subject
 
 	static function main() {
-		trace(many(4));
+		Sys.println(many(4));
 		var known:Option<Int> = Some(1);
-		trace(render(known) + render(Some("a")) + render(None));
+		Sys.println(render(known) + render(Some("a")) + render(None));
 		var kept:Option<Dynamic> = known; // dynamic-usage-guard: allow untyped enum values are the subject
-		trace(render(kept) + known);
+		Sys.println(render(kept) + known);
 		var eq:Opt<Dynamic> = Yes(1); // dynamic-usage-guard: allow untyped enum values are the subject
-		trace(Type.enumEq(eq, Yes(1)) + " " + Type.enumEq(eq, Yes("1")) + " " + Type.enumEq(eq, No));
+		Sys.println(Type.enumEq(eq, Yes(1)) + " " + Type.enumEq(eq, Yes("1")) + " " + Type.enumEq(eq, No));
 		var list:Array<Opt<Dynamic>> = [No]; // dynamic-usage-guard: allow untyped enum values are the subject
 		list[0] = Yes(1);
 		list.push(Yes("t"));
-		trace(list);
-		trace(tree(2));
+		Sys.println(list);
+		Sys.println(tree(2));
 		var typed:Tree<String> = Node(Leaf("a"), Node(Leaf("b"), Leaf("c")));
-		trace(count(typed) + " " + typed);
-		trace(items(0));
-		trace(items(1));
+		Sys.println(count(typed) + " " + typed);
+		Sys.println(items(0));
+		Sys.println(items(1));
 		var inner:Maybe<String> = Held("in", null);
-		trace(held(Held("s", inner)) + held(inner));
-		trace(render(pick(true, None)) + render(pick(false, Some(7))));
+		Sys.println(held(Held("s", inner)) + held(inner));
+		Sys.println(render(pick(true, None)) + render(pick(false, Some(7))));
 		var mixed:Option<Dynamic> = list.length > 1 ? kept : known; // dynamic-usage-guard: allow untyped enum values are the subject
-		trace(render(mixed) + render(switch list.length { case 2: known; case 3: Some(3.5); case _: kept; }));
+		Sys.println(render(mixed) + render(switch list.length { case 2: known; case 3: Some(3.5); case _: kept; }));
 		var missing:Null<Option<Int>> = null;
 		var still:Null<Option<Dynamic>> = missing; // dynamic-usage-guard: allow untyped enum values are the subject
-		trace(still == null);
+		Sys.println(still == null);
 		missing = Some(9);
 		still = missing;
-		trace(still);
+		Sys.println(still);
 	}
 }

@@ -1321,6 +1321,15 @@ class RepresentationDecisionAnalyzer {
 							var enumValue = intrinsicOwner != null && intrinsicOwner.module == "Type" && EnumValueArgument.isReader(intrinsicField.name)
 								? EnumValueArgument.known(intrinsicField.name, argument) : null;
 							if (enumValue != null) {
+								if (intrinsicField.name == "enumParameters")
+									switch (TypeTools.follow(enumValue.t)) {
+										case TEnum(_, values):
+											// `Node(left, right)` holds the enum itself, too.
+											addBoxNeeds(enumValue.t, argument.pos);
+											for (held in values)
+												addBoxNeeds(held, argument.pos);
+										case _:
+									}
 								visit(enumValue, false, false, true, expectedReturn);
 								continue;
 							}

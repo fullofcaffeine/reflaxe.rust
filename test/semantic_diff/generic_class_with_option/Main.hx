@@ -10,12 +10,12 @@ class Box<T> {
 class Main {
 	static function main() {
 		var o = new Box(Some(1));
-		trace(o.or()); trace(o.or(None)); trace(o.or(Some(2)));
-		trace(o.put(None).held); trace(o.put(None, Some(5)).held);
+		Sys.println(o.or()); Sys.println(o.or(None)); Sys.println(o.or(Some(2)));
+		Sys.println(o.put(None).held); Sys.println(o.put(None, Some(5)).held);
 		var e = new Box<Either<Int, String>>(Left(1));
-		trace(e.or()); trace(e.or(Right("r")));
-		trace(e.put(Left(3), Right("z")).held);
+		Sys.println(e.or()); Sys.println(e.or(Right("r")));
+		Sys.println(e.put(Left(3), Right("z")).held);
 		var variable:Option<Int> = Some(8);
-		trace(o.or(variable)); variable = None; trace(o.or(variable));
+		Sys.println(o.or(variable)); variable = None; Sys.println(o.or(variable));
 	}
 }

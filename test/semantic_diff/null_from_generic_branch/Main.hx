@@ -14,17 +14,17 @@ class Main {
 	static function pass<T>(v:T):T return v;
 	static function argument<T>(v:T, on:Bool):T return pass(on ? v : null);
 	static function main() {
-		trace(pick(["a"], 0) + " " + pick(["a"], 1));
-		trace(pick([[1]], 1) == null);
+		Sys.println(pick(["a"], 0) + " " + pick(["a"], 1));
+		Sys.println(pick([[1]], 1) == null);
 		var f:Null<Float> = pick([(1.5 : Null<Float>)], 1);
-		trace(f);
-		trace(pick([new Holder([1])], 3) == null);
-		trace(block(["x"], 0) + block(["x"], 1));
-		trace([for (n in [0, 1, 2, 9]) choose("c", n)]);
-		trace(safe(() -> "fine") + " " + safe(function():String throw "bad"));
-		trace(assigned("q", true) + assigned("q", false));
-		trace(argument("w", true) + argument("w", false));
+		Sys.println(f);
+		Sys.println(pick([new Holder([1])], 3) == null);
+		Sys.println(block(["x"], 0) + block(["x"], 1));
+		Sys.println([for (n in [0, 1, 2, 9]) choose("c", n)]);
+		Sys.println(safe(() -> "fine") + " " + safe(function():String throw "bad"));
+		Sys.println(assigned("q", true) + assigned("q", false));
+		Sys.println(argument("w", true) + argument("w", false));
 		var h = new Holder(["one"]);
-		trace(h.at(0) + " " + h.at(4) + " " + h.last() + " " + new Holder(([] : Array<String>)).last());
+		Sys.println(h.at(0) + " " + h.at(4) + " " + h.last() + " " + new Holder(([] : Array<String>)).last());
 	}
 }

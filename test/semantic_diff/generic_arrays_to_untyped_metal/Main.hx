@@ -11,11 +11,11 @@ class Main {
 	static function maybe<A>(a:A):String { var l:Array<Null<A>> = [a, null]; return "" + l; }
 	static function json<A>(a:A):String return haxe.Json.stringify([[a]]);
 	static function main() {
-		trace(show(1)); trace(show("s")); trace(show(2.5)); trace(show(Line(3))); trace(show(new Item(4)));
-		var n:Named = new Dog(); trace(show(n)); trace(show([[7]])); trace(show(new Box("b")));
-		trace(rows([1, 2]) + rows(["x"]) + rows([Dot, Line(1)]) + rows([new Item(1)]));
-		trace(maybe(3) + maybe(true));
-		trace(json(1) + json("q") + json([2]) + json({k: 1}));
-		var f = () -> 1; trace(rows([f]).length > 0);
+		Sys.println(show(1)); Sys.println(show("s")); Sys.println(show(2.5)); Sys.println(show(Line(3))); Sys.println(show(new Item(4)));
+		var n:Named = new Dog(); Sys.println(show(n)); Sys.println(show([[7]])); Sys.println(show(new Box("b")));
+		Sys.println(rows([1, 2]) + rows(["x"]) + rows([Dot, Line(1)]) + rows([new Item(1)]));
+		Sys.println(maybe(3) + maybe(true));
+		Sys.println(json(1) + json("q") + json([2]) + json({k: 1}));
+		var f = () -> 1; Sys.println(rows([f]).length > 0);
 	}
 }

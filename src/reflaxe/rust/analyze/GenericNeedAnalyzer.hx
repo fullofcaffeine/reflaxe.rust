@@ -251,6 +251,12 @@ class GenericNeeds {
 	public function needsBoxing():Bool
 		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Box != 0);
 
+	/** Where some type parameter that needs `HxBox` is declared, or null. **/
+	public function boxedPlace():Null<Position> {
+		var owner = Lambda.find(owners, owner -> needsOf(owner.parameter) & GenericNeed.Box != 0);
+		return owner == null ? null : owner.parameter.pos;
+	}
+
 	/** Whether any parameter needs `HxNull`. **/
 	public function needsNullTests():Bool
 		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Null != 0);

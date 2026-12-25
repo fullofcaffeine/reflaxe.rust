@@ -349,6 +349,15 @@ def run_case(case: SemanticCase, args: argparse.Namespace) -> CaseResult:
         if ref_proc.returncode != 0:
             return CaseResult(case.case_id, False, "reference", command_output(ref_proc), time.monotonic() - started)
         reference_stdout = normalize_stdout(ref_proc.stdout)
+        # `trace` is switched off for both programs, so a case that prints with it would compare nothing.
+        if not reference_stdout.strip():
+            return CaseResult(
+                case.case_id,
+                False,
+                "reference",
+                "the program prints nothing, so there is nothing to compare; print with Sys.println",
+                time.monotonic() - started,
+            )
         if args.evidence_case == "sys_getenv_null" and reference_stdout != "missing\n":
             return CaseResult(
                 case.case_id,

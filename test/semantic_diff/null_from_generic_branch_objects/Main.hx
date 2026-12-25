@@ -6,10 +6,10 @@ class Main {
 	static function safe<T>(f:Void->T):T return try f() catch (e:String) null;
 	static function main() {
 		var items = [new Item(1)];
-		trace(pick(items, 0).n + " " + (pick(items, 1) == null));
-		trace(pick([[1, 2]], 0).length + " " + (pick([[1]], 1) == null));
-		var f:Null<Float> = pick([(1.5 : Null<Float>)], 1); trace(f == null);
-		trace([for (n in [0, 1, 2, 9]) choose(items[0], n) == null]);
-		trace((safe(() -> items[0]) == null) + " " + (safe(function():Item throw "bad") == null));
+		Sys.println(pick(items, 0).n + " " + (pick(items, 1) == null));
+		Sys.println(pick([[1, 2]], 0).length + " " + (pick([[1]], 1) == null));
+		var f:Null<Float> = pick([(1.5 : Null<Float>)], 1); Sys.println(f == null);
+		Sys.println([for (n in [0, 1, 2, 9]) choose(items[0], n) == null]);
+		Sys.println((safe(() -> items[0]) == null) + " " + (safe(function():Item throw "bad") == null));
 	}
 }
