@@ -112,6 +112,12 @@
       "notes": "Cross-target override aligned to upstream stdlib API surface while supplying an emitted Rust-target scheduler implementation backed by `haxe.EntryPoint`."
     },
     {
+      "path": "std/rust/_std/haxe/ds/Either.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/haxe/ds/Either.hx",
+      "notes": "Unchanged upstream enum; the copy makes the compiler emit it."
+    },
+    {
       "path": "std/rust/_std/haxe/ds/EnumValueMap.hx",
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/haxe/ds/EnumValueMap.hx",
@@ -134,6 +140,12 @@
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/haxe/ds/ObjectMap.hx",
       "notes": "Cross-target override aligned to upstream stdlib API surface."
+    },
+    {
+      "path": "std/rust/_std/haxe/ds/Option.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/haxe/ds/Option.hx",
+      "notes": "Unchanged upstream enum; the copy makes the compiler emit it."
     },
     {
       "path": "std/rust/_std/haxe/ds/StringMap.hx",

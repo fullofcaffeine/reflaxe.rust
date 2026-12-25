@@ -6195,7 +6195,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  generated enum over type arguments, when their parts are; and for a type parameter named in
 		  `ownParams`, which the caller's impl bounds by `HxToString`.
 		- False for functions, structures that lower to iterators, other abstracts, extern classes, struct-value classes,
-		  `haxe.ds.Option` and the other enums that lower to Rust's own types (their Haxe text differs from
+		  `rust.Option` and the other enums that lower to Rust's own types (their Haxe text differs from
 		  hxrt's `Option` impl, which prints `None` as `null`), and any other type parameter.
 
 		How
@@ -15561,7 +15561,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		Asks the Rust type, not the Haxe type, so a typedef or an abstract over `Int` answers like `Int`.
 		`u32` is a `Class<T>` or `Enum<T>` handle, whose null is 0. An `Option` counts only when it stands
-		for `Null<T>`: the enum `haxe.ds.Option` is a Rust `Option` too, and its `None` is a real value.
+		for `Null<T>`: the enum `rust.Option` is a Rust `Option` too, and its `None` is a real value.
 	**/
 	function missingElementIsDefault(element:Type, pos:haxe.macro.Expr.Position):Bool {
 		var stored = toRustType(element, pos);
@@ -21723,14 +21723,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function isBuiltinEnum(en:EnumType):Bool {
 		// Enums that are represented by Rust built-ins and should not be emitted as Rust enums.
 		return switch (enumKey(en)) {
-			case "haxe.ds.Option" | "reflaxe.std.Option" | "haxe.functional.Result" | "reflaxe.std.Result" | "rust.Option" | "rust.Result" | "haxe.io.Error": true;
+			// In portable, Rust's `Option` stands for `Null<T>` only; Haxe's enum has its own type (haxe_rust-umn6).
+			case "haxe.ds.Option": profile == RustProfile.Metal;
+			case "reflaxe.std.Option" | "haxe.functional.Result" | "reflaxe.std.Result" | "rust.Option" | "rust.Result" | "haxe.io.Error": true;
 			case _: false;
 		}
 	}
 
 	function rustEnumVariantPath(en:EnumType, variant:String):RustPath {
 		return switch (enumKey(en)) {
-			case "haxe.ds.Option" | "reflaxe.std.Option" | "rust.Option":
+			case "haxe.ds.Option" | "reflaxe.std.Option" | "rust.Option" if (isBuiltinEnum(en)):
 				rustRelativePath(["Option", variant]);
 			case "reflaxe.std.Result" | "rust.Result":
 				rustRelativePath(["Result", variant]);
@@ -21835,7 +21837,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (nativeEnum != null && shouldEmitEnum(nativeEnum))
 			nativeEnum = null;
 		var answer = if (nativeEnum != null) {
-			// `haxe.ds.Option` is Rust's own enum, which has no `HxToString` code of ours.
+			// In metal, `haxe.ds.Option` is Rust's own enum, which has no `HxToString` code of ours.
 			if (name == "enumParameters")
 				return unsupported(value, "Type.enumParameters of " + nativeEnum.name);
 			var constructors = [for (constructor in nativeEnum.names) nativeEnum.constructs.get(constructor)];
@@ -32650,7 +32652,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TEnum(enumRef, params): {
 					var en = enumRef.get();
 					var key = en.pack.join(".") + "." + en.name;
-					if ((key == "haxe.ds.Option" || key == "reflaxe.std.Option" || key == "rust.Option") && params.length == 1) {
+					if (isBuiltinEnum(en) && (key == "haxe.ds.Option" || key == "reflaxe.std.Option" || key == "rust.Option") && params.length == 1) {
 						var t = toRustType(params[0], pos);
 						rustOptionType(t);
 					} else if ((key == "haxe.functional.Result" || key == "reflaxe.std.Result" || key == "rust.Result")
