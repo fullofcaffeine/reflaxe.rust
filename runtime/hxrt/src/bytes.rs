@@ -127,6 +127,43 @@ pub fn fill(buf: &HxRef<Bytes>, pos: i32, len: i32, value: i32) {
     borrowed.data[start..end].fill(value as u8);
 }
 
+// Haxe's `b.get(i)` and similar calls use the functions below. Each one locks the bytes only while it
+// works. A guard made in the generated code would live until the end of the whole statement, so
+// `change(b, b.get(0))` would wait for itself for ever.
+
+/// `b.length`.
+#[inline]
+pub fn length(bytes: &HxRef<Bytes>) -> i32 {
+    bytes.borrow().length()
+}
+
+/// `b.get(pos)`.
+#[inline]
+pub fn get(bytes: &HxRef<Bytes>, pos: i32) -> i32 {
+    bytes.borrow().get(pos)
+}
+
+/// `b.set(pos, value)`.
+#[inline]
+pub fn set(bytes: &HxRef<Bytes>, pos: i32, value: i32) {
+    bytes.borrow_mut().set(pos, value);
+}
+
+/// `b.sub(pos, len)`.
+pub fn sub(bytes: &HxRef<Bytes>, pos: i32, len: i32) -> Bytes {
+    bytes.borrow().sub(pos, len)
+}
+
+/// `b.getString(pos, len)`.
+pub fn get_string(bytes: &HxRef<Bytes>, pos: i32, len: i32) -> String {
+    bytes.borrow().get_string(pos, len)
+}
+
+/// `b.toString()`.
+pub fn to_string(bytes: &HxRef<Bytes>) -> String {
+    bytes.borrow().to_string()
+}
+
 /// Lexicographic byte comparison matching upstream `haxe.io.Bytes.compare`.
 pub fn compare(lhs: &HxRef<Bytes>, rhs: &HxRef<Bytes>) -> i32 {
     let lhs_b = lhs.borrow();

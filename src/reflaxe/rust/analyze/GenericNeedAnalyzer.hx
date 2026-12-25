@@ -880,6 +880,21 @@ class GenericNeedAnalyzer {
 		visit(type, needs);
 	}
 
+	/**
+		Whether a class has a field such as `Array<T>`. Code that reads the fields of an untyped object converts such an
+		array too, although no expression of the program does (haxe_rust-sbsl).
+	**/
+	var hasOpenArrayField = false;
+
+	static function isOpenArray(type:Type):Bool {
+		return switch (TypeTools.follow(type)) {
+			case TInst(_.get() => {pack: [], name: "Array"}, [element]):
+				var inner = withoutNull(element);
+				openParameter(inner) != null || isOpenArray(inner);
+			case _: false;
+		};
+	}
+
 	/** Whether the class being read only shows which types it gives to other classes (`analyze`). **/
 	var usesOnly = false;
 
@@ -1098,6 +1113,8 @@ class GenericNeedAnalyzer {
 
 	function collectClass(classType:ClassType):Void {
 		addOwner(classType.params, classType.name, classType.meta, classType.pos);
+		if (!usesOnly && classType.params.length > 0 && Lambda.exists(classType.fields.get(), field -> isOpenArray(field.type)))
+			hasOpenArrayField = true;
 		if (classType.superClass != null)
 			collectType(TInst(classType.superClass.t, classType.superClass.params), classType.pos);
 		for (parent in classType.interfaces)
@@ -1315,7 +1332,7 @@ class GenericNeedAnalyzer {
 		propagate();
 		var solved = new GenericNeeds(needs, places, [for (id in ownerOrder) if (needs.exists(id)) owners.get(id)], boxArguments, nullArguments, failures, structs);
 		solved.untypedCalls = untypedCalls;
-		solved.openArrays = openArrays;
+		solved.openArrays = openArrays || hasOpenArrayField && solved.needsBoxing();
 		solved.nullValueArguments = nullValueArguments;
 		addConstraints(solved);
 		return solved;
