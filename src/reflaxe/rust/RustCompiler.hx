@@ -6143,6 +6143,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/** Whether `value`, an enum value that already exists, becomes one with untyped values as `wanted` (`enumWithUntypedValues`). **/
+	function convertsEnumValues(value:TypedExpr, wanted:Type):Bool
+		return EnumCaseValues.untypedArguments(specializeCurrentMethodType(value.t), wanted).length > 0
+			&& EnumCaseValues.wanted(value, wanted).length == 0;
+
 	/** The type of the enum case that `call` builds: its own type, with the untyped arguments that analysis saved for it. **/
 	function enumCaseType(call:TypedExpr):Type {
 		var untypedCase = savedEnumCases.get(EnumCaseValues.key(call));
@@ -6171,7 +6176,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (indexes.length == 0 || EnumCaseValues.wanted(value, expected).length > 0 || typeMentionsTypeParameter(given))
 			return null;
 		var enumType = enumTypeFromType(given);
-		if (enumType == null || !shouldEmitEnum(enumType)
+		// In metal, `haxe.ds.Option` is Rust's `Option`, which has the same two cases.
+		if (enumType == null || !shouldEmitEnum(enumType) && !(isBuiltinEnum(enumType) && enumKey(enumType) == "haxe.ds.Option")
 			|| Lambda.foreach(EnumCaseValues.results(value), result -> isBareEnumCase(result) || isNullConstExpr(result)))
 			return null;
 		var wanted = EnumCaseValues.withUntyped(given, indexes);
@@ -17697,6 +17703,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (parameterCast != null)
 						return parameterCast;
 
+					// Haxe puts a cast around an `Option<Int>` that a map or a record holds as `Option<Dynamic>`. // dynamic-usage-guard: allow doc text names Haxe's type
+					var untypedEnum = convertsEnumValues(e1, e.t) ? enumWithUntypedValues(maybeCloneForReuseValue(inner, e1), e1, e.t) : null;
+					if (untypedEnum != null)
+						return untypedEnum;
+
 					var objectCast = compileObjectCast(inner, e1, e);
 
 					// Numeric casts (`Int` <-> `Float`) must be explicit in Rust.
@@ -19771,6 +19782,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var castValue = unwrapMetaParen(valueExpr);
 		switch (castValue.expr) {
 			case TCast(inner, _) if (emittedObjectCast(inner, castValue) != null && !isDeferredUpcast(inner, castValue)):
+				return expr;
+			case TCast(inner, _) if (convertsEnumValues(inner, castValue.t)):
 				return expr;
 			case _:
 		}

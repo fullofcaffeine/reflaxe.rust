@@ -17,6 +17,8 @@ import haxe.macro.TypeTools;
 	What
 	- An open value type of one of the standard map classes is `Dynamic`. Haxe leaves it open only for an
 	  untyped value, or for a map whose values nobody uses.
+	- The same happens to `value` in `case Some(value)` for an untyped `Option`, and Haxe has no way to write
+	  its type. `bindIn` makes it `Dynamic`, as the enum's own type says. // dynamic-usage-guard: allow doc text names Haxe's type
 	- Open types anywhere else keep the compiler's "unresolved monomorph" error.
 
 	How
@@ -51,6 +53,17 @@ class OpenMapValue {
 				bind(classRef, parameters);
 			case TVar({t: TypeTools.follow(_) => TDynamic(null)}, {expr: TConst(TNull), t: TypeTools.follow(_, true) => TAbstract(_, [open])}):
 				bindOpen(open);
+			// `var _g = <the value>; var value = _g;`: the second variable has an open type of its own.
+			case TVar(local, {expr: TLocal(source), t: TypeTools.follow(_) => TDynamic(null)}) if (isOpen(local.t) && source.name.charAt(0) == "_"):
+				bindOpen(local.t);
+			case TEnumParameter(subject, constructor, index) if (isOpen(expression.t)):
+				switch [TypeTools.follow(subject.t), TypeTools.follow(constructor.type)] {
+					case [TEnum(enumRef, arguments), TFun(declared, _)] if (index < declared.length):
+						var held = TypeTools.applyTypeParameters(declared[index].t, enumRef.get().params, arguments);
+						if (TypeTools.follow(held).match(TDynamic(null)))
+							bindOpen(expression.t);
+					case _:
+				}
 			case _:
 		}
 		TypedExprTools.iter(expression, bindIn);
