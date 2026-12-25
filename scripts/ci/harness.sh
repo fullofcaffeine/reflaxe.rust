@@ -447,6 +447,7 @@ run_snapshots_group() {
 
 run_conformance_group() {
   run_stage "HxRef lifecycle contract" npm run test:hxref-lifecycle
+  run_stage "Single-thread runtime form" npm run test:hxrt-single-thread
 
   run_stage "native lock reentrancy contract" npm run test:native-lock-reentrancy
   intermediate_cleanup "native-lock-reentrancy"

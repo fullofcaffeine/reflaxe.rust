@@ -15,6 +15,8 @@ io = []
 fs = []
 process = ["fs"]
 thread = []
+# Rc and RefCell instead of Arc and locks, for a program that cannot start a thread (haxe_rust-ku0w).
+single_thread = []
 date = ["dep:chrono"]
 json = ["dep:serde_json"]
 db = []

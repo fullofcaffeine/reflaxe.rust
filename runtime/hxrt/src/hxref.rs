@@ -1,6 +1,4 @@
-use std::sync::Arc;
-
-use crate::cell::{HxDynRef, HxRc, HxRef};
+use crate::cell::{HxDynRef, HxRc, HxRef, HxShare};
 
 /// `hxrt::hxref`
 ///
@@ -17,7 +15,7 @@ use crate::cell::{HxDynRef, HxRc, HxRef};
 /// - `ptr_id`: a small helper returning a hex string id for any `HxRefLike`.
 ///
 /// How
-/// - `ptr_usize()` uses `Arc::as_ptr` to obtain a stable address for the allocation backing the `Arc`.
+/// - `ptr_usize()` uses `HxRc::as_ptr` to obtain a stable address for the allocation backing the `Arc`.
 /// - `ptr_id()` formats it as a hex string (no `0x` prefix) for convenient use as a map key.
 pub trait HxRefLike {
     fn ptr_usize(&self) -> usize;
@@ -111,7 +109,7 @@ impl<T: 'static> HxNullRef for HxRef<T> {
 
 impl<T: ?Sized + 'static> HxNullRef for HxDynRef<T>
 where
-    HxRc<T>: Send + Sync,
+    HxRc<T>: HxShare,
 {
     #[inline]
     fn hx_null() -> Self {
@@ -135,7 +133,7 @@ where
 /// "Null Access". A record field written through a nullable type holds the nullable form (haxe_rust-rehc).
 impl<T: ?Sized + 'static> HxNullRef for HxRc<T>
 where
-    HxRc<T>: Send + Sync,
+    HxRc<T>: HxShare,
 {
     #[cold]
     fn hx_null() -> Self {
@@ -154,16 +152,16 @@ where
     }
 }
 
-impl<T: ?Sized> HxRefLike for Arc<T> {
+impl<T: ?Sized> HxRefLike for HxRc<T> {
     fn ptr_usize(&self) -> usize {
-        Arc::as_ptr(self) as *const () as usize
+        HxRc::as_ptr(self) as *const () as usize
     }
 }
 
 impl<T> HxRefLike for HxRef<T> {
     fn ptr_usize(&self) -> usize {
         match self.as_arc_opt() {
-            Some(rc) => Arc::as_ptr(rc) as *const () as usize,
+            Some(rc) => HxRc::as_ptr(rc) as *const () as usize,
             None => 0,
         }
     }
@@ -172,7 +170,7 @@ impl<T> HxRefLike for HxRef<T> {
 impl<T: ?Sized> HxRefLike for HxDynRef<T> {
     fn ptr_usize(&self) -> usize {
         match self.as_arc_opt() {
-            Some(rc) => Arc::as_ptr(rc) as *const () as usize,
+            Some(rc) => HxRc::as_ptr(rc) as *const () as usize,
             None => 0,
         }
     }

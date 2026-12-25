@@ -11,7 +11,7 @@
 
 use crate::anon::Anon;
 use crate::array::Array;
-use crate::cell::{HxDynRef, HxRc, HxRef};
+use crate::cell::{HxDynRef, HxRc, HxRef, HxShare};
 use crate::dynamic::{call, eq, from_function, function_of, to_int, Dynamic, PayloadOps};
 use crate::exception::throw;
 use crate::string::HxString;
@@ -58,7 +58,7 @@ pub trait UntypedArray: Sync {
     fn collect(&self, like: &Dynamic, values: Vec<Dynamic>) -> Dynamic;
 }
 
-impl<T: Clone + Send + Sync + 'static> UntypedArray for Elements<T> {
+impl<T: Clone + HxShare + 'static> UntypedArray for Elements<T> {
     fn len(&self, array: &dyn Any) -> usize {
         typed::<T>(array).len()
     }
@@ -337,8 +337,8 @@ pub(crate) fn call_method(
     })
 }
 
-type Test = HxDynRef<dyn Fn() -> bool + Send + Sync>;
-type Step = HxDynRef<dyn Fn() -> Dynamic + Send + Sync>;
+type Test = HxDynRef<crate::hx_dyn!(Fn() -> bool)>;
+type Step = HxDynRef<crate::hx_dyn!(Fn() -> Dynamic)>;
 
 static TEST: PayloadOps = PayloadOps::function(
     |function, _| Dynamic::from(function_of::<Test>(function)()),

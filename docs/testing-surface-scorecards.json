@@ -150,6 +150,7 @@
       ],
       "focusedOwners": [
         {"path": "runtime/hxrt", "command": "npm run test:hxref-lifecycle"},
+        {"path": "runtime/hxrt", "command": "npm run test:hxrt-single-thread"},
         {"path": "test/runtime_e2e", "command": "npm run test:runtime-e2e-contract"}
       ],
       "verticalOwners": [

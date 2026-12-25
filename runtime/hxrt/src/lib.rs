@@ -48,3 +48,10 @@ pub mod thread;
 pub mod untyped_array;
 
 pub fn init() {}
+
+// `thread` and `async` start threads, and the TLS server of `net` needs callbacks that threads can share.
+#[cfg(all(
+    feature = "single_thread",
+    any(feature = "thread", feature = "async", feature = "net")
+))]
+compile_error!("hxrt: `single_thread` cannot be combined with `thread`, `async` or `net`");

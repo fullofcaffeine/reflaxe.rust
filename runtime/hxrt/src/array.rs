@@ -24,7 +24,7 @@ impl<T> RcPtrEq for HxRef<T> {
 }
 
 // Metal holds an object of a class with subclasses, or an interface value, directly as an `Arc`.
-impl<T: ?Sized> RcPtrEq for std::sync::Arc<T> {
+impl<T: ?Sized> RcPtrEq for crate::cell::HxRc<T> {
     fn rc_ptr_eq(&self, other: &Self) -> bool {
         self.ptr_usize() == other.ptr_usize()
     }
@@ -93,7 +93,7 @@ impl<T> Array<T> {
     pub(crate) fn is_shared(&self) -> bool {
         self.inner
             .as_arc_opt()
-            .is_some_and(|array| std::sync::Arc::strong_count(array) > 1)
+            .is_some_and(|array| crate::cell::HxRc::strong_count(array) > 1)
     }
 }
 
@@ -127,8 +127,8 @@ impl<T> PartialEq for Array<T> {
 
 impl<T> Eq for Array<T> {}
 
-pub type SliceCallback<T, R> = HxDynRef<dyn Fn(&[T]) -> R + Send + Sync>;
-pub type MutSliceCallback<T, R> = HxDynRef<dyn Fn(&mut [T]) -> R + Send + Sync>;
+pub type SliceCallback<T, R> = HxDynRef<crate::hx_dyn!(Fn(&[T]) -> R)>;
+pub type MutSliceCallback<T, R> = HxDynRef<crate::hx_dyn!(Fn(&mut [T]) -> R)>;
 
 /// Borrow-aware array iterator used by portable fast-path loop lowering.
 ///
@@ -516,7 +516,7 @@ impl<T> Array<T> {
     ///   (haxe_rust-at68). When it throws, the array keeps its old order.
     /// - Rust's own `sort_by` panics when the answers contradict each other, as in the common shuffle
     ///   `a.sort((x, y) -> Std.random(3) - 1)`. This one always ends, with all the elements.
-    pub fn sort(&self, compare: HxDynRef<dyn Fn(T, T) -> i32 + Send + Sync>)
+    pub fn sort(&self, compare: HxDynRef<crate::hx_dyn!(Fn(T, T) -> i32)>)
     where
         T: Clone,
     {

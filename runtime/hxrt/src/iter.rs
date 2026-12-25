@@ -1,6 +1,6 @@
 use crate::anon::Anon;
 use crate::array::Array;
-use crate::cell::{HxDynRef, HxRef};
+use crate::cell::{HxDynRef, HxRef, HxShare};
 use crate::dynamic::Dynamic;
 use crate::hxref::{HxNullRef, HxRefLike};
 use std::any::Any;
@@ -23,8 +23,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 ///   second iterator-specific object model.
 pub fn key_value<K, V>(key: K, value: V) -> HxRef<Anon>
 where
-    K: Any + Clone + Send + Sync + 'static,
-    V: Any + Clone + Send + Sync + 'static,
+    K: Any + Clone + HxShare + 'static,
+    V: Any + Clone + HxShare + 'static,
 {
     let mut record = Anon::new();
     record.set("key", key);
@@ -67,8 +67,8 @@ enum IterState<T> {
     Callbacks {
         /// The identity of the record that this iterator stands for, or 0.
         source: usize,
-        has_next: Box<dyn Fn() -> bool + Send + Sync>,
-        next: Box<dyn Fn() -> T + Send + Sync>,
+        has_next: Box<crate::hx_dyn!(Fn() -> bool)>,
+        next: Box<crate::hx_dyn!(Fn() -> T)>,
     },
 }
 
@@ -213,16 +213,16 @@ impl<T> Iter<T> {
     /// - Only this explicitly lazy path boxes callbacks; `from_vec` remains an unboxed iterator.
     pub fn from_callbacks<H, N>(has_next: H, next: N) -> Self
     where
-        H: Fn() -> bool + Send + Sync + 'static,
-        N: Fn() -> T + Send + Sync + 'static,
+        H: Fn() -> bool + HxShare + 'static,
+        N: Fn() -> T + HxShare + 'static,
     {
         Self::with_source(0, has_next, next)
     }
 
     fn with_source<H, N>(source: usize, has_next: H, next: N) -> Self
     where
-        H: Fn() -> bool + Send + Sync + 'static,
-        N: Fn() -> T + Send + Sync + 'static,
+        H: Fn() -> bool + HxShare + 'static,
+        N: Fn() -> T + HxShare + 'static,
     {
         Self {
             iter: HxRef::new(IterState::Callbacks {
@@ -248,13 +248,13 @@ impl<T> Iter<T> {
             move || {
                 let has_next = source
                     .borrow()
-                    .get_ref::<HxDynRef<dyn Fn() -> bool + Send + Sync>>("hasNext");
+                    .get_ref::<HxDynRef<crate::hx_dyn!(Fn() -> bool)>>("hasNext");
                 has_next()
             },
             move || {
                 let next = record
                     .borrow()
-                    .get_ref::<HxDynRef<dyn Fn() -> T + Send + Sync>>("next");
+                    .get_ref::<HxDynRef<crate::hx_dyn!(Fn() -> T)>>("next");
                 next()
             },
         )
@@ -302,7 +302,7 @@ impl Iter<HxRef<Anon>> {
     /// `array.keyValueIterator()`, which reads the array at each step as `from_array` does.
     pub fn from_array_entries<T>(array: Array<T>) -> Self
     where
-        T: Any + Clone + Send + Sync + 'static,
+        T: Any + Clone + HxShare + 'static,
     {
         let _ = array.len();
         let position = std::sync::Arc::new(AtomicUsize::new(0));

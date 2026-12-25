@@ -96,13 +96,13 @@ enum TlsState {
 /// - The Haxe/native boundary normalizes generated callback values into `HxDynRef<dyn Fn(String)>`.
 /// - Null matcher/cert/key entries are filtered out before the handshake config is built.
 pub struct TlsSniEntry {
-    pub matcher: HxDynRef<dyn Fn(String) -> bool + Send + Sync>,
+    pub matcher: HxDynRef<crate::hx_dyn!(Fn(String) -> bool)>,
     pub cert: HxRef<crate::ssl::Certificate>,
     pub key: HxRef<crate::ssl::Key>,
 }
 
 struct TlsServerResolverEntry {
-    matcher: HxDynRef<dyn Fn(String) -> bool + Send + Sync>,
+    matcher: HxDynRef<crate::hx_dyn!(Fn(String) -> bool)>,
     certified_key: Arc<CertifiedKey>,
 }
 

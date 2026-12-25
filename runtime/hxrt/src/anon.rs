@@ -1,5 +1,5 @@
 use crate::array::Array;
-use crate::cell::HxRef;
+use crate::cell::{HxRef, HxShare};
 use crate::dynamic::{throw_text, Dynamic};
 use crate::hxref::HxRefLike;
 use crate::string::HxString;
@@ -157,7 +157,7 @@ impl Anon {
     /// Adds a method of the viewed object, adapted to the record's function type.
     pub fn set_method<T>(&mut self, key: &str, method: T)
     where
-        T: Any + Clone + Send + Sync + 'static,
+        T: Any + Clone + HxShare + 'static,
     {
         self.fields.insert(key.to_string(), Dynamic::from(method));
     }
@@ -203,7 +203,7 @@ impl Anon {
     #[inline]
     pub fn set<T>(&mut self, key: &str, value: T)
     where
-        T: Any + Clone + Send + Sync + 'static,
+        T: Any + Clone + HxShare + 'static,
     {
         let payload = match (&value as &dyn Any).downcast_ref::<Dynamic>() {
             Some(payload) => payload.clone(),
@@ -215,7 +215,7 @@ impl Anon {
     #[inline]
     pub fn get<T>(&self, key: &str) -> T
     where
-        T: Any + Clone + Send + Sync + 'static,
+        T: Any + Clone + HxShare + 'static,
     {
         self.read(key, |stored| {
             let Some(v) = stored else {
@@ -238,7 +238,7 @@ impl Anon {
     #[inline]
     pub fn get_ref<T>(&self, key: &str) -> T
     where
-        T: crate::hxref::HxNullRef + Any + Clone + Send + Sync + 'static,
+        T: crate::hxref::HxNullRef + Any + Clone + HxShare + 'static,
     {
         self.read(key, |stored| {
             // Untyped code can leave a field out, and Haxe then reads null.
@@ -260,7 +260,7 @@ impl Anon {
     #[inline]
     pub fn get_option<T>(&self, key: &str) -> Option<T>
     where
-        T: Any + Clone + Send + Sync + 'static,
+        T: Any + Clone + HxShare + 'static,
     {
         self.read(key, |stored| {
             let v = stored?;
@@ -281,7 +281,7 @@ impl Anon {
     #[inline]
     pub fn set_option<T>(&mut self, key: &str, value: Option<T>)
     where
-        T: Any + Clone + Send + Sync + 'static,
+        T: Any + Clone + HxShare + 'static,
     {
         match value {
             Some(value) => self.set(key, value),
@@ -618,9 +618,9 @@ mod tests {
     fn a_required_trait_object_field_reads_back_as_nullable() {
         use crate::cell::{HxDynRef, HxRc};
         let mut record = Anon::new();
-        let shown: HxRc<dyn std::fmt::Debug + Send + Sync> = HxRc::new(7_i32);
+        let shown: HxRc<crate::hx_dyn!(std::fmt::Debug)> = HxRc::new(7_i32);
         record.set_dyn("shape", from_ref(shown.clone()));
-        let read = record.get_ref::<HxDynRef<dyn std::fmt::Debug + Send + Sync>>("shape");
+        let read = record.get_ref::<HxDynRef<crate::hx_dyn!(std::fmt::Debug)>>("shape");
         assert!(read
             .as_arc_opt()
             .is_some_and(|inner| HxRc::ptr_eq(inner, &shown)));

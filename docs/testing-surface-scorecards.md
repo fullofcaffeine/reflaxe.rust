@@ -24,7 +24,7 @@ This page says what each test group can actually prove. A green result for one r
 | --- | --- | --- | ---: | ---: | --- |
 | Portable regular-Haxe compiler behavior | partial | applies | 2 | 3 | `npm run test:all` |
 | Representation, lowering, ownership, borrowing, traits, and metal | partial | does-not-apply | 2 | 2 | `npm run test:all` |
-| Runtime-backed Haxe behavior | partial | does-not-apply | 2 | 2 | `npm run test:all` |
+| Runtime-backed Haxe behavior | partial | does-not-apply | 3 | 2 | `npm run test:all` |
 | No-hxrt eligibility and emitted dependency absence | partial | does-not-apply | 2 | 2 | `npm run test:all` |
 | Diagnostics and deterministic source mapping | partial | does-not-apply | 2 | 2 | `npm run test:all` |
 | Cargo, package, downstream, release, and platform behavior | partial | does-not-apply | 2 | 2 | `npm run ci:local` |
@@ -94,6 +94,7 @@ Last clean proof: .audit/haxe-rust-oo3.98.3.2-oracle-c1c95fbe.tsv rows 63-65.
 **Focused owners**
 
 - `npm run test:hxref-lifecycle` — runtime/hxrt
+- `npm run test:hxrt-single-thread` — runtime/hxrt
 - `npm run test:runtime-e2e-contract` — test/runtime_e2e
 
 **Real vertical owners**

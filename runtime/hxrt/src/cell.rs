@@ -1,16 +1,116 @@
-use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::sync::{Arc, Weak};
+/// The form for programs that can use threads: atomic counters and a lock for each object.
+#[cfg(not(feature = "single_thread"))]
+mod kind {
+    pub use parking_lot::{
+        RwLock, RwLockReadGuard as HxReadGuard, RwLockWriteGuard as HxWriteGuard,
+    };
+    pub use std::sync::{Arc as Rc, Weak};
 
-/// Thread-safe shared reference type used across generated crates and the hxrt runtime.
+    /// A value that may be shared between threads. Every type that is `Send + Sync` has it.
+    pub trait HxShare: Send + Sync {}
+    impl<T: ?Sized + Send + Sync> HxShare for T {}
+
+    /// A trait object type that may be shared between threads: `hx_dyn!(Fn() -> bool)`.
+    #[macro_export]
+    macro_rules! hx_dyn {
+        ($($bound:tt)*) => { dyn $($bound)* + Send + Sync };
+    }
+}
+
+/// The form for programs that cannot start a thread: plain counters and a borrow flag for each object.
+///
+/// Why
+/// - Taking an uncontended lock costs more than most of the operations it protects. A heap kept in an
+///   object runs about five times faster in this form (haxe_rust-ku0w).
+///
+/// What
+/// - The compiler selects the `single_thread` feature for a program that has no way to start a thread.
+/// - Both forms accept the same borrows. Where the shared form would wait forever for itself, this one
+///   panics with "already borrowed".
+///
+/// How
+/// - No type here is `Send` or `Sync`, and there is no `unsafe`. If the compiler is ever wrong about a
+///   program, rustc rejects the generated crate. Each of these must fail to compile:
+///
+/// ```compile_fail
+/// let object = hxrt::cell::HxRef::new(1);
+/// std::thread::spawn(move || drop(object));
+/// ```
+/// ```compile_fail
+/// let array = hxrt::array::Array::from_vec(vec![1]);
+/// std::thread::spawn(move || drop(array));
+/// ```
+/// ```compile_fail
+/// let value = hxrt::dynamic::from(1);
+/// std::thread::spawn(move || drop(value));
+/// ```
+/// ```compile_fail
+/// let function: hxrt::cell::HxRc<hxrt::hx_dyn!(Fn() -> bool)> = hxrt::cell::HxRc::new(|| true);
+/// std::thread::spawn(move || drop(function));
+/// ```
+/// ```compile_fail
+/// static SHARED: std::sync::OnceLock<hxrt::cell::HxCell<i32>> = std::sync::OnceLock::new();
+/// ```
+/// The same names do work on one thread:
+/// ```
+/// let object = hxrt::cell::HxRef::new(1);
+/// *object.borrow_mut() += *hxrt::cell::HxRef::new(2).borrow();
+/// assert_eq!(*object.borrow(), 3);
+/// let function: hxrt::cell::HxRc<hxrt::hx_dyn!(Fn() -> bool)> = hxrt::cell::HxRc::new(|| true);
+/// assert!(function());
+/// assert_eq!(hxrt::array::Array::from_vec(vec![1]).len(), 1);
+/// assert!(!hxrt::dynamic::from(1).is_null());
+/// ```
+#[cfg(feature = "single_thread")]
+mod kind {
+    pub use std::cell::{Ref as HxReadGuard, RefMut as HxWriteGuard};
+    pub use std::rc::{Rc, Weak};
+
+    #[derive(Debug, Default)]
+    pub struct RwLock<T>(std::cell::RefCell<T>);
+
+    impl<T> RwLock<T> {
+        #[inline]
+        pub fn new(value: T) -> Self {
+            Self(std::cell::RefCell::new(value))
+        }
+        #[inline]
+        pub fn read(&self) -> HxReadGuard<'_, T> {
+            self.0.borrow()
+        }
+        #[inline]
+        pub fn read_recursive(&self) -> HxReadGuard<'_, T> {
+            self.0.borrow()
+        }
+        #[inline]
+        pub fn write(&self) -> HxWriteGuard<'_, T> {
+            self.0.borrow_mut()
+        }
+    }
+
+    /// Every type has it: the program has one thread, so nothing is shared between threads.
+    pub trait HxShare {}
+    impl<T: ?Sized> HxShare for T {}
+
+    #[macro_export]
+    macro_rules! hx_dyn {
+        ($($bound:tt)*) => { dyn $($bound)* };
+    }
+}
+
+pub use kind::{HxReadGuard, HxShare, HxWriteGuard};
+use kind::{Rc as Arc, RwLock, Weak};
+
+/// The shared reference type used across generated crates and the hxrt runtime.
 ///
 /// Why
 /// - `reflaxe.rust` needs to support `sys.thread.*`, which implies running Haxe code on OS threads.
-/// - The original `Rc<RefCell<T>>` representation cannot cross threads (`!Send/!Sync`).
+/// - A program without threads should not pay for them, so there are two forms (`mod kind`).
 ///
 /// What
-/// - `HxRc<T>`: shared ownership (currently `Arc<T>`).
+/// - `HxRc<T>`: shared ownership (`Arc<T>`, or `Rc<T>` with `single_thread`).
 /// - `HxCell<T>`: interior-mutability cell with `borrow()` / `borrow_mut()` API compatible with
-///   generated code (implemented with a `RwLock`).
+///   generated code (implemented with a `RwLock`, or a `RefCell` with `single_thread`).
 /// - `HxRef<T>`: the canonical "Haxe object reference" (`HxRc<HxCell<T>>`).
 ///
 /// How
@@ -61,7 +161,7 @@ impl<T> HxCell<T> {
     }
 
     #[inline]
-    pub fn borrow(&self) -> RwLockReadGuard<'_, T> {
+    pub fn borrow(&self) -> HxReadGuard<'_, T> {
         self.lock.read()
     }
 
@@ -69,12 +169,12 @@ impl<T> HxCell<T> {
     ///
     /// A plain second read lock waits forever when another thread is waiting to write in between.
     #[inline]
-    pub(crate) fn borrow_again(&self) -> RwLockReadGuard<'_, T> {
+    pub(crate) fn borrow_again(&self) -> HxReadGuard<'_, T> {
         self.lock.read_recursive()
     }
 
     #[inline]
-    pub fn borrow_mut(&self) -> RwLockWriteGuard<'_, T> {
+    pub fn borrow_mut(&self) -> HxWriteGuard<'_, T> {
         self.lock.write()
     }
 }
@@ -162,12 +262,12 @@ impl<T> HxRef<T> {
     }
 
     #[inline]
-    pub fn borrow(&self) -> RwLockReadGuard<'_, T> {
+    pub fn borrow(&self) -> HxReadGuard<'_, T> {
         self.unwrap_cell().borrow()
     }
 
     #[inline]
-    pub fn borrow_mut(&self) -> RwLockWriteGuard<'_, T> {
+    pub fn borrow_mut(&self) -> HxWriteGuard<'_, T> {
         self.unwrap_cell().borrow_mut()
     }
 

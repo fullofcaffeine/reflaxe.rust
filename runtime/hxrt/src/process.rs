@@ -1,6 +1,6 @@
 use crate::array::Array;
 use crate::bytes::{self, Bytes};
-use crate::cell::HxRef;
+use crate::cell::{HxRef, HxShare};
 use crate::{dynamic, exception, io};
 use std::io::{Read, Write};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
@@ -183,7 +183,7 @@ pub fn spawn_haxe<C, A>(
 ) -> HxRef<Process>
 where
     C: AsRef<str>,
-    A: AsRef<str> + Clone + Send + Sync + 'static,
+    A: AsRef<str> + Clone + HxShare + 'static,
 {
     let cmd_text = cmd.as_ref().to_string();
     let detached_value = detached.unwrap_or(false);

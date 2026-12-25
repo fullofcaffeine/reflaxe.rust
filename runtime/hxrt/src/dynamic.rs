@@ -2,18 +2,18 @@ use crate::untyped_array::{self, UntypedArray};
 use std::any::Any;
 
 use crate::array::Array;
-use crate::cell::{HxCell, HxDynRef, HxRef};
+use crate::cell::{HxCell, HxDynRef, HxRef, HxShare};
 use crate::exception;
 use crate::hxref;
 
-pub trait AnyClone: Any + Send + Sync {
+pub trait AnyClone: Any + HxShare {
     fn clone_box(&self) -> Box<dyn AnyClone>;
     fn as_any(&self) -> &dyn Any;
 }
 
 impl<T> AnyClone for T
 where
-    T: Any + Clone + Send + Sync + 'static,
+    T: Any + Clone + HxShare + 'static,
 {
     #[inline]
     fn clone_box(&self) -> Box<dyn AnyClone> {
@@ -515,7 +515,7 @@ impl<T: HxObject> HxToString for HxRef<T> {
     }
 }
 
-impl<T: ?Sized + HxToString> HxToString for std::sync::Arc<T> {
+impl<T: ?Sized + HxToString> HxToString for crate::cell::HxRc<T> {
     #[inline]
     fn __hx_to_string(&self) -> String {
         (**self).__hx_to_string()
@@ -673,7 +673,7 @@ impl Dynamic {
     #[inline]
     pub fn from<T>(value: T) -> Dynamic
     where
-        T: Any + Clone + Send + Sync + 'static,
+        T: Any + Clone + HxShare + 'static,
     {
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, 0, None)
     }
@@ -685,7 +685,7 @@ impl Dynamic {
     #[inline]
     pub fn from_ref<T>(value: T) -> Dynamic
     where
-        T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+        T: hxref::HxRefLike + Any + Clone + HxShare + 'static,
     {
         let ptr = value.ptr_usize();
         if ptr == 0 {
@@ -709,7 +709,7 @@ impl Dynamic {
     #[inline]
     pub fn from_ref_with_text<T>(value: T) -> Dynamic
     where
-        T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+        T: HxToString + hxref::HxRefLike + Any + Clone + HxShare + 'static,
     {
         let ptr = value.ptr_usize();
         if ptr == 0 {
@@ -731,7 +731,7 @@ impl Dynamic {
     #[inline]
     pub fn from_value_with_type_id<T>(value: T, type_id: u32) -> Dynamic
     where
-        T: HxToString + PartialEq + Any + Clone + Send + Sync + 'static,
+        T: HxToString + PartialEq + Any + Clone + HxShare + 'static,
     {
         Dynamic(Some(Box::new(value)), ValueOps::<T>::OPS, 0, Some(type_id))
     }
@@ -750,7 +750,7 @@ impl Dynamic {
     #[inline]
     pub fn from_with_type_id<T>(value: T, type_id: u32) -> Dynamic
     where
-        T: Any + Clone + Send + Sync + 'static,
+        T: Any + Clone + HxShare + 'static,
     {
         Dynamic(Some(Box::new(value)), MarkerOps::<T>::OPS, 0, Some(type_id))
     }
@@ -777,7 +777,7 @@ impl Dynamic {
     #[inline]
     pub fn from_ref_with_type_id<T>(value: T, type_id: u32) -> Dynamic
     where
-        T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+        T: HxToString + hxref::HxRefLike + Any + Clone + HxShare + 'static,
     {
         let ptr = value.ptr_usize();
         if ptr == 0 {
@@ -929,7 +929,7 @@ impl Dynamic {
     }
 
     /// Boxes another array of the same element type as the one in this value.
-    pub(crate) fn with_array<T: Clone + Send + Sync + 'static>(
+    pub(crate) fn with_array<T: Clone + HxShare + 'static>(
         &self,
         array: crate::array::Array<T>,
     ) -> Dynamic {
@@ -1001,7 +1001,7 @@ impl std::fmt::Display for Dynamic {
 #[inline]
 pub fn from<T>(value: T) -> Dynamic
 where
-    T: Any + Clone + Send + Sync + 'static,
+    T: Any + Clone + HxShare + 'static,
 {
     Dynamic::from(value)
 }
@@ -1009,7 +1009,7 @@ where
 #[inline]
 pub fn from_ref<T>(value: T) -> Dynamic
 where
-    T: hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+    T: hxref::HxRefLike + Any + Clone + HxShare + 'static,
 {
     Dynamic::from_ref(value)
 }
@@ -1017,7 +1017,7 @@ where
 #[inline]
 pub fn from_ref_with_text<T>(value: T) -> Dynamic
 where
-    T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+    T: HxToString + hxref::HxRefLike + Any + Clone + HxShare + 'static,
 {
     Dynamic::from_ref_with_text(value)
 }
@@ -1025,7 +1025,7 @@ where
 #[inline]
 pub fn from_with_type_id<T>(value: T, type_id: u32) -> Dynamic
 where
-    T: Any + Clone + Send + Sync + 'static,
+    T: Any + Clone + HxShare + 'static,
 {
     Dynamic::from_with_type_id(value, type_id)
 }
@@ -1033,7 +1033,7 @@ where
 #[inline]
 pub fn from_ref_with_type_id<T>(value: T, type_id: u32) -> Dynamic
 where
-    T: HxToString + hxref::HxRefLike + Any + Clone + Send + Sync + 'static,
+    T: HxToString + hxref::HxRefLike + Any + Clone + HxShare + 'static,
 {
     Dynamic::from_ref_with_type_id(value, type_id)
 }
@@ -1041,7 +1041,7 @@ where
 #[inline]
 pub fn from_value_with_type_id<T>(value: T, type_id: u32) -> Dynamic
 where
-    T: HxToString + PartialEq + Any + Clone + Send + Sync + 'static,
+    T: HxToString + PartialEq + Any + Clone + HxShare + 'static,
 {
     Dynamic::from_value_with_type_id(value, type_id)
 }
@@ -1056,7 +1056,7 @@ pub fn marker_text<T: ?Sized>(_: &T) -> String {
 /// Boxes a function value that can be called through the `Dynamic`: `ops` comes from `PayloadOps::function`.
 pub fn from_function<F>(value: crate::cell::HxDynRef<F>, ops: &'static PayloadOps) -> Dynamic
 where
-    F: ?Sized + Send + Sync + 'static,
+    F: ?Sized + HxShare + 'static,
 {
     let ptr = hxref::HxRefLike::ptr_usize(&value);
     if ptr == 0 {
@@ -1182,8 +1182,8 @@ pub fn same_function(first: &Dynamic, second: &Dynamic) -> bool {
     is_function(first) && is_function(second) && first.ptr_usize() == second.ptr_usize()
 }
 
-type VarArgsFunction = dyn Fn(crate::array::Array<Dynamic>) -> Dynamic + Send + Sync;
-type VarArgsProcedure = dyn Fn(crate::array::Array<Dynamic>) + Send + Sync;
+type VarArgsFunction = crate::hx_dyn!(Fn(crate::array::Array<Dynamic>) -> Dynamic);
+type VarArgsProcedure = crate::hx_dyn!(Fn(crate::array::Array<Dynamic>));
 
 /// A function that gets all its arguments in one array. The wrapper keeps a read as a typed function from
 /// finding the inner one, which would take the array itself for the argument.
@@ -1330,12 +1330,12 @@ fn array_len(value: &Dynamic) -> Option<i32> {
 ///   the receiver holds a string; every other receiver keeps the ordinary dynamic call.
 pub fn call_string_method<S>(s: &str, name: &str, args: &[Dynamic]) -> Dynamic
 where
-    S: From<String> + Clone + Send + Sync + 'static,
+    S: From<String> + Clone + HxShare + 'static,
 {
-    fn fail<S: From<String> + Clone + Send + Sync + 'static>(message: String) -> ! {
+    fn fail<S: From<String> + Clone + HxShare + 'static>(message: String) -> ! {
         crate::exception::throw(Dynamic::from(S::from(message)))
     }
-    fn arity<S: From<String> + Clone + Send + Sync + 'static>(
+    fn arity<S: From<String> + Clone + HxShare + 'static>(
         name: &str,
         args: &[Dynamic],
         min: usize,
@@ -1351,7 +1351,7 @@ where
             ));
         }
     }
-    fn int_arg<S: From<String> + Clone + Send + Sync + 'static>(
+    fn int_arg<S: From<String> + Clone + HxShare + 'static>(
         name: &str,
         args: &[Dynamic],
         index: usize,
@@ -1375,7 +1375,7 @@ where
             index + 1
         ))
     }
-    fn required_int<S: From<String> + Clone + Send + Sync + 'static>(
+    fn required_int<S: From<String> + Clone + HxShare + 'static>(
         name: &str,
         args: &[Dynamic],
         index: usize,
@@ -1389,7 +1389,7 @@ where
             )),
         }
     }
-    fn str_arg<S: From<String> + Clone + Send + Sync + 'static>(
+    fn str_arg<S: From<String> + Clone + HxShare + 'static>(
         name: &str,
         args: &[Dynamic],
         index: usize,
@@ -1816,7 +1816,7 @@ pub fn try_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) ->
 
 /// The array in `value` as an `Array<T>`: the array itself when it has that type, else a new array with each
 /// element converted, such as the untyped array of a parsed JSON text. Null stays null.
-pub fn to_array<T: Clone + Send + Sync + 'static>(
+pub fn to_array<T: Clone + HxShare + 'static>(
     value: &Dynamic,
     convert: fn(Dynamic) -> T,
 ) -> Array<T> {
@@ -1939,7 +1939,7 @@ fn plain_as(wanted: std::any::TypeId, value: &Dynamic) -> Option<Box<dyn Any>> {
 /// that has this type may hold records that were read as another record type, so `convert` sees them too.
 pub fn to_record_array<T>(value: &Dynamic, convert: fn(Dynamic) -> T) -> Array<T>
 where
-    T: hxref::HxRefLike + Clone + Send + Sync + 'static,
+    T: hxref::HxRefLike + Clone + HxShare + 'static,
 {
     if let Some(exact) = value.downcast_ref::<Array<T>>() {
         for item in exact.to_vec() {
@@ -2244,7 +2244,7 @@ pub fn not_null(value: &Dynamic) -> &Dynamic {
 /// program's String type.
 pub fn call_method<S>(object: &Dynamic, name: &str, arguments: Vec<Dynamic>) -> Dynamic
 where
-    S: From<String> + Clone + Send + Sync + 'static,
+    S: From<String> + Clone + HxShare + 'static,
 {
     if let Some(text) = as_str(object) {
         return call_string_method::<S>(text, name, &arguments);
@@ -2264,7 +2264,7 @@ where
 ///
 /// `ops` come from the type given for the parameter. Arrays of numbers, booleans and text keep the
 /// operations that the runtime has for them, which can also store elements.
-pub fn from_open_array<T: Clone + Send + Sync + 'static>(
+pub fn from_open_array<T: Clone + HxShare + 'static>(
     array: crate::array::Array<T>,
     ops: &'static PayloadOps,
 ) -> Dynamic {
@@ -2276,7 +2276,7 @@ pub fn from_open_array<T: Clone + Send + Sync + 'static>(
 }
 
 /// Boxes an array with its element access.
-pub fn from_array<T: Clone + Send + Sync + 'static>(
+pub fn from_array<T: Clone + HxShare + 'static>(
     array: crate::array::Array<T>,
     ops: &'static PayloadOps,
 ) -> Dynamic {
@@ -2290,7 +2290,7 @@ pub fn from_array<T: Clone + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use crate::array::Array;
-    use crate::cell::{HxCell, HxDynRef, HxRef};
+    use crate::cell::{HxCell, HxDynRef, HxRef, HxShare};
 
     use super::{
         as_str, call_string_method, eq, field_get, field_has, field_set, index_get_i32, to_ref, Any,
@@ -2640,7 +2640,7 @@ mod tests {
     }
 
     /// Stands in for a generated base-class trait, which extends `HxToString`.
-    trait BaseTrait: Send + Sync + HxToString {}
+    trait BaseTrait: HxShare + HxToString {}
 
     impl BaseTrait for HxCell<Solo> {}
 
@@ -2690,7 +2690,7 @@ mod tests {
     #[test]
     fn trait_object_dispatches_to_the_run_time_class() {
         let solo = HxRef::new(Solo { n: 3 });
-        let base: std::sync::Arc<dyn BaseTrait> = solo.as_arc_opt().unwrap().clone();
+        let base: crate::cell::HxRc<dyn BaseTrait> = solo.as_arc_opt().unwrap().clone();
         assert_eq!(
             Dynamic::from_ref_with_type_id(base.clone(), 7).to_haxe_string(),
             "Solo(3)"
@@ -2707,9 +2707,9 @@ mod tests {
         _value: T,
     }
 
-    impl<T: Send + Sync> BaseTrait for HxCell<Holder<T>> {}
+    impl<T: HxShare> BaseTrait for HxCell<Holder<T>> {}
 
-    impl<T: Send + Sync> HxObject for Holder<T> {
+    impl<T: HxShare> HxObject for Holder<T> {
         fn __hx_to_string(_this: &HxCell<Self>) -> String {
             String::from("Holder")
         }
@@ -2722,11 +2722,11 @@ mod tests {
                 *slot = Some(this.self_ref());
                 return true;
             }
-            if let Some(slot) = slot.downcast_mut::<Option<std::sync::Arc<dyn BaseTrait>>>() {
+            if let Some(slot) = slot.downcast_mut::<Option<crate::cell::HxRc<dyn BaseTrait>>>() {
                 *slot = this
                     .self_ref()
                     .as_arc_opt()
-                    .map(|cell| cell.clone() as std::sync::Arc<dyn BaseTrait>);
+                    .map(|cell| cell.clone() as crate::cell::HxRc<dyn BaseTrait>);
                 return true;
             }
             false
@@ -2735,7 +2735,7 @@ mod tests {
 
     #[test]
     fn class_instance_converts_between_its_own_types() {
-        type Base = std::sync::Arc<dyn BaseTrait>;
+        type Base = crate::cell::HxRc<dyn BaseTrait>;
         let holder = HxRef::new(Holder { _value: 1i32 });
         let base: Base = holder.as_arc_opt().unwrap().clone();
         let carriers = [
@@ -2808,7 +2808,7 @@ mod tests {
     #[test]
     fn class_instance_fields_read_and_write_through_every_carrier() {
         let counter = HxRef::new(Counter { n: 1 });
-        let base: std::sync::Arc<dyn BaseTrait> = counter.as_arc_opt().unwrap().clone();
+        let base: crate::cell::HxRc<dyn BaseTrait> = counter.as_arc_opt().unwrap().clone();
         let carriers = [
             Dynamic::from_ref_with_type_id(counter.clone(), 7),
             Dynamic::from_ref_with_type_id(base.clone(), 7),

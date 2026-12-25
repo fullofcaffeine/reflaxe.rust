@@ -780,7 +780,7 @@ pub fn stringify_pretty<S: AsRef<str>>(value: Dynamic, space: S) -> String {
 ///   upstream `haxe.format.JsonPrinter`.
 pub fn stringify_with_replacer(
     value: Dynamic,
-    replacer: HxDynRef<dyn Fn(Dynamic, Dynamic) -> Dynamic + Send + Sync>,
+    replacer: HxDynRef<crate::hx_dyn!(Fn(Dynamic, Dynamic) -> Dynamic)>,
 ) -> String {
     let normalized = json_value_to_dynamic(dynamic_to_json_value(&value));
     let replaced = apply_json_replacer(replacer_key_dynamic(""), normalized, &*replacer);
@@ -790,7 +790,7 @@ pub fn stringify_with_replacer(
 /// Encode a Haxe `Dynamic` value as pretty-printed JSON after applying a Haxe-style replacer callback.
 pub fn stringify_with_replacer_pretty<S: AsRef<str>>(
     value: Dynamic,
-    replacer: HxDynRef<dyn Fn(Dynamic, Dynamic) -> Dynamic + Send + Sync>,
+    replacer: HxDynRef<crate::hx_dyn!(Fn(Dynamic, Dynamic) -> Dynamic)>,
     space: S,
 ) -> String {
     let normalized = json_value_to_dynamic(dynamic_to_json_value(&value));
