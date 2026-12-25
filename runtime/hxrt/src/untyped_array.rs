@@ -35,6 +35,16 @@ impl<T: 'static> Elements<T> {
             empty,
         }
     }
+
+    /// The access to an array of a type parameter, whose empty value is not known. Only `Array<T>` types that
+    /// `basic` does not know use it, and storing past their end throws.
+    pub const fn of(wrap: fn(T) -> Dynamic, unwrap: fn(Dynamic) -> T) -> Self {
+        Elements::new(wrap, unwrap, || {
+            throw(Dynamic::from(String::from(
+                "Cannot store past the end of this array",
+            )))
+        })
+    }
 }
 
 /// What the array methods need to know about an array of any element type. `array` is the boxed array.
@@ -87,11 +97,16 @@ fn from_text<T: 'static>(value: Dynamic, convert: fn(&str) -> T, empty: fn() -> 
     match crate::dynamic::as_str(&value) {
         Some(text) => convert(text),
         None if value.is_null() => empty(),
-        None => misfit(&value),
+        None => refuse(&value),
     }
 }
 
-fn misfit(value: &Dynamic) -> ! {
+/// Refuses to store an untyped value in an array whose elements have no conversion from one.
+pub fn misfit<T>(value: Dynamic) -> T {
+    refuse(&value)
+}
+
+fn refuse(value: &Dynamic) -> ! {
     throw(Dynamic::from(format!(
         "Cannot store {} in this array",
         value.to_haxe_string()
@@ -101,7 +116,7 @@ fn misfit(value: &Dynamic) -> ! {
 fn exact<T: Copy + 'static>(value: Dynamic) -> T {
     match value.downcast_ref::<T>() {
         Some(value) => *value,
-        None => misfit(&value),
+        None => refuse(&value),
     }
 }
 

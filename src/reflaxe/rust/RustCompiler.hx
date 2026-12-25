@@ -6269,7 +6269,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			methods.push(AssocFunction(RustAssociatedFunction.declaration(VPrivate, ENUM_VALUE_METHODS.get(name), false,
 				RustGenericParameters.empty(), ReceiverBorrowed(false, null), [],
 				rustOptionType(result), RustWhereClause.empty(),
-				{stmts: [], tail: ECall(rustSingleExpr("Some"), [EMatch(ESelf, arms)])})));
+				// `Some(match self { .. })` around arms that all throw would be unreachable code.
+				{stmts: [], tail: Lambda.exists(arms, arm -> !rustExprAlwaysDiverges(arm.expr)) ? ECall(rustSingleExpr("Some"), [EMatch(ESelf, arms)]) : EMatch(ESelf, arms)})));
 		}
 		add("enumConstructor", RBorrow(rustNamedType("str"), false, RustLifetime.staticLifetime()), (option, _) -> ELitString(option.field.name));
 		add("enumIndex", RI32, (option, _) -> ELitInt(option.field.index));
@@ -16772,7 +16773,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									failMetalStringNull(e.pos);
 									stringNullExpr();
 								case _:
-									ECall(rustRelativeExpr(["Default", "default"]), []);
+									lacksDefaultBound(e.t, e.pos) ? openNullValue(e.t)
+										?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
+											[boxCompilerGeneratedStringLiteral("open-null-access", "Null Access")]) : ECall(rustRelativeExpr(["Default", "default"]), []);
 							}
 						}
 					case TThis:
@@ -20050,6 +20053,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustDynamicBoxFunctionExpr(byRef, true), [value, staticTypeId]);
 		}
 
+		if (byRef && isArrayType(valueType)) {
+			var element = arrayElementType(valueType);
+			if (convertsAsElement(element))
+				return boxOpenArray(value, toRustType(element, context.pos));
+		}
 		var elementTable = byRef && isArrayType(valueType) ? arrayElementTable(valueType, context.pos) : null;
 		if (elementTable != null)
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_array"]), [value, EUnary("&", elementTable)]);
@@ -20057,6 +20065,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			&& typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context)))
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref_with_text"]), [value]);
 		return ECall(rustDynamicBoxFunctionExpr(byRef, false), [value]);
+	}
+
+	/** Whether `element` is a type parameter with the `HxBox` bound, or a `Null` or an array of one. **/
+	function convertsAsElement(element:Type):Bool {
+		if (noHxrtEnabled())
+			return false;
+		var inner = GenericNeedAnalyzer.withoutNull(element);
+		if (isArrayType(inner))
+			return convertsAsElement(arrayElementType(inner));
+		return boxedOpenTypeParameter(inner) != null;
+	}
+
+	/**
+		Converts an array whose element type only the caller knows to an untyped value.
+
+		`"" + [a]` in `function show<A>(a:A)`: the elements print, and untyped code reads them, as the type given
+		for `A` does. The `HxBox` implementation of that type has the operations.
+	**/
+	function boxOpenArray(value:RustExpr, element:RustType):RustExpr {
+		var operations = EPath(RustPath.qualified(element, rustCratePath([HX_BOX_MODULE, "HxBox"]), [RustPathSegment.plain("ARRAY")]));
+		return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_open_array"]), [value, EUnary("&", operations)]);
 	}
 
 	/**
@@ -20908,16 +20937,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			implementations.set(key, {item: RImpl(RustImpl.traitImplementation(generics, boxTrait, target, RustWhereClause.empty(), items)), bodies: bodies});
 		}
 
-		function addArgument(type:Type, pos:Position):Void {
+		// A type of which only arrays are converted, and that has no conversion itself, prints as its Rust type.
+		function addPlain(type:Type, pos:Position):Void {
+			var target = toRustType(type, pos);
+			if (RepresentationTypeAnalyzer.containsTypeParameter(type) || implementations.exists(RustASTPrinter.printTypeSyntax(target)))
+				return;
+			var box = ECall(rustDynamicBoxFunctionExpr(false, false), [ESelf]);
+			add(target, RustGenericParameters.empty(), box, box, () -> ECall(rustRelativeExpr(["hxrt", "untyped_array", "misfit"]), [rustSingleExpr("value")]), type, pos);
+		}
+
+		function addArgument(type:Type, pos:Position, asElement:Bool):Void {
 			if (GenericNeedAnalyzer.openParameter(type) != null)
 				return;
+			function reject(reason:String):Void
+				asElement ? addPlain(type, pos) : rejectBoxArgument(type, reason, pos);
 			if (mapsToRustDynamic(type, pos)) {
 				add(dynamicType, RustGenericParameters.empty(), ESelf, ESelf, () -> rustSingleExpr("value"), type, pos, readField("get_dyn", null));
 				return;
 			}
 			var inner = nullOptionInnerType(type, pos);
-			// Reading a field typed `Null<T>` uses the `Option` implementation for every `T`.
-			if (inner != null || reads) {
+			// Reading a field typed `Null<T>`, and converting an `Array<Null<T>>`, use the `Option` implementation for every `T`.
+			if (inner != null || reads || genericNeeds.openArrays) {
 				var parameter = rustNamedType("T");
 				function boxed(method:String):RustExpr
 					return EMatch(ESelf, [
@@ -20940,7 +20980,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						])
 					}));
 				if (inner != null) {
-					addArgument(inner, pos);
+					addArgument(inner, pos, asElement);
 					return;
 				}
 			}
@@ -20961,15 +21001,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			}
 			var concrete = whole;
+			var openArray = false;
 			switch (whole) {
 				case TInst(classRef, arguments) if (arguments.length > 0):
 					var classType = classRef.get();
-					openWith(classType.params, classType.isExtern ? null : rustGenericDeclsForClass(classType), GenericNeed.Own);
+					openArray = genericNeeds.openArrays && isArrayType(whole);
+					// The operations of `Array<T>` come from `T`, so `T` needs its own implementation.
+					if (openArray)
+						addArgument(arguments[0], pos, true);
+					openWith(classType.params, classType.isExtern ? null : rustGenericDeclsForClass(classType),
+						openArray ? GenericNeed.Box : GenericNeed.Own);
 					concrete = TInst(classRef, [for (parameter in classType.params) parameter.t]);
 				case TEnum(enumRef, arguments):
 					var enumType = enumRef.get();
 					if (isBuiltinEnum(enumType) && arguments.length > 0) {
-						rejectBoxArgument(type, "Rust's own `" + enumType.name + "` type has no single conversion", pos);
+						reject("Rust's own `" + enumType.name + "` type has no single conversion");
 						return;
 					}
 					concrete = TEnum(enumRef, [for (parameter in enumType.params) parameter.t]);
@@ -20979,7 +21025,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					openWith(enumType.params, null, (GenericNeed.Own : Int) | (text.length > 0 ? (GenericNeed.Text : Int) | GenericNeed.Eq : 0));
 				case _:
 					if (RepresentationTypeAnalyzer.containsTypeParameter(whole)) {
-						rejectBoxArgument(type, "a function or structural type that mentions a type parameter cannot be converted there", pos);
+						reject("a function or structural type that mentions a type parameter cannot be converted there");
 						return;
 					}
 			}
@@ -20993,11 +21039,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var decision = origin == null ? null : RepresentationTypeAnalyzer.tryDecideCrossing(origin.modulePath + ":hx-box:"
 				+ TypeTools.toString(concrete), concrete, haxeDynamicBoundaryType(), pos, origin, useNullableStringRepresentation(), classHasSubclasses);
 			if (decision == null) {
-				rejectBoxArgument(type, "the compiler has no conversion to Dynamic for it", pos); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
+				reject("the compiler has no conversion to Dynamic for it"); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
 				return;
 			}
 			function body(preserve:Bool):RustExpr
-				return boxDynamicBoundaryValue(ESelf, concrete, {
+				return openArray ? boxOpenArray(ESelf, rustNamedType("T")) : boxDynamicBoundaryValue(ESelf, concrete, {
 					pos: pos,
 					boundary: decision,
 					preserveCarrier: preserve,
@@ -21009,9 +21055,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				() -> convertGenerated("unboxed", rustSingleExpr("value"), haxeDynamicBoundaryType(), concrete, pos), type, pos);
 		}
 		for (argument in genericNeeds.boxArguments)
-			addArgument(argument.type, argument.pos);
+			if (!argument.asElement)
+				addArgument(argument.type, argument.pos, false);
+		for (argument in genericNeeds.boxArguments)
+			if (argument.asElement)
+				addArgument(argument.type, argument.pos, true);
 
 		var supertraits = ownedPayloadBounds();
+		var arrayItems:Array<RustAssociatedItem> = !genericNeeds.openArrays ? [] : {
+			var self = RNamed(RustPath.typeSelf([]));
+			var elements = RNamed(rustRelativePath(["hxrt", "untyped_array", "Elements"], [GenericType(self)]));
+			function ofSelf(name:String):RustExpr
+				return EPath(RustPath.typeSelf([RustPathSegment.plain(name)]));
+			[
+				AssocConst(RustAssociatedConstantDeclaration.named(VPrivate, "ELEMENTS", elements,
+					ECall(rustRelativeExpr(["hxrt", "untyped_array", "Elements", "of"]),
+						[ofSelf("hx_box"), unboxes ? ofSelf("hx_unbox") : rustRelativeExpr(["hxrt", "untyped_array", "misfit"])]))),
+				AssocConst(RustAssociatedConstantDeclaration.named(VPrivate, "ARRAY", rustRelativeType(["hxrt", "dynamic", "PayloadOps"]),
+					ECall(rustRelativeExpr(["hxrt", "dynamic", "PayloadOps", "array"]), [EUnary("&", ofSelf("ELEMENTS"))])))
+			];
+		};
 		var items:Array<RustItem> = !genericNeeds.needsBoxing() ? [] : [
 			RAttributed(RustAttributedItem.of([
 				RustAttribute.stringValue(rustRelativePath(["doc"]), "Converts a value of a type parameter to `Dynamic` as its concrete type converts.") // dynamic-usage-guard: allow the doc text of the generated trait names the Haxe Dynamic type
@@ -21019,7 +21082,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				method("hx_box", null),
 				RustAssociatedItem.AssocFunction(RustAssociatedFunction.declaration(VPrivate, "hx_store", false, RustGenericParameters.empty(),
 					ReceiverValue(false), [], dynamicType, RustWhereClause.empty(), {stmts: [], tail: ECall(rustField(ESelf, "hx_box"), [])}))
-			].concat(reads ? [readFunction(null)] : []).concat(unboxes ? [unboxFunction(null)] : [])))))
+			].concat(reads ? [readFunction(null)] : []).concat(unboxes ? [unboxFunction(null)] : []).concat(arrayItems)))))
 		];
 		var keys = [for (key in implementations.keys()) key];
 		keys.sort(compareStrings);

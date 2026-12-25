@@ -690,8 +690,9 @@ class RepresentationDecisionAnalyzer {
 				addEnumNull(expected);
 			if (GenericNeedAnalyzer.constraintFor(actual.t, expected) != null)
 				addConstraintNeeds(actual);
+			// `return i < items.length ? items[i] : null;` in a function that returns `T`.
 			if (GenericNeedAnalyzer.openParameter(expected) != null
-				&& (GenericNeedAnalyzer.nullableParameter(actual.t) != null || isNullConstant(actual)))
+				&& (GenericNeedAnalyzer.nullableParameter(actual.t) != null || Lambda.exists(EnumCaseValues.results(actual), isNullConstant)))
 				for (seed in GenericNeedAnalyzer.needSeedsOf(expected, GenericNeed.NullValue, actual.pos))
 					current.genericNeedSeeds.push(seed);
 			// An untyped value becomes a `T` through `HxBox`; for an `Array<T>` the runtime copies the elements.

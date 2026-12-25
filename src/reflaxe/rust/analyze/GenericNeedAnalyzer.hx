@@ -73,6 +73,13 @@ enum abstract GenericNeed(Int) to Int {
 	**/
 	var UntypedArray = 4096;
 
+	/**
+		`HxBox` where the parameter allows it: an `Array<T>` becomes an untyped value, so its elements need their
+		conversion for the text and for untyped reads. A parameter with explicit bounds, and a type that cannot be
+		converted, keep a plain box instead of an error. `solve` turns it into `Box`, so no parameter has it at the end.
+	**/
+	var Element = 8192;
+
 	/** The needs that say something about the value itself, not about what it holds. **/
 	var ValueOnly = 64 | 512 | 1024 | 2048;
 
@@ -130,6 +137,9 @@ typedef GenericBoxArgument = {
 
 	/** The conversion that needs it (`file:line`). **/
 	var place:String;
+
+	/** Only an array of the type is converted, so a type without a conversion is not an error (`GenericNeed.Element`). **/
+	var ?asElement:Bool;
 }
 
 /** A type given for a parameter whose values are used as its constraint. **/
@@ -159,6 +169,10 @@ class GenericNeeds {
 
 	/** Every type argument that reaches a parameter with the `Null` need, in program order. **/
 	public final nullArguments:Array<GenericBoxArgument>;
+
+	/** Whether an array of a type parameter becomes an untyped value somewhere. **/
+	@:allow(reflaxe.rust.analyze.GenericNeedAnalyzer)
+	public var openArrays(default, null):Bool = false;
 
 	/** The closed types given for parameters with the `NullValue` need. **/
 	public var nullValueArguments:Array<GenericBoxArgument> = [];
@@ -264,7 +278,8 @@ class GenericNeeds {
 		var seeds = GenericNeedAnalyzer.seedsOf(type, pos);
 		return seeds.length > 0 && !Lambda.exists(seeds, seed -> {
 			var found = needs.get(seed.parameter);
-			return found == null || found & seed.needs != seed.needs;
+			var asked = seed.needs & ~(GenericNeed.Element : Int);
+			return found == null || found & asked != asked;
 		});
 	}
 
@@ -777,6 +792,9 @@ class GenericNeedAnalyzer {
 		return type.match(TDynamic(_)) || openParameter(type) != null ? TDynamic(null) : TypeTools.map(type, closed);
 	}
 
+	/** The needs with which a value itself becomes an untyped value. **/
+	static inline final CONVERTED = (GenericNeed.Box : Int) | GenericNeed.Element;
+
 	static function isNullAbstract(abstractType:AbstractType):Bool
 		return abstractType.pack.length == 0 && abstractType.name == "Null";
 
@@ -816,12 +834,13 @@ class GenericNeedAnalyzer {
 					// Objects are compared by identity, which asks nothing of their type arguments. Nor does
 					// their own null.
 					var held = need & ~((GenericNeed.Eq : Int) | GenericNeed.ValueOnly);
+					var element = need & CONVERTED != 0 && classType.pack.length == 0 && classType.name == "Array" ? (GenericNeed.Element : Int) : 0;
 					for (param in params)
-						visit(param, held == 0 ? 0 : inside(held));
+						visit(param, held == 0 ? 0 : inside(held) | element);
 				case TEnum(_, params):
 					var inner = need & ~(GenericNeed.ValueOnly : Int);
-					if (need & GenericNeed.Box != 0)
-						inner = (inner & ~((GenericNeed.Box : Int) | GenericNeed.Read | GenericNeed.Call | GenericNeed.Write)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
+					if (need & CONVERTED != 0)
+						inner = (inner & ~((GenericNeed.Box : Int) | GenericNeed.Element | GenericNeed.Read | GenericNeed.Call | GenericNeed.Write)) | GenericNeed.Own | GenericNeed.Text | GenericNeed.Eq;
 					for (param in params)
 						visit(param, inner);
 				// A function value and a record are shared handles, so copying or comparing one needs nothing from `T`.
@@ -1152,12 +1171,25 @@ class GenericNeedAnalyzer {
 
 	function solve(seeds:Array<GenericNeedSeed>):GenericNeeds {
 		var pending:Array<String> = [];
+		// The parameters whose own values are converted, not only as elements of an array.
+		var converted:Map<String, Bool> = [];
+		var openArrays = false;
 		function add(id:String, added:Int, place:String):Void {
 			// A parameter of code that is not emitted, such as a `@:generic` template, has no owner here.
 			if (!owners.exists(id))
 				return;
+			var newlyConverted = added & GenericNeed.Box != 0 && !converted.exists(id);
+			if (newlyConverted)
+				converted.set(id, true);
+			if (added & GenericNeed.Element != 0) {
+				added &= ~(GenericNeed.Element : Int);
+				if (declaredNeeds(owners.get(id)) == null) {
+					added |= GenericNeed.Box;
+					openArrays = true;
+				}
+			}
 			var before = needs.exists(id) ? needs.get(id) : 0;
-			if (before | added == before)
+			if (before | added == before && !newlyConverted)
 				return;
 			needs.set(id, before | added);
 			if (!places.exists(id))
@@ -1191,7 +1223,7 @@ class GenericNeedAnalyzer {
 				add(seed.parameter, needed, seed.place);
 				continue;
 			}
-			if (seed.textOnly && declared != null && declared & needed != needed)
+			if (seed.textOnly && declared != null && declared & needed & ~(GenericNeed.Element : Int) != needed & ~(GenericNeed.Element : Int))
 				continue;
 			if (needed & GenericNeed.Write != 0) {
 				needed &= ~(GenericNeed.Write : Int);
@@ -1214,9 +1246,12 @@ class GenericNeedAnalyzer {
 			while (pending.length > 0) {
 				var id = pending.shift();
 				var found = usesByParameter.get(id);
+				var passed = needs.get(id);
+				if (passed & GenericNeed.Box != 0 && !converted.exists(id))
+					passed = passed & ~(GenericNeed.Box : Int) | GenericNeed.Element;
 				if (found != null)
 					for (use in found)
-						spread(use.argument, needs.get(id), (parameter, needed) -> add(parameterId(parameter), needed, places.get(id)));
+						spread(use.argument, passed, (parameter, needed) -> add(parameterId(parameter), needed, places.get(id)));
 			}
 		}
 		propagate();
@@ -1259,7 +1294,8 @@ class GenericNeedAnalyzer {
 			}
 			var problem = structClasses.length > 0 ? "each copy of a `@:rustStruct` value would become a separate runtime object with its own identity" : argumentProblem(use.argument,
 				needed, use.pos);
-			if (problem != null) {
+			var asElement = !converted.exists(use.parameter);
+			if (problem != null && !(asElement && structClasses.length == 0 && argumentProblem(use.argument, needed & ~(GenericNeed.Box : Int), use.pos) == null)) {
 				failures.push({
 					message: "`" + TypeTools.toString(use.argument) + "` cannot be the type parameter `" + owner.parameter.name + "` of `" + owner.owner
 					+ "`, because a value of `" + owner.parameter.name + "` is stored as Dynamic at " + place + ": " + problem, // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
@@ -1268,7 +1304,7 @@ class GenericNeedAnalyzer {
 				continue;
 			}
 			if (needed & GenericNeed.Box != 0)
-				boxArguments.push({type: use.argument, pos: use.pos, place: place});
+				boxArguments.push({type: use.argument, pos: use.pos, place: place, asElement: asElement});
 		}
 		// The checks above are about conversions to untyped values. A stated bound converts nothing: rustc checks
 		// the closed types, and the open ones repeat the bound here.
@@ -1279,6 +1315,7 @@ class GenericNeedAnalyzer {
 		propagate();
 		var solved = new GenericNeeds(needs, places, [for (id in ownerOrder) if (needs.exists(id)) owners.get(id)], boxArguments, nullArguments, failures, structs);
 		solved.untypedCalls = untypedCalls;
+		solved.openArrays = openArrays;
 		solved.nullValueArguments = nullValueArguments;
 		addConstraints(solved);
 		return solved;

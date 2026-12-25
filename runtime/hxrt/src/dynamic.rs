@@ -2243,6 +2243,21 @@ where
     call(&field_get(object, name), arguments)
 }
 
+/// Boxes an array whose element type is a type parameter in generated code.
+///
+/// `ops` come from the type given for the parameter. Arrays of numbers, booleans and text keep the
+/// operations that the runtime has for them, which can also store elements.
+pub fn from_open_array<T: Clone + Send + Sync + 'static>(
+    array: crate::array::Array<T>,
+    ops: &'static PayloadOps,
+) -> Dynamic {
+    if untyped_array::basic(&array).is_some() {
+        from_ref(array)
+    } else {
+        from_array(array, ops)
+    }
+}
+
 /// Boxes an array with its element access.
 pub fn from_array<T: Clone + Send + Sync + 'static>(
     array: crate::array::Array<T>,
