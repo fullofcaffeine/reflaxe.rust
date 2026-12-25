@@ -28,6 +28,12 @@
       "notes": "Cross-target override aligned to upstream stdlib API surface."
     },
     {
+      "path": "std/rust/_std/Std.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/Std.hx",
+      "notes": "Declaration-only override with the upstream API; in metal `downcast` returns `Null<S>`, because a metal class type is never null."
+    },
+    {
       "path": "std/rust/_std/StringBuf.hx",
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/StringBuf.hx",

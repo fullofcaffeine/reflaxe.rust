@@ -30029,12 +30029,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function classTraitObjectInterfaceUpcast(compiled:RustExpr, valueExpr:TypedExpr, expected:Type, expectedRust:RustType):Null<RustExpr> {
 		if (!isInterfaceType(expected))
 			return null;
-		var iface = switch (followType(expected)) {
-			case TInst(classRef, _): classRef.get();
-			case _: null;
-		};
-		if (iface == null || iface.isExtern)
-			return null;
 		var source = carrierSource(valueExpr);
 		if (isNewExpr(source) || isThisExpr(source))
 			return null;
@@ -30042,6 +30036,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TLocal(variable): variable.t;
 			case _: source.t;
 		};
+		return interfaceCarrierUpcast(compiled, sourceType, expected, expectedRust, valueExpr.pos);
+	}
+
+	/** `classTraitObjectInterfaceUpcast` for any generated value of type `sourceType`, such as a method's result. **/
+	function interfaceCarrierUpcast(compiled:RustExpr, sourceType:Type, expected:Type, expectedRust:RustType, pos:Position):Null<RustExpr> {
+		if (!isInterfaceType(expected))
+			return null;
+		var iface = switch (followType(expected)) {
+			case TInst(classRef, _): classRef.get();
+			case _: null;
+		};
+		if (iface == null || iface.isExtern)
+			return null;
 		// A class trait object converts to the interfaces its class implements; a child interface's trait
 		// object to its parent interfaces (haxe_rust-uqt7).
 		var upcastable:Array<{ifaceType:ClassType, params:Array<Type>}> = if (isPolymorphicClassType(sourceType)) {
@@ -30061,7 +30068,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				implemented = true;
 		if (!implemented)
 			return null;
-		var actualRust = toRustType(sourceType, valueExpr.pos);
+		var actualRust = toRustType(sourceType, pos);
 		var actualIsRc = rustTypeIsRcTraitObject(actualRust);
 		var actualIsDynRef = rustTypeIsDynRefCarrier(actualRust) && rustTypeContainsTraitObject(actualRust);
 		var expectedIsRc = rustTypeIsRcTraitObject(expectedRust);
@@ -30319,6 +30326,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		The body of a trait method whose implementation returns a class with subclasses or an interface, where the
+		trait promises a parent class or an interface: `function scaled():Rect` for `function scaled():Shape`.
+	**/
+	function covariantResult(call:RustExpr, actual:Type, expected:Type, expectedRust:RustType, pos:Position):RustBlock {
+		var upcast = interfaceCarrierUpcast(call, actual, expected, expectedRust, pos);
+		if (upcast == null && (isInterfaceType(expected) || isPolymorphicClassType(expected))) {
+			var actualRust = toRustType(actual, pos);
+			// A nullable result (`HxDynRef`) cannot be upcast by Rust itself.
+			var bothRequired = rustTypeIsRcTraitObject(actualRust) && rustTypeIsRcTraitObject(expectedRust);
+			upcast = bothRequired ? null : classTraitObjectCarrierUpcast(call, actualRust, expectedRust);
+		}
+		return switch (upcast) {
+			case null: {stmts: [], tail: call};
+			case EBlock(block): block;
+			case _: {stmts: [], tail: upcast};
+		};
+	}
+
+	/**
 		Converts a class trait object to the trait-object carrier of an ancestor class.
 
 		Why
@@ -30458,7 +30484,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				&& (isInterfaceType(expectedReturn) || isPolymorphicClassType(expectedReturn))
 				&& isHxRefValueType(implementation.ret)
 				&& !isPolymorphicClassType(implementation.ret);
-			var body = needsTraitUpcast ? structuralCovariantUpcast(call, rustReturnType) : {stmts: [], tail: call};
+			var body = needsTraitUpcast ? structuralCovariantUpcast(call,
+				rustReturnType) : resultSlot != null ? {stmts: [], tail: call} : covariantResult(call, implementation.ret, expectedReturn, rustReturnType,
+				ifaceField.pos);
 			var traitName = rustMethodName(entry.owner, ifaceField);
 			associated.push(borrowedAssociatedMethod(ifaceType.isExtern ? traitName : traitMethodIdent(traitName), parameters, rustReturnType,
 				body));
@@ -30680,14 +30708,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						} else if (baseRetIsTrait && overrideRetIsHxRef) {
 							{stmts: [], tail: EBlock(structuralCovariantUpcast(call, rustReturnType))};
 						} else {
-							// A nullable result (`HxDynRef`) cannot be upcast by Rust itself, so it is converted here.
-							var bothRequired = rustTypeIsRcTraitObject(overrideRetRust) && rustTypeIsRcTraitObject(rustReturnType);
-							var carrierUpcast = bothRequired ? null : classTraitObjectCarrierUpcast(call, overrideRetRust, rustReturnType);
-							switch (carrierUpcast) {
-								case null: {stmts: [], tail: call};
-								case EBlock(upcastBlock): upcastBlock;
-								case _: {stmts: [], tail: carrierUpcast};
-							}
+							covariantResult(call, overrideFunc.ret, retTy, rustReturnType, cf.pos);
 						};
 						var declaredBody = cf.expr();
 						var traitMethodGenerics = rustGenericParamsForClassTraitMethod(baseType, cf,
