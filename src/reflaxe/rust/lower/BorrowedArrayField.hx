@@ -64,7 +64,7 @@ class BorrowedArrayField {
 	}
 
 	/** Whether evaluating the expression can take no lock. It answers no for every form it does not know. **/
-	static function takesNoLock(expr:RustExpr):Bool {
+	public static function takesNoLock(expr:RustExpr):Bool {
 		return switch (expr) {
 			case EOrigin(_, inner) | ECast(inner, _): takesNoLock(inner);
 			case EUnary(op, inner): op != "*" && takesNoLock(inner);

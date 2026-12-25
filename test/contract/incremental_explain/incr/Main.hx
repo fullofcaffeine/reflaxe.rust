@@ -33,6 +33,7 @@ class Main {
 		var matcher:Matcher = new StrictMatcher();
 		trace(matcher.same(1, 1));
 		trace(new Renamed().value());
+		trace(new Queue().add(4));
 		trace(Early.value());
 		trace(Lookup.found());
 		try {

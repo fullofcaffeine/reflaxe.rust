@@ -30,6 +30,40 @@ impl<T: ?Sized> RcPtrEq for std::sync::Arc<T> {
     }
 }
 
+/// Haxe `items[index] = value` on the elements themselves.
+///
+/// `Array::set_haxe` uses it, and so does generated code for an array that its object stores directly as a
+/// `Vec` (haxe_rust-bx11).
+#[inline]
+pub fn store<T, F>(items: &mut Vec<T>, index: usize, value: T, fill: F)
+where
+    T: Clone,
+    F: Fn() -> T,
+{
+    match items.get_mut(index) {
+        Some(slot) => *slot = value,
+        None => extend_to(items, index, value, fill),
+    }
+}
+
+/// The rare part of `store`: the index is at or past the end. Kept apart so loops that update elements
+/// inline only the common part.
+#[cold]
+fn extend_to<T, F>(items: &mut Vec<T>, index: usize, value: T, fill: F)
+where
+    T: Clone,
+    F: Fn() -> T,
+{
+    // A negative Haxe index arrives as a huge position. Growing that far would end the program.
+    if index > i32::MAX as usize {
+        crate::exception::throw(crate::dynamic::from(String::from("Invalid array index")));
+    }
+    if index > items.len() {
+        items.resize(index, fill());
+    }
+    items.push(value);
+}
+
 /// `hxrt::array::Array<T>`
 ///
 /// Shared, mutable array storage matching Haxe `Array<T>` semantics.
@@ -106,8 +140,8 @@ pub type MutSliceCallback<T, R> = HxDynRef<dyn Fn(&mut [T]) -> R + Send + Sync>;
 /// What
 /// - Stores a shared reference to the backing array and clones each element lazily as `next()`
 ///   is requested.
-/// - Captures the logical length at construction time so iteration stays bounded to the original
-///   loop extent.
+/// - Looks at the array's length again for each element, as a Haxe `for` loop does: code that the loop
+///   calls can add or remove elements.
 ///
 /// How
 /// - Each `next()` call takes a short-lived read borrow to fetch one element by index.
@@ -116,7 +150,6 @@ pub type MutSliceCallback<T, R> = HxDynRef<dyn Fn(&mut [T]) -> R + Send + Sync>;
 pub struct BorrowedIter<T> {
     inner: HxRef<Vec<T>>,
     index: usize,
-    limit: usize,
 }
 
 impl<T> Iterator for BorrowedIter<T>
@@ -126,14 +159,7 @@ where
     type Item = T;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.index >= self.limit {
-            return None;
-        }
-
-        let item = {
-            let borrow = self.inner.borrow();
-            borrow.get(self.index).cloned()
-        };
+        let item = self.inner.borrow().get(self.index).cloned();
         self.index += 1;
         item
     }
@@ -228,37 +254,7 @@ impl<T> Array<T> {
         T: Clone,
         F: Fn() -> T,
     {
-        let mut inner = self.inner.borrow_mut();
-        if let Some(slot) = inner.get_mut(index) {
-            *slot = value;
-            return;
-        }
-        drop(inner);
-        self.extend_to(index, value, fill);
-    }
-
-    /// The rare part of `set_haxe`: the index is at or past the end. Kept apart so loops that update
-    /// elements inline only the common part.
-    #[cold]
-    fn extend_to<F>(&self, index: usize, value: T, fill: F)
-    where
-        T: Clone,
-        F: Fn() -> T,
-    {
-        // A negative Haxe index arrives as a huge position. Growing that far would end the program.
-        if index > i32::MAX as usize {
-            crate::exception::throw(crate::dynamic::from(String::from("Invalid array index")));
-        }
-        let mut inner = self.inner.borrow_mut();
-        // Another thread may have extended the array since `set_haxe` looked.
-        if let Some(slot) = inner.get_mut(index) {
-            *slot = value;
-            return;
-        }
-        if index > inner.len() {
-            inner.resize(index, fill());
-        }
-        inner.push(value);
+        store(&mut self.inner.borrow_mut(), index, value, fill);
     }
 
     pub fn get(&self, index: usize) -> Option<T>
@@ -287,8 +283,8 @@ impl<T> Array<T> {
 
     /// Iterator helper for compiler fast paths that avoid full-array eager cloning.
     ///
-    /// This is intended for analyzers/lowerings that can prove loop bodies do not mutate the
-    /// iterated array. Compared to `iter()`, it clones elements lazily one-by-one.
+    /// The loop body may change the array through another name. Compared to `iter()`, it clones
+    /// elements lazily one-by-one.
     pub fn iter_borrowed(&self) -> BorrowedIter<T>
     where
         T: Clone,
@@ -296,7 +292,6 @@ impl<T> Array<T> {
         BorrowedIter {
             inner: self.inner.clone(),
             index: 0,
-            limit: self.len(),
         }
     }
 

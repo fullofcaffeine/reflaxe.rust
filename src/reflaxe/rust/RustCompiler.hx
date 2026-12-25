@@ -79,6 +79,7 @@ import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.InlinedMapReceiver;
 import reflaxe.rust.analyze.OpenMapValue;
+import reflaxe.rust.analyze.PrivateArrayFieldAnalyzer;
 import reflaxe.rust.analyze.DceLiveness;
 import reflaxe.rust.analyze.EnumCaseValues;
 import reflaxe.rust.analyze.GenericNeedAnalyzer;
@@ -184,6 +185,7 @@ import reflaxe.rust.facts.EffectLedger;
 import reflaxe.rust.facts.ProgramModules;
 import reflaxe.rust.facts.ProgramModules.ModuleSourceRoot;
 import reflaxe.rust.lower.BorrowedArrayField;
+import reflaxe.rust.lower.DirectArrayField;
 import reflaxe.rust.lower.DiscardedAssignment;
 import reflaxe.rust.lower.StringLowering;
 
@@ -3315,6 +3317,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var capturedNoHxrtOperationsByIdentity = typedNoHxrtOperationsByIdentity;
 		typedNoHxrtOperationsByIdentity = [];
 		cachedMainClass = null;
+		directArrayFieldsByClass = [];
+		directArrayNames = [];
 		cachedMainClassResolved = false;
 		// Reset cached class hierarchy info per compilation, and the type classifications that used it.
 		classHasSubclass = null;
@@ -5671,7 +5675,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
 				var cf = spec.field;
 				var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
-				var ty = toRustType(fieldType, cf.pos);
+				var ty = isDirectArrayField(spec.owner, cf) ? rustRelativeType(["Vec"],
+					[toRustType(arrayElementType(fieldType), cf.pos)]) : toRustType(fieldType, cf.pos);
 				if (shouldOptionWrapStructFieldType(fieldType)) {
 					ty = rustOptionType(ty);
 				}
@@ -10940,6 +10945,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 																		return null;
 
 																	var r = unwrapMetaParen(rhs);
+																	switch (fa) {
+																		case FInstance(ownerRef, _, cfRef) if (isDirectArrayField(ownerRef.get(), cfRef.get())):
+																			return PrivateArrayFieldAnalyzer.isNewArray(rhs) ? {
+																				field: haxeFieldName,
+																				rhs: compileOwnedArrayInitializer(rhs, haxeFieldType, rhs.pos)
+																			} : null;
+																		case _:
+																	}
 																	var wantsOptionWrap = haxeFieldType != null
 																		&& shouldOptionWrapStructFieldType(haxeFieldType);
 																	function shouldCoerceLiftedFieldRhs(source:TypedExpr):Bool {
@@ -11161,7 +11174,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							expr: liftedFieldInit.get(haxeName)
 						});
 					} else {
-						var defExpr = if (shouldOptionWrapStructFieldType(fieldType)) {
+						var defExpr = if (isDirectArrayField(spec.owner, cf)) {
+							ECall(rustRelativeMemberExpr(["Vec"], [GenericType(toRustType(arrayElementType(fieldType), cf.pos))], "new"), []);
+						} else if (shouldOptionWrapStructFieldType(fieldType)) {
 							rustSingleExpr("None");
 						} else if (ctorAssignedFields.exists(haxeName) && canUseNullClassReferenceDefault(fieldType)) {
 							nullFillExprForType(fieldType, cf.pos);
@@ -13372,6 +13387,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (programHasStructsForOutput())
 			exprs = RustStructMutation.withoutFieldHolders(exprs);
 		exprs = InlinedMapReceiver.withConcreteTypes(exprs);
+		exprs = withoutDirectArrayNames(exprs);
 		// Locals declared here that build text in a Rust `String` (haxe_rust-ynlj).
 		var accumulators:Null<Array<ActiveTextAccumulator>> = null;
 
@@ -13982,7 +13998,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return null;
 
 							var arraySourceLocal = localFromExpr(arraySource);
-							if (arraySourceLocal == null)
+							// `for (x in items)` over a directly stored array reads the elements through the object.
+							if (arraySourceLocal == null || isDirectArray(arraySource)
+								|| Lambda.exists(es, statement -> isDirectArrayName(statement)))
 								return null;
 
 							var aliasIds:Map<Int, Bool> = [];
@@ -14465,6 +14483,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				RSemi(withoutUnusedValueTail(compileExpr(e)));
 			case TUnop(op = OpIncrement | OpDecrement, postFix, target):
 				RSemi(withoutUnusedValueTail(compileUnopStorage(op, postFix, target, e)));
+			case TCall(callee, [_]) if (directArrayCall(callee)):
+				RSemi(DirectArrayField.withoutLength(compileExpr(e)));
 			case TCall(callee, [value]) if (isOwnedArrayPushCall(callee)):
 				// A discarded `push` on an owned local array (haxe_rust-wmo1) needs no new-length value.
 				var owner = ownedArrayPushOwner(callee);
@@ -16240,6 +16260,96 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/** The answers of `PrivateArrayFieldAnalyzer` by class key. **/
+	var directArrayFieldsByClass:Map<String, Map<String, Bool>> = [];
+
+	/** The loop names of directly stored arrays, by variable id: the field that `var _g1 = this.items` reads. **/
+	var directArrayNames:Map<Int, TypedExpr> = [];
+
+	/** Set for the one field read that `directArrayRead` makes. Any other read of such a field is a compiler error. **/
+	var readsDirectArray:Bool = false;
+
+	/**
+		Whether an object stores the array field `field` directly as a Rust `Vec` (haxe_rust-bx11).
+
+		`PrivateArrayFieldAnalyzer` checks the class's own code. Here the compiler makes sure that no other code can
+		reach the field. Each answer about the rest of the program is one that the read log already records, so a
+		warm compile emits the class again when another class starts to use the field.
+	**/
+	function isDirectArrayField(owner:ClassType, field:ClassField):Bool {
+		if (owner == null || field.isPublic || owner.params.length > 0 || !LocalArrayOwnershipAnalyzer.isPlainArrayType(field.type))
+			return false;
+		// First, because a class that may use the field does not read this class's code to find out.
+		if (needsCrateVisibility(owner, field) || classHasSubclasses(owner) || RustStructPolicy.isRustStruct(owner))
+			return false;
+		var key = classKey(owner);
+		var fields = directArrayFieldsByClass.get(key);
+		if (fields == null) {
+			fields = PrivateArrayFieldAnalyzer.analyze(owner);
+			directArrayFieldsByClass.set(key, fields);
+		}
+		return fields.exists(field.name) && !Lambda.exists(dynamicFieldTable(owner), entry -> entry.key == field.name);
+	}
+
+	/** Whether `array` reads a directly stored array, by its field or by a loop name. **/
+	function isDirectArray(array:TypedExpr):Bool {
+		return switch (unwrapMetaParen(array).expr) {
+			case TLocal(local): directArrayNames.exists(local.id);
+			case TField(_, FInstance(ownerRef, _, fieldRef)): isDirectArrayField(ownerRef.get(), fieldRef.get());
+			case _: false;
+		};
+	}
+
+	/** The ordinary read of a directly stored array, as `DirectArrayField` takes it, or null for another array. **/
+	function directArrayRead(array:TypedExpr):Null<RustExpr> {
+		return switch (unwrapMetaParen(array).expr) {
+			case TLocal(local) if (directArrayNames.exists(local.id)): directArrayRead(directArrayNames.get(local.id));
+			case TField(object, FInstance(ownerRef, _, fieldRef)) if (isDirectArrayField(ownerRef.get(), fieldRef.get())):
+				readsDirectArray = true;
+				compileInstanceFieldRead(object, ownerRef.get(), fieldRef.get(), unwrapMetaParen(array));
+			case _: null;
+		};
+	}
+
+	/** Whether `callee` is a method of a directly stored array. **/
+	function directArrayCall(callee:TypedExpr):Bool {
+		return switch (unwrapMetaParen(callee).expr) {
+			case TField(array, FInstance(_, _, _)) if (isArrayType(array.t)): isDirectArray(array);
+			case _: false;
+		};
+	}
+
+	/** Whether `statement` gives a directly stored array a second name, as `for (x in items)` does. **/
+	function isDirectArrayName(statement:TypedExpr):Bool {
+		return switch (unwrapMetaParen(statement).expr) {
+			case TVar(local, value) if (value != null && isArrayType(local.t)):
+				directArrayNames.exists(local.id) || unwrapMetaParen(value).expr.match(TField(_, _)) && isDirectArray(value);
+			case _: false;
+		};
+	}
+
+	/** Removes the second names of directly stored arrays. Their uses read the field. **/
+	function withoutDirectArrayNames(statements:Array<TypedExpr>):Array<TypedExpr> {
+		if (!Lambda.exists(statements, isDirectArrayName))
+			return statements;
+		return [
+			for (statement in statements)
+				switch (unwrapMetaParen(statement).expr) {
+					case TVar(local, value) if (isDirectArrayName(statement)):
+						directArrayNames.set(local.id, value);
+						continue;
+					case _: statement;
+				}
+		];
+	}
+
+	/** `array[index]` as an `Option`, which is empty outside the array. **/
+	function arrayGet(array:TypedExpr, index:RustExpr):RustExpr {
+		var direct = directArrayRead(array);
+		return direct != null ? DirectArrayField.call(direct, "get", [index],
+			isCopyType(arrayElementType(array.t))) : BorrowedArrayField.call(ECall(rustField(compileExpr(array), "get"), [index]));
+	}
+
 	/** Reads the element that `a[i] += v` or `a[i]++` updates; the array and index are bound locals. **/
 	function compileArrayUpdateRead(arrayName:String, indexName:String, element:Type, pos:haxe.macro.Expr.Position):RustExpr {
 		return arrayElementOrMissing(ECall(rustField(rustSingleExpr(arrayName), "get"), [rustSingleExpr(indexName)]), element, pos);
@@ -17159,7 +17269,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// If the expression is typed as `Null<T>`, represent array access as `Option<T>`.
 					// This avoids Rust panics on out-of-bounds and matches Haxe’s “nullable access” typing.
 					if (isNullOptionType(e.t, e.pos)) {
-						var getCall = BorrowedArrayField.call(ECall(rustField(compileExpr(arr), "get"), [idx]));
+						var getCall = arrayGet(arr, idx);
 						// If the element type is already nullable (`Null<U>`), avoid a nested `Option<Option<U>>`
 						// by flattening the out-of-bounds `None` into the inner null (`None`).
 						var elem = arrayElementType(arr.t);
@@ -17173,7 +17283,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 						getCall;
 					} else {
-						arrayElementOrMissing(BorrowedArrayField.call(ECall(rustField(compileExpr(arr), "get"), [idx])), arrayElementType(arr.t), e.pos);
+						arrayElementOrMissing(arrayGet(arr, idx), arrayElementType(arr.t), e.pos);
 					}
 				}
 
@@ -25555,6 +25665,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											() -> compilePositionalArgsFor(paramDefs), TypeHelper.isVoid(fullExpr.t));
 										return coerceOptionDynamicReturn(coerceGenericNullReturnToExplicitNull(read, fieldReturn, owner, obj.t), fieldReturn, owner, obj.t);
 									}
+									var direct = directArrayRead(obj);
+									if (direct != null)
+										return coerceOptionDynamicReturn(coerceGenericNullReturnToExplicitNull(DirectArrayField.call(direct,
+											rustExternInstanceMember(cf).identifier.name, compilePositionalArgsFor(paramDefs), false), fieldReturn, owner, obj.t),
+											fieldReturn, owner, obj.t);
 									if (isArrayType(obj.t)) {
 										var formatted = compileArrayFormattingCall(obj, cf.getHaxeName(), args, fullExpr,
 											paramDefs != null && paramDefs.length > 0 ? paramDefs[0].t : null);
@@ -27396,8 +27511,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 					// Haxe Array length: `arr.length` -> `arr.len() as i32`
 					if (isArrayType(obj.t) && cf.getHaxeName() == "length") {
-						var lenCall = BorrowedArrayField.call(ECall(rustField(compileExpr(obj), "len"), []));
-						return ECast(lenCall, RI32);
+						var direct = directArrayRead(obj);
+						return ECast(direct != null ? DirectArrayField.call(direct, "len", [],
+							false) : BorrowedArrayField.call(ECall(rustField(compileExpr(obj), "len"), [])), RI32);
 					}
 
 					// Haxe String length: `s.length` -> `hxrt::string::len(s.as_str())`
@@ -27745,6 +27861,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// A `@:rustStruct` value is read in place; every field is Copy.
 			return rustField(compileExpr(obj), rustFieldName(owner, cf));
 		}
+		var admitted = readsDirectArray;
+		readsDirectArray = false;
+		if (!admitted && isDirectArrayField(owner, cf)) {
+			#if eval
+			Context.error("Internal Rust representation error: the directly stored array `" + cf.name
+				+ "` reached a use the analysis did not admit", fullExpr.pos);
+			#end
+			throw "directly stored array reached an unadmitted use";
+		}
 		function receiverClassForField(obj:TypedExpr, fallback:ClassType):ClassType {
 			// In inherited method shims, the typed AST may treat `this` as the base class, but codegen
 			// must dispatch against the concrete class being compiled.
@@ -28052,6 +28177,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileInstanceFieldAssign(obj:TypedExpr, owner:ClassType, cf:ClassField, rhs:TypedExpr, applied:Type):RustExpr {
+		// The constructor creates a directly stored array; the analysis admits no other write.
+		if (isDirectArrayField(owner, cf))
+			return EBlock({
+				stmts: [
+					RLet("__tmp", false, null, compileOwnedArrayInitializer(rhs, cf.type, rhs.pos)),
+					RSemi(EAssign(rustField(ECall(rustField(compileExpr(obj), "borrow_mut"), []), rustFieldName(owner, cf)), rustSingleExpr("__tmp")))
+				],
+				tail: null
+			});
 		if (RustStructPolicy.isRustStruct(owner)) {
 			var local = currentRustStructCtorFieldLocals != null && isThisExpr(obj) ? currentRustStructCtorFieldLocals.get(cf.getHaxeName()) : null;
 			if (local == null) {
@@ -28506,7 +28640,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var elementType = arrayElementType(arr.t);
 		var array:Null<RustExpr> = null;
 		// `items[replace()] = value` stores into the array that `items` held before `replace()`.
-		if (RustStructMutation.isSideEffectFree(arr) ? indexBeforeValue(arr, index) || indexBeforeValue(arr, rhs) : !isConstant(index) || !isConstant(rhs)) {
+		var direct = directArrayRead(arr);
+		if (direct == null && (RustStructMutation.isSideEffectFree(arr) ? indexBeforeValue(arr, index) || indexBeforeValue(arr, rhs) : !isConstant(index) || !isConstant(rhs))) {
 			stmts.push(RLet("__hx_array", false, null, maybeCloneForReuseValue(compileExpr(arr), arr)));
 			array = rustSingleExpr("__hx_array");
 		}
@@ -28525,7 +28660,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		rhsVal = coerceExprToExpected(rhsVal, rhs, elementType);
 		var fill = nullFillExprForType(elementType, rhs.pos);
 		var fillFn = EClosure([], {stmts: [], tail: fill}, true);
-		stmts.push(RSemi(BorrowedArrayField.call(ECall(rustField(array ?? compileExpr(arr), "set_haxe"), [idx, rhsVal, fillFn]))));
+		stmts.push(RSemi(direct != null ? DirectArrayField.call(direct, "set_haxe", [idx, rhsVal, fillFn],
+			false) : BorrowedArrayField.call(ECall(rustField(array ?? compileExpr(arr), "set_haxe"), [idx, rhsVal, fillFn]))));
 
 		return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 	}

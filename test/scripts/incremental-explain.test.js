@@ -292,6 +292,37 @@ const steps = [
     },
     mustChange: ["src/renamed.rs"],
   },
+  // `Queue` stores its private array directly (haxe_rust-bx11). Each step gives other code a way to reach the
+  // array, so `Queue` must store a shared array again although Haxe does not type it again.
+  {
+    name: "share a private array with another module",
+    edit: (src) => replaceIn(src, "incr/Main.hx", "trace(new Queue().add(4));",
+      "trace(new Queue().add(4));\n\t\ttrace((@:privateAccess new Queue().waiting).length);"),
+    mustChange: ["src/incr/queue.rs"],
+    notRetyped: ["class:incr.Queue"],
+  },
+  {
+    name: "read a private array by name",
+    edit: (src) => replaceIn(src, "incr/Main.hx", "trace((@:privateAccess new Queue().waiting).length);",
+      "var looseQueue:Dynamic = new Queue();\n\t\ttrace(looseQueue.waiting);"),
+    mustChange: ["src/incr/queue.rs"],
+    notRetyped: ["class:incr.Queue"],
+  },
+  {
+    name: "store a private array directly again",
+    edit: (src) => replaceIn(src, "incr/Main.hx", "var looseQueue:Dynamic = new Queue();\n\t\ttrace(looseQueue.waiting);", ""),
+    mustChange: ["src/incr/queue.rs"],
+    notRetyped: ["class:incr.Queue"],
+  },
+  {
+    name: "add a subclass of a class with a private array",
+    edit: (src) => {
+      write(src, "incr/LongQueue.hx", "package incr;\n\nclass LongQueue extends Queue {\n\tpublic function size():Int {\n\t\treturn waiting.length;\n\t}\n}\n");
+      replaceIn(src, "incr/Main.hx", "trace(new Queue().add(4));", "trace(new Queue().add(4));\n\t\ttrace(new LongQueue().size());");
+    },
+    mustChange: ["src/incr/queue.rs"],
+    notRetyped: ["class:incr.Queue"],
+  },
 ];
 
 let editClock = Math.floor(Date.now() / 1000);

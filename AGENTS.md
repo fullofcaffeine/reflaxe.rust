@@ -1069,6 +1069,13 @@ A change that makes compilation or generated programs slower needs a measured re
 - Array-field gotcha (haxe_rust-sckw): `items.length`, `items[i]` and similar operations on a field run
   inside the field's borrow (`lower/BorrowedArrayField`) instead of copying the array handle. Only add an
   operation there that runs no Haxe code, and never admit an argument that can take a lock.
+- Directly stored array gotcha (haxe_rust-bx11): a private array that no other code can reach is a plain `Vec` in
+  the object struct (`analyze/PrivateArrayFieldAnalyzer`, `lower/DirectArrayField`). Ask `isDirectArrayField`
+  before you emit the type, a default value or a read of an array field. A read of the whole array has no Rust
+  form and stops with an internal compiler error, so a new use must first be admitted by the analyzer. Every
+  question about the rest of the program must be one that `FactReadLog` records.
+- Array-loop gotcha: a Haxe `for (x in items)` checks the length for each element. Code that the loop calls can
+  change the array, so never fix the length or copy the elements when a loop starts.
 - Snapshot-selection gotcha: `test/run-snapshots.sh --case NAME` must fail when no runnable case matches.
   A successful empty selection is not validation evidence. Keep the stub-tool regression in
   `test/scripts/ci-harness-workflow.test.js` covering missing arguments, empty suites, and default/variant cases.
