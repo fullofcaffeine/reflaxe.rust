@@ -20544,9 +20544,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var compiled = compileExpr(value);
 		if (GenericNeedAnalyzer.openParameter(type) != null)
 			return GenericNeedAnalyzer.numberParameter(value.t) != null ? coerceExprToExpected(compiled, value,
-				type) : ECall(rustCrateExpr([HX_BOX_MODULE, "HxNumber", "hx_from_int"]), [coerceExprToExpected(compiled, value, Context.getType("Int"))]);
+				type) : numberFromInt(coerceExprToExpected(compiled, value, Context.getType("Int")), type, value.pos);
 		return ECall(rustField(compiled, TypeHelper.isInt(followType(type)) ? "hx_to_int" : "hx_to_float"), []);
 	}
+
+	/** `T::hx_from_int(value)`. It names `T`, because Rust cannot find it from `2 * v` (haxe_rust-ivbz). **/
+	function numberFromInt(value:RustExpr, parameter:Type, pos:Position):RustExpr
+		return ECall(switch (toRustType(parameter, pos)) {
+			case RNamed(path): EPath(path.append(RustPathSegment.plain("hx_from_int")));
+			case _: rustCrateExpr([HX_BOX_MODULE, "HxNumber", "hx_from_int"]);
+		}, [value]);
 
 	/**
 		The `HxNumber` trait, with its implementations for Int and Float (haxe_rust-ni3a).
@@ -29898,7 +29905,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** The `1` that `target++` adds, in the target's number type. **/
 	function stepOf(target:TypedExpr):RustExpr {
 		if (GenericNeedAnalyzer.numberParameter(target.t) != null)
-			return ECall(rustCrateExpr([HX_BOX_MODULE, "HxNumber", "hx_from_int"]), [ELitInt(1)]);
+			return numberFromInt(ELitInt(1), nullInnerType(target.t) ?? target.t, target.pos);
 		var number = nullableNumberType(target);
 		return TypeHelper.isFloat(number != null ? followType(number) : target.t) ? ELitFloat(1.0) : ELitInt(1);
 	}

@@ -503,7 +503,12 @@ class GenericNeedAnalyzer {
 					return expression;
 				function rebuilt(newLeft:TypedExpr, newRight:TypedExpr):TypedExpr
 					return newLeft == left
-						&& newRight == right ? expression : {expr: TBinop(op, newLeft, newRight), pos: expression.pos, t: expression.t};
+						&& newRight == right ? expression : {
+							expr: TBinop(op, newLeft, newRight),
+							pos: expression.pos,
+							// Haxe gives `a + b` the type `Null<T>` when an operand may be null, but a sum is a number.
+							t: op.match(OpAssignOp(_)) ? expression.t : nullContent(expression.t)
+						};
 				return switch (op) {
 					case OpAssignOp(OpAdd | OpSub | OpMult | OpMod | OpDiv):
 						if (leftNumber != null) rebuilt(left,
@@ -530,6 +535,8 @@ class GenericNeedAnalyzer {
 			case TCall(callee, arguments) if (!callee.expr.match(TIdent(_))):
 				var converted = withArguments(arguments, callee.t);
 				return converted == arguments ? expression : {expr: TCall(callee, converted), pos: expression.pos, t: expression.t};
+			case TUnop(OpNegBits, postfix, value) if (numberParameter(value.t) != null):
+				return {expr: TUnop(OpNegBits, postfix, to(value, int)), pos: expression.pos, t: expression.t};
 			case TArray(array, index) if (numberParameter(index.t) != null):
 				return {expr: TArray(array, to(index, int)), pos: expression.pos, t: expression.t};
 			case TCast(value, null) if (numberParameter(value.t) != null && (isFloat(expression.t) || isInt(expression.t))):
