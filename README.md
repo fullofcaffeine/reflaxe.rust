@@ -24,6 +24,51 @@
 This README describes the `main` branch. A published release can be older; the
 [releases page](https://github.com/fullofcaffeine/reflaxe.rust/releases) lists what each one contains.
 
+<p align="center">
+  <img src="assets/readme/chat-loopback.gif" alt="Recording of the chat_loopback example: a message typed in one terminal and replies from a second client appear in a live timeline" width="820" />
+</p>
+<p align="center">
+  <sub><a href="examples/chat_loopback">chat_loopback</a>: two native clients in one chat room, all written in Haxe.</sub>
+</p>
+
+## Haxe in, Rust out
+
+<table>
+<tr><th>You write Haxe</th><th>You get Rust</th></tr>
+<tr valign="top"><td>
+
+```haxe
+static function collatz(start:Int):Int {
+	var n = start;
+	var steps = 0;
+	while (n != 1) {
+		n = n % 2 == 0 ? n >> 1 : 3 * n + 1;
+		steps++;
+	}
+	return steps;
+}
+```
+
+</td><td>
+
+```rust
+fn collatz(start: i32) -> i32 {
+    let mut n: i32 = start;
+    let mut steps: i32 = 0;
+    while n != 1 {
+        n = if n % 2 == 0 { n >> 1 } else { 3 * n + 1 };
+        steps = steps + 1;
+    }
+    steps
+}
+```
+
+</td></tr>
+</table>
+
+This is the compiler's own output, formatted by `cargo fmt`. Number code like this maps almost line for
+line. Classes, `Dynamic`, and exceptions need more support code; see [Performance](#performance).
+
 ## Maturity
 
 Compile coverage is broad, but runtime proof varies by operation: the
@@ -220,6 +265,13 @@ cargo hx dev
 More options: [Dev Watcher guide](docs/dev-watcher.md).
 
 ## Examples
+
+<p align="center">
+  <img src="assets/readme/tui-todo.gif" alt="Recording of the tui_todo example: tasks are added and completed, then the dashboard shows the progress" width="680" />
+</p>
+<p align="center">
+  <sub><a href="examples/tui_todo">tui_todo</a>: a terminal app with saved tasks, drawn with ratatui through typed Haxe.</sub>
+</p>
 
 - [hello](examples/hello): smallest portable program; use it to check your toolchain
 - [chat_loopback](examples/chat_loopback): the main example, built in both profiles
