@@ -41,8 +41,9 @@ The profile setting cannot help when:
 - `-D rust_cargo_deps` or `rust_cargo_deps_file` text adds its own `[profile.dev]`
   table (Cargo rejects the duplicate table).
 
-`%` is not covered: `-2147483648 % -1` and `x % 0` panic in every build (Haxe gives
-`0` and `NaN`); see haxe_rust-zmxk.
+`-2147483648 % -1` gives `0`, as in Haxe: a divisor that could be `-1` lowers to
+`i32::wrapping_rem(x, y)`, and any other literal divisor or a `length` keeps `x % y`. `x % 0`
+on `Int` still panics in every build, where Haxe's interpreter gives `NaN`; see haxe_rust-zmxk.
 
 `UInt` keeps the same 32-bit pattern, but both `UInt >>` and `UInt >>>` shift in
 zero bits. Haxe's standard `UInt` abstraction supplies that distinction before

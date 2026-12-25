@@ -30028,9 +30028,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		`Null<Float>` target is an `Option`: its number is read, and the result is stored as present.
 	**/
 	function updatedNumber(target:TypedExpr, op:Binop, opToken:String, current:RustExpr, right:RustExpr):RustExpr {
-		if (nullableNumberType(target) == null)
-			return numericBinaryValue(op, opToken, current, right);
-		return ECall(rustSingleExpr("Some"), [numericBinaryValue(op, opToken, presentNumber(current), right)]);
+		var number = nullableNumberType(target);
+		var isInt = op == OpMod && toRustType(number ?? target.t, target.pos) == RI32;
+		function updated(current:RustExpr):RustExpr
+			return isInt ? intRemainder(current, right) : numericBinaryValue(op, opToken, current, right);
+		return number == null ? updated(current) : ECall(rustSingleExpr("Some"), [updated(presentNumber(current))]);
+	}
+
+	/**
+		`left % right` for two `Int` values.
+
+		`-2147483648 % -1` is 0 in Haxe. Rust's `%` panics there in every build, because the matching division
+		overflows, and `i32::wrapping_rem` gives 0 at the same cost. A divisor that cannot be -1, which is any other
+		literal or a length, keeps `%`. A zero divisor still panics (haxe_rust-zmxk).
+	**/
+	function intRemainder(left:RustExpr, right:RustExpr):RustExpr {
+		var divisor = RustOriginTools.withoutExpressionOrigin(right);
+		var cannotOverflow = switch (divisor) {
+			case ELitInt(value): value != -1;
+			case ECast(ECall(EField(_, member), []), RI32): RustPathAnalysis.matchesPlainMember(member, "len");
+			case _: false;
+		};
+		return cannotOverflow ? EBinary("%", left, right) : ECall(rustRelativeExpr(["i32", "wrapping_rem"]), [left, right]);
 	}
 
 	/** The value that `target++` or `target--` stores. **/
@@ -31010,7 +31029,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var rhs = compileFloatOperand(rightOperand);
 						EBinary("%", lhs, rhs);
 					} else {
-						EBinary("%", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
+						intRemainder(compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					}
 				}
 
