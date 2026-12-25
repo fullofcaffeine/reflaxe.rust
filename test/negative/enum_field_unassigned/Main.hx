@@ -3,7 +3,7 @@ enum Shape {
 	Square(side:Float);
 }
 
-/** A field that a constructor may leave unassigned: Haxe would read null, which the Rust enum lacks. **/
+/** A field that a constructor may leave unassigned: Haxe would read null, which a metal enum lacks. **/
 class Holder {
 	public var known:Shape = Square(1);
 	public var maybe:Null<Shape>;
