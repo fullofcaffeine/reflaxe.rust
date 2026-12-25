@@ -11524,7 +11524,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				currentThisIdent = "self";
 			for (a in f.args) {
 				args.push({
-					name: rustArgIdent(a.getName()),
+					name: parameterIdent(a.getName(), a.tvar, f.expr),
 					ty: toRustType(a.type, f.field.pos)
 				});
 			}
@@ -11806,7 +11806,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		withFunctionContextFor(f.expr, [for (a in f.args) a.getName()], [for (a in f.args) a.tvar], isAsyncMethod ? asyncInnerRet : f.ret, () -> {
 			for (a in f.args) {
 				args.push({
-					name: rustArgIdent(a.getName()),
+					name: parameterIdent(a.getName(), a.tvar, f.expr),
 					ty: toRustType(a.type, f.field.pos)
 				});
 			}
@@ -13037,6 +13037,51 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	static function isBareDeclaration(statement:TypedExpr, variable:TVar):Bool
+		return switch (statement.expr) {
+			case TVar(declared, null): declared.id == variable.id;
+			case _: false;
+		};
+
+	/**
+		The statements of a block whose value nobody reads, without a last local that only holds that value.
+
+		`p++;` on an abstract is inlined as `{ var i = {...}; var this1 = i; this1; }`. Only the work inside
+		`{...}` matters here, and Rust would warn about `i` and `this1`.
+	**/
+	function withoutUnreadResult(exprs:Array<TypedExpr>):Array<TypedExpr> {
+		var count = exprs.length;
+		var result = exprs;
+		while (count >= 2) {
+			var variable = switch (unwrapStructuralSourceExpr(exprs[count - 1]).expr) {
+				case TLocal(found): found;
+				case _: break;
+			};
+			// Haxe declares the local with its value, or first declares it and then assigns it.
+			var start = count - 2;
+			var initial = switch (exprs[start].expr) {
+				case TVar(declared, value) if (declared.id == variable.id && value != null): value;
+				case TBinop(OpAssign, {expr: TLocal(assigned)}, value) if (assigned.id == variable.id && start > 0):
+					start--;
+					if (!isBareDeclaration(exprs[start], variable))
+						break;
+					value;
+				case _: break;
+			};
+			var pos = initial.pos;
+			if (currentLocalReadCounts == null
+				|| currentLocalReadCounts.get(variable.id) != 1
+				|| isCapturedCellLocal(variable)
+				|| !isCopyType(variable.t)
+				|| !rustTypesEqual(toRustType(variable.t, pos), toRustType(initial.t, pos)))
+				break;
+			result = exprs.slice(0, start).concat([initial]);
+			exprs = result;
+			count = result.length;
+		}
+		return result;
+	}
+
 	/**
 		Why: Haxe blocks can produce values, including shared values captured by reusable closures.
 		What: preserve statement order and the ownership of the final value.
@@ -13044,6 +13089,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		remain available for move lowering, including whole-value switch aliases.
 	**/
 	function compileBlock(exprs:Array<TypedExpr>, allowTail:Bool = true, expectedTail:Null<Type> = null):RustBlock {
+		if (!allowTail)
+			exprs = withoutUnreadResult(exprs);
 		var stmts:Array<RustStmt> = [];
 		var tail:Null<RustExpr> = null;
 		// Haxe's `@:rustStruct` field holders (`var fh = p.pos; fh.x += v;`) become the update they stand for,
@@ -13730,6 +13777,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								ECall(rustField(compileExpr(arraySource), "iter_borrowed"), []);
 							}
 							recordLoopOptimizationApplied("array_iter_borrowed.desugared_for");
+							nameLoopVariable(loopVar, userBodyExprs);
 							var bodyBlock = compileRepeatedBlock(userBodyExprs, false);
 							var loweredFor = RFor(rustLocalDeclIdent(loopVar), iterExpr, bodyBlock);
 							return if (preludeStmt == null) {
@@ -13837,6 +13885,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									if (it == null)
 										it = compileExpr(itInit);
 
+									nameLoopVariable(loopVar, bodyExprs.slice(1));
 									var bodyBlock = compileRepeatedBlock(bodyExprs.slice(1), false);
 									return rustForLoop(loopVar, itInit, it, bodyBlock);
 								}
@@ -14017,6 +14066,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								compileExpr(iterable);
 							}
 					};
+					nameLoopVariable(v, [body]);
 					var out = rustForLoop(v, iterable, it, compileRepeatedVoidBody(body));
 					consumeLocalReadsLikeReadCounter(body);
 					out;
@@ -14384,6 +14434,40 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentFunctionContext = prevFunctionContext;
 		currentRuntimeLoopDepth = prevRuntimeLoopDepth;
 		return out;
+	}
+
+	/** A parameter's Rust name. One that the body never reads starts with `_`, so that Rust does not warn about it. **/
+	function parameterIdent(name:String, variable:Null<TVar>, body:Null<TypedExpr>):String {
+		var ident = rustArgIdent(name);
+		return variable == null || StringTools.startsWith(ident, "_") || !neverMentions(body, variable) ? ident : "_" + ident;
+	}
+
+	/** Gives a loop variable that the body never reads a name that starts with `_`. **/
+	function nameLoopVariable(variable:TVar, body:Array<TypedExpr>):Void {
+		if (currentLocalNames == null || currentLocalUsed == null || currentLocalNames.exists(variable.id) || StringTools.startsWith(variable.name, "_"))
+			return;
+		if (Lambda.foreach(body, expression -> neverMentions(expression, variable)))
+			currentLocalNames.set(variable.id, RustNaming.stableUnique("_" + RustNaming.snakeIdent(variable.name), currentLocalUsed));
+	}
+
+	/** Whether `body` never names `variable`. Raw Rust text could name it, so a body with such text counts as naming it. **/
+	static function neverMentions(body:Null<TypedExpr>, variable:TVar):Bool {
+		if (body == null)
+			return false;
+		var found = false;
+		function look(expression:TypedExpr):Void {
+			switch (expression.expr) {
+				case TLocal(other) if (other.id == variable.id):
+					found = true;
+				case TIdent("__rust__"):
+					found = true;
+				case _:
+					if (!found)
+						TypedExprTools.iter(expression, look);
+			}
+		}
+		look(body);
+		return !found;
 	}
 
 	function rustArgIdent(name:String):String {
@@ -16957,7 +17041,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var a = fn.args[i];
 							var baseName = baseArgNames[i];
 							var rustName = rustArgIdent(baseName);
-							argParts.push(typedClosureParameter(rustName, toRustType(parameterTypes[i], e.pos)));
+							argParts.push(typedClosureParameter(a.value == null ? parameterIdent(baseName, a.v, fn.expr) : rustName, toRustType(parameterTypes[i], e.pos)));
 							if (a.value != null && !isNullConstExpr(a.value))
 								defaults.push(RLet(rustName, false, null, declaredArgument(rustSingleExpr(rustName), parameterTypes[i], a.v.t, a.value, e.pos)));
 						}
