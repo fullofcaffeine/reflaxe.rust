@@ -135,6 +135,10 @@
       "contractId": "portable-core"
     },
     {
+      "typeName": "haxe.ds.Either",
+      "contractId": "portable-core"
+    },
+    {
       "typeName": "haxe.ds.EnumValueMap",
       "contractId": "portable-reference-collections"
     },
@@ -149,6 +153,10 @@
     {
       "typeName": "haxe.ds.ObjectMap",
       "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.ds.Option",
+      "contractId": "portable-core"
     },
     {
       "typeName": "haxe.ds.StringMap",
@@ -223,6 +231,14 @@
       "contractId": "portable-io-core"
     },
     {
+      "typeName": "haxe.iterators.ArrayIterator",
+      "contractId": "portable-reference-collections"
+    },
+    {
+      "typeName": "haxe.iterators.ArrayKeyValueIterator",
+      "contractId": "portable-reference-collections"
+    },
+    {
       "typeName": "haxe.iterators.DynamicAccessIterator",
       "contractId": "portable-reference-collections"
     },
@@ -267,7 +283,15 @@
       "contractId": "portable-mainloop"
     },
     {
+      "typeName": "haxe.ValueException",
+      "contractId": "portable-exceptions"
+    },
+    {
       "typeName": "Lambda",
+      "contractId": "portable-core"
+    },
+    {
+      "typeName": "Std",
       "contractId": "portable-core"
     },
     {

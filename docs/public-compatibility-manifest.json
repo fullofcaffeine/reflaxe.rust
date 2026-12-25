@@ -1947,7 +1947,7 @@
           "id": "function:toString",
           "kind": "function",
           "name": "toString",
-          "signature": "static public function toString (_stack : CallStack) : String",
+          "signature": "static public function toString (stack : CallStack) : String",
           "contract": "portable-call-stack-shape",
           "evidenceIds": [
             "file:std/rust/_std/haxe/CallStack.hx",
@@ -2288,6 +2288,42 @@
         "haxe.BoundaryTypes.ConstraintValue"
       ],
       "operations": []
+    },
+    {
+      "name": "haxe.ds.Either",
+      "source": "std/rust/_std/haxe/ds/Either.hx",
+      "kind": "enum",
+      "signature": "enum Either < L, R >",
+      "contract": "portable-core",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-constructor:Left",
+          "kind": "enum-constructor",
+          "name": "Left",
+          "signature": "Left (v : L)",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:Right",
+          "kind": "enum-constructor",
+          "name": "Right",
+          "signature": "Right (v : R)",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
     },
     {
       "name": "haxe.ds.EnumValueMap",
@@ -2895,6 +2931,42 @@
           "name": "clear",
           "signature": "public function clear () : Void",
           "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "haxe.ds.Option",
+      "source": "std/rust/_std/haxe/ds/Option.hx",
+      "kind": "enum",
+      "signature": "enum Option < T >",
+      "contract": "portable-core",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "enum-constructor:Some",
+          "kind": "enum-constructor",
+          "name": "Some",
+          "signature": "Some (v : T)",
+          "contract": "portable-core",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:None",
+          "kind": "enum-constructor",
+          "name": "None",
+          "signature": "None",
+          "contract": "portable-core",
           "evidenceIds": [
             "test:public-compatibility"
           ],
@@ -5278,6 +5350,100 @@
       ]
     },
     {
+      "name": "haxe.iterators.ArrayIterator",
+      "source": "std/rust/_std/haxe/iterators/ArrayIterator.hx",
+      "kind": "class",
+      "signature": "extern class ArrayIterator < T >",
+      "contract": "portable-reference-collections",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public inline function new (array : Array < T >)",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:hasNext",
+          "kind": "function",
+          "name": "hasNext",
+          "signature": "public inline function hasNext ()",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:next",
+          "kind": "function",
+          "name": "next",
+          "signature": "public inline function next ()",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "haxe.iterators.ArrayKeyValueIterator",
+      "source": "std/rust/_std/haxe/iterators/ArrayKeyValueIterator.hx",
+      "kind": "class",
+      "signature": "extern class ArrayKeyValueIterator < T >",
+      "contract": "portable-reference-collections",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public inline function new (array : Array < T >)",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:hasNext",
+          "kind": "function",
+          "name": "hasNext",
+          "signature": "public inline function hasNext () : Bool",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:next",
+          "kind": "function",
+          "name": "next",
+          "signature": "public inline function next () : {key : Int, value : T}",
+          "contract": "portable-reference-collections",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "haxe.iterators.DynamicAccessIterator",
       "source": "std/rust/_std/haxe/iterators/DynamicAccessIterator.hx",
       "kind": "class",
@@ -5976,6 +6142,50 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "haxe.ValueException",
+      "source": "std/rust/_std/haxe/ValueException.hx",
+      "kind": "class",
+      "signature": "@:coreApi class ValueException extends Exception",
+      "contract": "portable-exceptions",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "haxe.Exception"
+      ],
+      "transitiveTypeReferences": [
+        "haxe.CallStack",
+        "haxe.CallStack.StackItem",
+        "haxe.Exception"
+      ],
+      "operations": [
+        {
+          "id": "field:value",
+          "kind": "field",
+          "name": "value",
+          "signature": "public var value (default, null) : Any",
+          "contract": "portable-exceptions",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "constructor:new",
+          "kind": "constructor",
+          "name": "new",
+          "signature": "public function new (value : Any, ?previous : Exception, ?native : Any) : Void",
+          "contract": "portable-exceptions",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "haxe.Exception"
+          ]
         }
       ]
     },
@@ -8617,6 +8827,177 @@
       ]
     },
     {
+      "name": "reflaxe.rust.analyze.EnumCaseValues",
+      "source": "src/reflaxe/rust/analyze/EnumCaseValues.hx",
+      "kind": "class",
+      "signature": "class EnumCaseValues",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:wanted",
+          "kind": "function",
+          "name": "wanted",
+          "signature": "public static function wanted (value : TypedExpr, expected : Type) : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:key",
+          "kind": "function",
+          "name": "key",
+          "signature": "public static function key (call : TypedExpr) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:byKey",
+          "kind": "function",
+          "name": "byKey",
+          "signature": "public static function byKey (seeds : Array < String >) : Map < String, Array < Int >>",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:untypedArguments",
+          "kind": "function",
+          "name": "untypedArguments",
+          "signature": "public static function untypedArguments (given : Type, wanted : Type) : Array < Int >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:withUntyped",
+          "kind": "function",
+          "name": "withUntyped",
+          "signature": "public static function withUntyped (given : Type, indexes : Array < Int >) : Type",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:constructorType",
+          "kind": "function",
+          "name": "constructorType",
+          "signature": "public static function constructorType (constructor : EnumField, type : Type) : Type",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:results",
+          "kind": "function",
+          "name": "results",
+          "signature": "public static function results (value : TypedExpr) : Array < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.EnumNullPolicy",
+      "source": "src/reflaxe/rust/analyze/EnumNullPolicy.hx",
+      "kind": "class",
+      "signature": "class EnumNullPolicy",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:NULL_VARIANT",
+          "kind": "field",
+          "name": "NULL_VARIANT",
+          "signature": "public static inline final NULL_VARIANT = \"__HxNull\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:enumPath",
+          "kind": "function",
+          "name": "enumPath",
+          "signature": "public static function enumPath (enumType : EnumType) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:holdsNull",
+          "kind": "function",
+          "name": "holdsNull",
+          "signature": "public static function holdsNull (path : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:answer",
+          "kind": "function",
+          "name": "answer",
+          "signature": "public static function answer (path : String) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:install",
+          "kind": "function",
+          "name": "install",
+          "signature": "public static function install (paths : Array < String >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:reset",
+          "kind": "function",
+          "name": "reset",
+          "signature": "public static function reset () : Void holders = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
       "name": "reflaxe.rust.analyze.EnumValueArgument",
       "source": "src/reflaxe/rust/analyze/EnumValueArgument.hx",
       "kind": "class",
@@ -8680,6 +9061,7 @@
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericConstraintArgument",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
@@ -8691,7 +9073,7 @@
           "id": "function:analyze",
           "kind": "function",
           "name": "analyze",
-          "signature": "public static function analyze (seeds : Array < GenericNeedSeed >, moduleTypes : Array < ModuleType >, hasHaxeText : (Type, Position) -> Bool, hasNull : (Type, Position) -> Bool, typeProblem : Type -> Null < String >, isKept : ClassType -> Bool, declaredNeeds : GenericParameterOwner -> Null < Int >) : GenericNeeds",
+          "signature": "public static function analyze (seeds : Array < GenericNeedSeed >, moduleTypes : Array < ModuleType >, hasHaxeText : (Type, Position) -> Bool, hasNull : (Type, Position) -> Bool, typeProblem : Type -> Null < String >, isKept : ClassType -> Bool, declaredNeeds : GenericParameterOwner -> Null < Int >, otherModules : Array < ModuleType >) : GenericNeeds",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -8777,6 +9159,94 @@
           "typeReferences": []
         },
         {
+          "id": "function:constraintsOf",
+          "kind": "function",
+          "name": "constraintsOf",
+          "signature": "public static function constraintsOf (parameter : ClassType) : Array < Type >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:numberParameter",
+          "kind": "function",
+          "name": "numberParameter",
+          "signature": "public static function numberParameter (type : Null < Type >) : Null < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:AS_NUMBER",
+          "kind": "field",
+          "name": "AS_NUMBER",
+          "signature": "public static inline final AS_NUMBER = \"__hx_number\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:withNumberOperands",
+          "kind": "function",
+          "name": "withNumberOperands",
+          "signature": "public static function withNumberOperands (expression : TypedExpr) : TypedExpr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:constraintFor",
+          "kind": "function",
+          "name": "constraintFor",
+          "signature": "public static function constraintFor (type : Type, wanted : Type) : Null < Type >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:AS_CONSTRAINT",
+          "kind": "field",
+          "name": "AS_CONSTRAINT",
+          "signature": "public static inline final AS_CONSTRAINT = \"__hx_as\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:withConstrainedReceiver",
+          "kind": "function",
+          "name": "withConstrainedReceiver",
+          "signature": "public static function withConstrainedReceiver (expression : TypedExpr) : TypedExpr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:textOperands",
+          "kind": "function",
+          "name": "textOperands",
+          "signature": "public static function textOperands (expression : TypedExpr) : Array < TypedExpr >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:needSeedsOf",
           "kind": "function",
           "name": "needSeedsOf",
@@ -8802,6 +9272,17 @@
           "typeReferences": [
             "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed"
           ]
+        },
+        {
+          "id": "function:arrayParameter",
+          "kind": "function",
+          "name": "arrayParameter",
+          "signature": "public static function arrayParameter (type : Type) : Null < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         },
         {
           "id": "function:openParameters",
@@ -8841,6 +9322,50 @@
           "kind": "function",
           "name": "openParameter",
           "signature": "public static function openParameter (type : Null < Type >) : Null < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:castsToParameter",
+          "kind": "function",
+          "name": "castsToParameter",
+          "signature": "public static function castsToParameter (value : TypedExpr, target : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:resizedOpenElement",
+          "kind": "function",
+          "name": "resizedOpenElement",
+          "signature": "public static function resizedOpenElement (call : TypedExpr) : Null < Type >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:resizedElement",
+          "kind": "function",
+          "name": "resizedElement",
+          "signature": "public static function resizedElement (call : TypedExpr) : Null < Type >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:withoutNull",
+          "kind": "function",
+          "name": "withoutNull",
+          "signature": "public static function withoutNull (type : Type) : Type",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -8888,6 +9413,64 @@
           "kind": "field",
           "name": "place",
           "signature": "var place : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:asElement",
+          "kind": "field",
+          "name": "asElement",
+          "signature": "var ?asElement : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericConstraintArgument",
+      "source": "src/reflaxe/rust/analyze/GenericNeedAnalyzer.hx",
+      "kind": "typedef",
+      "signature": "typedef GenericConstraintArgument =",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:type",
+          "kind": "field",
+          "name": "type",
+          "signature": "var type : Type",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:pos",
+          "kind": "field",
+          "name": "pos",
+          "signature": "var pos : Position",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:constraint",
+          "kind": "field",
+          "name": "constraint",
+          "signature": "var constraint : Type",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -8997,6 +9580,83 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:Write",
+          "kind": "enum-value",
+          "name": "Write",
+          "signature": "var Write = 256",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:NullValue",
+          "kind": "enum-value",
+          "name": "NullValue",
+          "signature": "var NullValue = 512",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:As",
+          "kind": "enum-value",
+          "name": "As",
+          "signature": "var As = 1024",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Number",
+          "kind": "enum-value",
+          "name": "Number",
+          "signature": "var Number = 2048",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:UntypedArray",
+          "kind": "enum-value",
+          "name": "UntypedArray",
+          "signature": "var UntypedArray = 4096",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:Element",
+          "kind": "enum-value",
+          "name": "Element",
+          "signature": "var Element = 8192",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:ValueOnly",
+          "kind": "enum-value",
+          "name": "ValueOnly",
+          "signature": "var ValueOnly = 64 | 512 | 1024 | 2048",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:None",
           "kind": "enum-value",
           "name": "None",
@@ -9057,12 +9717,14 @@
       "directTypeReferences": [
         "reflaxe.rust.analyze.GenericNeedAnalyzer",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericConstraintArgument",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericParameterOwner"
       ],
       "transitiveTypeReferences": [
         "reflaxe.rust.analyze.GenericNeedAnalyzer",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument",
+        "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericConstraintArgument",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedFailure",
         "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed",
@@ -9093,6 +9755,67 @@
           ],
           "typeReferences": [
             "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument"
+          ]
+        },
+        {
+          "id": "field:openArrays",
+          "kind": "field",
+          "name": "openArrays",
+          "signature": "@:allow (reflaxe.rust.analyze.GenericNeedAnalyzer) public var openArrays (default, null) : Bool = false",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer"
+          ]
+        },
+        {
+          "id": "field:nullValueArguments",
+          "kind": "field",
+          "name": "nullValueArguments",
+          "signature": "public var nullValueArguments : Array < GenericBoxArgument > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericBoxArgument"
+          ]
+        },
+        {
+          "id": "field:constraints",
+          "kind": "field",
+          "name": "constraints",
+          "signature": "public final constraints : Map < String, Array < Type >> = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:constraintsOf",
+          "kind": "function",
+          "name": "constraintsOf",
+          "signature": "public function constraintsOf (parameter : ClassType) : Array < Type >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:constraintArguments",
+          "kind": "field",
+          "name": "constraintArguments",
+          "signature": "public var constraintArguments : Array < GenericConstraintArgument > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.analyze.GenericNeedAnalyzer.GenericConstraintArgument"
           ]
         },
         {
@@ -9179,10 +9902,54 @@
           "typeReferences": []
         },
         {
+          "id": "function:needsNumbers",
+          "kind": "function",
+          "name": "needsNumbers",
+          "signature": "public function needsNumbers () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:needsConstraints",
+          "kind": "function",
+          "name": "needsConstraints",
+          "signature": "public function needsConstraints () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:needsNullValues",
+          "kind": "function",
+          "name": "needsNullValues",
+          "signature": "public function needsNullValues () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:needsBoxing",
           "kind": "function",
           "name": "needsBoxing",
           "signature": "public function needsBoxing () : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:boxedPlace",
+          "kind": "function",
+          "name": "boxedPlace",
+          "signature": "public function boxedPlace () : Null < Position >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -10718,10 +11485,79 @@
           "typeReferences": []
         },
         {
+          "id": "function:isString",
+          "kind": "function",
+          "name": "isString",
+          "signature": "public static function isString (type : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:key",
           "kind": "function",
           "name": "key",
           "signature": "public static function key (classType : ClassType) : String",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.PrivateArrayFieldAnalyzer",
+      "source": "src/reflaxe/rust/analyze/PrivateArrayFieldAnalyzer.hx",
+      "kind": "class",
+      "signature": "class PrivateArrayFieldAnalyzer",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "field:CALLS",
+          "kind": "field",
+          "name": "CALLS",
+          "signature": "public static final CALLS = [\"push\", \"pop\", \"shift\", \"unshift\", \"reverse\"]",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:analyze",
+          "kind": "function",
+          "name": "analyze",
+          "signature": "public static function analyze (classType : ClassType) : Map < String, Bool >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:isNewArray",
+          "kind": "function",
+          "name": "isNewArray",
+          "signature": "public static function isNewArray (value : TypedExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:unwrap",
+          "kind": "function",
+          "name": "unwrap",
+          "signature": "public static function unwrap (e : TypedExpr) : TypedExpr",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -11482,7 +12318,7 @@
           "id": "function:of",
           "kind": "function",
           "name": "of",
-          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >, ?ownedLocalArrays : Array < RustSavedOwnedLocalArray >, ?valueStructs : Array < RustSavedValueStruct >, ?genericNeedSeeds : Array < reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed >, ?objectTargets : Array < String >) : RustRepresentationAnalysisSnapshot",
+          "signature": "public static function of (decisions : Array < RustRepresentationDecision >, crossings : Array < RustSavedRepresentationCrossing >, coverage : Array < RustRuntimeRequirementCoverage >, ?ownedLocalArrays : Array < RustSavedOwnedLocalArray >, ?valueStructs : Array < RustSavedValueStruct >, ?genericNeedSeeds : Array < reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed >, ?objectTargets : Array < String >, ?enumNullSeeds : Array < String >, ?enumCaseSeeds : Array < String >) : RustRepresentationAnalysisSnapshot",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -11540,6 +12376,28 @@
           "kind": "function",
           "name": "objectTargets",
           "signature": "public inline function objectTargets () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:enumNullSeeds",
+          "kind": "function",
+          "name": "enumNullSeeds",
+          "signature": "public inline function enumNullSeeds () : Array < String >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:enumCaseSeeds",
+          "kind": "function",
+          "name": "enumCaseSeeds",
+          "signature": "public inline function enumCaseSeeds () : Array < String >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -13763,10 +14621,21 @@
           ]
         },
         {
+          "id": "field:ownsNull",
+          "kind": "field",
+          "name": "ownsNull",
+          "signature": "public final ownsNull : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "function:of",
           "kind": "function",
           "name": "of",
-          "signature": "public static function of (subjectId : String, sourceKind : RustSourceValueKind, identity : RustIdentityFact, mutation : RustMutationFact, escape : RustEscapeFact, surface : RustSurfaceFact, nullability : RustNullabilityFact, boundary : RustBoundaryKind, origin : RustDecisionOrigin) : RustRepresentationFacts",
+          "signature": "public static function of (subjectId : String, sourceKind : RustSourceValueKind, identity : RustIdentityFact, mutation : RustMutationFact, escape : RustEscapeFact, surface : RustSurfaceFact, nullability : RustNullabilityFact, boundary : RustBoundaryKind, origin : RustDecisionOrigin, ?ownsNull : Bool = false) : RustRepresentationFacts",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -15392,7 +16261,7 @@
           "id": "function:decideSourceKind",
           "kind": "function",
           "name": "decideSourceKind",
-          "signature": "public static function decideSourceKind (subjectId : String, sourceKind : RustSourceValueKind, explicitlyNullable : Bool, origin : RustDecisionOrigin, ?boundary : RustBoundaryKind = BoundaryLocal) : RustRepresentationDecision",
+          "signature": "public static function decideSourceKind (subjectId : String, sourceKind : RustSourceValueKind, explicitlyNullable : Bool, origin : RustDecisionOrigin, ?boundary : RustBoundaryKind = BoundaryLocal, ?ownsNull : Bool = false) : RustRepresentationDecision",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -15409,6 +16278,17 @@
           "kind": "function",
           "name": "objectClassOf",
           "signature": "public static function objectClassOf (type : Type) : Null < ClassType >",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:VIEWED_FIELD",
+          "kind": "field",
+          "name": "VIEWED_FIELD",
+          "signature": "public static inline final VIEWED_FIELD = \"field:\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -15455,6 +16335,28 @@
           "kind": "function",
           "name": "containsTypeParameter",
           "signature": "public static function containsTypeParameter (type : Type) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:beginRequest",
+          "kind": "function",
+          "name": "beginRequest",
+          "signature": "public static function beginRequest () : Void abstractsWithoutNull.clear ()",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:abstractOverNull",
+          "kind": "function",
+          "name": "abstractOverNull",
+          "signature": "public static function abstractOverNull (abstractRef : Ref < AbstractType >, parameters : Array < Type >) : Null < Type >",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -15615,6 +16517,28 @@
           "typeReferences": []
         },
         {
+          "id": "field:enumNullSeeds",
+          "kind": "field",
+          "name": "enumNullSeeds",
+          "signature": "public final enumNullSeeds : Array < String > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "field:enumCaseSeeds",
+          "kind": "field",
+          "name": "enumCaseSeeds",
+          "signature": "public final enumCaseSeeds : Array < String > = []",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "field:anchoredKeys",
           "kind": "field",
           "name": "anchoredKeys",
@@ -15652,6 +16576,39 @@
           "kind": "function",
           "name": "addObjectTarget",
           "signature": "public function addObjectTarget (classKey : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:addEnumNullSeed",
+          "kind": "function",
+          "name": "addEnumNullSeed",
+          "signature": "public function addEnumNullSeed (path : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:addEnumCaseSeed",
+          "kind": "function",
+          "name": "addEnumCaseSeed",
+          "signature": "public function addEnumCaseSeed (seed : String) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:enumCaseAt",
+          "kind": "function",
+          "name": "enumCaseAt",
+          "signature": "public function enumCaseAt (key : String) : Null < Array < Int >>",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -18190,6 +19147,28 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:isUntypedPart",
+          "kind": "function",
+          "name": "isUntypedPart",
+          "signature": "public static function isUntypedPart (value : TypedExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:withoutCasts",
+          "kind": "function",
+          "name": "withoutCasts",
+          "signature": "public static function withoutCasts (value : TypedExpr) : TypedExpr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -18422,6 +19401,28 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "function:isHaxeClass",
+          "kind": "function",
+          "name": "isHaxeClass",
+          "signature": "public static function isHaxeClass (type : haxe.macro.Type, name : String) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:throwsCaughtException",
+          "kind": "function",
+          "name": "throwsCaughtException",
+          "signature": "public static function throwsCaughtException (value : TypedExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
         }
       ]
     },
@@ -18580,6 +19581,42 @@
           "kind": "function",
           "name": "collectInto",
           "signature": "public static function collectInto (usage : Null < TypeUsageMap >, sink : Map < String, Bool >) : Void",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.analyze.UnsharedArray",
+      "source": "src/reflaxe/rust/analyze/UnsharedArray.hx",
+      "kind": "class",
+      "signature": "class UnsharedArray",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": [
+        {
+          "id": "function:isUnshared",
+          "kind": "function",
+          "name": "isUnshared",
+          "signature": "public static function isUnshared (value : TypedExpr, functionBody : Null < TypedExpr >) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "function:returnsUnshared",
+          "kind": "function",
+          "name": "returnsUnshared",
+          "signature": "public static function returnsUnshared (method : Null < TypedExpr >) : Bool",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -21073,6 +22110,7 @@
       ],
       "directTypeReferences": [
         "reflaxe.rust.ast.RustAST.RustConstArgument",
+        "reflaxe.rust.ast.RustAST.RustIdentifier",
         "reflaxe.rust.ast.RustAST.RustLifetime",
         "reflaxe.rust.ast.RustAST.RustType"
       ],
@@ -21140,6 +22178,20 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        },
+        {
+          "id": "enum-constructor:GenericBinding",
+          "kind": "enum-constructor",
+          "name": "GenericBinding",
+          "signature": "GenericBinding (name : RustIdentifier, type : RustType)",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.ast.RustAST.RustIdentifier",
+            "reflaxe.rust.ast.RustAST.RustType"
+          ]
         }
       ]
     },
@@ -28360,6 +29412,28 @@
           "typeReferences": []
         },
         {
+          "id": "enum-value:EnumHoldsNull",
+          "kind": "enum-value",
+          "name": "EnumHoldsNull",
+          "signature": "var EnumHoldsNull = \"enum-holds-null\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:KeptClass",
+          "kind": "enum-value",
+          "name": "KeptClass",
+          "signature": "var KeptClass = \"kept-class\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
           "id": "enum-value:Shape",
           "kind": "enum-value",
           "name": "Shape",
@@ -28386,6 +29460,17 @@
           "kind": "enum-value",
           "name": "OverriderBounds",
           "signature": "var OverriderBounds = \"overrider-bounds\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:OverriddenDefaults",
+          "kind": "enum-value",
+          "name": "OverriddenDefaults",
+          "signature": "var OverriddenDefaults = \"overridden-defaults\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -29733,6 +30818,194 @@
             "test:public-compatibility"
           ],
           "typeReferences": []
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.lower.BorrowedArrayField",
+      "source": "src/reflaxe/rust/lower/BorrowedArrayField.hx",
+      "kind": "class",
+      "signature": "class BorrowedArrayField",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.ast.RustAST.RustExpr"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.ast.RustAST.RustBlock",
+        "reflaxe.rust.ast.RustAST.RustClosureParameter",
+        "reflaxe.rust.ast.RustAST.RustConstArgument",
+        "reflaxe.rust.ast.RustAST.RustConstArgumentKind",
+        "reflaxe.rust.ast.RustAST.RustExpr",
+        "reflaxe.rust.ast.RustAST.RustGeneratedOriginReason",
+        "reflaxe.rust.ast.RustAST.RustGenericArgument",
+        "reflaxe.rust.ast.RustAST.RustGenericBound",
+        "reflaxe.rust.ast.RustAST.RustIdentifier",
+        "reflaxe.rust.ast.RustAST.RustLifetime",
+        "reflaxe.rust.ast.RustAST.RustLifetimeKind",
+        "reflaxe.rust.ast.RustAST.RustMatchArm",
+        "reflaxe.rust.ast.RustAST.RustMember",
+        "reflaxe.rust.ast.RustAST.RustOrigin",
+        "reflaxe.rust.ast.RustAST.RustPath",
+        "reflaxe.rust.ast.RustAST.RustPathRoot",
+        "reflaxe.rust.ast.RustAST.RustPathSegment",
+        "reflaxe.rust.ast.RustAST.RustPathSegmentArgumentStyle",
+        "reflaxe.rust.ast.RustAST.RustPattern",
+        "reflaxe.rust.ast.RustAST.RustRawCode",
+        "reflaxe.rust.ast.RustAST.RustStmt",
+        "reflaxe.rust.ast.RustAST.RustStructLitField",
+        "reflaxe.rust.ast.RustAST.RustTraitObject",
+        "reflaxe.rust.ast.RustAST.RustType"
+      ],
+      "operations": [
+        {
+          "id": "function:call",
+          "kind": "function",
+          "name": "call",
+          "signature": "public static function call (call : RustExpr) : RustExpr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.ast.RustAST.RustExpr"
+          ]
+        },
+        {
+          "id": "function:takesNoLock",
+          "kind": "function",
+          "name": "takesNoLock",
+          "signature": "public static function takesNoLock (expr : RustExpr) : Bool",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.ast.RustAST.RustExpr"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.lower.DirectArrayField",
+      "source": "src/reflaxe/rust/lower/DirectArrayField.hx",
+      "kind": "class",
+      "signature": "class DirectArrayField",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.ast.RustAST.RustExpr"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.ast.RustAST.RustBlock",
+        "reflaxe.rust.ast.RustAST.RustClosureParameter",
+        "reflaxe.rust.ast.RustAST.RustConstArgument",
+        "reflaxe.rust.ast.RustAST.RustConstArgumentKind",
+        "reflaxe.rust.ast.RustAST.RustExpr",
+        "reflaxe.rust.ast.RustAST.RustGeneratedOriginReason",
+        "reflaxe.rust.ast.RustAST.RustGenericArgument",
+        "reflaxe.rust.ast.RustAST.RustGenericBound",
+        "reflaxe.rust.ast.RustAST.RustIdentifier",
+        "reflaxe.rust.ast.RustAST.RustLifetime",
+        "reflaxe.rust.ast.RustAST.RustLifetimeKind",
+        "reflaxe.rust.ast.RustAST.RustMatchArm",
+        "reflaxe.rust.ast.RustAST.RustMember",
+        "reflaxe.rust.ast.RustAST.RustOrigin",
+        "reflaxe.rust.ast.RustAST.RustPath",
+        "reflaxe.rust.ast.RustAST.RustPathRoot",
+        "reflaxe.rust.ast.RustAST.RustPathSegment",
+        "reflaxe.rust.ast.RustAST.RustPathSegmentArgumentStyle",
+        "reflaxe.rust.ast.RustAST.RustPattern",
+        "reflaxe.rust.ast.RustAST.RustRawCode",
+        "reflaxe.rust.ast.RustAST.RustStmt",
+        "reflaxe.rust.ast.RustAST.RustStructLitField",
+        "reflaxe.rust.ast.RustAST.RustTraitObject",
+        "reflaxe.rust.ast.RustAST.RustType"
+      ],
+      "operations": [
+        {
+          "id": "function:call",
+          "kind": "function",
+          "name": "call",
+          "signature": "public static function call (read : RustExpr, operation : String, args : Array < RustExpr >, copied : Bool) : RustExpr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.ast.RustAST.RustExpr"
+          ]
+        },
+        {
+          "id": "function:withoutLength",
+          "kind": "function",
+          "name": "withoutLength",
+          "signature": "public static function withoutLength (expression : RustExpr) : RustExpr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.ast.RustAST.RustExpr"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflaxe.rust.lower.DiscardedAssignment",
+      "source": "src/reflaxe/rust/lower/DiscardedAssignment.hx",
+      "kind": "class",
+      "signature": "class DiscardedAssignment",
+      "contract": "internal-helper",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [
+        "reflaxe.rust.ast.RustAST.RustExpr"
+      ],
+      "transitiveTypeReferences": [
+        "reflaxe.rust.ast.RustAST.RustBlock",
+        "reflaxe.rust.ast.RustAST.RustClosureParameter",
+        "reflaxe.rust.ast.RustAST.RustConstArgument",
+        "reflaxe.rust.ast.RustAST.RustConstArgumentKind",
+        "reflaxe.rust.ast.RustAST.RustExpr",
+        "reflaxe.rust.ast.RustAST.RustGeneratedOriginReason",
+        "reflaxe.rust.ast.RustAST.RustGenericArgument",
+        "reflaxe.rust.ast.RustAST.RustGenericBound",
+        "reflaxe.rust.ast.RustAST.RustIdentifier",
+        "reflaxe.rust.ast.RustAST.RustLifetime",
+        "reflaxe.rust.ast.RustAST.RustLifetimeKind",
+        "reflaxe.rust.ast.RustAST.RustMatchArm",
+        "reflaxe.rust.ast.RustAST.RustMember",
+        "reflaxe.rust.ast.RustAST.RustOrigin",
+        "reflaxe.rust.ast.RustAST.RustPath",
+        "reflaxe.rust.ast.RustAST.RustPathRoot",
+        "reflaxe.rust.ast.RustAST.RustPathSegment",
+        "reflaxe.rust.ast.RustAST.RustPathSegmentArgumentStyle",
+        "reflaxe.rust.ast.RustAST.RustPattern",
+        "reflaxe.rust.ast.RustAST.RustRawCode",
+        "reflaxe.rust.ast.RustAST.RustStmt",
+        "reflaxe.rust.ast.RustAST.RustStructLitField",
+        "reflaxe.rust.ast.RustAST.RustTraitObject",
+        "reflaxe.rust.ast.RustAST.RustType"
+      ],
+      "operations": [
+        {
+          "id": "function:statement",
+          "kind": "function",
+          "name": "statement",
+          "signature": "public static function statement (assignment : RustExpr) : RustExpr",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": [
+            "reflaxe.rust.ast.RustAST.RustExpr"
+          ]
         }
       ]
     },
@@ -32590,6 +33863,39 @@
           "kind": "enum-value",
           "name": "FieldMutatingCall",
           "signature": "var FieldMutatingCall = \"HXRS-FIELD-MUTATING-CALL\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:SharedArrayElements",
+          "kind": "enum-value",
+          "name": "SharedArrayElements",
+          "signature": "var SharedArrayElements = \"HXRS-SHARED-ARRAY-ELEMENTS\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:NullableTypeArgument",
+          "kind": "enum-value",
+          "name": "NullableTypeArgument",
+          "signature": "var NullableTypeArgument = \"HXRS-NULLABLE-TYPE-ARGUMENT\"",
+          "contract": "internal-helper",
+          "evidenceIds": [
+            "test:public-compatibility"
+          ],
+          "typeReferences": []
+        },
+        {
+          "id": "enum-value:LocalGenericFunction",
+          "kind": "enum-value",
+          "name": "LocalGenericFunction",
+          "signature": "var LocalGenericFunction = \"HXRS-LOCAL-GENERIC-FUNCTION\"",
           "contract": "internal-helper",
           "evidenceIds": [
             "test:public-compatibility"
@@ -43314,6 +44620,19 @@
       ]
     },
     {
+      "name": "Std",
+      "source": "std/rust/_std/Std.hx",
+      "kind": "class",
+      "signature": "extern class Std",
+      "contract": "portable-core",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ],
+      "directTypeReferences": [],
+      "transitiveTypeReferences": [],
+      "operations": []
+    },
+    {
       "name": "StringBuf",
       "source": "std/rust/_std/StringBuf.hx",
       "kind": "class",
@@ -47916,7 +49235,7 @@
       "name": "sys.thread.Tls",
       "source": "std/rust/_std/sys/thread/Tls.hx",
       "kind": "class",
-      "signature": "class Tls < T >",
+      "signature": "@:rustInferBounds class Tls < T >",
       "contract": "portable-sys-core",
       "evidenceIds": [
         "test:public-compatibility"
@@ -48153,6 +49472,15 @@
       "name": "rustNativeWrapper",
       "contract": "metadata-reserved",
       "grammar": "reserved compiler marker; application use rejected",
+      "default": "absent",
+      "evidenceIds": [
+        "test:public-compatibility"
+      ]
+    },
+    {
+      "name": "rustNullableRead",
+      "contract": "metadata-reserved",
+      "grammar": "reserved marker that the compiler puts on an array read; no meaning in application code",
       "default": "absent",
       "evidenceIds": [
         "test:public-compatibility"

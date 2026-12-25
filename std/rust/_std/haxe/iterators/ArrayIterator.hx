@@ -16,8 +16,11 @@ package haxe.iterators;
 	- The class is `extern`, because the compiler maps the type and its constructor to `hxrt::iter::Iter<T>`.
 	  Macros run inside Haxe itself and need the real code.
 **/
-#if macro
+#if !macro
+extern
+#end
 class ArrayIterator<T> {
+	#if macro
 	final array:Array<T>;
 	var current:Int = 0;
 
@@ -32,11 +35,9 @@ class ArrayIterator<T> {
 	public inline function next() {
 		return array[current++];
 	}
-}
-#else
-extern class ArrayIterator<T> {
+	#else
 	function new(array:Array<T>);
 	function hasNext():Bool;
 	function next():T;
+	#end
 }
-#end

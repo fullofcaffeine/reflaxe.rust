@@ -5,8 +5,11 @@ package haxe.iterators;
 
 	See `ArrayIterator` for the reason. Its Rust value is an `hxrt::iter::Iter` of key and value records.
 **/
-#if macro
+#if !macro
+extern
+#end
 class ArrayKeyValueIterator<T> {
+	#if macro
 	var current:Int = 0;
 	var array:Array<T>;
 
@@ -21,11 +24,9 @@ class ArrayKeyValueIterator<T> {
 	public inline function next():{key:Int, value:T} {
 		return {value: array[current], key: current++};
 	}
-}
-#else
-extern class ArrayKeyValueIterator<T> {
+	#else
 	function new(array:Array<T>);
 	function hasNext():Bool;
 	function next():{key:Int, value:T};
+	#end
 }
-#end
