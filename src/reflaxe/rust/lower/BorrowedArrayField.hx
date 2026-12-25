@@ -92,6 +92,7 @@ class BorrowedArrayField {
 			|| RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "exception", "throw"])
 			|| RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "dynamic", "from"])
 			|| RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "string", "HxString", "from"])
+			|| RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "string", "HxString", "null"])
 			|| RustPathAnalysis.matchesPlainRelative(path, ["String", "from"])
 			|| RustPathAnalysis.matchesPlainCrate(path, ["hx_box", "HxNullValue", "hx_null"]);
 	}

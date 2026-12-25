@@ -5529,7 +5529,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (Context.defined("rust_deny_warnings")) {
 				items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["deny"]), [rustRelativePath(["warnings"])])));
 			}
-			items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["allow"]), [rustRelativePath(["dead_code"])])));
+			// Haxe accepts code that nobody uses, and values that are replaced before they are read.
+			items.push(RInnerAttribute(RustAttribute.pathList(rustRelativePath(["allow"]),
+				[rustRelativePath(["dead_code"]), rustRelativePath(["unused_assignments"])])));
 			// Haxe `Int` arithmetic wraps, and Haxe does not fold Int constants that overflow, so ordinary code
 			// (`var x = 2147483647; x + 1`, `static inline var` seeds) reaches rustc as constant arithmetic that
 			// overflows. rustc's deny-by-default `arithmetic_overflow` lint would reject it in every build; the

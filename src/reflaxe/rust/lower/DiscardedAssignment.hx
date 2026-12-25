@@ -15,7 +15,8 @@ import reflaxe.rust.passes.RustPassTools;
 	  copy, and the clone is a counter update or a new text each time.
 
 	What
-	- The statement form moves the value: `{ let __tmp = f(); b.borrow_mut().name = __tmp; }`.
+	- The statement form moves the value: `{ let __tmp = f(); b.borrow_mut().name = __tmp; }`. `items[i] = text`
+	  is the same with a call that stores the value.
 	- A value that takes no lock needs no name: `b.borrow_mut().name = text.clone()`.
 
 	How
@@ -44,12 +45,10 @@ class DiscardedAssignment {
 				var after = stmts.slice(at + 1);
 				if (value == null || uses(after) != 1)
 					return assignment;
-				// The one use must run once, directly in the statement, for the value to move there.
 				var inlined = after.length == 1 && !stmts[at].match(RLet(_, _, _ != null => true, _)) && takesNoLock(value);
-				var rewritten = [for (stmt in after) replaceUse(stmt, inlined ? value : null)];
-				if (rewritten.contains(null))
-					return EBlock({stmts: stmts, tail: null});
-				var kept = stmts.slice(0, inlined ? at : at + 1).concat(rewritten);
+				var stored = inlined ? [for (stmt in after) withValueInPlace(stmt, value)] : [null];
+				var kept = if (stored.contains(null)) stmts.slice(0, at + 1).concat([for (stmt in after) withMovedValue(stmt)]); else
+					stmts.slice(0, at).concat(stored);
 				return switch (kept) {
 					case [RSemi(only)]: only;
 					case _: EBlock({stmts: kept, tail: null});
@@ -77,27 +76,44 @@ class DiscardedAssignment {
 		return count;
 	}
 
-	/** `place = __tmp.clone()` or `place = __tmp` with the value moved in, or null for another shape. **/
-	static function replaceUse(stmt:RustStmt, inlined:Null<RustExpr>):Null<RustStmt> {
-		return switch (stmt) {
+	/** `place = value` for `place = __tmp`, or null for another shape. **/
+	static function withValueInPlace(stmt:RustStmt, value:RustExpr):Null<RustStmt> {
+		return switch (withMovedValue(stmt)) {
 			case RSemi(EAssign(place, assigned)) if (uses([RSemi(assigned)]) == 1):
 				var failed = false;
-				function moved(expr:RustExpr):RustExpr
+				function inPlace(expr:RustExpr):RustExpr
 					return switch (expr) {
-						case EOrigin(origin, inner): EOrigin(origin, moved(inner));
-						case ECall(EField(receiver, member), []) if (isValue(receiver) && RustPathAnalysis.matchesPlainMember(member, "clone")):
-							inlined ?? receiver;
-						case ECall(callee, [argument]) if (callee.match(EPath(_))): ECall(callee, [moved(argument)]);
-						case _ if (isValue(expr)): inlined ?? expr;
+						case EOrigin(origin, inner): EOrigin(origin, inPlace(inner));
+						case ECall(callee, [argument]) if (callee.match(EPath(_))): ECall(callee, [inPlace(argument)]);
+						case _ if (isValue(expr)): value;
 						case _:
 							failed = true;
 							expr;
 					};
-				var result = moved(assigned);
+				var result = inPlace(assigned);
 				failed ? null : RSemi(EAssign(place, result));
-			case _ if (uses([stmt]) == 0): stmt;
 			case _: null;
 		};
+	}
+
+	/** Moves the value where the statement copies it, unless that place runs more than once or later. **/
+	static function withMovedValue(stmt:RustStmt):RustStmt {
+		var once = true;
+		RustPassTools.mapStmtDeep(stmt, inner -> {
+			if (inner.match(RWhile(_, _) | RLoop(_) | RFor(_, _, _)) && uses([inner]) > 0)
+				once = false;
+			return inner;
+		}, expr -> {
+			switch (expr) {
+				case EClosure(_, body, _) if (uses([RSemi(EBlock(body))]) > 0): once = false;
+				case _:
+			}
+			return expr;
+		});
+		return !once ? stmt : RustPassTools.mapStmtDeep(stmt, inner -> inner, expr -> switch (expr) {
+			case ECall(EField(receiver, member), []) if (isValue(receiver) && RustPathAnalysis.matchesPlainMember(member, "clone")): receiver;
+			case _: expr;
+		});
 	}
 
 	/** Locals, constants, copies of locals, and function calls that get only these. A call returns no guard. **/
