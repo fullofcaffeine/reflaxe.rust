@@ -70,6 +70,11 @@ def parse_args() -> argparse.Namespace:
         default="",
         help="Run exactly one canonical core case as registered operation evidence",
     )
+    parser.add_argument(
+        "--keep-builds",
+        action="store_true",
+        help="Keep the Cargo build folder of each passing case (60 to 80 MB each)",
+    )
     args = parser.parse_args()
     if args.evidence_case:
         if args.suite != "core" or args.list or args.case or args.pattern or args.changed or args.failed:
@@ -332,6 +337,15 @@ def cargo_target_dir(suite: str, case_id: str) -> Path:
     return CACHE_ROOT / "semantic-diff-target" / suite / case_id
 
 
+def remove_build(suite: str, case_id: str) -> None:
+    """Deletes the Cargo folder of a case that passed.
+
+    Each case has its own folder, which no other case uses. A complete run used to leave about 40 GB
+    behind (haxe_rust-rgkr). A failing case keeps its folder, so it can be examined and rerun quickly.
+    """
+    shutil.rmtree(cargo_target_dir(suite, case_id), ignore_errors=True)
+
+
 def run_case(case: SemanticCase, args: argparse.Namespace) -> CaseResult:
     started = time.monotonic()
     suite = args.suite
@@ -457,11 +471,13 @@ def main() -> int:
     results: list[CaseResult] = []
     with acquire_run_lock(args.lock_timeout, args.suite):
         for case in selected:
-            print(f"==> {case.case_id}")
+            print(f"==> {case.case_id}", flush=True)
             result = run_case(case, args)
             results.append(result)
+            if result.ok and not args.keep_builds:
+                remove_build(args.suite, case.case_id)
             status = "PASS" if result.ok else "FAIL"
-            print(f"[{status}] {case.case_id} ({result.stage}, {result.duration_s:.2f}s)")
+            print(f"[{status}] {case.case_id} ({result.stage}, {result.duration_s:.2f}s)", flush=True)
             if not result.ok and result.message:
                 print(result.message)
 

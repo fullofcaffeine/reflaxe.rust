@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the real semantic runner with bounded, disposable child processes."""
+import contextlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -8,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,6 +18,33 @@ spec = importlib.util.spec_from_file_location("semantic_diff", ROOT / "test/run-
 runner = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = runner
 spec.loader.exec_module(runner)
+
+
+class BuildFolders(unittest.TestCase):
+    def run_two_cases(self, *options):
+        """Runs `main` with a passing and a failing case, and returns the build folders that are left."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cases = [runner.SemanticCase(name, root / name, root / name / "Main.hx") for name in ("fails", "passes")]
+
+            def fake_run(case, _args):
+                (runner.cargo_target_dir("core", case.case_id) / "debug").mkdir(parents=True)
+                ok = case.case_id == "passes"
+                return runner.CaseResult(case.case_id, ok, "done" if ok else "diff", "", 0.0)
+
+            with mock.patch.object(runner, "CACHE_ROOT", root / "cache"), \
+                    mock.patch.object(runner, "discover_cases", lambda _root: cases), \
+                    mock.patch.object(runner, "run_case", fake_run), \
+                    mock.patch.object(sys, "argv", ["run-semantic-diff.py", *options]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertNotEqual(runner.main(), 0)
+                return sorted(path.name for path in runner.cargo_target_dir("core", "x").parent.iterdir())
+
+    def test_only_a_failing_case_keeps_its_build(self):
+        self.assertEqual(self.run_two_cases(), ["fails"])
+
+    def test_keep_builds(self):
+        self.assertEqual(self.run_two_cases("--keep-builds"), ["fails", "passes"])
 
 
 class CommandLifecycle(unittest.TestCase):
