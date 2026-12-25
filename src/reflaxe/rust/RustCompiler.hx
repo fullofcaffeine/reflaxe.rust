@@ -27223,7 +27223,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// A Dynamic (or `Null<Dynamic>`) right-hand side converts straight to the field's `Option<T>`
 		// (null becomes `None`).
 		var rhsDynamicToNullable = fieldIsNullOpt && isDynamicToNullOption(rhs, fieldType);
-		var rhsIsNullish = !rhsDynamicToNullable && (isNullType(rhs.t) || isNullConstExpr(rhs));
+		// In a parent's constructor or method, `T` stands for the child's type argument, such as `Null<Int>`.
+		var rhsIsNullish = !rhsDynamicToNullable && (isNullType(specializeCurrentMethodType(rhs.t)) || isNullConstExpr(rhs));
 
 		if (isSuperExpr(obj)) {
 			// `super.field = rhs` assigns into the inherited struct field on the current receiver.
@@ -31525,6 +31526,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var lhs = compileFloatOperand(leftOperand);
 						var rhs = compileFloatOperand(rightOperand);
 						EBinary("%", lhs, rhs);
+					} else if (GenericNeedAnalyzer.numberParameter(leftOperand.t) != null || GenericNeedAnalyzer.numberParameter(rightOperand.t) != null) {
+						// `T:Float` is a type parameter in Rust too, with its own `%`.
+						EBinary("%", compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					} else {
 						intRemainder(compileNumericOperand(leftOperand), compileNumericOperand(rightOperand));
 					}
