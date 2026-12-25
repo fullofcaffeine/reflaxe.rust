@@ -678,12 +678,25 @@ class RepresentationDecisionAnalyzer {
 			}
 		}
 
+		/** The argument types of an enum case that is built with untyped values, or null for any other case. **/
+		function untypedCaseArguments(call:TypedExpr, constructor:EnumField):Null<Array<Type>> {
+			if (current.enumCaseSeeds.length == 0)
+				return null;
+			var untypedCase = current.enumCaseAt(EnumCaseValues.key(call));
+			return untypedCase == null ? null : functionArgumentTypes(EnumCaseValues.constructorType(constructor,
+				EnumCaseValues.withUntyped(call.t, untypedCase)));
+		}
+
 		function addCrossing(modulePath:String, label:String, actual:TypedExpr, expected:Type, ?relatedModulePath:String, ?whole:TypedExpr):Void {
 			if (actual == null || expected == null)
 				return;
-			for (result in EnumCaseValues.results(actual))
-				for (argument in EnumCaseValues.toConvert(result, expected))
-					addCrossing(modulePath, label + ":enum-case", argument.value, argument.wanted);
+			for (seed in EnumCaseValues.wanted(actual, expected))
+				current.addEnumCaseSeed(seed);
+			// The elements of a new `Array<T>` become untyped ones.
+			var from = GenericNeedAnalyzer.arrayElement(actual.t);
+			var to = from == null ? null : GenericNeedAnalyzer.arrayElement(expected);
+			if (to != null)
+				addGenericNeeds(label, from, to, actual.pos);
 			addObjectTarget(actual.t, expected);
 			addRecordView(actual, expected);
 			addProtocolNeeds(actual, expected);
@@ -1199,6 +1212,11 @@ class RepresentationDecisionAnalyzer {
 						// `super` is typed as the parent class, not a function: its arguments take the parent
 						// constructor's parameter types.
 						var expectedArguments = superConstructorOwner != null ? superConstructorArguments : functionArgumentTypes(callTarget.t);
+						switch (callableTarget.expr) {
+							case TField(_, FEnum(_, enumField)):
+								expectedArguments = untypedCaseArguments(current, enumField) ?? expectedArguments;
+							case _:
+						}
 						var defaultExpressions:Array<Null<TypedExpr>> = [];
 						if (declaredCallOwner != null && declaredCallField != null) {
 							switch (declaredCallField.kind) {

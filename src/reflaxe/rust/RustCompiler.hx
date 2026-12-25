@@ -81,7 +81,6 @@ import reflaxe.rust.analyze.InlinedMapReceiver;
 import reflaxe.rust.analyze.OpenMapValue;
 import reflaxe.rust.analyze.DceLiveness;
 import reflaxe.rust.analyze.EnumCaseValues;
-import reflaxe.rust.analyze.EnumCaseValues.EnumCaseValue;
 import reflaxe.rust.analyze.GenericNeedAnalyzer;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeed;
 import reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed;
@@ -3484,6 +3483,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedRepresentationCrossings = representationSnapshot.crossings();
 		typedRepresentationCoverage = representationSnapshot.coverage();
 		savedCrossingTracker = RustSavedCrossingTracker.of(typedRepresentationCrossings);
+		savedEnumCases = EnumCaseValues.byKey(representationSnapshot.enumCaseSeeds());
 		dynamicObjectTargets = [for (target in representationSnapshot.objectTargets()) target => true];
 		if (cachedDynamicFieldNames != null)
 			addViewedFieldNames();
@@ -6041,6 +6041,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return rustTypeIsOption(toRustType(declaredArgType, pos)) ? RecursiveEnumArgNullableShared : RecursiveEnumArgShared;
 	}
 
+	/** The untyped type arguments of the enum cases that analysis saved, by the place of the case (`EnumCaseValues`). **/
+	var savedEnumCases:Map<String, Array<Int>> = [];
+
 	/** For each enum key, the enums that `enumsHeldBy` finds from it. **/
 	final heldEnumsByKey:Map<String, Map<String, Bool>> = [];
 
@@ -6131,36 +6134,119 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
-	/**
-		A value of an enum case converted to an untyped one (`EnumCaseValues`).
-
-		`Opt(v:Null<T>)` stores an `Option<T>`, so its value was compiled as one. The conversion takes the plain
-		value out of that form and puts the untyped result into it again.
-	**/
-	function convertCaseValue(compiled:RustExpr, argument:EnumCaseValue):RustExpr {
-		var value = argument.value;
-		var target = openNullTraitSlot(argument.declared, argument.wanted, value.pos);
-		if (target == null)
-			return coerceExprToExpected(compiled, value, argument.wanted);
-		var wrapped = openNullTraitSlot(argument.declared, argument.given, value.pos) != null;
-		function plain(current:RustExpr):RustExpr
-			return switch (current) {
-				case EOrigin(origin, inner): EOrigin(origin, plain(inner));
-				case ECall(EPath(path), [inner]) if (rustPathIsRelative(path, ["Some"])): inner;
-				case ECall(EField(inner, member), [_]) if (wrapped
-					&& (RustPathAnalysis.matchesPlainMember(member, "filter") || RustPathAnalysis.matchesPlainMember(member, "map"))): plain(inner);
-				case ECall(EField(ECall(EField(inner, first), []), second), []) if (wrapped
-					&& RustPathAnalysis.matchesPlainMember(first, "as_arc_opt")
-					&& RustPathAnalysis.matchesPlainMember(second, "cloned")): inner;
-				case _: current;
-			};
-		if (isNullConstExpr(value)) {
-			// The conversion only uses up its saved decision; null is `None` in every type.
-			coerceExprToExpected(compiled, value, argument.wanted);
-			return rustSingleExpr("None");
-		}
-		return target.toTrait(coerceExprToExpected(wrapped || !isNullType(value.t) ? plain(compiled) : compiled, value, argument.wanted));
+	/** The type of the enum case that `call` builds: its own type, with the untyped arguments that analysis saved for it. **/
+	function enumCaseType(call:TypedExpr):Type {
+		var untypedCase = savedEnumCases.get(EnumCaseValues.key(call));
+		return untypedCase == null ? call.t : EnumCaseValues.withUntyped(call.t, untypedCase);
 	}
+
+	/**
+		An existing `Opt<Int>` as an `Opt<Dynamic>`: a call of a generated function that builds the same case with // dynamic-usage-guard: allow doc text names Haxe's type
+		untyped values. Returns null when `value` needs no such conversion.
+
+		Why
+		- Haxe accepts the one for the other. An enum value never changes, so a converted copy behaves the same.
+
+		How
+		- Each file has one function for each pair of types. It calls itself for an enum that contains itself.
+		- An array inside the enum can still be changed through another name, so it is rejected like any shared
+		  array whose elements must change.
+	**/
+	function enumWithUntypedValues(compiled:RustExpr, value:TypedExpr, expected:Type):Null<RustExpr> {
+		if (callTables == null || noHxrtEnabled())
+			return null;
+		var held = specializeCurrentMethodType(value.t);
+		// The enum itself, without `Null<...>`.
+		var given = TypeTools.follow(held);
+		var indexes = EnumCaseValues.untypedArguments(given, expected);
+		if (indexes.length == 0 || EnumCaseValues.wanted(value, expected).length > 0 || typeMentionsTypeParameter(given))
+			return null;
+		var enumType = enumTypeFromType(given);
+		if (enumType == null || !shouldEmitEnum(enumType)
+			|| Lambda.foreach(EnumCaseValues.results(value), result -> isBareEnumCase(result) || isNullConstExpr(result)))
+			return null;
+		var wanted = EnumCaseValues.withUntyped(given, indexes);
+		var pos = value.pos;
+		var fromRust = toRustType(given, pos);
+		var toRust = toRustType(wanted, pos);
+		var key = "enum " + RustASTPrinter.printTypeSyntax(fromRust) + " " + RustASTPrinter.printTypeSyntax(toRust);
+		function converted(name:String):RustExpr {
+			var fromOption = nullOptionInnerType(held, pos) != null;
+			var toOption = nullOptionInnerType(expected, pos) != null;
+			if (fromOption && toOption)
+				return ECall(rustField(compiled, "map"), [rustSingleExpr(name)]);
+			var call = ECall(rustSingleExpr(name), [fromOption ? coerceExprToExpected(compiled, value, given) : compiled]);
+			return toOption ? ECall(rustSingleExpr("Some"), [call]) : call;
+		}
+		var known = Lambda.find(callTables, table -> table.signature == key);
+		if (known != null)
+			return converted(known.name);
+		var table = {signature: key, name: "__hx_untyped_enum_" + callTables.length, items: []};
+		callTables.push(table);
+
+		var arms:Array<RustMatchArm> = [];
+		for (name in enumType.names) {
+			var constructor = enumType.constructs.get(name);
+			var path = rustEnumVariantPath(enumType, constructor.name);
+			var declared = enumConstructorDeclaredArgTypes(constructor);
+			var from = enumArgumentTypes(constructor, given);
+			var to = enumArgumentTypes(constructor, wanted);
+			if (declared.length == 0) {
+				arms.push({pat: PPath(path), expr: EPath(path)});
+				continue;
+			}
+			var names = [for (index in 0...declared.length) "value" + index];
+			arms.push({
+				pat: PTupleStruct(path, [for (name in names) PBind(name)]),
+				expr: ECall(EPath(path), [
+					for (index in 0...declared.length) {
+						var stored = rustSingleExpr(names[index]);
+						if (rustTypesEqual(toRustType(from[index], pos), toRustType(to[index], pos))
+							&& !TypeTools.follow(to[index]).match(TDynamic(_)))
+							stored;
+						else {
+							if (isArrayType(from[index]))
+								rejectSharedArrayElements(from[index], to[index], pos);
+							var storage = recursiveEnumArgStorage(enumType, declared[index], pos);
+							var own = openNullTraitSlot(declared[index], from[index], pos);
+							var target = openNullTraitSlot(declared[index], to[index], pos);
+							var plain = loadRecursiveEnumArg(stored, storage);
+							var converted = convertGenerated("enum-value", own == null ? plain : own.toOwn(plain), from[index], to[index], pos);
+							storeRecursiveEnumArg(target == null ? converted : target.toTrait(converted), storage);
+						}
+					}
+				])
+			});
+		}
+		if (enumNullValue(given) != null) {
+			var path = rustEnumVariantPath(enumType, EnumNullPolicy.NULL_VARIANT);
+			arms.push({pat: PPath(path), expr: EPath(path)});
+		}
+		table.items.push(RFn({
+			name: table.name,
+			isPub: false,
+			generics: RustGenericParameters.empty(),
+			args: [{name: "value", ty: fromRust}],
+			ret: toRust,
+			body: {stmts: [], tail: EMatch(rustSingleExpr("value"), arms)}
+		}));
+		return converted(table.name);
+	}
+
+	/** The argument types of `constructor` in the enum type `type`. **/
+	function enumArgumentTypes(constructor:EnumField, type:Type):Array<Type>
+		return switch (TypeTools.follow(EnumCaseValues.constructorType(constructor, type))) {
+			case TFun(arguments, _): [for (argument in arguments) argument.t];
+			case _: [];
+		};
+
+	/** Whether `value` is an enum case without values, such as `None`. **/
+	function isBareEnumCase(value:TypedExpr):Bool
+		return switch (unwrapMetaParen(value).expr) {
+			case TCast(inner, null): isBareEnumCase(inner);
+			case TField(_, FEnum(_, enumField)): !followType(enumField.type).match(TFun(_, _));
+			case _: false;
+		};
 
 	/** Reads an owned stored constructor argument back as the enum value (or `Option` of it). **/
 	function loadRecursiveEnumArg(stored:RustExpr, storage:RecursiveEnumArgStorage):RustExpr {
@@ -21630,15 +21716,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return null;
 		if (!UnsharedArray.isUnshared(valueExpr, currentFunctionBody))
 			rejectSharedArrayElements(valueExpr.t, expected, valueExpr.pos);
-		return convertArrayNullElements(compiled, expected, valueExpr.pos);
+		return convertArrayNullElements(compiled, valueExpr.t, expected, valueExpr.pos);
 	}
 
-	/** Whether two array types differ only in that the elements of one can be null in Rust. **/
+	/** Whether two array types differ in that the elements of one can be null in Rust, or are untyped. **/
 	function arrayNullElementsDiffer(actual:Type, expected:Type, pos:haxe.macro.Expr.Position):Bool {
 		if (!isArrayType(actual) || !isArrayType(expected))
 			return false;
 		var from = arrayElementType(actual);
 		var to = arrayElementType(expected);
+		if (mapsToRustDynamic(to, pos))
+			return !mapsToRustDynamic(from, pos);
 		var fromInner = nullOptionInnerType(from, pos);
 		var toInner = nullOptionInnerType(to, pos);
 		return (fromInner == null) != (toInner == null) && rustTypesEqual(toRustType(fromInner ?? from, pos), toRustType(toInner ?? to, pos));
@@ -21654,11 +21742,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 
 	/** The new array for `arrayWithOtherNullElements`. The caller has checked that nothing else holds the old one. **/
-	function convertArrayNullElements(array:RustExpr, expected:Type, pos:haxe.macro.Expr.Position):RustExpr {
+	function convertArrayNullElements(array:RustExpr, actual:Type, expected:Type, pos:haxe.macro.Expr.Position):RustExpr {
 		var to = arrayElementType(expected);
 		var item = "__hx_item";
-		var element = nullOptionInnerType(to,
-			pos) != null ? ECall(rustSingleExpr("Some"), [rustSingleExpr(item)]) : ECall(rustField(rustSingleExpr(item), "unwrap_or_else"), [
+		var element = mapsToRustDynamic(to, pos) ? convertGenerated("array-element", rustSingleExpr(item), arrayElementType(actual), to,
+			pos) : nullOptionInnerType(to, pos) != null ? ECall(rustSingleExpr("Some"), [rustSingleExpr(item)]) : ECall(rustField(rustSingleExpr(item), "unwrap_or_else"), [
 			EClosure([], {
 				stmts: [],
 				tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("array-element-null-access", "Null Access")])
@@ -21704,30 +21792,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 		}
 		compiled = functionItemValue(compiled, valueExpr);
-		// `render(Some(12))` with `render(o:Option<Dynamic>)` // dynamic-usage-guard: allow doc text names Haxe's type
-		switch (compiled) {
-			case EOrigin(origin, inner) if (inner.match(ECall(EPath(_), _) | EBlock(_) | EOrigin(_, _))
-				&& Lambda.exists(EnumCaseValues.results(valueExpr), result -> EnumCaseValues.toConvert(result, expected).length > 0)):
-				return EOrigin(origin, coerceExprToExpected(inner, valueExpr, expected));
-			case ECall(EPath(variant), values):
-				var toConvert = EnumCaseValues.toConvert(valueExpr, expected);
-				if (toConvert.length > 0) {
-					var converted = values.copy();
-					for (argument in toConvert)
-						if (argument.index < values.length)
-							converted[argument.index] = convertCaseValue(values[argument.index], argument);
-					return ECall(namedNullCase(EPath(variant), converted, expected, valueExpr.pos), converted);
-				}
-			case EBlock({stmts: statements, tail: tail}) if (tail != null):
-				switch (castValue.expr) {
-					case TBlock(expressions) if (expressions.length > 0):
-						var last = expressions[expressions.length - 1];
-						if (Lambda.exists(EnumCaseValues.results(last), result -> EnumCaseValues.toConvert(result, expected).length > 0))
-							return EBlock({stmts: statements, tail: coerceExprToExpected(tail, last, expected)});
-					case _:
-				}
-			case _:
-		}
+		// `var some:Option<Int>; render(some)` with `render(o:Option<Dynamic>)` // dynamic-usage-guard: allow doc text names Haxe's type
+		var untypedEnum = enumWithUntypedValues(compiled, valueExpr, expected);
+		if (untypedEnum != null)
+			return untypedEnum;
 		if (mapsToRustDynamic(expected, valueExpr.pos))
 			compiled = emptyEnumCaseOf(compiled, valueExpr, valueExpr.t);
 		// `map[key]++` expands to a sum typed `Null<Int>`; the sum itself is a plain number (haxe_rust-y8b9).
@@ -25656,6 +25724,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							fnTypeForParams = specialized;
 						}
 					}
+				case TField(_, FEnum(_, enumField)):
+					var caseType = enumCaseType(fullExpr);
+					if (caseType != fullExpr.t)
+						fnTypeForParams = EnumCaseValues.constructorType(enumField, caseType);
 				case TField(_, FAnon(cfRef)):
 					{
 						var cf = cfRef.get();
@@ -25781,7 +25853,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (i < declared.length)
 						a[i] = storeRecursiveEnumArg(a[i], recursiveEnumArgStorage(enumRef.get(), declared[i], fullExpr.pos));
 				if (Lambda.exists(declared, isOpenNullParameter))
-					f = namedNullCase(f, a, specializeCurrentMethodType(fullExpr.t), fullExpr.pos);
+					f = namedNullCase(f, a, specializeCurrentMethodType(enumCaseType(fullExpr)), fullExpr.pos);
 			case _:
 		}
 
@@ -30815,7 +30887,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (resultSlot == null && arrayNullElementsDiffer(implementation.ret, expectedReturn, implementation.field.pos)) {
 				if (!UnsharedArray.returnsUnshared(implementation.expr))
 					rejectSharedArrayElements(implementation.ret, expectedReturn, implementation.field.pos);
-				call = convertArrayNullElements(call, expectedReturn, implementation.field.pos);
+				call = convertArrayNullElements(call, implementation.ret, expectedReturn, implementation.field.pos);
 			}
 			var needsTraitUpcast = resultSlot == null
 				&& (isInterfaceType(expectedReturn) || isPolymorphicClassType(expectedReturn))

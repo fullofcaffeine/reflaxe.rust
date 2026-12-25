@@ -105,12 +105,16 @@ class RepresentationUnitSummary {
 	/** The paths of the enums whose bare type receives null in this unit (`EnumNullPolicy`). **/
 	public final enumNullSeeds:Array<String> = [];
 
+	/** The enum cases that are built with untyped values (`EnumCaseValues`). **/
+	public final enumCaseSeeds:Array<String> = [];
+
 	/** The dedupe key (label plus base key) of each anchored crossing, by its index in `crossings`. **/
 	public final anchoredKeys:Map<Int, String> = [];
 
 	/** Anchored crossings already saved by this scan (label plus base key). **/
 	public final seenAnchoredCrossings:Map<String, Bool> = [];
 
+	final enumCases:Map<String, Array<Int>> = [];
 	final seenDecisions:Map<String, Bool> = [];
 	final seenCoverage:Map<String, Bool> = [];
 	final crossingCounts:Map<String, Int> = [];
@@ -130,6 +134,20 @@ class RepresentationUnitSummary {
 		if (!enumNullSeeds.contains(path))
 			enumNullSeeds.push(path);
 	}
+
+	/** Saves an enum case that is built with untyped values. **/
+	public function addEnumCaseSeed(seed:String):Void {
+		var known = EnumCaseValues.byKey([seed]);
+		for (key => indexes in known)
+			if (!enumCases.exists(key)) {
+				enumCases.set(key, indexes);
+				enumCaseSeeds.push(seed);
+			}
+	}
+
+	/** The untyped type arguments of a saved enum case, or null. **/
+	public function enumCaseAt(key:String):Null<Array<Int>>
+		return enumCases.get(key);
 
 	/** Adds a decision once per canonical key, with the runtime coverage its requirements imply. **/
 	public function addDecision(decision:Null<RustRepresentationDecision>):Void {
@@ -238,6 +256,8 @@ class RepresentationUnitSummary {
 				merged.addObjectTarget(target);
 			for (path in summary.enumNullSeeds)
 				merged.addEnumNullSeed(path);
+			for (seed in summary.enumCaseSeeds)
+				merged.addEnumCaseSeed(seed);
 			// Owned arrays are collected only for method bodies a unit's own fields hold.
 			if (isDefinition && summary.arrayBodies.length > 0)
 				throw 'Representation analysis saved owned arrays for shared definition `${summary.key}`';
@@ -306,7 +326,7 @@ class RepresentationUnitSummary {
 		keyed.sort((left, right) -> compare(left.key, right.key));
 		var decisions = [for (entry in keyed) entry.decision];
 		return RustRepresentationAnalysisSnapshot.of(decisions, merged.crossings, merged.coverage, ownedArrays, valueStructs,
-			merged.genericNeedSeeds, merged.objectTargets, merged.enumNullSeeds);
+			merged.genericNeedSeeds, merged.objectTargets, merged.enumNullSeeds, merged.enumCaseSeeds);
 	}
 
 	/** Every finding of this summary as text, in scan order, for comparing two copies of one definition. **/
@@ -324,6 +344,8 @@ class RepresentationUnitSummary {
 			lines.push("object-target " + target);
 		for (path in enumNullSeeds)
 			lines.push("enum-null " + path);
+		for (seed in enumCaseSeeds)
+			lines.push("enum-case " + seed);
 		return lines.join("\n");
 	}
 
@@ -368,6 +390,8 @@ class RepresentationUnitSummary {
 			lines.push("object-target " + target);
 		for (path in snapshot.enumNullSeeds())
 			lines.push("enum-null " + path);
+		for (seed in snapshot.enumCaseSeeds())
+			lines.push("enum-case " + seed);
 		for (array in snapshot.ownedLocalArrays())
 			lines.push("owned-array " + array.key + " " + array.mutated + " " + array.movedOut + " " + describeDecision(array.decision));
 		for (valueStruct in snapshot.valueStructs())

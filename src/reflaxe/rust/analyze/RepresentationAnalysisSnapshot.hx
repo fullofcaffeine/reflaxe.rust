@@ -724,10 +724,12 @@ class RustRepresentationAnalysisSnapshot {
 	final savedGenericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>;
 	final savedObjectTargets:Array<String>;
 	final savedEnumNullSeeds:Array<String>;
+	final savedEnumCaseSeeds:Array<String>;
 
 	private function new(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
 			coverage:Array<RustRuntimeRequirementCoverage>, ownedLocalArrays:Array<RustSavedOwnedLocalArray>, valueStructs:Array<RustSavedValueStruct>,
-			genericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>, objectTargets:Array<String>, enumNullSeeds:Array<String>) {
+			genericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>, objectTargets:Array<String>, enumNullSeeds:Array<String>,
+			enumCaseSeeds:Array<String>) {
 		this.savedDecisions = decisions;
 		this.savedCrossings = crossings;
 		this.savedCoverage = coverage;
@@ -736,13 +738,14 @@ class RustRepresentationAnalysisSnapshot {
 		this.savedGenericNeedSeeds = genericNeedSeeds;
 		this.savedObjectTargets = objectTargets;
 		this.savedEnumNullSeeds = enumNullSeeds;
+		this.savedEnumCaseSeeds = enumCaseSeeds;
 	}
 
 	public static function of(decisions:Array<RustRepresentationDecision>, crossings:Array<RustSavedRepresentationCrossing>,
 			coverage:Array<RustRuntimeRequirementCoverage>, ?ownedLocalArrays:Array<RustSavedOwnedLocalArray>,
 			?valueStructs:Array<RustSavedValueStruct>,
 			?genericNeedSeeds:Array<reflaxe.rust.analyze.GenericNeedAnalyzer.GenericNeedSeed>,
-			?objectTargets:Array<String>, ?enumNullSeeds:Array<String>):RustRepresentationAnalysisSnapshot {
+			?objectTargets:Array<String>, ?enumNullSeeds:Array<String>, ?enumCaseSeeds:Array<String>):RustRepresentationAnalysisSnapshot {
 		if (decisions == null || crossings == null || coverage == null)
 			throw "Representation analysis snapshot arrays cannot be null";
 		var ownedCopy = ownedLocalArrays == null ? [] : ownedLocalArrays.copy();
@@ -767,8 +770,10 @@ class RustRepresentationAnalysisSnapshot {
 		targetCopy.sort(compare);
 		var enumNullCopy = enumNullSeeds == null ? [] : enumNullSeeds.copy();
 		enumNullCopy.sort(compare);
+		var enumCaseCopy = enumCaseSeeds == null ? [] : enumCaseSeeds.copy();
+		enumCaseCopy.sort(compare);
 		return new RustRepresentationAnalysisSnapshot(decisionCopy, crossingCopy, coverageCopy, ownedCopy, valueStructCopy,
-			genericNeedSeeds == null ? [] : genericNeedSeeds.copy(), targetCopy, enumNullCopy);
+			genericNeedSeeds == null ? [] : genericNeedSeeds.copy(), targetCopy, enumNullCopy, enumCaseCopy);
 	}
 
 	public inline function ownedLocalArrays():Array<RustSavedOwnedLocalArray>
@@ -789,6 +794,10 @@ class RustRepresentationAnalysisSnapshot {
 	/** The sorted paths of the enums whose bare type receives null somewhere (`EnumNullPolicy`). **/
 	public inline function enumNullSeeds():Array<String>
 		return savedEnumNullSeeds.copy();
+
+	/** The sorted enum cases that are built with untyped values (`EnumCaseValues`). **/
+	public inline function enumCaseSeeds():Array<String>
+		return savedEnumCaseSeeds.copy();
 
 	public inline function decisions():Array<RustRepresentationDecision>
 		return savedDecisions.copy();

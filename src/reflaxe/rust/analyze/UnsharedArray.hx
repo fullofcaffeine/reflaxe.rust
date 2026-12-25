@@ -14,7 +14,7 @@ import haxe.macro.TypedExprTools;
 
 	What
 	- Fresh values: array literals, `new Array()`, and the results of `copy`, `map`, `filter`, `concat`,
-	  `slice` and `splice`.
+	  `slice`, `splice` and `split`.
 	- The result of a static or `final` method that returns only such values.
 	- A local that starts as a fresh value, is never assigned again, is used only through its own methods,
 	  indexes and length, and is not read after this expression.
@@ -38,7 +38,9 @@ class UnsharedArray {
 			case TNew(classRef, _, _):
 				isArrayClass(classRef.get());
 			case TCall({expr: TField(_, FInstance(classRef, _, field))}, _):
-				isArrayClass(classRef.get()) ? FRESH_RESULTS.contains(field.get().name) : field.get().isFinal && returnsUnshared(field.get().expr());
+				var owner = classRef.get();
+				isArrayClass(owner) ? FRESH_RESULTS.contains(field.get().name) : owner.pack.length == 0
+					&& (owner.name == "String" || owner.name == "EReg") && field.get().name == "split" || field.get().isFinal && returnsUnshared(field.get().expr());
 			case TCall({expr: TField(_, FStatic(_, field))}, _):
 				field.get().kind.match(FMethod(MethNormal | MethInline)) && returnsUnshared(field.get().expr());
 			case TBlock(expressions) if (expressions.length > 0):
