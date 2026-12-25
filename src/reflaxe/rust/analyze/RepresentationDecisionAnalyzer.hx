@@ -1471,7 +1471,7 @@ class RepresentationDecisionAnalyzer {
 							addCrossing(modulePath, "string-append-boundary", right, Context.getType("Dynamic")); // dynamic-usage-guard: allow string concatenation converts the operand through Dynamic
 					case TReturn(value) if (value != null && expectedReturn != null):
 						addCrossing(modulePath, "return-boundary", returnedValue(value), expectedReturn, null, value);
-					case TThrow(value) if (value != null):
+					case TThrow(value) if (value != null && !TypedExprEmissionPolicy.throwsCaughtException(value)):
 						addCrossing(modulePath, "throw-boundary", value, Context.getType("Dynamic")); // dynamic-usage-guard: allow Haxe throws a value as Dynamic
 					case TCast(value, _):
 						// `cast a > b` with nothing that says what it becomes gives an untyped value.

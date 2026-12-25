@@ -57,6 +57,15 @@ class Exception {
 		return new Exception(Std.string(value), null, value);
 	}
 
+	/**
+		What `throw e` throws for a caught `e:haxe.Exception`: the value that `caught` wrapped, or `e` itself.
+		So `catch (e) throw e` still reaches an outer `catch (text:String)`.
+	**/
+	@:ifFeature("haxe.Exception.*")
+	static private function rethrown(exception:Exception):Any {
+		return exception.__native == null ? exception : exception.__native;
+	}
+
 	static private function thrown(value:Any):Any {
 		return value;
 	}

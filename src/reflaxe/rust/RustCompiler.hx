@@ -3054,6 +3054,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				cls == null ? null : ClassShape.digest(cls);
 			case EnumHoldsNull:
 				EnumNullPolicy.answer(key);
+			case KeptClass:
+				classByKey(key) != null ? "1" : "0";
 			case StructKind:
 				RustStructPolicy.structKindAnswer(key);
 			case MetalIsland:
@@ -7855,8 +7857,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function crateVisibilityAnswer(cls:ClassType, cf:ClassField, key:String):Bool {
 		return haxeCrateVisibleFieldKeys.exists(key)
-			// Typed catch lowering calls the private `haxe.Exception.caught` from any module (haxe_rust-875u).
-			|| (cf.name == "caught" && cls.pack.length == 1 && cls.pack[0] == "haxe" && cls.name == "Exception")
+			// Generated `throw` and `catch` code calls these private functions from any module (haxe_rust-875u).
+			|| (cls.pack.length == 1
+				&& cls.pack[0] == "haxe"
+				&& (cls.name == "Exception" && (cf.name == "caught" || cf.name == "rethrown")
+					|| cls.name == "ValueException" && (cf.name == "caught" || cf.name == "caughtAsException")))
 			// String formatting calls a private `toString` from any module (haxe_rust-4uuz).
 			|| RepresentationTypeAnalyzer.isFormattingToString(cf);
 	}
@@ -8918,8 +8923,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			recordDynamicFieldName(expr);
 			switch (expr.expr) {
 				case TTry(_, catches):
-					for (entry in catches)
+					for (entry in catches) {
 						addObjectTarget(entry.v.t);
+						// `catch (e:ValueException)` also asks whether the object is another exception.
+						if (TypedExprEmissionPolicy.isHaxeClass(entry.v.t, "ValueException"))
+							addObjectTarget(Context.getType("haxe.Exception"));
+					}
 				case TCall({expr: TField(_, FStatic(classRef, fieldRef))}, [_, _])
 					if (classRef.get().pack.length == 0 && classRef.get().name == "Std" && fieldRef.get().name == "downcast"):
 					addObjectTarget(expr.t);
@@ -17385,7 +17394,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileThrow(thrown:TypedExpr, pos:haxe.macro.Expr.Position):RustExpr {
-		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [compileExprAsDynamic(thrown)]);
+		var value = if (TypedExprEmissionPolicy.throwsCaughtException(thrown)) {
+			var root = isRootHaxeException(thrown.t) ? exceptionReference(thrown.t) : exceptionClassOf(thrown.t).superClass.t;
+			var exceptionClass = root.get();
+			var rethrown = keptStatic(exceptionClass, "rethrown", pos);
+			ECall(rustGeneratedClassMemberExpr(exceptionClass, rustMethodName(exceptionClass, rethrown)),
+				[coerceArgForParam(compileExpr(thrown), thrown, TInst(root, []))]);
+		} else compileExprAsDynamic(thrown);
+		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [value]);
 	}
 
 	/**
@@ -17919,7 +17935,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var errExpr = compileCatchDispatch(exVarName, rest, expectedReturn, compiledCatchBodies);
 
 		if (isObject)
-			return EMatch(tryObjectRef(exVarName, rustTy), [
+			return EMatch(TypedExprEmissionPolicy.isHaxeClass(c.v.t, "ValueException") ? caughtValueException(exVarName, c.v.t, rustTy,
+				c.expr.pos) : tryObjectRef(exVarName, rustTy), [
 				{pat: PTupleStruct(RustPath.single("Some"), [boxedPat]), expr: okExpr},
 				{pat: PPath(RustPath.single("None")), expr: errExpr}
 			]);
@@ -18060,13 +18077,57 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return ECall(rustRelativeExpr(["hxrt", "dynamic", "try_ref"], [GenericType(type)]), [EUnary("&", rustSingleExpr(dynamicVarName))]);
 
 	/** Reports whether `type` is exactly `haxe.Exception`, the class whose catch receives every thrown value. **/
-	function isRootHaxeException(type:Type):Bool {
+	function isRootHaxeException(type:Type):Bool
+		return TypedExprEmissionPolicy.isHaxeClass(type, "Exception");
+
+	function exceptionReference(type:Type):haxe.macro.Type.Ref<ClassType> {
 		return switch (followType(type)) {
-			case TInst(clsRef, _):
-				var cls = clsRef.get();
-				cls.pack.length == 1 && cls.pack[0] == "haxe" && cls.name == "Exception";
-			case _: false;
+			case TInst(clsRef, _): clsRef;
+			case _: throw "Internal compiler error: an exception type is not a class";
 		};
+	}
+
+	function exceptionClassOf(type:Type):ClassType
+		return exceptionReference(type).get();
+
+	/** The library function `name` that generated exception code calls; Haxe keeps it with its class. **/
+	function keptStatic(owner:ClassType, name:String, pos:Position):ClassField {
+		for (field in owner.statics.get())
+			if (field.name == name)
+				return field;
+		Context.error("Internal compiler error: `haxe." + owner.name + "." + name + "` was not kept for exception code", pos);
+		throw "unreachable";
+	}
+
+	/** `haxe.ValueException` when the program contains it, else null. **/
+	function keptValueException():Null<ClassType> {
+		var key = "haxe.ValueException";
+		var found = classByKey(key);
+		FactReadLog.record(KeptClass, key, found != null ? "1" : "0");
+		return found;
+	}
+
+	/** Calls the library function `name` of `owner`, which makes an exception of the thrown value. **/
+	function wrapThrownValue(owner:ClassType, name:String, thrown:RustExpr, pos:Position):RustExpr
+		return ECall(rustGeneratedClassMemberExpr(owner, rustMethodName(owner, keptStatic(owner, name, pos))), [thrown]);
+
+	/**
+		The object that `catch (e:haxe.ValueException)` receives, as an `Option`: a thrown `ValueException`, or a
+		new one around a thrown value that is no exception at all. Any other exception goes to the next catch.
+	**/
+	function caughtValueException(exVarName:String, type:Type, rustTy:RustType, pos:Position):RustExpr {
+		var classType = exceptionClassOf(type);
+		var root = toRustType(TInst(classType.superClass.t, []), pos);
+		var wrapped = ECall(rustSingleExpr("Some"), [
+			wrapThrownValue(classType, "caught", ECall(rustField(rustSingleExpr(exVarName), "clone"), []), pos)
+		]);
+		return EMatch(tryObjectRef(exVarName, rustTy), [
+			{
+				pat: PPath(RustPath.single("None")),
+				expr: EIf(ECall(rustField(tryObjectRef(exVarName, root), "is_none"), []), wrapped, rustSingleExpr("None"))
+			},
+			{pat: PBind("__hx_found"), expr: rustSingleExpr("__hx_found")}
+		]);
 	}
 
 	/**
@@ -18091,22 +18152,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			stmts.unshift(RLet("_", false, null, rustSingleExpr(exVarName)));
 			return EBlock({stmts: stmts, tail: body.tail});
 		}
-		var exceptionClass = switch (followType(c.v.t)) {
-			case TInst(clsRef, _): clsRef.get();
-			case _: null;
-		};
-		var caught:Null<ClassField> = null;
-		for (field in exceptionClass.statics.get())
-			if (field.name == "caught")
-				caught = field;
-		if (caught == null) {
-			#if eval
-			Context.error("Internal compiler error: `haxe.Exception.caught` was not kept for a typed catch", c.expr.pos);
-			#end
-			return ECall(rustRelativeExpr(["hxrt", "exception", "rethrow"]), [rustSingleExpr(exVarName)]);
-		}
 		var rustTy = toRustType(c.v.t, c.expr.pos);
-		var value:RustExpr = ECall(rustGeneratedClassMemberExpr(exceptionClass, rustMethodName(exceptionClass, caught)), [rustSingleExpr(exVarName)]);
+		var valueException = keptValueException();
+		var value = valueException == null ? wrapThrownValue(exceptionClassOf(c.v.t), "caught", rustSingleExpr(exVarName),
+			c.expr.pos) : wrapThrownValue(valueException, "caughtAsException", rustSingleExpr(exVarName), c.expr.pos);
 		value = EMatch(tryObjectRef(exVarName, rustTy), [
 			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_box")]), expr: rustSingleExpr("__hx_box")},
 			{pat: PPath(RustPath.single("None")), expr: value}

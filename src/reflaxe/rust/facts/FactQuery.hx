@@ -61,6 +61,12 @@ enum abstract FactQuery(String) to String {
 	var EnumHoldsNull = "enum-holds-null";
 
 	/**
+		Key: `pack.Name` of a library class. Answer: `1` when the program contains the class, else `0`. A catch of
+		`haxe.Exception` makes a `haxe.ValueException` only in a program that uses that class somewhere.
+	**/
+	var KeptClass = "kept-class";
+
+	/**
 		Key: a class key: the unit's class, each class whose member Rust names the unit resolves or whose
 		member list it reads (a constant `Reflect.hasField`/`setField`, a `toString` lookup, the
 		`#[derive(Debug)]` check of a field's class), and their superclasses and implemented interfaces. Answer: the counts and a digest of the member names the

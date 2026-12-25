@@ -112,6 +112,24 @@ class TypedExprEmissionPolicy {
 		};
 	}
 
+	/** Whether `type` is exactly the class `haxe.<name>`, or a `Null` of it. **/
+	public static function isHaxeClass(type:haxe.macro.Type, name:String):Bool {
+		return switch (haxe.macro.TypeTools.follow(type)) {
+			case TInst(_.get() => {pack: ["haxe"], name: found}, _): found == name;
+			case TAbstract(_.get() => {pack: [], name: "Null"}, [inner]): isHaxeClass(inner, name);
+			case _: false;
+		};
+	}
+
+	/**
+		Whether `throw value` throws a value typed `haxe.Exception` that a catch may have wrapped.
+
+		Haxe then throws the original value again, so an outer `catch (text:String)` receives the text
+		(haxe_rust-whq5). `throw new Exception(...)` throws a fresh object and stays direct.
+	**/
+	public static function throwsCaughtException(value:TypedExpr):Bool
+		return !unwrap(value).expr.match(TNew(_, _, _)) && (isHaxeClass(value.t, "Exception") || isHaxeClass(value.t, "ValueException"));
+
 	static function all(values:Array<TypedExpr>, predicate:TypedExpr->Bool):Bool {
 		if (values == null)
 			return true;

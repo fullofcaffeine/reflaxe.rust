@@ -112,6 +112,12 @@
       "notes": "Cross-target override aligned to upstream stdlib API surface while supplying an emitted Rust-target scheduler implementation backed by `haxe.EntryPoint`."
     },
     {
+      "path": "std/rust/_std/haxe/ValueException.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/haxe/ValueException.hx",
+      "notes": "Cross-target override aligned to upstream stdlib API surface; adds the private functions that generated catch code calls to wrap a thrown value."
+    },
+    {
       "path": "std/rust/_std/haxe/ds/Either.hx",
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/haxe/ds/Either.hx",

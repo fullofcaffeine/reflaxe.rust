@@ -474,6 +474,8 @@ enum abstract FactQuery(String) to String {
 	var DynamicFieldName = "dynamic-field-name";       // key: field name          answer: "0" | "1"
 	var AnyDynamicFieldName = "any-dynamic-field-name";// key: ""                  answer: "0" | "1"
 	var ObjectTarget = "object-target";                // key: class key           answer: "0" | "1"
+	var EnumHoldsNull = "enum-holds-null";             // key: enum key            answer: "0" | "1"
+	var KeptClass = "kept-class";                      // key: class key           answer: "0" | "1"
 	var ChildModules = "child-modules";                // key: parent segments     answer: sorted names joined by ","
 	// second PR:
 	var StoredField = "stored-field";                  // key: classKey::field
