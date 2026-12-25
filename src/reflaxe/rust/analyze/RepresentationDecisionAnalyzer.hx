@@ -541,6 +541,33 @@ class RepresentationDecisionAnalyzer {
 				current.genericNeedSeeds.push(seed);
 		}
 
+		/**
+			Saves what a function value asks of the open types of the values that it keeps.
+
+			`return () -> v;` with `v:T` is a shared trait object that holds `v` (haxe_rust-thyg).
+		**/
+		function addCapturedValueNeeds(fn:TFunc, pos:haxe.macro.Expr.Position):Void {
+			var own:Map<Int, Bool> = [for (argument in fn.args) argument.v.id => true];
+			function scan(expression:TypedExpr):Void {
+				switch (expression.expr) {
+					case TVar(variable, _) | TFor(variable, _, _): own.set(variable.id, true);
+					case TFunction(inner):
+						for (argument in inner.args)
+							own.set(argument.v.id, true);
+					case TTry(_, catches):
+						for (entry in catches)
+							own.set(entry.v.id, true);
+					case TLocal(variable) if (!own.exists(variable.id) && RepresentationTypeAnalyzer.containsTypeParameter(variable.t)):
+						addSharedObjectNeeds(variable.t, pos);
+					case TConst(TThis) if (RepresentationTypeAnalyzer.containsTypeParameter(expression.t)):
+						addSharedObjectNeeds(expression.t, pos);
+					case _:
+				}
+				TypedExprTools.iter(expression, scan);
+			}
+			scan(fn.expr);
+		}
+
 		/** Saves that generated code turns a value of `type` into Dynamic, where no source expression does. **/
 		function addUntypedCallNeed():Void {
 			if (!Lambda.exists(current.genericNeedSeeds, seed -> seed.needs == GenericNeed.Call))
@@ -1008,6 +1035,7 @@ class RepresentationDecisionAnalyzer {
 							for (index in 0...fn.args.length)
 								addType(modulePath, "function-arg-" + index, fn.args[index].v.t, current.pos);
 							addType(modulePath, "function-result", fn.t, current.pos);
+							addCapturedValueNeeds(fn, current.pos);
 						}
 						var expectedFunctionResult = contextualFunctionReturnByExpression.get(current);
 						if (expectedFunctionResult == null)

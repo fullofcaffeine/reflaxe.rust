@@ -6207,8 +6207,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return false;
 		switch (t) {
 			case TMono(ref):
+				// `var o:Dynamic = Leaf;` leaves `T` open; such a case holds untyped values. // dynamic-usage-guard: allow doc text names Haxe's type
 				var bound = ref.get();
-				return bound != null && typeHasHaxeText(bound, pos, ownParams);
+				return bound == null || typeHasHaxeText(bound, pos, ownParams);
 			case TLazy(force):
 				return typeHasHaxeText(force(), pos, ownParams);
 			case TType(_, _):
@@ -19435,7 +19436,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (!byRef && followType(valueType).match(TEnum(_, _)) && typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context))) {
 				// `Gen::Nil` alone does not say which `Gen` it is.
 				var typeArguments = switch [followType(valueType), RustOriginTools.withoutExpressionOrigin(value)] {
-					case [TEnum(_, params), EPath(_)] if (params.length > 0): [GenericType(toRustType(valueType, context.pos))];
+					case [TEnum(_, params), EPath(_)] if (params.length > 0 && !Lambda.exists(params, p -> TypeTools.follow(p).match(TMono(_)))): [GenericType(toRustType(valueType, context.pos))];
 					case _: [];
 				};
 				return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_value_with_type_id"], typeArguments), [value, staticTypeId]);
@@ -20811,6 +20812,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 			case _:
 		}
+		if (mapsToRustDynamic(expected, valueExpr.pos))
+			compiled = emptyEnumCaseOf(compiled, valueExpr, valueExpr.t);
 		// `map[key]++` expands to a sum typed `Null<Int>`; the sum itself is a plain number (haxe_rust-y8b9).
 		if (!mapsToRustDynamic(expected, valueExpr.pos))
 			valueExpr = withPlainNumberType(valueExpr);
@@ -21753,6 +21756,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function namedEnumCase(compiled:RustExpr, argument:TypedExpr, declared:Null<Type>, given:Type):RustExpr {
 		if (declared == null || !typeMentionsTypeParameter(declared) || typeMentionsTypeParameter(given))
 			return compiled;
+		return emptyEnumCaseOf(compiled, argument, given);
+	}
+
+	/**
+		`compiled` with the type arguments of `given` when `argument` is an enum case without values.
+
+		`var o:Dynamic = None;` leaves the type argument open in Haxe too; such a case holds untyped values. // dynamic-usage-guard: allow doc text names Haxe's type
+	**/
+	function emptyEnumCaseOf(compiled:RustExpr, argument:TypedExpr, given:Type):RustExpr {
 		var value = unwrapMetaParen(argument);
 		while (value.expr.match(TCast(_, null)))
 			switch (value.expr) {
@@ -21765,7 +21777,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 		return switch [compiled, followType(given)] {
 			case [EPath(path), TEnum(_, parameters)] if (isCase && parameters.length > 0):
-				EPath(rustPathWithFinalArguments(path, rustTypeArguments([for (parameter in parameters) toRustType(parameter, argument.pos)])));
+				EPath(rustPathWithFinalArguments(path, rustTypeArguments([
+					for (parameter in parameters)
+						TypeTools.follow(parameter).match(TMono(_)) ? rustDynamicType() : toRustType(parameter, argument.pos)
+				])));
 			case _: compiled;
 		};
 	}
@@ -23320,7 +23335,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (cls.pack.length == 0 && cls.name == "String" && field.name == "fromCharCode") {
 					if (args.length != 1)
 						return unsupported(fullExpr, "String.fromCharCode args");
-					return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "string", "from_char_code"]), [compilePlainValue(args[0])]));
+					return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "string", "from_char_code"]), [
+						mapsToRustDynamic(args[0].t, args[0].pos) ? coerceExprToExpected(compileExpr(args[0]), args[0],
+							Context.getType("Int")) : compilePlainValue(args[0])
+					]));
 				}
 			case _:
 		}
@@ -26887,6 +26905,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		The object of `object.field = value`, evaluated before `value`.
+
+		`record.n = record.n + 2` reads the local again, so its reads cannot say which one is the last.
+	**/
+	function writtenObject(object:TypedExpr, value:TypedExpr):RustExpr {
+		var readAgain = switch (unwrapMetaParen(object).expr) {
+			case TLocal(variable): TextAccumulatorAnalyzer.mentionsLocal(value, variable.id);
+			case _: false;
+		};
+		var compiled = maybeCloneForReuseValue(compileExpr(object), object);
+		return switch (compiled) {
+			case EPath(_) if (readAgain): ECall(rustField(compiled, "clone"), []);
+			case _: compiled;
+		};
+	}
+
+	/**
 		`target[index] = value` where only the running program knows what `target` holds.
 
 		`{ let __obj = target; let __index = index; let __tmp = value; index_set(&__obj, &__index, boxed); __tmp }`
@@ -30144,8 +30179,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
-	/** `value` typed as a plain number when it is an operation whose Haxe type is `Null<Int>` or `Null<Float>`. **/
+	/**
+		`value` typed as a plain value when it cannot be null although its Haxe type is `Null<Int>` or the like:
+		an operation, or the `2` of `var rate:Null<Float> = 2`.
+	**/
 	function withPlainNumberType(value:TypedExpr):TypedExpr {
+		if (unwrapMetaParen(value).expr.match(TConst(TInt(_) | TFloat(_) | TBool(_)))) {
+			var plain = nullOptionInnerType(value.t, value.pos);
+			return plain != null ? {expr: value.expr, pos: value.pos, t: plain} : value;
+		}
 		if (!isArithmetic(value))
 			return value;
 		var number = nullOptionInnerType(value.t, value.pos);
@@ -30154,6 +30196,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function compileBinop(op:Binop, leftOperand:TypedExpr, rightOperand:TypedExpr, fullExpr:TypedExpr, resultRequired:Bool = true):RustExpr {
 		convertReceiverUpcast(leftOperand);
+		if (op == OpAssign && !mapsToRustDynamic(leftOperand.t, leftOperand.pos))
+			rightOperand = withPlainNumberType(rightOperand);
 		function unwrapAssignLocal(e:TypedExpr):Null<TVar> {
 			var cur = unwrapMetaParen(e);
 			while (true) {
@@ -30323,7 +30367,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var stmts:Array<RustStmt> = [];
 
 							// Evaluate receiver once (and clone locals to avoid moves).
-							stmts.push(RLet("__obj", false, null, maybeCloneForReuseValue(compileExpr(obj), obj)));
+							stmts.push(RLet("__obj", false, null, writtenObject(obj, rightOperand)));
 
 							// Evaluate RHS before taking a mutable borrow.
 							var rhsExpr = maybeCloneForReuseValue(compileExprWithExpectedFunction(rightOperand, cf.type), rightOperand);
@@ -30397,7 +30441,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							// This supports cases like:
 							//   `var o:Dynamic = ...; o.x = 1;`
 							var stmts:Array<RustStmt> = [];
-							stmts.push(RLet("__obj", false, null, maybeCloneForReuseValue(compileExpr(obj), obj)));
+							stmts.push(RLet("__obj", false, null, writtenObject(obj, rightOperand)));
 
 							var rhsExpr:RustExpr = maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand);
 							stmts.push(RLet("__tmp", false, null, rhsExpr));
