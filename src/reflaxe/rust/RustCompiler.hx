@@ -1898,15 +1898,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			Context.defined("rust_hxrt_no_feature_infer"), ThreadModel.isSingle());
 	}
 
-	/** Stops a program that asks for the single-thread form and cannot have it, at the code that prevents it. **/
+	/** Stops a program that asks for the single-thread form and cannot have it, and names what prevents it. **/
 	function enforceThreadModel():Void {
 		if (!ThreadModel.isSingle())
 			return;
 		var userRust = Lambda.find(extraRustSrcFiles, file -> isApplicationSourceFile(file.fullPath));
 		// What the application itself uses explains more than what the standard library needs for it.
-		var reasons = HxrtFeatureAnalyzer.inferWithReasons(snapshotUserUsedModulePaths()).reasons
+		var modules = snapshotUserUsedModulePaths();
+		var reasons = HxrtFeatureAnalyzer.inferWithReasons(modules).reasons
 			.concat(HxrtFeatureAnalyzer.inferWithReasons(snapshotUsedModulePaths()).reasons);
-		var obstacle = ThreadModel.obstacle(reasons, userRust == null ? null : userRust.fileName, rustTestSpecs.length > 0);
+		var obstacle = ThreadModel.obstacle(reasons, modules, Context.definedValue("rust_hxrt_features"), userRust == null ? null : userRust.fileName,
+			rustTestSpecs.length > 0);
 		if (obstacle != null)
 			RustDiagnostic.error(RustDiagnosticId.ProfileContractError,
 				'`-D ${ThreadModel.DEFINE}=single` is not possible for this program: $obstacle.',

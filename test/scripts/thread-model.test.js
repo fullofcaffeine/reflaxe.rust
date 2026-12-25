@@ -108,6 +108,11 @@ try {
   const wrap = (body, imports = '') => `${imports}\nclass Main { static function main() { ${body} } }`
   refused('thread', wrap('sys.thread.Thread.create(() -> {});'), SINGLE, /`sys\.thread\.Thread` needs objects/)
   refused('socket', wrap('new sys.net.Socket().close();'), SINGLE, /`sys\.net\.Socket` needs objects/)
+  // The standard library module that the program names, not the internal type behind it.
+  refused('timer', wrap('haxe.Timer.delay(() -> {}, 1);'), SINGLE, /program: `haxe\.Timer` needs objects/)
+  refused('main_loop', wrap('haxe.MainLoop.add(() -> {});'), SINGLE, /program: `haxe\.MainLoop` needs objects/)
+  refused('http', wrap('new sys.Http("http://localhost").request();'), SINGLE, /program: `(sys|haxe)\.Http` needs objects/)
+  refused('manual_feature', wrap('Sys.println(1);'), [...SINGLE, '-D', 'rust_hxrt_features=json, thread'], /`thread` in `-D rust_hxrt_features`/)
   refused(
     'rust_file',
     wrap('Sys.println(1);'),

@@ -68,11 +68,33 @@ class ThreadModel {
 			case _: true;
 		});
 
-	/** Why the program cannot have the single form, or null. **/
-	public static function obstacle(reasons:Array<HxrtFeatureReason>, applicationRustFile:Null<String>, hasRustTests:Bool):Null<String> {
+	/** The parts of the runtime that need objects which threads can share. **/
+	static final SHARING_FEATURES = ["thread", "async", "async_tokio", "async_tokio_adapter", "net", "ssl"];
+
+	/** Standard library modules that use a thread or a socket inside, so the program may name only these. **/
+	static final INDIRECT_USERS = ["haxe.Timer", "haxe.MainLoop", "haxe.EntryPoint", "haxe.Http", "sys.Http"];
+
+	/**
+		Why the program cannot have the single form, or null.
+
+		`modules` are the modules that the application uses, and `manualFeatures` the value of
+		`-D rust_hxrt_features`.
+	**/
+	public static function obstacle(reasons:Array<HxrtFeatureReason>, modules:Array<String>, manualFeatures:Null<String>,
+			applicationRustFile:Null<String>, hasRustTests:Bool):Null<String> {
+		for (feature in (manualFeatures ?? "").split(","))
+			if (SHARING_FEATURES.contains(StringTools.trim(feature)))
+				return '`${StringTools.trim(feature)}` in `-D rust_hxrt_features` needs objects that threads can share';
 		for (reason in reasons)
-			if (["thread", "async", "async_tokio", "net", "ssl"].contains(reason.feature) && reason.sourceKind != "dependency_edge")
-				return '`${reason.source}` needs objects that threads can share';
+			if (SHARING_FEATURES.contains(reason.feature) && reason.sourceKind != "dependency_edge") {
+				if (!StringTools.startsWith(reason.source, "hxrt."))
+					return '`${reason.source}` needs objects that threads can share';
+				// The program did not write this name: a standard library module uses it.
+				for (user in INDIRECT_USERS)
+					if (Lambda.exists(modules, module -> module == user || StringTools.startsWith(module, user + ".")))
+						return '`$user` needs objects that threads can share';
+				return "a standard library module that it uses needs objects that threads can share";
+			}
 		if (applicationRustFile != null)
 			return 'the Rust file `$applicationRustFile` could run Haxe code on another thread, which would have its own static variables';
 		if (hasRustTests)

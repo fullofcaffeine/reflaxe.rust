@@ -26,7 +26,10 @@ that keeps a binary heap in an object, this made the program about five times fa
 - Rust cannot check static variables: each thread would silently have its own. The compiler therefore also
   refuses programs that could run Haxe code on another thread without a Haxe thread: those with their own Rust
   files and those with `@:rustTest` methods, because Cargo runs each test on its own thread.
-- `__rust__` code in the application is not inspected. Do not start threads there.
+- Rust text in the application, in `__rust__` code or in a `@:rustImpl` body, is not inspected. Do not start
+  threads there.
+- `haxe.Timer.delay`, `haxe.MainLoop`, `haxe.Http` and `sys.net` need the shared form, because they use threads
+  or sockets inside.
 - Where the shared form would wait forever for a lock that the same thread already holds, this form stops with
   Rust's "already borrowed" message.
 
