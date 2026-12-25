@@ -1,0 +1,11 @@
+// A typed settings store: validation errors as exceptions, custom exception classes, iterators, caching closure.
+class ValidationError extends haxe.Exception { public final field:String; public function new(field:String, message:String, ?previous:haxe.Exception) { super(message, previous); this.field = field; } }
+class Range { final a:Int; final b:Int; public function new(a, b) { this.a = a; this.b = b; } public function iterator():Iterator<Int> { var i = a; return { hasNext: () -> i < b, next: () -> i++ }; } }
+class Settings { final values = new Map<String, String>(); public function new() {} public function set(k:String, v:String) { if (k.length == 0) throw new ValidationError("key", "empty key"); values[k] = v; return this; } public function int(k:String, ?or:Int):Int { var v = values[k]; if (v == null) { if (or != null) return or; throw new ValidationError(k, "missing"); } var n = Std.parseInt(v); if (n == null) throw new ValidationError(k, 'not a number: "$v"'); return n; } }
+class Main {
+	static function memo<K, V>(f:K->V, key:K->String):K->V { var cache = new Map<String, V>(); return k -> { var s = key(k); if (!cache.exists(s)) cache.set(s, f(k)); return cache.get(s); }; }
+	static function attempt<T>(name:String, f:() -> T) { try { Sys.println(name + " = " + f()); } catch (e:ValidationError) { Sys.println(name + " failed: " + e.field + ": " + e.message); } catch (e:haxe.Exception) { Sys.println(name + " other: " + e.message); } }
+	static function main() { var s = new Settings().set("port", "80").set("host", "here"); attempt("port", () -> s.int("port")); attempt("host", () -> s.int("host")); attempt("none", () -> s.int("none")); attempt("default", () -> s.int("none", 7)); attempt("key", () -> s.set("", "x").int("")); attempt("plain", () -> { throw "text"; 1; });
+		var calls = 0; var sq = memo((n:Int) -> { calls++; return n * n; }, n -> "" + n); var total = 0; for (i in new Range(0, 4)) total += sq(i) + sq(3); Sys.println(total + " " + calls);
+		try { try s.int("host") catch (e:ValidationError) throw new ValidationError("outer", "wrapped", e); } catch (e:ValidationError) { Sys.println(e.field + " <- " + e.previous.message); }
+		var it = [1, 2, 3].iterator(); it.next(); var rest = [for (x in it) x]; Sys.println(rest); Sys.println([for (i in new Range(2, 5)) if (i != 3) i * 10]); } }

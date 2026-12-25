@@ -125,6 +125,7 @@ import reflaxe.rust.analyze.TraceCall.KnownTracePosition;
 import reflaxe.rust.analyze.TypedExprControlFlow;
 import reflaxe.rust.analyze.TypedExprEmissionPolicy;
 import reflaxe.rust.analyze.TypedExprReplayFamily;
+import reflaxe.rust.analyze.UnsharedArray;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustDynamicValueMaterialization;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRuntimeRequirementCoverage;
 import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustSavedCrossingTracker;
@@ -21020,6 +21021,58 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Gives an `Array<Null<Int>>` as an `Array<Int>`, or the other way around.
+
+		Haxe treats both as one type, but Rust stores `Option<i32>` or `i32`. The new array is correct because
+		nothing else holds the old one (`UnsharedArray`). A null element throws "Null Access", as it does when a
+		`Null<Int>` becomes an `Int`. An array that something else can hold gets an error at its Haxe line,
+		because a copy would stop following changes made through the other holder.
+	**/
+	function arrayWithOtherNullElements(compiled:RustExpr, valueExpr:TypedExpr, expected:Type):Null<RustExpr> {
+		if (isNullConstExpr(valueExpr) || !arrayNullElementsDiffer(valueExpr.t, expected, valueExpr.pos))
+			return null;
+		if (!UnsharedArray.isUnshared(valueExpr, currentFunctionBody))
+			rejectSharedArrayElements(valueExpr.t, expected, valueExpr.pos);
+		return convertArrayNullElements(compiled, expected, valueExpr.pos);
+	}
+
+	/** Whether two array types differ only in that the elements of one can be null in Rust. **/
+	function arrayNullElementsDiffer(actual:Type, expected:Type, pos:haxe.macro.Expr.Position):Bool {
+		if (!isArrayType(actual) || !isArrayType(expected))
+			return false;
+		var from = arrayElementType(actual);
+		var to = arrayElementType(expected);
+		var fromInner = nullOptionInnerType(from, pos);
+		var toInner = nullOptionInnerType(to, pos);
+		return (fromInner == null) != (toInner == null) && rustTypesEqual(toRustType(fromInner ?? from, pos), toRustType(toInner ?? to, pos));
+	}
+
+	function rejectSharedArrayElements(actual:Type, expected:Type, pos:haxe.macro.Expr.Position):Void {
+		#if eval
+		RustDiagnostic.error(RustDiagnosticId.SharedArrayElements,
+			'This `${TypeTools.toString(actual)}` is used as `${TypeTools.toString(expected)}`, but Rust stores their elements differently and other code may still use the array. Pass a copy with `.copy()`, or give both the same element type.',
+			pos);
+		#end
+	}
+
+
+	/** The new array for `arrayWithOtherNullElements`. The caller has checked that nothing else holds the old one. **/
+	function convertArrayNullElements(array:RustExpr, expected:Type, pos:haxe.macro.Expr.Position):RustExpr {
+		var to = arrayElementType(expected);
+		var item = "__hx_item";
+		var element = nullOptionInnerType(to,
+			pos) != null ? ECall(rustSingleExpr("Some"), [rustSingleExpr(item)]) : ECall(rustField(rustSingleExpr(item), "unwrap_or_else"), [
+			EClosure([], {
+				stmts: [],
+				tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("array-element-null-access", "Null Access")])
+			}, false)
+		]);
+		var items = ECall(rustField(array, "iter"), []);
+		var mapped = ECall(rustField(items, "map"), [EClosure([RustClosureParameter.binding(item)], {stmts: [], tail: element}, false)]);
+		return ECall(rustArrayMemberExpr(toRustType(to, pos), "from_vec"), [ECall(rustField(mapped, "collect"), [])]);
+	}
+
+	/**
 		Converts one compiled value to the Rust representation required by its typed Haxe destination.
 
 		Why / What / How
@@ -21121,6 +21174,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case _: false;
 			}
 		}
+
+		var otherElements = arrayWithOtherNullElements(compiled, valueExpr, expected);
+		if (otherElements != null)
+			return otherElements;
 
 		var constraint = GenericNeedAnalyzer.constraintFor(valueExpr.t, expected);
 		if (constraint != null && genericNeedsOf(GenericNeedAnalyzer.openParameter(valueExpr.t)) & GenericNeed.As != 0) {
@@ -29865,6 +29922,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				rustMethodName(classType, implementation.field)), callArguments);
 			if (resultSlot != null)
 				call = resultSlot.toTrait(convertGenerated("interface-result", call, implementation.ret, expectedReturn, ifaceField.pos));
+			// `function all() return [for (id in ids) map[id]];` gives `Array<Null<T>>` for the interface's `Array<T>`.
+			if (resultSlot == null && arrayNullElementsDiffer(implementation.ret, expectedReturn, implementation.field.pos)) {
+				if (!UnsharedArray.returnsUnshared(implementation.expr))
+					rejectSharedArrayElements(implementation.ret, expectedReturn, implementation.field.pos);
+				call = convertArrayNullElements(call, expectedReturn, implementation.field.pos);
+			}
 			var needsTraitUpcast = resultSlot == null
 				&& (isInterfaceType(expectedReturn) || isPolymorphicClassType(expectedReturn))
 				&& isHxRefValueType(implementation.ret)
