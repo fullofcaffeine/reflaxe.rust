@@ -62,6 +62,19 @@ class EnumCaseValues {
 		};
 	}
 
+	/** The expressions that can give `value` its result: the ends of its branches, arms and blocks. **/
+	public static function results(value:TypedExpr):Array<TypedExpr>
+		return switch (value.expr) {
+			case TParenthesis(inner) | TMeta(_, inner) | TCast(inner, null): results(inner);
+			case TIf(_, accepted, rejected) if (rejected != null): results(accepted).concat(results(rejected));
+			case TSwitch(_, cases, fallback):
+				var found = [for (arm in cases) for (result in results(arm.expr)) result];
+				fallback == null ? found : found.concat(results(fallback));
+			case TTry(body, catches): results(body).concat([for (handler in catches) for (result in results(handler.expr)) result]);
+			case TBlock(expressions) if (expressions.length > 0): results(expressions[expressions.length - 1]);
+			case _: [value];
+		};
+
 	static function isUntyped(type:Type):Bool
 		return TypeTools.follow(type).match(TDynamic(_));
 }

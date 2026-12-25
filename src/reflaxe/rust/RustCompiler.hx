@@ -20828,6 +20828,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		compiled = functionItemValue(compiled, valueExpr);
 		// `render(Some(12))` with `render(o:Option<Dynamic>)` // dynamic-usage-guard: allow doc text names Haxe's type
 		switch (compiled) {
+			case EOrigin(origin, inner) if (inner.match(ECall(EPath(_), _) | EBlock(_) | EOrigin(_, _))
+				&& Lambda.exists(EnumCaseValues.results(valueExpr), result -> EnumCaseValues.toConvert(result, expected).length > 0)):
+				return EOrigin(origin, coerceExprToExpected(inner, valueExpr, expected));
 			case ECall(EPath(variant), values):
 				var toConvert = EnumCaseValues.toConvert(valueExpr, expected);
 				if (toConvert.length > 0) {
@@ -20836,6 +20839,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						if (argument.index < values.length)
 							converted[argument.index] = coerceExprToExpected(values[argument.index], argument.value, argument.wanted);
 					return ECall(EPath(variant), converted);
+				}
+			case EBlock({stmts: statements, tail: tail}) if (tail != null):
+				switch (castValue.expr) {
+					case TBlock(expressions) if (expressions.length > 0):
+						var last = expressions[expressions.length - 1];
+						if (Lambda.exists(EnumCaseValues.results(last), result -> EnumCaseValues.toConvert(result, expected).length > 0))
+							return EBlock({stmts: statements, tail: coerceExprToExpected(tail, last, expected)});
+					case _:
 				}
 			case _:
 		}
