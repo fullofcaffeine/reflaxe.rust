@@ -58,8 +58,8 @@ class TypedExprEmissionPolicy {
 		- The compiler emits a default at the caller only when the default is call-site safe. Analysis (which
 		  saves the default's representation actions) and lowering both ask this one question, so they agree
 		  on every slot. `argument` is `null` for an omitted trailing argument.
-		- A `null` that arrives at run time through a variable is not detected here; that needs callee-side
-		  defaults.
+		- A `null` that arrives at run time through a variable is not decided here. A number takes the default at
+		  the call (`RustCompiler.nullableArgumentOrDefault`), text inside the function (`textParameterDefaults`).
 	**/
 	public static function slotTakesDefault(argument:Null<TypedExpr>, defaultExpression:Null<TypedExpr>):Bool {
 		if (!defaultArgumentIsCallsiteSafe(defaultExpression))

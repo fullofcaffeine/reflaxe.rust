@@ -10316,6 +10316,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var previous = currentRustStructCtorFieldLocals;
 				currentRustStructCtorFieldLocals = fieldLocals;
 				var bodyBlock = compileFunctionBody(f.expr, f.ret, true);
+				stmts = stmts.concat(textDefaultsOf(f));
 				currentRustStructCtorFieldLocals = previous;
 				for (stmt in bodyBlock.stmts)
 					stmts.push(stmt);
@@ -10360,6 +10361,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (a in f.args)
 				args.push(RustFunctionParameter.named(rustArgIdent(a.getName()), toRustType(a.type, f.field.pos)));
 			body = compileFunctionBody(f.expr, f.ret, true, true);
+			body = withTextDefaults(textDefaultsOf(f), body);
 			currentThisIdent = prevThisIdent;
 		}));
 		currentMethodOwnerType = prevOwner;
@@ -10434,6 +10436,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						ty: toRustType(a.type, f.field.pos)
 					});
 				}
+				stmts = stmts.concat(textDefaultsOf(f));
 				// A captured parameter's cell must exist before lifted field initializers and `super(...)`
 				// arguments read it (haxe_rust-oq8a); the body's entry prefix then skips it.
 				for (stmt in capturedCellArgPrefix())
@@ -10855,7 +10858,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						} else if (i < args.length) {
 							var a = args[i];
 							var compiled = compileExpr(a);
-							compiled = coerceArgForParam(compiled, a, p.t);
+							compiled = nullableArgumentOrDefault(compiled, a, p.t, slotDefault) ?? coerceArgForParam(compiled, a, p.t);
 							// A generic base constructor parameter is specialized before this call. If the
 							// actual argument is an already-typed local HxString, the general string bridge
 							// can conservatively wrap it again because the source AST still names `T`.
@@ -10871,6 +10874,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									}
 								}
 							}
+							// The parent's body has no function of its own here that could apply its default to a null text.
+							if (slotDefault != null && !isNullConstExpr(slotDefault) && !unwrapMetaParen(a).expr.match(TConst(_))
+								&& rustTypeIsNullableStringCarrier(toRustType(p.t, a.pos)))
+								compiled = EBlock({
+									stmts: [RLet("__hx_text", false, null, compiled)],
+									tail: declaredArgument(rustSingleExpr("__hx_text"), p.t, p.t, slotDefault, a.pos)
+								});
 							out.push({param: p, rust: compiled, typed: a});
 						} else if (p.opt) {
 							// The parent constructor's declared default, as `new Parent()` would pass it
@@ -11371,6 +11381,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			if (isAsyncMethod) {
 				var innerBody = compileFunctionBody(f.expr, asyncInnerRet, true, true);
+				innerBody = withTextDefaults(textDefaultsOf(f), innerBody);
 				var prefix:Array<RustStmt> = [];
 				if (ownsThis)
 					prefix.push(ownedThisDeclaration(classType, selfName));
@@ -11380,6 +11391,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				};
 			} else {
 				body = compileFunctionBody(f.expr, f.ret, true, true);
+				body = withTextDefaults(textDefaultsOf(f), body);
 				if (ownsThis)
 					body.stmts.unshift(ownedThisDeclaration(classType, selfName));
 			}
@@ -11566,12 +11578,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			if (isAsyncMethod) {
 				var innerBody = compileFunctionBody(f.expr, asyncInnerRet, true, true);
+				innerBody = withTextDefaults(textDefaultsOf(f), innerBody);
 				body = {
 					stmts: [RReturn(EPinAsyncMove(innerBody))],
 					tail: null
 				};
 			} else {
 				body = compileFunctionBody(f.expr, f.ret, true, true);
+				body = withTextDefaults(textDefaultsOf(f), body);
 			}
 		}, isAsyncMethod);
 		currentMethodField = prevField;
@@ -11650,6 +11664,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var ownsThis = instanceBodyOwnsThis(selfName, bodyExpr, hasAsyncFunctionMeta(cf.meta));
 			enterInstanceBodyReceiver(selfName, ownsThis);
 			body = compileFunctionBody(bodyExpr, sig.ret, true, true);
+			var declared = cf.findFuncData(owner, false);
+			if (declared != null)
+				body = withTextDefaults(textParameterDefaults([
+					for (i in 0...argNames.length)
+						{name: argNames[i], type: sig.params[i].t, variable: declared.args[i].tvar, defaultValue: declared.args[i].expr}
+				], bodyExpr), body);
 			if (ownsThis)
 				body.stmts.unshift(ownedThisDeclaration(classType, selfName));
 			currentThisIdent = prevThisIdent;
@@ -16563,7 +16583,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// A function gets an adapter to the signature that this call gives it, such as `Int->String`.
 								var target = followType(p.t).match(TFun(_, _) | TAnonymous(_))
 									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : p.t;
-								outArgs.push(openNull != null ? openNull : coerceArgForParam(compiled, a, target));
+								outArgs.push(openNull ?? nullableArgumentOrDefault(compiled, a, target, explicitDefault) ?? coerceArgForParam(compiled, a, target));
 							} else if (p.opt) {
 								var def:Null<TypedExpr> = (ctorParamDefaultExprs != null && i < ctorParamDefaultExprs.length) ? ctorParamDefaultExprs[i] : null;
 								if (def != null && defaultArgExprIsCallsiteSafe(def)) {
@@ -22700,7 +22720,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						|| GenericNeedAnalyzer.openParameter(declaredTarget) != null
 						&& nullOptionInnerType(specializedTarget, arg.pos) != null ? specializedTarget : declaredTarget;
 					target = openMapInterface(params[i].t, target);
-					compiled = openNull != null ? openNull : coerceArgForParam(compiled, arg, target);
+					var defaulted = effectiveParams[i].opt
+						&& slotDefaults.exprs != null ? nullableArgumentOrDefault(compiled, arg, target, slotDefaults.exprs[i]) : null;
+					compiled = openNull ?? defaulted ?? coerceArgForParam(compiled, arg, target);
 					compiled = namedEnumCase(compiled, arg, declaredTarget, specializedTarget);
 				}
 				out.push(compiled);
@@ -24635,7 +24657,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (paramDefs != null && i < paramDefs.length) {
 				var declared = declaredParam(i);
 				var openNull = declared == null ? null : compileOpenNullArgument(compiled, arg, declared, paramDefs[i].t);
-				compiled = openNull != null ? openNull : coerceArgForParam(compiled, arg, openMapInterface(declared, paramDefs[i].t));
+				var defaulted = paramDefs[i].opt
+					&& calleeDefaults.exprs != null ? nullableArgumentOrDefault(compiled, arg, paramDefs[i].t, calleeDefaults.exprs[i]) : null;
+				compiled = openNull ?? defaulted ?? coerceArgForParam(compiled, arg, openMapInterface(declared, paramDefs[i].t));
 				compiled = namedEnumCase(compiled, arg, declared, paramDefs[i].t);
 			}
 
@@ -26159,6 +26183,70 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _: type;
 		};
 	}
+
+	/**
+		`value.unwrap_or(1.5)` for an argument that may be null where the parameter `x:Float = 1.5` takes a plain
+		value, or `null` when the ordinary conversion applies (haxe_rust-ceo8).
+
+		A parameter whose Rust type has a null (`String` in portable) takes its default inside the function:
+		see `textParameterDefaults`.
+	**/
+	function nullableArgumentOrDefault(value:RustExpr, argument:TypedExpr, parameter:Type, defaultValue:Null<TypedExpr>):Null<RustExpr> {
+		if (defaultValue == null || isNullConstExpr(defaultValue) || !TypedExprEmissionPolicy.defaultArgumentIsCallsiteSafe(defaultValue)
+			|| typeMentionsTypeParameter(parameter) || mapsToRustDynamic(parameter, argument.pos))
+			return null;
+		var given = withPlainNumberType(argument).t;
+		var accepted = nullTypeOf(parameter);
+		if (nullOptionInnerType(parameter, argument.pos) != null || nullOptionInnerType(accepted, argument.pos) == null
+			|| !mapsToRustDynamic(given, argument.pos) && nullOptionInnerType(given, argument.pos) == null)
+			return null;
+		return declaredArgument(coerceExprToExpected(value, argument, accepted), accepted, parameter, defaultValue, argument.pos);
+	}
+
+	/**
+		`let label = if label.is_null() { "base" } else { label };` for each parameter `label:String = "base"` that
+		`body` reads: a caller may pass a variable that holds null (haxe_rust-ceo8).
+	**/
+	function textParameterDefaults(parameters:Array<{name:String, type:Type, variable:Null<TVar>, defaultValue:Null<TypedExpr>}>,
+			body:TypedExpr):Array<RustStmt> {
+		return [
+			for (parameter in parameters)
+				if (parameter.defaultValue != null && !isNullConstExpr(parameter.defaultValue)
+					&& rustTypeIsNullableStringCarrier(toRustType(parameter.type, body.pos))
+					&& (parameter.variable == null || TextAccumulatorAnalyzer.mentionsLocal(body, parameter.variable.id))) {
+					var name = rustArgIdent(parameter.name);
+					RLet(name, false, null, declaredArgument(rustSingleExpr(name), parameter.type, parameter.type, parameter.defaultValue, body.pos));
+				}
+		];
+	}
+
+	/** `defaults` before `body`, without the `let mut label = label;` of a parameter that `defaults` already declares again. **/
+	static function withTextDefaults(defaults:Array<RustStmt>, body:RustBlock):RustBlock {
+		var names = [for (statement in defaults) switch (statement) {
+			case RLet(name, _, _, _): name;
+			case _: "";
+		}];
+		return {
+			stmts: defaults.concat([
+				for (statement in body.stmts)
+					if (!isRebindOf(statement, names)) statement
+			]),
+			tail: body.tail
+		};
+	}
+
+	static function isRebindOf(statement:RustStmt, names:Array<String>):Bool {
+		return switch (statement) {
+			case RLet(name, true, null, EPath(path)): names.contains(name) && RustPathAnalysis.localIdentifierName(path) == name;
+			case _: false;
+		};
+	}
+
+	function textDefaultsOf(f:ClassFuncData):Array<RustStmt>
+		return textParameterDefaults([
+			for (a in f.args)
+				{name: a.getName(), type: a.type, variable: a.tvar, defaultValue: a.expr}
+		], f.expr);
 
 	function functionValueParameters(parameters:Array<{name:String, opt:Bool, t:Type}>, pos:Position):Array<{name:String, opt:Bool, t:Type}> {
 		return [for (parameter in parameters) {name: parameter.name, opt: parameter.opt, t: functionValueParameterType(parameter, pos)}];
