@@ -13,4 +13,9 @@ class Gauge {
 	function get_level():Int {
 		return 7;
 	}
+
+	/** `Filler` declares another default, so this trait has a function that gives the default of the object's class. **/
+	public function step(count:Int = 1):Int {
+		return count;
+	}
 }

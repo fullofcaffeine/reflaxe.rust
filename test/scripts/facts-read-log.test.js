@@ -42,7 +42,7 @@ const compileTimeoutMs = 300_000;
 const factsLog = "facts_read_log.txt";
 // Every question `FactReadLog` records (`FactQuery`), except the recorded `output-file`.
 const allQuestions = ["any-dynamic-field-name", "child-modules", "class-has-subclass", "crate-visible-field",
-  "dynamic-field-name", "enum-holds-null", "generic-needs", "metal-island", "object-target", "overrider-bounds", "program-has-structs", "representation-digest", "shape",
+  "dynamic-field-name", "enum-holds-null", "generic-needs", "metal-island", "object-target", "overridden-defaults", "overrider-bounds", "program-has-structs", "representation-digest", "shape",
   "stored-field", "struct-inference-input", "struct-kind", "struct-mutating"];
 
 const expectedContractRows = [
@@ -140,6 +140,12 @@ const variants = [
       "class:factslog.Gauge\tstored-field\tfactslog.Gauge::level\t0",
       "class:factslog.Gauge\tclass-has-subclass\tfactslog.Gauge\t1",
     ],
+  },
+  {
+    define: "facts_same_default",
+    edited: ["src/factslog/filler.rs"],
+    mustChange: ["src/factslog/gauge.rs"],
+    rows: ["class:factslog.Gauge\toverridden-defaults\tfactslog.Gauge.step/1\t"],
   },
 ];
 

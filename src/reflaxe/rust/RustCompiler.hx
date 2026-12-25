@@ -420,6 +420,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var classHasSubclass:Null<Map<String, Bool>> = null;
 	// Per-compilation memo for `classTraitMethodSlot`, keyed by class key, Haxe method name, and arity.
 	var classTraitMethodSlots:Map<String, Null<ClassTraitMethodSlot>> = [];
+
+	/** `overriddenDefaults` by class, method and argument count. **/
+	var overriddenDefaultPositions:Map<String, Array<Int>> = [];
 	// Per-compilation memo for `canonicalizePosFile`, valid for one `RustSourcePosition` path environment.
 	var canonicalPosFileByRaw:Map<String, String> = [];
 	var canonicalPosFileGeneration = -1;
@@ -3052,6 +3055,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var owner = method < 0 ? null : classByKey(key.substr(0, method));
 				owner == null ? null : overriderBoundsAnswer(overriderGenericContracts(owner, key.substring(method + 1, arity),
 					Std.parseInt(key.substr(arity + 1))));
+			case OverriddenDefaults:
+				var arity = key.lastIndexOf("/");
+				var method = arity < 0 ? -1 : key.lastIndexOf(".", arity);
+				var owner = method < 0 ? null : classByKey(key.substr(0, method));
+				owner == null ? null : overriddenDefaultPositionsOf(owner, key.substring(method + 1, arity), Std.parseInt(key.substr(arity + 1))).join(",");
 			case ProgramHasStructs:
 				programHasRustStructs ? "1" : "0";
 			case StructInferenceInput:
@@ -3297,6 +3305,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Reset cached class hierarchy info per compilation, and the type classifications that used it.
 		classHasSubclass = null;
 		classTraitMethodSlots = [];
+		overriddenDefaultPositions = [];
 		RepresentationTypeAnalyzer.resetCaches();
 		programHasRustStructs = false;
 		rustStructTypeKeys = null;
@@ -22766,6 +22775,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			};
 		}
 
+		// The default of the object's own class for a left-out argument, where it can differ from the callee's.
+		var ownDefault:Null<Int->Null<RustExpr>> = null;
+
 		function compilePositionalArgsFor(params:Null<Array<{name:String, t:Type, opt:Bool}>>):Array<RustExpr> {
 			var out:Array<RustExpr> = [];
 			if (params != null && isFunctionValueCallee(callExpr))
@@ -22814,7 +22826,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var arg = args[i];
 				// A skipped optional argument arrives as a literal `null` and takes the declared default.
 				if (effectiveParams != null && i < effectiveParams.length && effectiveParams[i].opt) {
-					var slotDefault = compileDefaultForSlot(slotDefaults, i, arg, effectiveParams[i].t, fullExpr.pos, params[i].t);
+					var slotDefault = ownDefault != null
+						&& isNullConstExpr(arg) ? ownDefault(i) : null;
+					slotDefault = slotDefault ?? compileDefaultForSlot(slotDefaults, i, arg, effectiveParams[i].t, fullExpr.pos, params[i].t);
 					if (slotDefault != null) {
 						out.push(slotDefault);
 						continue;
@@ -22833,7 +22847,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						&& nullOptionInnerType(specializedTarget, arg.pos) != null ? specializedTarget : declaredTarget;
 					target = openMapInterface(params[i].t, target);
 					var defaulted = effectiveParams[i].opt
-						&& slotDefaults.exprs != null ? nullableArgumentOrDefault(compiled, arg, target, slotDefaults.exprs[i]) : null;
+						&& slotDefaults.exprs != null ? nullableArgumentOrDefault(compiled, arg, target, slotDefaults.exprs[i],
+							ownDefault == null ? null : ownDefault.bind(i)) : null;
 					compiled = openNull ?? defaulted ?? coerceArgForParam(compiled, arg, target);
 					compiled = namedEnumCase(compiled, arg, declaredTarget, specializedTarget);
 				}
@@ -22846,7 +22861,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				for (i in args.length...effectiveParams.length) {
 					if (!effectiveParams[i].opt)
 						break;
-					var filled = compileDefaultForSlot(slotDefaults, i, null, effectiveParams[i].t, fullExpr.pos, params[i].t);
+					var filled = ownDefault == null ? null : ownDefault(i);
+					filled = filled ?? compileDefaultForSlot(slotDefaults, i, null, effectiveParams[i].t, fullExpr.pos, params[i].t);
 					if (filled == null)
 						filled = isOpenNullParameter(params[i].t) ? rustSingleExpr("None") : nullFillExprForType(effectiveParams[i].t, fullExpr.pos);
 					out.push(filled);
@@ -24464,8 +24480,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										case TFun(params, _): params;
 										case _: null;
 									};
-									var call = ECall(rustField(recv, classTraitMethodName(traitObjectReceiverClass(obj.t, owner), cf)),
-										compilePositionalArgsFor(paramDefs));
+									var receiverClass = traitObjectReceiverClass(obj.t, owner);
+									// The call and its default ask the same object, which is evaluated once.
+									var place = RustOriginTools.withoutExpressionOrigin(recv).match(EPath(_) | ESelf) ? recv : rustSingleExpr("__recv");
+									var asksReceiver = false;
+									ownDefault = index -> {
+										var value = overriddenDefault(place, receiverClass, cf, index);
+										if (value != null)
+											asksReceiver = true;
+										return value;
+									};
+									var callArguments = compilePositionalArgsFor(paramDefs);
+									var bindsReceiver = asksReceiver && place != recv;
+									var call = ECall(rustField(bindsReceiver ? place : recv, classTraitMethodName(receiverClass, cf)), callArguments);
+									if (bindsReceiver)
+										call = EBlock({stmts: [RLet("__recv", false, null, recv)], tail: call});
 									var declared = traitMethodReturn(obj.t, owner, cf);
 									if (declared == null || !isOpenNullParameter(declared))
 										return call;
@@ -24509,6 +24538,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									case TFun(params, _): params;
 									case _: null;
 								};
+								// `this.price()` in an inherited body runs the method of the class that this copy belongs to.
+								if (isThisExpr(obj) && classKey(objCls) != classKey(owner)) {
+									var declared = calleeDefaultArguments(callExpr).exprs ?? [];
+									var own = effectiveDefaults(objCls, cf.getHaxeName(), methodFieldArity(cf));
+									ownDefault = index -> {
+										var parameter = paramDefs == null ? null : paramDefs[index];
+										parameter == null || sameDefault(declared[index], own[index])
+											|| functionValueParameterType(parameter, cf.pos) == parameter.t ? null : plainDefault(own[index], parameter.t, cf.pos);
+									};
+								}
 								var compiledArgs = compilePositionalArgsFor(paramDefs);
 								// Arguments of a mutating call are evaluated, in order, before the receiver is borrowed
 								// mutably, so they may read the same array or value (`ps[i].addInPlace(ps[j].pos)`,
@@ -26291,7 +26330,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var receiverArg = RustStructPolicy.isRustStruct(recvOwner) ? structMethodReceiverOfOwned(recvOwner,
 				rustSingleExpr(recvName)) : EUnary("&", EUnary("*", rustSingleExpr(recvName)));
 			ECall(path, [receiverArg].concat(callArgs));
-		}); }, parameterDefaults(fullExpr));
+		}); }, parameterDefaults(fullExpr),
+			throughTrait && !isInterfaceType(obj.t) ? index -> overriddenDefault(rustSingleExpr(recvName), traitObjectReceiverClass(obj.t, owner), cf, index) : null);
 	}
 
 	/** The declared defaults of the method that `method` names, by position; a missing entry has none. **/
@@ -26336,7 +26376,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		A parameter whose Rust type has a null (`String` in portable) takes its default inside the function:
 		see `textParameterDefaults`.
 	**/
-	function nullableArgumentOrDefault(value:RustExpr, argument:TypedExpr, parameter:Type, defaultValue:Null<TypedExpr>):Null<RustExpr> {
+	function nullableArgumentOrDefault(value:RustExpr, argument:TypedExpr, parameter:Type, defaultValue:Null<TypedExpr>,
+			?ownDefault:Void->Null<RustExpr>):Null<RustExpr> {
 		if (defaultValue == null || isNullConstExpr(defaultValue) || !TypedExprEmissionPolicy.defaultArgumentIsCallsiteSafe(defaultValue)
 			|| typeMentionsTypeParameter(parameter) || mapsToRustDynamic(parameter, argument.pos))
 			return null;
@@ -26345,7 +26386,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (nullOptionInnerType(parameter, argument.pos) != null || nullOptionInnerType(accepted, argument.pos) == null
 			|| !mapsToRustDynamic(given, argument.pos) && nullOptionInnerType(given, argument.pos) == null)
 			return null;
-		return declaredArgument(coerceExprToExpected(value, argument, accepted), accepted, parameter, defaultValue, argument.pos);
+		return declaredArgument(coerceExprToExpected(value, argument, accepted), accepted, parameter, defaultValue, argument.pos,
+			ownDefault == null ? null : ownDefault());
 	}
 
 	/**
@@ -26401,8 +26443,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		What a method or function body sees for an argument of a function value: `value` as its declared type,
 		or the declared default when the caller gave null.
 	**/
-	function declaredArgument(value:RustExpr, accepted:Type, declared:Type, defaultValue:Null<TypedExpr>, pos:Position):RustExpr {
+	function declaredArgument(value:RustExpr, accepted:Type, declared:Type, defaultValue:Null<TypedExpr>, pos:Position, ?ownDefault:RustExpr):RustExpr {
 		var unwraps = !rustTypeIsOption(toRustType(declared, pos)) && rustTypeIsOption(toRustType(accepted, pos));
+		if (unwraps && ownDefault != null)
+			return ECall(rustField(value, "unwrap_or_else"), [EClosure([], {stmts: [], tail: ownDefault}, false)]);
 		if (defaultValue == null || isNullConstExpr(defaultValue))
 			return unwraps ? ECall(rustField(value, "unwrap_or_else"), [EClosure([], {stmts: [], tail: nullFillExprForType(declared, pos)}, false)]) : value;
 		var fallback = mapsToRustDynamic(declared, pos)
@@ -26418,12 +26462,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** A function value that keeps `receiver` as `__recv`; `call` gives the method call for its arguments. **/
 	function boundFunctionValue(receiver:RustExpr, parameters:Array<{name:String, opt:Bool, t:Type}>, result:Type, pos:Position,
-			call:Array<RustExpr>->RustExpr, ?defaults:Array<Null<TypedExpr>>):RustExpr {
+			call:Array<RustExpr>->RustExpr, ?defaults:Array<Null<TypedExpr>>, ?ownDefault:Int->Null<RustExpr>):RustExpr {
 		var accepted = functionValueParameters(parameters, pos);
 		var types = [for (parameter in accepted) toRustType(parameter.t, pos)];
 		var called = call([
 			for (i in 0...types.length)
-				declaredArgument(rustSingleExpr("a" + i), accepted[i].t, parameters[i].t, defaults == null ? null : defaults[i], pos)
+				declaredArgument(rustSingleExpr("a" + i), accepted[i].t, parameters[i].t, defaults == null ? null : defaults[i], pos,
+					ownDefault == null ? null : ownDefault(i))
 		]);
 		var isVoid = TypeHelper.isVoid(result);
 		var body:RustBlock = isVoid ? {stmts: [RSemi(called)], tail: null} : {stmts: [], tail: called};
@@ -28650,6 +28695,130 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return slot;
 	}
 
+	/** The defaults of the method `name` that an object of the class `cls` runs, by position; null has none. **/
+	function effectiveDefaults(cls:ClassType, name:String, arity:Int):Array<Null<TypedExpr>> {
+		var owner:Null<ClassType> = cls;
+		while (owner != null) {
+			var field = ownClassTraitMethodField(owner, name, arity);
+			if (field != null) {
+				var data = field.findFuncData(owner, false);
+				return data == null || data.args == null ? [] : [for (argument in data.args) argument.expr];
+			}
+			owner = owner.superClass == null ? null : owner.superClass.t.get();
+		}
+		return [];
+	}
+
+	static function sameDefault(left:Null<TypedExpr>, right:Null<TypedExpr>):Bool
+		return left == null || right == null ? left == right : TypedExprTools.toString(left) == TypedExprTools.toString(right);
+
+	/** The positions of `overriddenDefaults`, asked for one method of `traitOwner`. **/
+	function overriddenDefaultPositionsOf(traitOwner:ClassType, name:String, arity:Int):Array<Int> {
+		var base = effectiveDefaults(traitOwner, name, arity);
+		if (!Lambda.exists(base, value -> value != null && !isNullConstExpr(value)))
+			return [];
+		var ownerKey = classKey(traitOwner);
+		var found:Array<Int> = [];
+		for (candidate in getEmittedClassesForTypeIdRegistry()) {
+			if (ownClassTraitMethodField(candidate, name, arity) == null)
+				continue;
+			var ancestor = candidate.superClass == null ? null : candidate.superClass.t.get();
+			while (ancestor != null && classKey(ancestor) != ownerKey)
+				ancestor = ancestor.superClass == null ? null : ancestor.superClass.t.get();
+			if (ancestor == null)
+				continue;
+			var defaults = effectiveDefaults(candidate, name, arity);
+			for (index in 0...defaults.length)
+				if (base[index] != null && defaults[index] != null && !sameDefault(base[index], defaults[index]) && !found.contains(index))
+					found.push(index);
+		}
+		found.sort((a, b) -> a - b);
+		return found;
+	}
+
+	/**
+		The parameters of a class-trait method whose default a subclass replaces with another one (haxe_rust-ur44).
+
+		Why
+		- `item.price()` with `price(rate:Float = 1.0)` uses the default of the method that runs. The caller knows
+		  only the variable's class, so it passed that class's default to every subclass, silently.
+
+		What
+		- The positions whose Rust type has no null. A text parameter already travels as null, and the method
+		  itself applies its default (haxe_rust-ceo8). Most methods have none, and their Rust stays as it was.
+
+		How
+		- For each position the trait declares a function without arguments, `overriddenDefaultName`, that
+		  gives the default of the object's class. A call that leaves the argument out asks it.
+		- The positions depend on subclasses anywhere in the program, so the read log records them.
+	**/
+	function overriddenDefaults(traitOwner:ClassType, field:ClassField):Array<Int> {
+		var arity = methodFieldArity(field);
+		var parameters = switch (followType(field.type)) {
+			case TFun(found, _): found;
+			case _: [];
+		};
+		if (!field.kind.match(FMethod(_)) || !Lambda.exists(parameters, parameter -> parameter.opt))
+			return [];
+		var key = classKey(traitOwner) + "." + field.getHaxeName() + "/" + arity;
+		var positions = overriddenDefaultPositions.get(key);
+		if (positions == null) {
+			positions = overriddenDefaultPositionsOf(traitOwner, field.getHaxeName(), arity);
+			overriddenDefaultPositions.set(key, positions);
+		}
+		FactReadLog.record(OverriddenDefaults, key, positions.join(","));
+		return positions.filter(index -> index < parameters.length
+			&& functionValueParameterType(parameters[index], field.pos) != parameters[index].t);
+	}
+
+	/** The class whose trait declares the method that a call on a trait object of `receiverClass` reaches. **/
+	function classTraitDeclarer(receiverClass:ClassType, field:ClassField):ClassType {
+		var declarer = receiverClass;
+		while (classTraitOwnMethodName(declarer, field) == null) {
+			var parent = classTraitParent(declarer);
+			if (parent == null)
+				break;
+			declarer = parent;
+		}
+		return declarer;
+	}
+
+	/** Two leading underscores keep the name apart from every Haxe method. **/
+	static function overriddenDefaultName(slot:String, index:Int):String
+		return "__hx_default_" + slot + "_" + index;
+
+	/** The default for the parameter `index` as the object behind the trait object `receiver` declares it, or null when all agree. **/
+	function overriddenDefault(receiver:RustExpr, receiverClass:ClassType, field:ClassField, index:Int):Null<RustExpr> {
+		if (receiverClass.isInterface || receiverClass.isExtern || !classHasSubclasses(receiverClass))
+			return null;
+		var declarer = classTraitDeclarer(receiverClass, field);
+		if (!overriddenDefaults(declarer, field).contains(index))
+			return null;
+		return ECall(rustField(receiver, overriddenDefaultName(classTraitMethodName(receiverClass, field), index)), []);
+	}
+
+	/** The trait functions of `overriddenDefaults`; `inherited` leaves out those that the trait's own body answers. **/
+	function emitDefaultFunctions(traitOwner:ClassType, field:ClassField, slot:String, implementer:ClassType, inherited:Bool):Array<RustAssociatedItem> {
+		var types = switch (followType(specializeAncestorType(implementer, traitOwner, field.type))) {
+			case TFun(parameters, _): [for (parameter in parameters) parameter.t];
+			case _: [];
+		};
+		var name = field.getHaxeName();
+		var arity = methodFieldArity(field);
+		var base = effectiveDefaults(traitOwner, name, arity);
+		var own = effectiveDefaults(implementer, name, arity);
+		return [
+			for (index in overriddenDefaults(traitOwner, field))
+				if (!inherited || !sameDefault(base[index], own[index]))
+					borrowedAssociatedMethod(overriddenDefaultName(slot, index), [], toRustType(types[index], field.pos),
+						{stmts: [], tail: plainDefault(own[index], types[index], field.pos)})
+		];
+	}
+
+	/** A declared default as a value of the parameter type `type`; without one, the value that Haxe gives a missing argument. **/
+	function plainDefault(value:Null<TypedExpr>, type:Type, pos:Position):RustExpr
+		return value == null || isNullConstExpr(value) ? nullFillExprForType(type, pos) : coerceArgForParam(compileExprWithExpectedFunction(value, type), value, type);
+
 	/**
 		Returns the Rust name under which `traitOwner`'s own class trait declares a method, or null when
 		that trait reaches the method through its parent trait.
@@ -29177,6 +29346,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var traitMethodName = classTraitOwnMethodName(classType, f.field);
 			if (traitMethodName == null)
 				continue;
+			for (item in emitDefaultFunctions(classType, f.field, traitMethodName, classType, false))
+				associated.push(item);
 			var implementation = shared.get(f.id);
 			if (implementation != null && implementation.declaration != null) {
 				associated.push(implementation.declaration);
@@ -29433,7 +29604,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var accepted = traitParameters(ifaceType, [{name: parameter.name, opt: parameter.opt, t: applied}], ifaceField.pos)[0].t;
 				if (slot == null && accepted != applied) {
 					parameters.push(RustFunctionParameter.named(argumentName, toRustType(accepted, ifaceField.pos)));
-					callArguments.push(declaredArgument(rustSingleExpr(argumentName), accepted, applied, implementation.args[index].expr, ifaceField.pos));
+					var defaults = effectiveDefaults(classType, ifaceField.getHaxeName(), ifaceMethodParams.length);
+					callArguments.push(declaredArgument(rustSingleExpr(argumentName), accepted, applied, defaults[index], ifaceField.pos));
 					continue;
 				}
 				parameters.push(RustFunctionParameter.named(argumentName, slot == null ? toRustType(applied, ifaceField.pos) : slot.type));
@@ -29652,6 +29824,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								+ "`. This path must never emit runtime `todo!()` stubs.",
 								cf.pos);
 						}
+						for (item in emitDefaultFunctions(baseType, cf, traitMethodName, subType, true))
+							associated.push(item);
 						var implementation = shared.get(implFunc.id);
 						if (implementation != null && classKey(implementation.owner) == classKey(baseType))
 							continue;

@@ -12,4 +12,8 @@ class Filler extends Gauge {
 		level = 3;
 		#end
 	}
+
+	override public function step(count:Int = #if facts_same_default 1 #else 2 #end):Int {
+		return count;
+	}
 }

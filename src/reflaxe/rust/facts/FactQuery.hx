@@ -87,6 +87,13 @@ enum abstract FactQuery(String) to String {
 	var OverriderBounds = "overrider-bounds";
 
 	/**
+		Key: `pack.Name.method/arity`, a class whose generated trait declares the method. Answer: the positions of
+		the parameters for which a subclass declares another default value, joined by `,`. For these the trait has
+		a function that gives the default of the object's own class (`emitDefaultFunctions`).
+	**/
+	var OverriddenDefaults = "overridden-defaults";
+
+	/**
 		Key: a type parameter (`GenericNeedAnalyzer.parameterKey`), or `*`. Answer: the Rust bounds the
 		parameter needs because a value of an open type is converted to Dynamic, as `owner=flags`, or an
 		empty string. A call elsewhere can add a need to a class or method, and with it a bound in its
