@@ -1,0 +1,3 @@
+abstract Percent(Int) to Int { inline public function new(i) this = i; @:op(A++) inline function inc():Percent return new Percent(this = this < 100 ? this + 1 : 100); @:op(--A) inline function dec():Percent return new Percent(this = this - 1); }
+abstract Counter(Int) { public inline function new(i) this = i; public inline function bump() return this = this + 1; public inline function get() return this; }
+class Main { static function main() { var p = new Percent(99); p++; Sys.println((p : Int)); p++; Sys.println((p : Int)); var q = p++; Sys.println((q : Int)); --p; Sys.println((p : Int)); var c = new Counter(1); c.bump(); c.bump(); Sys.println(c.get()); Sys.println(c.bump()); } }

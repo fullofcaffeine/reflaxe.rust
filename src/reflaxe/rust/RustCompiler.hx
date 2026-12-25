@@ -22947,7 +22947,42 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return found;
 	}
 
+	/**
+		The callee of an automatic conversion, with the types that Haxe leaves open.
+
+		For `@:from static function a<A, B>(v:A):OneOf<A, B>`, Haxe types the inserted call `a(4)` as
+		`(v:?) -> OneOf<?, ?>`. The argument and the result of the call have the real types.
+	**/
+	static function withCallTypes(callee:TypedExpr, arguments:Array<TypedExpr>, result:Type):TypedExpr {
+		function isOpen(type:Type):Bool
+			return switch (type) {
+				case TMono(ref): ref.get() == null || isOpen(ref.get());
+				case TLazy(force): isOpen(force());
+				case TAbstract(_, parameters) | TInst(_, parameters) | TEnum(_, parameters) | TType(_, parameters): Lambda.exists(parameters, isOpen);
+				case _: false;
+			};
+		if (!callee.expr.match(TField(_, FStatic(_, _))))
+			return callee;
+		return switch (callee.t) {
+			case TFun(parameters, returned)
+				if (parameters.length == arguments.length && Lambda.exists(parameters, parameter -> isOpen(parameter.t)) && !isOpen(result)):
+				var types = [
+					for (index in 0...parameters.length) {
+						var parameter = parameters[index];
+						{
+							name: parameter.name,
+							opt: parameter.opt,
+							t: isOpen(parameter.t) && !isOpen(arguments[index].t) ? arguments[index].t : parameter.t
+						};
+					}
+				];
+				{expr: callee.expr, pos: callee.pos, t: TFun(types, isOpen(returned) ? result : returned)};
+			case _: callee;
+		};
+	}
+
 	function compileCall(callExpr:TypedExpr, args:Array<TypedExpr>, fullExpr:TypedExpr):RustExpr {
+		callExpr = withCallTypes(callExpr, args, fullExpr.t);
 		var borrowed = nativeCollectionArgument(callExpr, args, fullExpr);
 		if (borrowed == null)
 			return compileOrdinaryCall(callExpr, args, fullExpr);

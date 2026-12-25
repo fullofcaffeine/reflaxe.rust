@@ -1,0 +1,10 @@
+// Lists, IntMap, ObjectMap, EnumValueMap, GenericStack, BalancedTree, sorting multi-key.
+import haxe.ds.*;
+enum Suit { Clubs; Hearts; } enum Card { Num(s:Suit, n:Int); Face(s:Suit, name:String); }
+class Player { public final name:String; public function new(n) name = n; }
+class Main { static function value(c:Card) return switch c { case Num(_, n): n; case Face(_, "ace"): 11; case Face(_, _): 10; }
+	static function main() { var hand = new ObjectMap<Player, Array<Card>>(); var ann = new Player("ann"), bob = new Player("bob"); hand.set(ann, [Num(Hearts, 7), Face(Clubs, "ace")]); hand.set(bob, [Face(Hearts, "king")]); hand.get(bob).push(Num(Clubs, 2)); for (p in [ann, bob]) { var t = 0; for (c in hand.get(p)) t += value(c); Sys.println(p.name + " " + t); } Sys.println(hand.exists(new Player("ann")));
+		var seen = new EnumValueMap<Card, Int>(); for (h in hand) for (c in h) seen.set(c, (seen.exists(c) ? seen.get(c) : 0) + 1); seen.set(Num(Hearts, 7), 5); Sys.println(seen.get(Num(Hearts, 7)) + " " + seen.exists(Face(Hearts, "queen")) + " " + [for (k in seen.keys()) 1].length);
+		var q = new List<String>(); q.add("b"); q.push("a"); q.add("c"); Sys.println(q.first() + q.last() + q.length + q.join("-")); q.remove("b"); Sys.println(q.pop() + q.length); Sys.println(q.map(s -> s + s).join("")); var g = new GenericStack<Int>(); g.add(1); g.add(2); Sys.println(g.pop() + g.first()); Sys.println(g.isEmpty());
+		var tree = new BalancedTree<String, Int>(); for (i => w in ["m", "c", "x", "a"]) tree.set(w, i); Sys.println([for (k => v in tree) k + v].join(",")); tree.remove("m"); Sys.println([for (k in tree.keys()) k]); var im:IntMap<String> = [3 => "c", 1 => "a"]; var ks = [for (k in im.keys()) k]; ks.sort(Reflect.compare); Sys.println(ks); var copy = im.copy(); copy.remove(3); Sys.println(im.exists(3) + " " + copy.exists(3));
+		var rows = [{n: "x", a: 2}, {n: "b", a: 1}, {n: "a", a: 2}]; ArraySort.sort(rows, (p, r) -> p.a != r.a ? r.a - p.a : Reflect.compare(p.n, r.n)); Sys.println([for (r in rows) r.n].join("")); var v = Vector.fromArrayCopy([3, 1, 2]); v[0] = v[2] + v[1]; Sys.println(v.toArray() + " " + v.length); } }
