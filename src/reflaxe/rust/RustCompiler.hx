@@ -3314,6 +3314,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		typedefKeyPrefixByPath.clear();
 		abstractKeyPrefixByPath.clear();
 		// Haxe's filters have finished rewriting typed bodies, so read-only passes can share them.
+		reflaxe.rust.analyze.LateLocals.needsNull = lacksPlaceholder;
 		TypedFieldBodies.start();
 		// Saved start-up results are checked by asking their reads again (`StartupCache`, steps 9b and 9c).
 		reflaxe.rust.incremental.StartupCache.StartupCaches.answer = answerFact;
@@ -11030,6 +11031,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 	}
 
+	/** Whether every value that could stand in for a local of `type` would throw when it is made (`LateLocals`). **/
+	function lacksPlaceholder(type:Type):Bool {
+		if (isNullType(type))
+			return false;
+		if (GenericNeedAnalyzer.openParameter(type) != null)
+			return true;
+		var value = switch (followType(type)) {
+			case TEnum(enumRef, params) if (shouldEmitEnum(enumRef.get())): enumPlaceholderExpr(enumRef, params, enumRef.get().pos, []);
+			case TInst(_, _) if (isInterfaceType(type) || isPolymorphicClassType(type)): defaultValueExprForType(type, Context.currentPos());
+			case TFun(_, _): defaultValueExprForType(type, Context.currentPos());
+			case _: return false;
+		};
+		return value == null || rustExprAlwaysDiverges(value);
+	}
+
 	static inline final RUST_STRUCT_ZEROED = "__hx_zeroed";
 
 	/**
@@ -15967,102 +15983,46 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function collectCapturedMutatedLocals(root:TypedExpr, ?paramVars:Array<Null<TVar>>):Map<Int, Bool> {
 		var mutated = collectMutatedLocals(root);
 		var captured:Map<Int, Bool> = [];
-		var scopeStack:Array<Map<Int, Bool>> = [[]];
-
-		inline function pushScope():Void {
-			scopeStack.push([]);
-		}
-
-		inline function popScope():Void {
-			if (scopeStack.length > 1)
-				scopeStack.pop();
-		}
-
-		inline function declareLocal(v:TVar):Void {
-			if (v == null)
-				return;
-			scopeStack[scopeStack.length - 1].set(v.id, true);
-		}
+		// How many function literals surround each declaration. A `catch` or loop body is ordinary Rust code of the
+		// same function, so a local that it changes needs no shared cell.
+		var declaredAt:Map<Int, Int> = [];
+		var depth = 0;
 
 		// The function's own parameters are declared in its outermost scope, like its locals, so a
 		// parameter that a closure captures and something reassigns gets a shared cell (haxe_rust-oq8a).
-		if (paramVars != null)
-			for (v in paramVars)
-				declareLocal(v);
-
-		function findDeclScope(localId:Int):Int {
-			var idx = scopeStack.length - 1;
-			while (idx >= 0) {
-				if (scopeStack[idx].exists(localId))
-					return idx;
-				idx--;
-			}
-			return -1;
-		}
-
-		inline function isCapturedFromOuter(localId:Int):Bool {
-			if (scopeStack.length <= 1)
-				return false;
-			var declScope = findDeclScope(localId);
-			return declScope >= 0 && declScope < (scopeStack.length - 1);
-		}
+		for (v in paramVars ?? [])
+			if (v != null)
+				declaredAt.set(v.id, 0);
 
 		function scan(e:TypedExpr):Void {
 			var u = unwrapMetaParen(e);
 			switch (u.expr) {
 				case TVar(v, init):
-					{
-						if (init != null)
-							scan(init);
-						declareLocal(v);
-						return;
-					}
+					if (init != null)
+						scan(init);
+					declaredAt.set(v.id, depth);
 				case TFor(v, iterable, body):
-					{
-						scan(iterable);
-						pushScope();
-						declareLocal(v);
-						scan(body);
-						popScope();
-						return;
-					}
+					scan(iterable);
+					declaredAt.set(v.id, depth);
+					scan(body);
 				case TTry(tryExpr, catches):
-					{
-						scan(tryExpr);
-						if (catches != null) {
-							for (c in catches) {
-								pushScope();
-								if (c != null && c.v != null)
-									declareLocal(c.v);
-								if (c != null && c.expr != null)
-									scan(c.expr);
-								popScope();
-							}
-						}
-						return;
+					scan(tryExpr);
+					for (c in catches) {
+						declaredAt.set(c.v.id, depth);
+						scan(c.expr);
 					}
 				case TFunction(fn):
-					{
-						pushScope();
-						if (fn != null && fn.args != null) {
-							for (a in fn.args) {
-								if (a != null && a.v != null)
-									declareLocal(a.v);
-							}
-						}
-						if (fn != null && fn.expr != null)
-							scan(fn.expr);
-						popScope();
-						return;
-					}
+					depth++;
+					for (a in fn.args)
+						declaredAt.set(a.v.id, depth);
+					scan(fn.expr);
+					depth--;
 				case TLocal(v):
-					{
-						if (v != null && mutated.exists(v.id) && isCapturedFromOuter(v.id))
-							captured.set(v.id, true);
-					}
+					if (mutated.exists(v.id) && declaredAt.exists(v.id) && declaredAt.get(v.id) < depth)
+						captured.set(v.id, true);
 				case _:
+					TypedExprTools.iter(u, scan);
 			}
-			TypedExprTools.iter(u, scan);
 		}
 
 		scan(root);
@@ -18334,6 +18294,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (untypedEnum != null)
 						return untypedEnum;
 
+					// Metal: `Null<Shape>` is a nullable handle, and `Shape` an `HxRc<dyn Shape>` that is never null.
+					if (isNullType(e1.t) && !isNullType(e.t) && rustTypeIsDynRefCarrier(toRustType(e1.t, e1.pos))
+						&& !toIsDyn && !rustTypeIsDynRefCarrier(toRustType(e.t, e.pos)))
+						return coerceExprToExpected(inner, e1, e.t);
+
 					var objectCast = compileObjectCast(inner, e1, e);
 
 					// Numeric casts (`Int` <-> `Float`) must be explicit in Rust.
@@ -18365,7 +18330,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						// In Rust output, `Null<T>` is `Option<T>`, so unwrap unless typed block lowering
 						// has just constructed a statically present `Some(value)`.
 						var present = unwrapKnownSome(inner);
-						var value = present != null ? present : ECall(rustField(inner, "unwrap"), []);
+						// `unwrap` takes the local. One that is read again keeps its value and gives a copy.
+						var readAgain = present == null && isLocalExpr(e1) && maybeCloneForReuseValue(inner, e1) != inner;
+						var value = present != null ? present : readAgain ? ECall(rustField(ECall(rustField(ECall(rustField(inner, "as_ref"), []),
+							"unwrap"), []), "clone"), []) : ECall(rustField(inner, "unwrap"), []);
 						TypeHelper.isFloat(toT) && TypeHelper.isInt(followType(nullOptionInnerType(e1.t, e1.pos))) ? ECast(value, RF64) : value;
 					} else if (!isNullOptionType(e1.t, e1.pos) && isNullOptionType(e.t, e.pos)) {
 						// Explicit casts from `T` to `Null<T>` are treated as "wrap into nullability".
@@ -20000,8 +19968,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (isCopyType(ft)) {
 			return compileExpr(e);
 		}
-		return ECall(rustField(compileExpr(e), "clone"), []);
+		return copyForMatch(compileExpr(e));
 	}
+
+	/** The value that a `match` takes apart: a copy, unless `value` already is one or was just unwrapped. **/
+	function copyForMatch(value:RustExpr):RustExpr
+		return switch (value) {
+			case ECall(EField(_, member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")
+				|| RustPathAnalysis.matchesPlainMember(member, "unwrap")): value;
+			case _: ECall(rustField(value, "clone"), []);
+		};
 
 	function unwrapMetaParen(e:TypedExpr):TypedExpr {
 		return switch (e.expr) {
@@ -24786,7 +24762,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return unsupportedFallbackExpression(pos);
 		}
 
-		var scrutinee = ECall(rustField(compileExpr(e1), "clone"), []);
+		var scrutinee = copyForMatch(compileExpr(e1));
 		var nullable = enumValueUsesRustOption(e1);
 		var arms:Array<RustMatchArm> = [];
 

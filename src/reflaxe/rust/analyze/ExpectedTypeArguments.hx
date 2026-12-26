@@ -36,6 +36,7 @@ class ExpectedTypeArguments {
 	public static function applyInFunction(body:Null<TypedExpr>, result:Null<Type>):Void {
 		if (body != null) {
 			ArrayPairLoop.separate(body);
+			LateLocals.rewrite(body);
 			visit(body, null, result);
 		}
 	}

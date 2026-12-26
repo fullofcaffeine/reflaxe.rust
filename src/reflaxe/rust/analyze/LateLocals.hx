@@ -1,0 +1,132 @@
+package reflaxe.rust.analyze;
+
+#if (macro || reflaxe_runtime)
+import haxe.macro.Context;
+import haxe.macro.Type;
+import haxe.macro.TypeTools;
+import haxe.macro.TypedExprTools;
+
+/**
+	Lets a local without a value start as null where Rust needs a value and its type has none.
+
+	Why
+	- `var out:T; try { out = make(); } catch (e:String) { out = other; }`: Haxe knows that `out` has a value
+	  afterwards. In Rust the `try` body is a closure, which can only write a variable that already has one. An
+	  `Int` can start as 0, but no value of a type parameter exists here. In metal an interface has none either.
+
+	What
+	- `rewrite` turns such a declaration into `var out:Null<T> = null`, and each use of `out` as a `T` into a cast
+	  from `Null<T>`. Rust then stores an `Option`.
+	- Only locals that a `try` body or a nested function assigns change, and only types that `needsNull` names. Every
+	  other local keeps its plain Rust declaration.
+
+	How
+	- `ExpectedTypeArguments.applyInFunction` calls it, so the analysis and lowering see the same change. The second
+	  time there is nothing left to change, because the declaration has a value.
+**/
+class LateLocals {
+	/** Whether no harmless value of a type exists. The compiler answers it, because that depends on the profile. **/
+	public static var needsNull:Type->Bool = _ -> false;
+
+	public static function rewrite(body:TypedExpr):Void {
+		var declared:Map<Int, Bool> = [];
+		var late:Map<Int, Bool> = [];
+		var found = false;
+		function collect(expression:TypedExpr, inClosure:Bool):Void {
+			switch (expression.expr) {
+				case TVar(local, null):
+					declared.set(local.id, inClosure);
+				case TBinop(OpAssign, _.expr => TLocal(local), _)
+					if (inClosure && declared.exists(local.id) && !late.exists(local.id) && needsNull(local.t)):
+					late.set(local.id, true);
+					found = true;
+				case TTry(value, catches):
+					collect(value, true);
+					for (entry in catches)
+						collect(entry.expr, inClosure);
+					return;
+				case TFunction(fn):
+					collect(fn.expr, true);
+					return;
+				case _:
+			}
+			TypedExprTools.iter(expression, inner -> collect(inner, inClosure));
+		}
+		collect(body, false);
+		if (found)
+			change(body, late, true);
+	}
+
+	/** `unused`: whether nothing reads the value of `expression`. **/
+	static function change(expression:TypedExpr, late:Map<Int, Bool>, unused:Bool):Void {
+		function inner(value:Null<TypedExpr>, isUnused:Bool):Void {
+			if (value != null)
+				change(value, late, isUnused);
+		}
+		switch (expression.expr) {
+			case TVar(local, null) if (late.exists(local.id)):
+				var held = nullable(local);
+				expression.expr = TVar(held, {expr: TConst(TNull), t: held.t, pos: expression.pos});
+			case TLocal(local) if (late.exists(local.id)):
+				readAs(expression, TLocal(nullable(local)));
+			case TBinop(OpAssign, target = {expr: TLocal(local)}, value) if (late.exists(local.id)):
+				inner(value, false);
+				var held = nullable(local);
+				var assignment = TBinop(OpAssign, {expr: TLocal(held), t: held.t, pos: target.pos}, value);
+				if (unused) {
+					expression.expr = assignment;
+					expression.t = held.t;
+				} else
+					readAs(expression, assignment);
+			case TBlock(statements):
+				for (index => statement in statements)
+					inner(statement, unused || index < statements.length - 1);
+			case TIf(condition, yes, no):
+				inner(condition, false);
+				inner(yes, unused);
+				inner(no, unused);
+			case TWhile(condition, repeated, _):
+				inner(condition, false);
+				inner(repeated, true);
+			case TFor(_, items, repeated):
+				inner(items, false);
+				inner(repeated, true);
+			case TSwitch(subject, cases, otherwise):
+				inner(subject, false);
+				for (entry in cases) {
+					for (value in entry.values)
+						inner(value, false);
+					inner(entry.expr, unused);
+				}
+				inner(otherwise, unused);
+			case TTry(value, catches):
+				inner(value, unused);
+				for (entry in catches)
+					inner(entry.expr, unused);
+			case TParenthesis(value) | TMeta(_, value):
+				inner(value, unused);
+			case TFunction(fn):
+				inner(fn.expr, TypeTools.toString(TypeTools.follow(fn.t)) == "Void");
+			case _:
+				TypedExprTools.iter(expression, value -> inner(value, false));
+		}
+	}
+
+	/** Makes `expression` a cast of `held`, which has the type `Null<T>`, to its own type `T`. **/
+	static function readAs(expression:TypedExpr, held:TypedExprDef):Void
+		expression.expr = TCast({expr: held, t: nullOf(expression.t), pos: expression.pos}, null);
+
+	/** The same local, declared as `Null<T>`. Only the id says which local it is. **/
+	static function nullable(local:TVar):TVar {
+		var held = Reflect.copy(local);
+		Reflect.setField(held, "t", nullOf(local.t));
+		return held;
+	}
+
+	static function nullOf(type:Type):Type
+		return switch (Context.getType("Null")) {
+			case TAbstract(nullRef, _): TAbstract(nullRef, [type]);
+			case _: type;
+		};
+}
+#end
