@@ -11226,7 +11226,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var name = spec.field.getHaxeName();
 					return superSeeds.get(name) ?? (chainAlwaysAssignsField(classType, spec.owner, f.expr, name) ? sameTypeArgument(f, fieldType) : null);
 				}
-				// `super(value)` runs before the object is made, so it must not move an argument that a field starts with.
+				// Leading assignments and `super(value)` run before the object is made, so they must not move an argument that
+				// another field starts with.
 				function keepStartArguments():Void {
 					for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
 						var fieldType = specializeAncestorType(classType, spec.owner, spec.field.type);
@@ -11491,7 +11492,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						constructorSuperCallLowering = outerSuperLowering;
 					}
 					var exprs = switch (unwrapMetaParen(ctorExpr).expr) {
-						case TBlock(exprs) if (exprs.length > 0): exprs;
+						case TBlock(exprs): exprs;
 						case _: null;
 					}
 					withSubst(subst, () -> {
@@ -11732,6 +11733,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										isNullConstExpr(value) && !liftedFieldInit.exists(field.getHaxeName()) && openStartValue(field.type) != null;
 									case _: false;
 								};
+							function setsLiftedField(e:TypedExpr):Bool
+								return switch (unwrapMetaParen(e).expr) {
+									case TBinop(OpAssign, target, _):
+										switch (unwrapMetaParen(target).expr) {
+											case TField(_, access) if (fieldOf(access) != null): liftedFieldInit.exists(fieldOf(access).getHaxeName());
+											case _: false;
+										}
+									case _: false;
+								};
 							var lifting = true;
 							var valuesBeforeSuper:Map<String, Bool> = [];
 							liftLeading = (owner, exprs, callSuper) -> {
@@ -11762,9 +11772,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											lifting = afterObject.length == 0;
 											continue;
 										}
-										var lifted = tryLift(owner, e);
 										// A second value for the same field must not hide what the first one does.
-										if (lifted != null && !liftedFieldInit.exists(lifted.field)) {
+										var lifted = setsLiftedField(e) ? null : tryLift(owner, e);
+										if (lifted != null) {
 											liftedFieldInit.set(lifted.field, lifted.rhs);
 											liftedOrder.push(lifted.field);
 											switch (u.expr) {
@@ -11780,8 +11790,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return out;
 							};
 							var parentClass = classType.superClass != null ? classType.superClass.t.get() : null;
+							keepStartArguments();
 							var out = liftLeading(classType, exprs, superArgs -> {
-								keepStartArguments();
 								declareChangedArguments();
 								emitCtorChainInit(parentClass, superArgs, 0, "", null, true);
 							});
