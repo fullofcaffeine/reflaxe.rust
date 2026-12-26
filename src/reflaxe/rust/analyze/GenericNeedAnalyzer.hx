@@ -1453,7 +1453,10 @@ class GenericNeedAnalyzer {
 					add(seed.parameter, needed, seed.place);
 				continue;
 			}
-			if (needed == GenericNeed.Start) {
+			if (needed & GenericNeed.Start != 0) {
+				// With `NullValue`, the code itself makes such a value (`new Vector<T>(n)`), not only a field.
+				if (needed & GenericNeed.NullValue != 0)
+					startsInside.set(seed.parameter, true);
 				if (declared == null || declared & GenericNeed.NullValue != 0)
 					add(seed.parameter, (GenericNeed.Start : Int) | GenericNeed.NullValue, seed.place);
 				continue;

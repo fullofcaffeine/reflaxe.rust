@@ -23425,8 +23425,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TEnum(enumRef, _) if (!isBuiltinEnum(enumRef.get())):
 				var name = TypeTools.toString(type);
 				RustDiagnostic.error(RustDiagnosticId.EnumFieldUnassigned,
-					"`" + name + "` cannot be the type argument here: a field of that type has no value when the object is made, and `" + name
+					"`" + name + "` cannot be the type argument here: a field or a new `Vector` slot of that type has no value at first, and `" + name
 					+ "` has no null in Rust. Use `Null<" + name + ">`, or assign the field first in the constructor.", pos);
+			case _:
+		}
+	}
+
+	/** Reports the empty slots of a new `Vector<Shade>` when `Shade` has no null. **/
+	function rejectSlotWithoutValue(type:Type, pos:Position):Void {
+		if (isNullType(type) || enumNullValue(type) != null)
+			return;
+		switch (followType(type)) {
+			case TEnum(enumRef, _) if (!isBuiltinEnum(enumRef.get())):
+				var name = TypeTools.toString(type);
+				RustDiagnostic.error(RustDiagnosticId.EnumFieldUnassigned,
+					"The slots of a new `Vector<" + name + ">` start as null, and `" + name + "` has no null in Rust. Use `Vector<Null<" + name
+					+ ">>` or an `Array<" + name + ">`.", pos);
 			case _:
 		}
 	}
@@ -30242,7 +30256,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// which uses an `Array<T>` backend and sets `this.length = length` in its constructor.
 		if (isArrayType(obj.t) && cf.getHaxeName() == "length") {
 			var elem = arrayElementType(obj.t);
-			var fillExpr:RustExpr = toTypeArgument(nullFillExprForType(elem, rhs.pos), elem);
+			rejectSlotWithoutValue(elem, obj.pos);
+			var fillExpr:RustExpr = openStartValue(elem) ?? toTypeArgument(nullFillExprForType(elem, rhs.pos), elem);
 
 			var stmts:Array<RustStmt> = [];
 			var rhsExpr = compileExprWithExpectedFunction(rhs, cf.type);

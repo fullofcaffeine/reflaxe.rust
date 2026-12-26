@@ -1501,6 +1501,9 @@ class RepresentationDecisionAnalyzer {
 							case TField(array, FInstance(_, _, fieldRef))
 								if (fieldRef.get().name == "length" && GenericNeedAnalyzer.arrayElement(array.t) != null):
 								addEnumNull(GenericNeedAnalyzer.arrayElement(array.t));
+								for (seed in GenericNeedAnalyzer.needSeedsOf(GenericNeedAnalyzer.arrayElement(array.t),
+									cast((GenericNeed.Start : Int) | GenericNeed.NullValue), current.pos))
+									addNeedSeed(seed);
 							case TField(receiver, FAnon(fieldRef))
 								if (RepresentationTypeAnalyzer.classify(receiver.t, nullableStringCompat, classHasSubclasses)
 									== RustSourceValueKind.SourceAnonymousObject):
