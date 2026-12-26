@@ -18213,7 +18213,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					});
 				}
 
-			case TCast(e1, _): {
+			case TCast(e1, checkedType): {
 					var original = undoneUpcastSource(e1, e);
 					if (original != null)
 						return compileExpr(original);
@@ -18256,10 +18256,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 
 					var targetRust = toRustType(target, pos);
+					// Haxe adds the unchecked cast itself, as for the `x` of `items.map(x -> "" + x)` over untyped items.
+					var isUncheckedText = checkedType == null && isStringType(target);
 					return EBlock({
 						stmts: [RLet("__hx_dyn", false, null, dynExpr)],
 						tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), dynamicNullAs(targetRust, nullAccessThrow()),
-							dynamicDowncastCloneExpr("__hx_dyn", targetRust, target, pos))
+							isUncheckedText ? untypedText(rustSingleExpr("__hx_dyn")) : dynamicDowncastCloneExpr("__hx_dyn", targetRust, target, pos))
 					});
 					}
 
@@ -22073,6 +22075,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (names.length > 0 && typeHasHaxeText(concrete, pos, names))
 						text = names;
 					openWith(enumType.params, rustGenericParametersForEnum(enumType), (GenericNeed.Own : Int) | (text.length > 0 ? (GenericNeed.Text : Int) | GenericNeed.Eq : 0));
+				// Every record is the same Rust type, whatever its fields hold.
+				case TAnonymous(_) if (isAnonObjectType(whole) && RepresentationTypeAnalyzer.containsTypeParameter(whole)):
+					function withoutParameters(part:Type):Type
+						return GenericNeedAnalyzer.openParameter(part) != null ? haxeDynamicBoundaryType() : TypeTools.map(part, withoutParameters);
+					concrete = withoutParameters(whole);
 				case _:
 					if (RepresentationTypeAnalyzer.containsTypeParameter(whole)) {
 						reject("a function or structural type that mentions a type parameter cannot be converted there");
@@ -26421,7 +26428,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case "directory": {
 								if (args.length != 1)
 									return unsupported(fullExpr, "Path.directory args");
-								var asStr = ECall(rustField(compileExpr(args[0]), "as_str"), []);
+								var asStr = compileTextArgument(args[0]);
 								return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "path", "directory"]), [asStr]));
 							}
 						case _:
@@ -26977,28 +26984,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return ECall(rustCrateExpr(["HxRef", "new"]), [inner]);
 							}
 						case "ofString": {
-								// Ignore optional encoding arg for now (must be null / omitted).
 								if (args.length != 1 && args.length != 2)
 									return unsupported(fullExpr, "Bytes.ofString args");
-								var s = args[0];
-								// Preserve evaluation order/side-effects for the encoding expression (even though we
-								// currently treat encodings the same at runtime).
-								if (args.length == 2 && !isNullConstExpr(args[1])) {
-									var enc = compileExpr(args[1]);
-									// `{ let _ = enc; HxRef::new(Bytes::of_string(...)) }`
-									var asStr = ECall(rustField(compileExpr(s), "as_str"), []);
-									var inner = ECall(rustRelativeExpr(["hxrt", "bytes", "Bytes", "of_string"]), [asStr]);
-									var wrapped = ECall(rustCrateExpr(["HxRef", "new"]), [inner]);
-									return EBlock({stmts: [RLet("_", false, null, enc)], tail: wrapped});
-								}
-								var asStr = ECall(rustField(compileExpr(s), "as_str"), []);
-								var inner = ECall(rustRelativeExpr(["hxrt", "bytes", "Bytes", "of_string"]), [asStr]);
-								return ECall(rustCrateExpr(["HxRef", "new"]), [inner]);
+								var text = compileTextArgument(args[0]);
+								var inner = ECall(rustRelativeExpr(["hxrt", "bytes", "Bytes", "of_string"]), [text]);
+								var bytes = ECall(rustCrateExpr(["HxRef", "new"]), [inner]);
+								// Each encoding gives the same bytes at present; the expression can still have effects.
+								if (args.length == 1 || isNullConstExpr(args[1]))
+									return bytes;
+								return EBlock({
+									stmts: [RLet("__hx_bytes", false, null, bytes), RLet("_", false, null, compileExpr(args[1]))],
+									tail: rustSingleExpr("__hx_bytes")
+								});
 							}
 						case "ofHex": {
 								if (args.length != 1)
 									return unsupported(fullExpr, "Bytes.ofHex args");
-								var asStr = ECall(rustField(compileExpr(args[0]), "as_str"), []);
+								var asStr = compileTextArgument(args[0]);
 								var inner = ECall(rustRelativeExpr(["hxrt", "bytes", "of_hex"]), [asStr]);
 								return ECall(rustCrateExpr(["HxRef", "new"]), [inner]);
 							}
@@ -33690,6 +33692,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var inner = nullOptionInnerType(e.t, e.pos);
 		return inner == null ? compileExpr(e) : coerceExprToExpected(compileExpr(e), e, inner);
 	}
+
+	/** The Rust text (`&str`) of an argument that is a `String`; an untyped value is read as one. **/
+	function compileTextArgument(value:TypedExpr):RustExpr
+		return mapsToRustDynamic(value.t, value.pos) ? ECall(rustField(coerceExprToExpected(compileExpr(value), value, Context.getType("String")), "as_str"),
+			[]) : textOf(value, compileExpr(value));
 
 	/** An operand of a `Float`-typed arithmetic operator: a Dynamic value is read as a number. **/
 	function compileFloatOperand(e:TypedExpr):RustExpr {
