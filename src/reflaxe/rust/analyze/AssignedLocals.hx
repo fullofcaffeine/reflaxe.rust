@@ -17,11 +17,18 @@ import haxe.macro.Type;
 **/
 class AssignedLocals {
 	var assigned:Map<Int, Bool> = [];
+	/** The locals that have a value on some way to the current place. **/
+	var possible:Map<Int, Bool> = [];
 
 	public function new() {}
 
-	public function add(id:Int):Void
+	public function add(id:Int):Void {
 		assigned.set(id, true);
+		possible.set(id, true);
+	}
+
+	public function mayHave(id:Int):Bool
+		return possible.exists(id);
 
 	public function has(id:Int):Bool
 		return assigned.exists(id);
@@ -30,15 +37,21 @@ class AssignedLocals {
 	public function branches(parts:Array<TypedExpr>, complete:Bool, walk:TypedExpr->Void):Void {
 		var before = assigned;
 		var after:Null<Map<Int, Bool>> = complete ? null : before;
+		var possibleBefore = possible;
+		var possibleAfter = possible.copy();
 		for (part in parts) {
 			assigned = before.copy();
+			possible = possibleBefore.copy();
 			walk(part);
 			if (leaves(part))
 				continue;
 			var here = assigned;
+			for (id in possible.keys())
+				possibleAfter.set(id, true);
 			after = after == null ? here : [for (id in after.keys()) if (here.exists(id)) id => true];
 		}
 		assigned = after ?? before;
+		possible = possibleAfter;
 	}
 
 	/** Walks the parts of `expression` when it is an `if` or a `switch`. False for any other expression. **/

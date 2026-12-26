@@ -20,8 +20,8 @@ import haxe.macro.TypedExprTools;
 	- `var button = Std.downcast(view, type)` with `type:Class<T>` has the type `T` in Haxe, but is null for any other
 	  view. It becomes a `Null<T>`, and so does each use of it.
 	- Only locals change that a `try` body or a nested function assigns, or that a nested function mentions before they
-	  have a value (`var dog:Named; var name = () -> dog.name(); dog = new Dog();`), and only types that `needsNull`
-	  names. Every other local keeps its plain Rust declaration.
+	  have a value (`var dog:Named; var name = () -> dog.name(); dog = new Dog();`), or that it mentions while the
+	  function assigns them more than once, because both then share one storage; and only types that `needsNull` names. Every other local keeps its plain Rust declaration.
 
 	How
 	- `ExpectedTypeArguments.applyInFunction` calls it, so the analysis and lowering see the same change. The second
@@ -35,6 +35,11 @@ class LateLocals {
 		// How many functions are around each declaration.
 		var declared:Map<Int, Int> = [];
 		var assigned = new AssignedLocals();
+		// The loops around each declaration, the locals that a nested function mentions, and those assigned again.
+		var declaredLoops:Map<Int, Int> = [];
+		var loops = 0;
+		var mentioned:Map<Int, TVar> = [];
+		var assignedAgain:Map<Int, Bool> = [];
 		// Whether every read of the local finds a value.
 		var late:Map<Int, Bool> = [];
 		var found = false;
@@ -42,6 +47,7 @@ class LateLocals {
 			switch (expression.expr) {
 				case TVar(local, null):
 					declared.set(local.id, functions);
+					declaredLoops.set(local.id, loops);
 				case TVar(local, start) if (isOpenDowncast(start)):
 					late.set(local.id, false);
 					found = true;
@@ -51,6 +57,10 @@ class LateLocals {
 						late.set(local.id, true);
 						found = true;
 					}
+					if (assigned.mayHave(local.id) || loops > declaredLoops.get(local.id))
+						assignedAgain.set(local.id, true);
+					if (functions > declared.get(local.id))
+						mentioned.set(local.id, local);
 					assigned.add(local.id);
 					return;
 				case TLocal(local)
@@ -58,6 +68,8 @@ class LateLocals {
 						&& needsNull(local.t)):
 					late.set(local.id, true);
 					found = true;
+				case TLocal(local) if (declared.exists(local.id) && functions > declared.get(local.id)):
+					mentioned.set(local.id, local);
 				case TTry(value, catches):
 					assigned.branches([value], false, inner -> collect(inner, true, functions));
 					assigned.branches([for (entry in catches) entry.expr], false, inner -> collect(inner, inClosure, functions));
@@ -66,8 +78,10 @@ class LateLocals {
 					assigned.branches([fn.expr], false, inner -> collect(inner, true, functions + 1));
 					return;
 				case TWhile(condition, repeated, _) | TFor(_, condition, repeated):
+					loops++;
 					collect(condition, inClosure, functions);
 					assigned.branches([repeated], false, inner -> collect(inner, inClosure, functions));
+					loops--;
 					return;
 				case _:
 			}
@@ -75,6 +89,11 @@ class LateLocals {
 				TypedExprTools.iter(expression, inner -> collect(inner, inClosure, functions));
 		}
 		collect(body, false, 0);
+		for (id => local in mentioned)
+			if (assignedAgain.exists(id) && !late.exists(id) && needsNull(local.t)) {
+				late.set(id, true);
+				found = true;
+			}
 		if (found)
 			change(body, late, true);
 	}

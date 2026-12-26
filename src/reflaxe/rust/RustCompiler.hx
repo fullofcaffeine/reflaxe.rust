@@ -9928,7 +9928,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		var source = carrierSource(value);
 		var carrier = toRustType(source.t, source.pos);
-		var classType = switch (followType(value.t)) {
+		// `(icon : View)` is still an `HxRef<Icon>` here, so the class is that of the inner value.
+		var classType = switch (followType(rustTypeIsHxRef(carrier) ? source.t : value.t)) {
 			case TInst(classRef, _): classRef.get();
 			case _: null;
 		};
@@ -18348,8 +18349,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return untypedEnum;
 
 					// Metal: `Null<Shape>` is a nullable handle, and `Shape` an `HxRc<dyn Shape>` that is never null.
-					if (isNullType(e1.t) && !isNullType(e.t) && !toIsDyn && TypeTools.toString(fromT) == TypeTools.toString(toT)
-						&& rustTypeIsDynRefCarrier(toRustType(e1.t, e1.pos)) && !rustTypeIsDynRefCarrier(toRustType(e.t, e.pos)))
+					if (isPresentCast(e1, e))
 						return coerceExprToExpected(inner, e1, e.t);
 
 					var objectCast = compileObjectCast(inner, e1, e);
@@ -19192,13 +19192,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var source = unwrapMetaParen(expr);
 		while (true) {
 			switch (source.expr) {
-				case TCast(inner, _) if (!isDynamicType(inner.t) && (emittedObjectCast(inner, source) == null || isDeferredUpcast(inner, source))):
+				case TCast(inner, _) if (!isDynamicType(inner.t) && !isPresentCast(inner, source) && (emittedObjectCast(inner, source) == null || isDeferredUpcast(inner, source))):
 					source = unwrapMetaParen(inner);
 				case _:
 					return source;
 			}
 		}
 	}
+
+	/** Whether a cast turns metal's nullable `Null<Shape>` handle into a `Shape`, an `HxRc<dyn Shape>` that is never null. **/
+	function isPresentCast(value:TypedExpr, castExpr:TypedExpr):Bool
+		return isNullType(value.t) && !isNullType(castExpr.t) && !isDynamicType(castExpr.t)
+			&& TypeTools.toString(followType(nullInnerType(value.t) ?? value.t)) == TypeTools.toString(followType(castExpr.t))
+			&& rustTypeIsDynRefCarrier(toRustType(value.t, value.pos)) && !rustTypeIsDynRefCarrier(toRustType(castExpr.t, castExpr.pos));
 
 	/** Lowers a `cast` that changes an object's class, or gives null for any other cast (`objectCastKind`). **/
 	function compileObjectCast(inner:RustExpr, value:TypedExpr, castExpr:TypedExpr):Null<RustExpr> {
@@ -24265,6 +24271,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 					var argParts:Array<RustClosureParameter> = [];
 					var callArgs:Array<RustExpr> = [];
+					var interfaceArgs:Array<RustExpr> = [];
+					// `pen.line(a:Int)` can stand for a record's `line(a:Null<Int>)`.
+					var ownSignature = switch [followType(actualMethod.type), followType(unwrapStructuralSourceExpr(valueExpr).t)] {
+						case [TFun(own, result), TInst(sourceRef, arguments)]:
+							function applied(type:Type):Type return TypeTools.applyTypeParameters(type, sourceRef.get().params, arguments);
+							{args: [for (parameter in own) {t: applied(parameter.t)}], result: applied(result)};
+						case _: null;
+					};
 					for (i in 0...sig.params.length) {
 						var p = sig.params[i];
 						var name = "a" + i;
@@ -24276,6 +24290,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							case TFun(parameters, _) if (i < parameters.length): openNullTraitSlot(parameters[i].t, p.t, valueExpr.pos);
 							case _: null;
 						};
+						var own = ownSignature == null || i >= ownSignature.args.length ? p.t : ownSignature.args[i].t;
+						if (slot == null && differsByNull(p.t, own, valueExpr.pos))
+							given = convertGenerated("structural-argument:" + haxeName, given, p.t, own, valueExpr.pos);
+						interfaceArgs.push(given);
 						callArgs.push(slot == null ? given : slot.toTrait(given));
 					}
 
@@ -24288,7 +24306,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(actualMethod)), callArgs);
 					} else if (isInterfaceType(valueExpr.t) || isPolymorphicClassType(valueExpr.t)) {
 						ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(valueExpr.t, actualCls), actualMethod)),
-							isInterfaceType(valueExpr.t) ? [for (i in 0...callArgs.length) rustSingleExpr("a" + i)] : callArgs);
+							isInterfaceType(valueExpr.t) ? interfaceArgs : callArgs);
 					} else {
 						var path = rustGeneratedClassMemberExpr(actualCls, rustMethodName(actualCls, actualMethod));
 						var receiverArg = RustStructPolicy.isRustStruct(actualCls) ? structMethodReceiverOfOwned(actualCls,
@@ -24303,6 +24321,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								call = convertGenerated("structural-result:" + haxeName, call, actualResult, sig.ret, valueExpr.pos);
 							else if (openNullTraitSlot(result, sig.ret, valueExpr.pos) != null)
 								call = openNullTraitSlot(result, sig.ret, valueExpr.pos).toOwn(call);
+							else if (differsByNull(actualResult, sig.ret, valueExpr.pos))
+								call = convertGenerated("structural-result:" + haxeName, call, actualResult, sig.ret, valueExpr.pos);
 							else if (isIteratorStructType(sig.ret))
 								call = iteratorWithItems(call,
 									isArrayType(source.t) && haxeName == "iterator" ? arrayElementType(source.t) : iteratorElementType(actualResult),
@@ -29736,6 +29756,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (a in f.args)
 				{name: a.getName(), type: a.type, variable: a.tvar, defaultValue: a.expr}
 		], f.expr);
+
+	/** Whether one of two types is a Rust `Option` of the other. **/
+	function differsByNull(from:Type, to:Type, pos:Position):Bool
+		return !GenericNeedAnalyzer.openParameters(from).concat(GenericNeedAnalyzer.openParameters(to)).iterator().hasNext()
+			&& rustTypeIsOption(toRustType(from, pos)) != rustTypeIsOption(toRustType(to, pos))
+			&& TypeTools.toString(followType(nullInnerType(from) ?? from)) == TypeTools.toString(followType(nullInnerType(to) ?? to));
 
 	/**
 		An argument that a trait method passes on to the class's own method.
