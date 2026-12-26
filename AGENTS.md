@@ -1148,6 +1148,20 @@ A change that makes compilation or generated programs slower needs a measured re
 - Object identity in generic code (haxe_rust-vrmx): `GenericNeed.Identity` is the bound `HxRefLike` of `ObjectMap` keys.
   It comes from the `@:rustGeneric` bound of the used function. Do not state bounds on a std class that has
   `@:rustInferBounds`: callers with their own type parameter do not see them.
+- Start of a program (haxe_rust-1vv1): Haxe computes static variables and runs each `static function __init__()`
+  before `main`, in the order of `Context.getAllModuleTypes()`. `StaticStart.runsAtStart` decides which static cells
+  `main` fills first; every other cell stays lazy. `TypedClassExecutableFields` shows `__init__` as an ordinary static
+  method, because Haxe keeps it apart in `ClassType.init`. A new pass over methods must use its `statics` or
+  `collect`, not `classType.statics.get()`, or it misses that code.
+- Changes to typed bodies: analysis and lowering each read their own copy of a body. A rewrite that both must see
+  (`LateLocals`, `ArrayPairLoop`, casts to an expected type argument) belongs in `ExpectedTypeArguments.applyInFunction`,
+  and must find nothing to do the second time. A rewrite in lowering alone leaves saved decisions unused.
+- Expected function signatures: a call path that compiles its own arguments must use `compileExprWithExpectedFunction`
+  with the parameter's applied type. With plain `compileExpr`, `log.add(() -> 3)` for `Log<Void->Dynamic>` builds an
+  `Int` function and the saved conversion of its result stays unused (haxe_rust-8cea).
+- Maps with an open key: `Map<K, V>` is the shared `IMap` form in generic code and a map class where `K` is known.
+  Every place that passes a value between the two needs `openMapInterface` for the type and `castToKnownMap` for the
+  value, and the map class must be registered in `scanEmittedBodiesForDynamicUse` (`addObjectTarget`), or the cast throws.
 - Null access: generated code throws through `hxrt::exception::null_access()` (`nullAccess()` in the compiler). Do not
   write the boxed text at each place.
 - Late text interpolation gotcha: Haxe 4 parses the expression in `'${...}'` from a text as long as the file up to that
