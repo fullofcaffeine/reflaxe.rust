@@ -177,8 +177,10 @@ class RustNaming {
 	}
 
 	public static function snakeIdent(name:String):String {
-		// `_` is a name in Haxe, and only a pattern in Rust.
-		return name == "_" ? "_unused" : escapeKeyword(sanitizeIdent(toSnakeCase(name)));
+		// `_` and `__` are names in Haxe, and only a pattern in Rust.
+		if (name == "_")
+			return "_unused";
+		return name == "__" ? "_unused2" : escapeKeyword(sanitizeIdent(toSnakeCase(name)));
 	}
 
 	/**

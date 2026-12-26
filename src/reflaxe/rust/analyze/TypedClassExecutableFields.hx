@@ -5,6 +5,7 @@ import haxe.macro.Type;
 import haxe.macro.Type.ClassField;
 import haxe.macro.Type.ClassType;
 import haxe.macro.Type.TypedExpr;
+import reflaxe.rust.naming.RustNaming;
 
 /**
 	Lists every class field that can own executable typed Haxe code.
@@ -38,7 +39,7 @@ class TypedClassExecutableFields {
 		var type = TFun([], Context.getType("Void"));
 		var method:TypedExpr = {expr: TFunction({args: [], t: Context.getType("Void"), expr: body}), t: type, pos: body.pos};
 		return {
-			name: START_METHOD,
+			name: startMethodName(classType),
 			type: type,
 			isPublic: true,
 			isExtern: false,
@@ -52,6 +53,16 @@ class TypedClassExecutableFields {
 			doc: null,
 			overloads: NO_OVERLOADS
 		};
+	}
+
+	/** `START_METHOD`, or a longer name when the class has a method with that Rust name (`hxClassInit`). **/
+	static function startMethodName(classType:ClassType):String {
+		var taken = [for (field in classType.statics.get().concat(classType.fields.get())) RustNaming.snakeIdent(field.name)];
+		var name = START_METHOD;
+		var number = 2;
+		while (taken.contains(name))
+			name = START_METHOD + number++;
+		return name;
 	}
 
 	/** The static fields of a class, with the method that holds its `__init__`. **/

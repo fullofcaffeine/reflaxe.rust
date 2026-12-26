@@ -7904,7 +7904,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var start = TypedClassExecutableFields.startMethod(type);
 					if (start != null)
 						out.push(RSemi(ECall(isMainClass(type) ? rustCrateExpr([rustMethodName(type, start)]) :
-							rustCrateExpr(rustModuleSegmentsForClass(type).concat([rustTypeNameForClass(type), rustMethodName(type, start)])), [])));
+							rustCrateExpr(rustModuleSegmentsForClass(type).concat(hasModuleStatics(type) ? [] : [rustTypeNameForClass(type)])
+								.concat([rustMethodName(type, start)])), [])));
 				case _:
 			}
 		return out;
@@ -9288,6 +9289,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					visitField(classType, classType.constructor.get());
 				for (field in classType.fields.get().concat(classType.statics.get()))
 					visitField(classType, field);
+				// `put(o:Map<String, V>)` for a parent's or interface's `put(o:Map<K, V>)` gets an `IMap` (`inferredArgument`).
+				if (classType.superClass != null || classType.interfaces.length > 0)
+					for (field in classType.fields.get())
+						if (field.kind.match(FMethod(_)))
+							mapsOfSignature(field.type, addObjectTarget);
 				var names = [for (name in classNames.keys()) name];
 				names.sort(compareStrings);
 				var targets = [for (target in classTargets.keys()) target];
@@ -11163,7 +11169,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
 			var cf = spec.field;
 			var rustName = rustFieldName(classType, cf);
-			var local = "__hx_field_" + rustName;
+			// Rust warns about `__hx_field__x` for a field `_x`.
+			var local = (StringTools.startsWith(rustName, "_") ? "__hx_own" : "__hx_field_") + rustName;
 			fieldLocals.set(cf.getHaxeName(), local);
 			stmts.push(RLet(local, false, toRustType(cf.type, cf.pos), null));
 			literalFields.push({name: rustName, expr: rustSingleExpr(local)});
@@ -29877,9 +29884,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		`override function draw(pen, x) pen.text(x, "dot")` names no type for `pen`. Haxe then types it by its use, as a
 		structure with a `text` function, not as the parent's `Pen`. The object is passed as such a structure.
+
+		`override function put(map:Map<String, V>)` for `put(map:Map<K, V>)` takes the map class of its key type, and
+		the trait has the `IMap` that every key type shares.
 	**/
 	function inferredArgument(value:RustExpr, given:Type, method:ClassFuncData, index:Int, pos:Position):RustExpr {
 		var own = index < method.args.length ? method.args[index].type : given;
+		if (isKnownMapOf(given, own))
+			return castToKnownMap(value, own, pos);
 		return isAnonObjectType(own) && !isAnonObjectType(given) ? convertGenerated("inferred-argument", value, given, own, pos) : value;
 	}
 
@@ -33271,7 +33283,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		function applyInterfaceParameters(type:Type):Type {
 			if (ifaceTypeParams.length == 0 || ifaceType.params == null || ifaceType.params.length == 0)
 				return type;
-			return TypeTools.applyTypeParameters(type, ifaceType.params, ifaceTypeParams);
+			// The trait has `IMap` for its `Map<K, V>`, also where this class says `K = String`.
+			return openMapInterface(type, TypeTools.applyTypeParameters(type, ifaceType.params, ifaceTypeParams));
 		}
 
 		var associated:Array<RustAssociatedItem> = [];

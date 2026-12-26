@@ -1484,9 +1484,10 @@ class RepresentationDecisionAnalyzer {
 							case TField(array, FInstance(_, _, fieldRef))
 								if (fieldRef.get().name == "length" && GenericNeedAnalyzer.arrayElement(array.t) != null):
 								addEnumNull(GenericNeedAnalyzer.arrayElement(array.t));
-								for (seed in GenericNeedAnalyzer.needSeedsOf(GenericNeedAnalyzer.arrayElement(array.t),
-									cast((GenericNeed.Start : Int) | GenericNeed.NullValue), current.pos))
-									addNeedSeed(seed);
+								// A new slot is a copy of the start value.
+								for (needs in [cast((GenericNeed.Start : Int) | GenericNeed.NullValue), GenericNeed.Clone])
+									for (seed in GenericNeedAnalyzer.needSeedsOf(GenericNeedAnalyzer.arrayElement(array.t), needs, current.pos))
+										addNeedSeed(seed);
 							case TField(receiver, FAnon(fieldRef))
 								if (RepresentationTypeAnalyzer.classify(receiver.t, nullableStringCompat, classHasSubclasses)
 									== RustSourceValueKind.SourceAnonymousObject):
@@ -1727,7 +1728,7 @@ class RepresentationDecisionAnalyzer {
 							&& beginUnit("class:" + implementation.module + "|" + typePath(implementation.pack, implementation.name),
 								implementation, true)) {
 							var modulePath = moduleName(abstractType.module, abstractType.pack, abstractType.name);
-							scanFields(modulePath, implementation, TypedClassExecutableFields.collect(implementation), implementation.statics.get());
+							scanFields(modulePath, implementation, TypedClassExecutableFields.collect(implementation), TypedClassExecutableFields.statics(implementation));
 						}
 					}
 				case TEnumDecl(enumRef):
