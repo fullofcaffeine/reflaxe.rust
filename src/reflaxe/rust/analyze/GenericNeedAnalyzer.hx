@@ -1383,9 +1383,9 @@ class GenericNeedAnalyzer {
 		expr.iter(collectExpr);
 	}
 
-	/** Whether `type` is an array whose elements hxrt cannot print by itself: it knows only plain values and strings. **/
+	/** Whether `type` is an array, or an abstract over one, whose elements hxrt cannot print by itself: it knows only plain values and strings. **/
 	static function needsElementText(type:Type):Bool {
-		return switch (TypeTools.follow(withoutNull(type))) {
+		return switch (Context.followWithAbstracts(withoutNull(type))) {
 			case TInst(_.get() => {name: "Array", pack: []}, [element]):
 				// `follow` would remove the `Null`, and hxrt does not know an `Array<Option<i32>>`.
 				isWrittenNull(element)
