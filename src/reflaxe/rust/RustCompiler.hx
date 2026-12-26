@@ -25303,9 +25303,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  unifier to match the specialized call expression.
 		- Default mode rejects an unresolved parameter. Partial call-site mode retains its original type,
 		  but still rejects an incompatible call.
-		- With `field`, the parameters may include that function's own. The compiler chooses the bounds of such a
-		  parameter unless the function states them (`@:rustGeneric`), so it keeps `Null<X>`. One that this call
-		  leaves open (`show(None)`) is `Dynamic`, as it is for Haxe. // dynamic-usage-guard: allow doc text names Haxe's type
+		- With `field`, the parameters are that function's own and those of its abstract. The compiler chooses the
+		  bounds of such a parameter unless the function states them (`@:rustGeneric`), so it keeps `Null<X>`, as in
+		  `v.toArray()` on a `Vector<Null<Float>>`. One of the function's own that this call leaves open
+		  (`show(None)`) is `Dynamic`, as it is for Haxe. // dynamic-usage-guard: allow doc text names Haxe's type
 		- This path adds no parallel type matcher, runtime type carrier, or generated phantom value.
 	**/
 	function inferAppliedTypeArguments(parameters:Array<TypeParameter>, declarationType:Type, appliedType:Type,
@@ -25321,9 +25322,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var result:Array<Type> = [];
 		for (index in 0...monomorphs.length) {
 			var monomorph = monomorphs[index];
-			var ownParameter = field != null
-				&& Lambda.exists(field.params, parameter -> parameter.name == parameters[index].name)
-				&& !field.meta.has(":rustGeneric");
+			// The generated function of an abstract's method declares the parameters of the abstract as well.
+			var inFunction = field != null && !field.meta.has(":rustGeneric");
+			var ownParameter = inFunction && Lambda.exists(field.params, parameter -> parameter.name == parameters[index].name);
 			var resolved = TypeTools.follow(monomorph);
 			switch (resolved) {
 				case TMono(ref) if (ref.get() == null):
@@ -25335,7 +25336,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var parameter = nullable == null ? null : GenericNeedAnalyzer.openParameter(parameters[index].t);
 					result.push(parameter != null
 						&& GenericNeedAnalyzer.numberParameter(parameters[index].t) == null
-						&& (ownParameter || genericNeedsOf(parameter) & ~(GenericNeed.Clone : Int) != 0) ? nullable : resolved);
+						&& (inFunction || genericNeedsOf(parameter) & ~(GenericNeed.Clone : Int) != 0) ? nullable : resolved);
 			}
 		}
 		return result;
