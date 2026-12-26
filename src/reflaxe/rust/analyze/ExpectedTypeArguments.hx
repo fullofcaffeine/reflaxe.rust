@@ -1,6 +1,7 @@
 package reflaxe.rust.analyze;
 
 #if (macro || reflaxe_runtime)
+import haxe.macro.Context;
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
 import haxe.macro.TypedExprTools;
@@ -41,6 +42,32 @@ class ExpectedTypeArguments {
 		}
 	}
 
+	/**
+		`Std.downcast(view, type)` with the class in a variable becomes
+		`Std.isOfType(view, type) ? cast view : null`: Rust needs the class by name to convert an object,
+		but can compare type ids at run time.
+	**/
+	static function testBeforeDowncast(expression:TypedExpr):Void {
+		switch (expression.expr) {
+			case TCall({expr: TField(std, FStatic(stdRef, fieldRef)), pos: pos}, [value, type])
+				if (stdRef.toString() == "Std" && fieldRef.get().name == "downcast" && !type.expr.match(TTypeExpr(_))
+					&& RustStructMutation.isSideEffectFree(value) && RustStructMutation.isSideEffectFree(type)):
+				if (LateLocals.isOpenDowncast(expression))
+					expression.t = LateLocals.nullOf(expression.t);
+				for (index => field in stdRef.get().statics.get())
+					if (field.name == "isOfType") {
+						var test = {expr: TField(std, FStatic(stdRef, fieldAt(stdRef, index))), t: field.type, pos: pos};
+						var bool = Context.getType("Bool");
+						expression.expr = TIf({expr: TCall(test, [value, type]), t: bool, pos: expression.pos},
+							{expr: TCast(value, null), t: expression.t, pos: expression.pos}, {expr: TConst(TNull), t: expression.t, pos: expression.pos});
+					}
+			case _:
+		}
+	}
+
+	static function fieldAt(owner:Ref<ClassType>, index:Int):Ref<ClassField>
+		return {get: () -> owner.get().statics.get()[index], toString: () -> owner.toString()};
+
 	static function visit(expression:TypedExpr, expected:Null<Type>, result:Null<Type>):Void {
 		function inner(value:Null<TypedExpr>, wanted:Null<Type>):Void {
 			if (value != null)
@@ -54,6 +81,7 @@ class ExpectedTypeArguments {
 			for (index => argument in arguments)
 				inner(argument, index < parameters.length ? parameters[index].t : null);
 		}
+		testBeforeDowncast(expression);
 		switch (expression.expr) {
 			case TReturn(value):
 				inner(value, result);

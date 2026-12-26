@@ -17,6 +17,8 @@ import haxe.macro.TypedExprTools;
 	What
 	- `rewrite` turns such a declaration into `var out:Null<T> = null`, and each use of `out` as a `T` into a cast
 	  from `Null<T>`. Rust then stores an `Option`.
+	- `var button = Std.downcast(view, type)` with `type:Class<T>` has the type `T` in Haxe, but is null for any other
+	  view. It becomes a `Null<T>`, and so does each use of it.
 	- Only locals that a `try` body or a nested function assigns change, and only types that `needsNull` names. Every
 	  other local keeps its plain Rust declaration.
 
@@ -30,12 +32,16 @@ class LateLocals {
 
 	public static function rewrite(body:TypedExpr):Void {
 		var declared:Map<Int, Bool> = [];
+		// Whether every read of the local finds a value.
 		var late:Map<Int, Bool> = [];
 		var found = false;
 		function collect(expression:TypedExpr, inClosure:Bool):Void {
 			switch (expression.expr) {
 				case TVar(local, null):
 					declared.set(local.id, inClosure);
+				case TVar(local, start) if (isOpenDowncast(start)):
+					late.set(local.id, false);
+					found = true;
 				case TBinop(OpAssign, _.expr => TLocal(local), _)
 					if (inClosure && declared.exists(local.id) && !late.exists(local.id) && needsNull(local.t)):
 					late.set(local.id, true);
@@ -67,6 +73,13 @@ class LateLocals {
 			case TVar(local, null) if (late.exists(local.id)):
 				var held = nullable(local);
 				expression.expr = TVar(held, {expr: TConst(TNull), t: held.t, pos: expression.pos});
+			case TVar(local, start) if (late.exists(local.id) && isOpenDowncast(start)):
+				inner(start, false);
+				expression.expr = TVar(nullable(local), start);
+			case TLocal(local) if (late.get(local.id) == false):
+				var held = nullable(local);
+				expression.expr = TLocal(held);
+				expression.t = held.t;
 			case TLocal(local) if (late.exists(local.id)):
 				readAs(expression, TLocal(nullable(local)));
 			case TBinop(OpAssign, target = {expr: TLocal(local)}, value) if (late.exists(local.id)):
@@ -104,13 +117,33 @@ class LateLocals {
 				for (entry in catches)
 					inner(entry.expr, unused);
 			case TParenthesis(value) | TMeta(_, value):
+				var before = value.t;
 				inner(value, unused);
+				// The wrapper has the type of what it holds, which a downcast local changes to `Null<T>`.
+				if (value.t != before)
+					expression.t = value.t;
+			case TCast(value = {expr: TLocal(local)}, null)
+				if (late.get(local.id) == false && TypeTools.toString(expression.t) == TypeTools.toString(value.t)):
+				inner(value, false);
+				expression.t = value.t;
 			case TFunction(fn):
 				inner(fn.expr, TypeTools.toString(TypeTools.follow(fn.t)) == "Void");
 			case _:
 				TypedExprTools.iter(expression, value -> inner(value, false));
 		}
 	}
+
+	/** `Std.downcast(value, type)` where the class is a value and the result is a type parameter. **/
+	public static function isOpenDowncast(expression:TypedExpr):Bool
+		return switch (expression.expr) {
+			case TCall({expr: TField(_, FStatic(stdRef, fieldRef))}, [_, type]):
+				stdRef.toString() == "Std" && fieldRef.get().name == "downcast" && !type.expr.match(TTypeExpr(_))
+				&& switch (TypeTools.follow(expression.t)) {
+					case TInst(_.get().kind => KTypeParameter(_), _): true;
+					case _: false;
+				}
+			case _: false;
+		};
 
 	/** Makes `expression` a cast of `held`, which has the type `Null<T>`, to its own type `T`. **/
 	static function readAs(expression:TypedExpr, held:TypedExprDef):Void
@@ -128,8 +161,17 @@ class LateLocals {
 			isStatic: local.isStatic
 		};
 
-	static function nullOf(type:Type):Type
-		return switch (Context.getType("Null")) {
+	static function isNullable(type:Type):Bool
+		return switch (type) {
+			case TMono(ref) if (ref.get() != null): isNullable(ref.get());
+			case TLazy(force): isNullable(force());
+			case TType(_, _): isNullable(TypeTools.follow(type, true));
+			case TAbstract(abstractRef, [_]): abstractRef.toString() == "Null";
+			case _: false;
+		};
+
+	public static function nullOf(type:Type):Type
+		return if (isNullable(type)) type else switch (Context.getType("Null")) {
 			case TAbstract(nullRef, _): TAbstract(nullRef, [type]);
 			case _: type;
 		};

@@ -340,8 +340,8 @@ private typedef DynamicBoxContext = {
 	/** The value is text that is never null, so no null check is needed. **/
 	var neverNullString:Bool;
 
-	/** The class type of a `new C()` value, else null. **/
-	var constructed:Null<Type>;
+	/** The class of the object when it is known exactly: for `new C()`, and for `this` in each class's own copy of a method. **/
+	var constructed:Null<ClassType>;
 
 	/** The type parameters that print Haxe text, when `GenericNeeds` does not know them. **/
 	@:optional var textParameters:Array<String>;
@@ -21040,12 +21040,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		} else {
 			isArrayType(valueType) || isRcBackedType(valueType);
 		};
-		var constructedClass:Null<ClassType> = context.constructed == null ? null : switch (followType(context.constructed)) {
-			case TInst(classRef, _): classRef.get();
-			case _: null;
-		};
-		var runtimeTypeId = constructedClass != null && !constructedClass.isExtern && isPolymorphicClassType(context.constructed)
-			? typeIdExprForClass(constructedClass) : runtimeDynamicBoundaryTypeIdExpr(rustSingleExpr("__hx_box"), valueType);
+		var exact = context.constructed;
+		var runtimeTypeId = exact != null && !exact.isExtern && isPolymorphicClassType(valueType) ? typeIdExprForClass(exact) : runtimeDynamicBoundaryTypeIdExpr(rustSingleExpr("__hx_box"), valueType);
 		if (runtimeTypeId != null) {
 			var boxFn = rustDynamicBoxFunctionExpr(byRef, true);
 			var boxed = ECall(boxFn, [rustSingleExpr("__hx_box"), rustSingleExpr("__hx_box_type_id")]);
@@ -21836,7 +21832,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var parameter = boxedOpenTypeParameter(type);
 		if (parameter == null || genericNeedsOf(parameter) & GenericNeed.Call == 0)
 			return null;
-		return readBoxedParameter(parameter, generatedBoxing("cast-to-parameter", maybeCloneForReuseValue(value, source), source.t, pos), nullInnerType(type) != null);
+		var isThis = unwrapMetaParen(source).expr.match(TConst(TThis)) || isCastWrappedThisExpr(source);
+		var boxed = generatedBoxing("cast-to-parameter", maybeCloneForReuseValue(value, source), source.t, pos, isThis ? source : null);
+		return readBoxedParameter(parameter, boxed, nullInnerType(type) != null);
 	}
 
 	/** An untyped value as the type parameter, or as a `Null` of it, which Rust stores as an `Option`. **/
@@ -24034,7 +24032,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// A `new C()` value of a class with subclasses is a concrete `HxRef<C>`, not a trait object, so its id
 			// is C's constant; calling the trait method `__hx_type_id()` on it needs the trait in scope
 			// (`throw new haxe.Exception(...)` did not compile once Exception had a subclass; haxe_rust-875u).
-			constructed: isNewExpr(valueExpr) ? valueExpr.t : null
+			constructed: if (isNewExpr(valueExpr)) {
+				switch (followType(valueExpr.t)) {
+					case TInst(classRef, _): classRef.get();
+					case _: null;
+				}
+			} else if (unwrapMetaParen(valueExpr).expr.match(TConst(TThis)) || isCastWrappedThisExpr(valueExpr)) currentClassType else null
 		};
 
 		function materializeDynamicBoundaryValue(value:RustExpr, valueType:Type, cloneDirectValue:Bool):{value:RustExpr, valueType:Type} {
@@ -31853,11 +31856,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return converted;
 	}
 
-	/** Boxes a value that only generated code has. `name` names it in the audit facts. **/
-	function generatedBoxing(name:String, value:RustExpr, type:Type, pos:Position):RustExpr {
+	/** Boxes a value that only generated code has. `name` names it in the audit facts. `thisValue` is set when it is `this`. **/
+	function generatedBoxing(name:String, value:RustExpr, type:Type, pos:Position, ?thisValue:TypedExpr):RustExpr {
 		var previous = generatedCrossingName;
 		generatedCrossingName = name;
-		var source:TypedExpr = {expr: TIdent("__hx_field"), pos: pos, t: type};
+		var source:TypedExpr = thisValue ?? {expr: TIdent("__hx_field"), pos: pos, t: type};
 		var boxed = coerceExprToExpected(value, source, haxeDynamicBoundaryType(), false);
 		generatedCrossingName = previous;
 		return boxed;

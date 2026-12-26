@@ -1,0 +1,9 @@
+abstract class View { public final kids:Array<View> = []; public function new() {} public abstract function name():String;
+	public function find<T:View>(cls:Class<T>):Null<T> { if (Std.isOfType(this, cls)) return cast this; for (k in kids) { var f = k.find(cls); if (f != null) return f; } return null; }
+	public function is(cls:Class<Dynamic>):Bool return Std.isOfType(this, cls); // dynamic-usage-guard: allow Haxe's own type for any class
+	public function first<T:View>(cls:Class<T>, names:Array<String>):Null<T> { for (k in kids) { var f = Std.downcast(k, cls); if (f != null) { names.push("found " + f.name()); return f; } } var own = Std.downcast(this, cls); names.push(own == null ? "none" : own.name()); return own; }
+	public function every<T:View>(cls:Class<T>):Array<T> { var out = []; for (k in kids) { var f = Std.downcast(k, cls); if (f == null) continue; out.push(f); } return out; }
+	public function down<T:View>(cls:Class<T>):Null<T> return Std.downcast(this, cls);
+}
+class A extends View { public function name() return "a"; } class B extends A { override function name() return "b" + super.name(); } class C extends View { public function name() return "c"; }
+class Main { static function main() { var names = []; var r = new C(); var b = new B(); r.kids.push(b); Sys.println(r.find(A).name()); Sys.println(r.find(C).name() + (b.find(C) == null)); Sys.println(b.is(A) + " " + b.is(C) + " " + (b.down(A) != null) + (r.down(B) == null)); Sys.println("" + (r.first(A, names) != null) + (r.first(C, names) == null) + (b.first(C, names) == null) + names.join(",") + r.every(View).length + r.every(B)[0].name() + r.every(C).length); var type:Class<View> = b.is(B) ? A : C; Sys.println(Std.downcast(r.kids[0], type) == null); var v:View = b; Sys.println(v.find(B).name() + v.is(View)); } }

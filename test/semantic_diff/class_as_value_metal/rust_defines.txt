@@ -1,0 +1,1 @@
+reflaxe_rust_profile=metal
