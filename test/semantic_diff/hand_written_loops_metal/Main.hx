@@ -3,6 +3,15 @@ import haxe.ds.IntMap;
 /** An `IntMap` with a subclass: loops over it must not read the fields of `IntMap` itself. **/
 class Labels extends IntMap<String> {}
 
+/** The loop is the whole constructor, and Haxe puts the first value of `sum` before it. **/
+class Total {
+	public var sum = 0;
+
+	public function new(numbers:Array<Int>)
+		for (index => number in numbers)
+			sum += index * number;
+}
+
 /** Loops that only look like the ones Haxe makes for `for (item in array)` (haxe_rust-ytik, haxe_rust-82c4). **/
 class Main {
 	static function counterAfterAdvance(a:Array<Int>):Void {
@@ -96,7 +105,23 @@ class Main {
 			Sys.println(value + key);
 	}
 
+	static function replacedByClosure():Void {
+		var numbers = [1, 2, 3, 4];
+		var replace = () -> numbers = [9, 9, 9, 9];
+		for (number in numbers) {
+			replace();
+			Sys.println("replaced " + number);
+		}
+		numbers = [1, 2, 3, 4];
+		for (index => number in numbers) {
+			replace();
+			Sys.println("held " + index + number);
+		}
+	}
+
 	static function main() {
+		replacedByClosure();
+		Sys.println(new Total([5, 6, 7]).sum);
 		var numbers = [1, 2, 3, 4, 5];
 		counterAfterAdvance(numbers);
 		steps(numbers);

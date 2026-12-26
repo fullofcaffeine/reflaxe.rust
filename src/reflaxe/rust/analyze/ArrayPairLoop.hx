@@ -28,24 +28,31 @@ import haxe.macro.TypedExprTools;
 **/
 class ArrayPairLoop {
 	/**
-		Gives a loop that is the whole body of a function its own block again. Haxe merges the block of such a
-		`for` loop into the body, where lowering does not look for it.
+		Gives a loop at the end of a function's body its own block again. Haxe merges the block of a `for` loop that
+		is the whole body into it, after the field initialisers of a constructor. Lowering does not look there.
 	**/
 	public static function separate(body:TypedExpr):Void {
 		switch (body.expr) {
-			case TBlock(statements) if (statements.length == 2 || statements.length == 3):
+			case TBlock(statements) if (statements.length >= 2):
 				var last = statements.length - 1;
 				if (!statements[last].expr.match(TWhile(_, _, true)))
 					return;
-				for (index in 0...last)
-					switch (statements[index].expr) {
-						case TVar(local, _) if (StringTools.startsWith(local.name, "_g")):
-						case _: return;
-					}
-				body.expr = TBlock([{expr: TBlock(statements), t: body.t, pos: statements[last].pos}]);
+				var first = last;
+				while (first > 0 && last - first < 2 && isLoopLocal(statements[first - 1]))
+					first--;
+				if (first == last)
+					return;
+				var loop = statements.slice(first);
+				body.expr = TBlock(statements.slice(0, first).concat([{expr: TBlock(loop), t: body.t, pos: statements[last].pos}]));
 			case _:
 		}
 	}
+
+	static function isLoopLocal(statement:TypedExpr):Bool
+		return switch (statement.expr) {
+			case TVar(local, _): StringTools.startsWith(local.name, "_g");
+			case _: false;
+		};
 
 	/** Changes `block` when it is such a loop. A changed block no longer matches, so a second call does nothing. **/
 	public static function rewrite(block:TypedExpr):Void {

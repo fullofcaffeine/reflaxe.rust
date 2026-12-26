@@ -14408,6 +14408,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var arraySourceLocal = localFromExpr(arraySource);
 							if (arraySourceLocal == null)
 								return null;
+							// A closure can put another array in the variable during the loop, which reads it at each step.
+							if (isCapturedCellLocal(arraySourceLocal))
+								return null;
 							// `for (x in items)` over an array that its object stores directly.
 							withoutDirectArrayNames(es);
 							var isDirect = isDirectArray(arraySource);
