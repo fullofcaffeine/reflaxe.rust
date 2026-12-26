@@ -3524,6 +3524,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		savedCrossingTracker = RustSavedCrossingTracker.of(typedRepresentationCrossings);
 		savedEnumCases = EnumCaseValues.byKey(representationSnapshot.enumCaseSeeds());
 		dynamicObjectTargets = [for (target in representationSnapshot.objectTargets()) target => true];
+		for (field in genericNeeds.viewedFields.keys())
+			dynamicObjectTargets.set(RepresentationTypeAnalyzer.VIEWED_FIELD + field, true);
 		if (cachedDynamicFieldNames != null)
 			addViewedFieldNames();
 		savedOwnedLocalArrays = [for (owned in representationSnapshot.ownedLocalArrays()) owned.key => owned];
@@ -13508,6 +13510,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** The `try` body being lowered to a closure that something can leave early. Null elsewhere. **/
 	var currentTryExits:Null<TryExits> = null;
 
+	/** The `catch` bodies of the function's last statement while its `try` body is compiled: they can still use what it returns. **/
+	var finalTryCatches:Array<TypedExpr> = [];
+
 	/** The `try` that ends the current function: its closure may return the function's result as its own value. **/
 	var currentFinalTry:Null<TypedExpr> = null;
 
@@ -13541,7 +13546,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TLocal(local) if (currentTryExits != null && !currentTryExits.ownLocals.exists(local.id) && !isCopyType(source.t)
 				&& isHaxeReusableValueType(source.t, source.pos) && !value.match(ECall(EField(_, _), []))):
 				ECall(rustField(value, "clone"), []);
-			case TConst(TThis) if (currentTryExits != null && !isCopyType(source.t) && value.match(EPath(_))):
+			case TLocal(local) if (currentTryExits == null && !isCopyType(source.t) && isHaxeReusableValueType(source.t, source.pos)
+				&& !value.match(ECall(EField(_, _), [])) && Lambda.exists(finalTryCatches, body -> localIdUsedInExpr(local.id, body))):
+				ECall(rustField(value, "clone"), []);
+			case TConst(TThis) if ((currentTryExits != null || Lambda.exists(finalTryCatches, mentionsThis)) && !isCopyType(source.t) && value.match(EPath(_))):
 				ECall(rustField(value, "clone"), []);
 			case _: value;
 		};
@@ -18937,7 +18945,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var outerExits = currentTryExits;
 		if (exits != null)
 			currentTryExits = exits;
+		var outerCatches = finalTryCatches;
+		if (exits == null && kinds.returns)
+			finalTryCatches = outerCatches.concat([for (entry in catches) entry.expr]);
 		var tryBlock = compileExprToBlock(tryExpr, expectedReturn);
+		finalTryCatches = outerCatches;
 		currentTryExits = outerExits;
 		// This closure returns the function's own result, so a body that can miss it needs one.
 		if (exits == null && kinds.returns && tryBlock.tail == null && currentFunctionReturn != null

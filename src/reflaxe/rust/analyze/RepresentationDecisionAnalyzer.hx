@@ -636,20 +636,6 @@ class RepresentationDecisionAnalyzer {
 					current.genericNeedSeeds.push(seed);
 		}
 
-		/** Saves the record views of objects given for a parameter such as `T:{name:String}`. **/
-		function addConstraintViews(declared:Null<ClassField>, arguments:Array<TypedExpr>):Void {
-			switch (declared == null ? null : TypeTools.follow(declared.type)) {
-				case TFun(parameters, _):
-					for (index in 0...parameters.length) {
-						var parameter = index < arguments.length ? GenericNeedAnalyzer.openParameter(parameters[index].t) : null;
-						if (parameter != null)
-							for (constraint in GenericNeedAnalyzer.constraintsOf(parameter))
-								addRecordView(arguments[index], constraint);
-					}
-				case _:
-			}
-		}
-
 		function addBoxNeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
 			for (seed in GenericNeedAnalyzer.seedsOf(type, pos))
 				current.genericNeedSeeds.push(seed);
@@ -1162,7 +1148,6 @@ class RepresentationDecisionAnalyzer {
 								declaredCallField = fieldRef.get();
 							case _:
 						}
-						addConstraintViews(declaredCallField, arguments);
 						// A longer array gets nulls. `resize(0)` adds none.
 						var resized = GenericNeedAnalyzer.resizedOpenElement(current);
 						if (resized != null && !arguments[0].expr.match(TConst(TInt(0))))
@@ -1403,8 +1388,6 @@ class RepresentationDecisionAnalyzer {
 						}
 						return;
 					case TNew(classRef, typeParameters, arguments):
-						if (classRef.get().constructor != null)
-							addConstraintViews(classRef.get().constructor.get(), arguments);
 						// Each step of `items.keyValueIterator()` gives a record that stores the element.
 						if (isTraitObject(current.t) || classRef.get().module == "haxe.iterators.ArrayKeyValueIterator")
 							addSharedObjectNeeds(current.t, current.pos);

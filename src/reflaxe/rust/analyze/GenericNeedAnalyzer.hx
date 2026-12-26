@@ -231,6 +231,9 @@ class GenericNeeds {
 	/** The closed types given for parameters with the `As` need, once for each constraint. **/
 	public var constraintArguments:Array<GenericConstraintArgument> = [];
 
+	/** The fields that generic code reads in objects through a record constraint such as `T:{id:Int}`. **/
+	public final viewedFields:Map<String, Bool> = [];
+
 	public final failures:Array<GenericNeedFailure>;
 
 	/** The parameters with needs, for checking explicit `@:rustGeneric` bounds. **/
@@ -1387,6 +1390,7 @@ class GenericNeedAnalyzer {
 	}
 
 	function solve(seeds:Array<GenericNeedSeed>):GenericNeeds {
+		seeds = seeds.concat(recordConstraintSeeds());
 		var pending:Array<String> = [];
 		// The parameters whose own values are converted, not only as elements of an array.
 		var converted:Map<String, Bool> = [];
@@ -1637,6 +1641,78 @@ class GenericNeedAnalyzer {
 			if (solved.constraints.exists(use.parameter) && openParameter(use.argument) == null)
 				for (constraint in solved.constraints.get(use.parameter))
 					solved.constraintArguments.push({type: use.argument, pos: use.pos, constraint: constraint});
+		for (argument in solved.constraintArguments)
+			for (field in viewedFieldsOf(argument.type, argument.constraint)) {
+				solved.viewedFields.set(field.name, true);
+				// The object gives such a field as an untyped value, which must not hold a copied value struct.
+				var held = RustStructPolicy.mentionedStructClasses(field.type);
+				if (Lambda.exists(held, RustStructPolicy.isExplicitRustStruct))
+					solved.failures.push({
+						message: "the field `" + field.name + "` of `" + TypeTools.toString(argument.type)
+						+ "` holds a `@:rustStruct` value, so it cannot be read through the constraint `" + TypeTools.toString(argument.constraint) + "`",
+						pos: argument.pos
+					});
+				else if (held.length > 0)
+					solved.structs.push({classes: held, pos: argument.pos});
+			}
+	}
+
+	/** The variables that `constraint` reads in an object of the type `argument`, with the types that the object gives them. **/
+	static function viewedFieldsOf(argument:Type, constraint:Type):Array<{name:String, type:Type}> {
+		var record = switch (TypeTools.follow(constraint)) {
+			case TAnonymous(anonymous): anonymous.get();
+			case _: return [];
+		};
+		var given = OpenMapValue.follow(withoutNull(argument));
+		if (given.match(TAnonymous(_)))
+			return [];
+		return [
+			for (wanted in record.fields)
+				if (wanted.kind.match(FVar(_, _))) {
+					var type = wanted.type;
+					switch (given) {
+						case TInst(classRef, arguments):
+							var owner = classRef.get();
+							while (owner != null) {
+								var found = Lambda.find(owner.fields.get(), field -> field.name == wanted.name);
+								if (found != null) {
+									type = TypeTools.applyTypeParameters(found.type, owner.params, arguments);
+									break;
+								}
+								var parent = owner.superClass;
+								if (parent != null)
+									arguments = [for (type in parent.params) TypeTools.applyTypeParameters(type, owner.params, arguments)];
+								owner = parent == null ? null : parent.t.get();
+							}
+						case _:
+					}
+					{name: wanted.name, type: type};
+				}
+		];
+	}
+
+	/**
+		What a generic object asks of its own type parameters when a record constraint reads its fields.
+
+		`function first<T:{value:Int}>(items:Array<T>)` can get a list of `Box<Int>`. `Box<V>` then gives `value` as an
+		untyped value, and converts one back to write it.
+	**/
+	function recordConstraintSeeds():Array<GenericNeedSeed> {
+		var seeds:Array<GenericNeedSeed> = [];
+		for (use in uses) {
+			var owner = owners.get(use.parameter);
+			if (owner == null)
+				continue;
+			switch (OpenMapValue.follow(withoutNull(use.argument))) {
+				case TInst(classRef, arguments) if (arguments.length > 0 && !classRef.get().isExtern):
+					var own = TInst(classRef, [for (parameter in classRef.get().params) parameter.t]);
+					for (constraint in constraintsOf(owner.parameter))
+						for (field in viewedFieldsOf(own, constraint))
+							seeds = seeds.concat(needSeedsOf(field.type, cast((GenericNeed.Box : Int) | GenericNeed.Write), use.pos));
+				case _:
+			}
+		}
+		return seeds;
 	}
 
 	/**
