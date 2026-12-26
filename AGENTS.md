@@ -892,6 +892,9 @@ A change that makes compilation or generated programs slower needs a measured re
   - Only **physical** vars are emitted as Rust struct fields. Non-storage properties (`get/set`, `get/never`, etc.) are lowered to accessor calls.
   - Property assignments must return the setter return value (Haxe semantics), not necessarily the raw RHS.
   - Storage-backed accessors (`default,get` / `default,set`) commonly use `return x = v;` in Haxe; codegen must treat `x` inside `get_x`/`set_x` as direct backing-field access to avoid recursive calls.
+  Haxe itself turns every use of a property into a `get_x()` / `set_x(v)` call. A typed field read or assignment that
+  is left on a stored property (`var x(default, set) = 1`, `@:bypassAccessor`) means the stored value, so lowering
+  never calls the accessor for it (haxe_rust-juf2).
   - In inherited method shims, the typed AST may type `this` as the base class; for property/field lowering, treat `this` as `currentClassType` (the concrete class being compiled) to avoid calling base methods with `&RefCell<Sub>` receivers.
 - Profiles:
   - Default is portable output.

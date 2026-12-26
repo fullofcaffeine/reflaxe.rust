@@ -7958,6 +7958,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				scanField(caller, field);
 			if (!shouldEmitClass(caller, isMainClass(caller)))
 				return;
+			// The constructors of the parents are written into the constructor of this class, start values included.
+			var parent = caller.superClass == null ? null : caller.superClass.t.get();
+			while (parent != null && !parent.isExtern) {
+				if (parent.constructor != null)
+					scanField(caller, parent.constructor.get());
+				for (field in parent.fields.get())
+					if (field.kind.match(FVar(_, _)))
+						scanField(caller, field);
+				parent = parent.superClass == null ? null : parent.superClass.t.get();
+			}
 			var implemented:Map<String, Bool> = [];
 			for (field in caller.fields.get()) {
 				var key = instanceMethodBodyKey(field);
@@ -28690,12 +28700,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var propName = cf.getHaxeName();
 						if (propName == null)
 							return unsupported(fullExpr, "property read (missing name)");
-						// Special-case: inside `get_x()` for a storage-backed property (e.g. `default,get`),
-						// Haxe treats `x` as a direct read of the backing storage to avoid recursion.
-						var skipLower = varFieldHasPhysicalStorage(owner, cf)
-							&& currentMethodField != null
-							&& currentMethodField.getHaxeName() == ("get_" + propName);
-						if (!skipLower) {
+						// Haxe itself turns a use of the property into `get_x()`. A field read that is left means the stored
+						// value: inside `get_x`, or with `@:bypassAccessor`.
+						if (!varFieldHasPhysicalStorage(owner, cf)) {
 							var getter = findInstanceMethodInChain(recvCls, "get_" + propName);
 							if (getter == null)
 								return unsupported(fullExpr, "property read (missing getter)");
@@ -29036,12 +29043,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var propName = cf.getHaxeName();
 						if (propName == null)
 							return unsupported(rhs, "property write (missing name)");
-						// Special-case: inside `set_x()` for a storage-backed property (e.g. `default,set`),
-						// Haxe treats `x = v` as a direct write to backing storage to avoid recursion.
-						var skipLower = varFieldHasPhysicalStorage(owner, cf)
-							&& currentMethodField != null
-							&& currentMethodField.getHaxeName() == ("set_" + propName);
-						if (!skipLower) {
+						// Haxe itself turns `x = v` into `set_x(v)`. An assignment that is left stores the value: inside
+						// `set_x`, for the start value in `var x(default, set) = 1`, or with `@:bypassAccessor`.
+						if (!varFieldHasPhysicalStorage(owner, cf)) {
 							var setter = findInstanceMethodInChain(recvCls, "set_" + propName);
 							if (setter == null)
 								return unsupported(rhs, "property write (missing setter)");
@@ -34033,7 +34037,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											var write:Null<VarAccess> = null;
 											switch (cf.kind) {
 												// The accessors of an interface call the property's own functions.
-												case FVar(_, _) if (isInterfaceType(obj.t)):
+												case FVar(_, _) if (isInterfaceType(obj.t) || varFieldHasPhysicalStorage(owner, cf)):
 												case FVar(r, w):
 													read = r;
 													write = w;
@@ -34381,7 +34385,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									var read:Null<VarAccess> = null;
 									var write:Null<VarAccess> = null;
 									switch (cf.kind) {
-										case FVar(_, _) if (isInterfaceType(obj.t)):
+										case FVar(_, _) if (isInterfaceType(obj.t) || varFieldHasPhysicalStorage(owner, cf)):
 										case FVar(r, w):
 											read = r;
 											write = w;
