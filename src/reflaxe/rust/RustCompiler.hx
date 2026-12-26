@@ -118,6 +118,7 @@ import reflaxe.rust.analyze.RepresentationPlan.RustRuntimeRequirementKind;
 import reflaxe.rust.analyze.RepresentationPlan.RustSourceValueKind;
 import reflaxe.rust.analyze.RepresentationTypeAnalyzer;
 import reflaxe.rust.analyze.RepresentationDecisionAnalyzer;
+import reflaxe.rust.analyze.StaticStart;
 import reflaxe.rust.analyze.TextAccumulatorAnalyzer;
 import reflaxe.rust.analyze.TextAccumulatorAnalyzer.ActiveTextAccumulator;
 import reflaxe.rust.analyze.ThisReceiverUse;
@@ -5862,6 +5863,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			// Rust `fn main()` is always unit-returning; compile as void to avoid accidental tail expressions.
 			var body:RustBlock = (mainFunc != null && mainFunc.expr != null) ? compileVoidBodyWithContext(mainFunc.expr, []) : defaultMainBody();
+			body.stmts = staticStartStatements().concat(body.stmts);
 
 			items.push(RFn({
 				name: "main",
@@ -7840,6 +7842,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var names = rustModuleSegmentsForClass(owner);
 		names.push(helperName);
 		return rustCrateExpr(names);
+	}
+
+	/** Fills the cells of static variables that Haxe computes before `main`; see `StaticStart`. **/
+	function staticStartStatements():Array<RustStmt> {
+		var emitted = [for (type in program.emittedClasses) classKey(type) => true];
+		var out:Array<RustStmt> = [];
+		// Haxe lists the classes in the order in which it starts them.
+		for (moduleType in Context.getAllModuleTypes())
+			switch (moduleType) {
+				case TClassDecl(ref):
+					var type = ref.get();
+					if (type.isExtern || !emitted.exists(classKey(type)) || !isApplicationSourceFile(sourceFileForPosition(type.pos)))
+						continue;
+					for (field in type.statics.get())
+						switch (field.kind) {
+							case FVar(_, _) if (staticReadOnlyConstantExpr(field) == null):
+								var value = field.expr();
+								if (value != null && StaticStart.runsAtStart(value))
+									out.push(RSemi(ECall(staticVarHelperExpr(type, rustStaticVarHelperName("__hx_static_cell", rustMethodName(type, field))), [])));
+							case _:
+						}
+				case _:
+			}
+		return out;
 	}
 
 	/**
