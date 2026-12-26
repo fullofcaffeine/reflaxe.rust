@@ -264,6 +264,15 @@ impl HxString {
         }
     }
 
+    /// This string, for a call whose arguments must not run when it is null.
+    #[inline]
+    pub fn present(&self) -> &Self {
+        if self.text.is_none() {
+            crate::exception::null_access();
+        }
+        self
+    }
+
     #[inline]
     pub fn to_haxe_string(&self) -> String {
         match &self.text {

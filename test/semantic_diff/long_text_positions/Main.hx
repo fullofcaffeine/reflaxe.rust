@@ -42,7 +42,24 @@ class Main {
 		}
 	}
 
+	static var asked:Array<Int> = [];
+
+	static function at(index:Int):Int {
+		asked.push(index);
+		return index;
+	}
+
+	/** Reading null text throws before the arguments run. **/
+	static function checkNull(text:Null<String>) {
+		var calls = [() -> text.charAt(at(1)), () -> text.substr(at(2), at(3)), () -> "" + text.indexOf("a", at(4))];
+		for (call in calls)
+			Sys.println(try call() catch (error:haxe.Exception) "null");
+		Sys.println(asked.join(","));
+	}
+
 	static function main() {
+		checkNull(null);
+		checkNull("banana");
 		check("plain", "one two, 3 ");
 		check("accents", "café déjà vu ");
 		check("mixed", "a→b 😀 ünd ");

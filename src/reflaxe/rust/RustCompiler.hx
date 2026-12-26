@@ -11024,7 +11024,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** A value of `type` that nothing reads, or null for an enum that has no simple one. **/
 	function placeholderValue(type:Type, pos:Position):Null<RustExpr> {
 		return enumNullValue(type) ?? switch (followType(type)) {
-			case TEnum(enumRef, _) if (nullOptionInnerType(type, pos) == null && RustStructPolicy.zeroConstructor(enumRef.get()) == null): null;
+			// With the type arguments: a `Msg<Int>` needs a number where a `Msg<T>` would need any `T`.
+			case TEnum(enumRef, params) if (nullOptionInnerType(type, pos) == null): enumPlaceholderExpr(enumRef, params, pos, []);
 			case _: structFieldZeroExpr(type, pos);
 		};
 	}
@@ -15705,6 +15706,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return false;
 		}
 
+		// The variables declared without a value that the code before the current expression assigns.
+		var assignedSoFar:Map<Int, Bool> = [];
+
 		function scan(e:TypedExpr, loopDepth:Int):Void {
 			switch (e.expr) {
 				case TWhile(cond, body, _):
@@ -15738,6 +15742,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					markWrites(body);
 
+				case TFunction(inner):
+					// `var found; var search = () -> found = 1;`: the function writes a variable of the code around it.
+					// `var down; down = n -> down(n - 1);`: it is made before the variable has its value.
+					var own:Map<Int, Bool> = [];
+					function markOuterWrites(part:TypedExpr):Void {
+						switch (part.expr) {
+							case TVar(declared, _): own.set(declared.id, true);
+							case TBinop(OpAssign, _.expr => TLocal(v), _) if (declaredWithoutInit.exists(v.id) && !own.exists(v.id)):
+								mutated.set(v.id, true);
+							case TLocal(v) if (declaredWithoutInit.exists(v.id) && !own.exists(v.id) && !assignedSoFar.exists(v.id)):
+								mutated.set(v.id, true);
+							case _:
+						}
+						TypedExprTools.iter(part, markOuterWrites);
+					}
+					markOuterWrites(inner.expr);
+
 				case TBlock(statements) if (programHasStructsForOutput()):
 					{
 						for (statement in RustStructMutation.withoutFieldHolders(statements))
@@ -15754,6 +15775,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							markLocal(init);
 						}
 					}
+
+				case TBinop(OpAssign, _.expr => TLocal(v), value) if (declaredWithoutInit.exists(v.id)):
+					scan(value, loopDepth);
+					assignedSoFar.set(v.id, true);
+					if (loopDepth > 0)
+						mutated.set(v.id, true);
+					return;
 
 				case TBinop(OpAssign, lhs, _) | TBinop(OpAssignOp(_), lhs, _):
 					{
@@ -26461,7 +26489,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var name = cf.getHaxeName();
 					var recv = compileExpr(obj);
 					var asStr = textOf(obj, recv);
-					var positioned = positionedText(obj, recv);
+					var positioned = positionedText(obj, recv, args);
 					var params = funParamDefsForCall(cf.type);
 					var compiledArgs = compilePositionalArgsFor(params);
 
@@ -27888,10 +27916,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		The type that a parameter declared as `declared` takes, where this call gives it the type `applied`.
 
 		`Map<K, V>` with a key type of the function's own is `IMap<K, V>` there, although a caller with
-		`K = String` sees a `StringMap<V>`.
+		`K = String` sees a `StringMap<V>`. The same holds for the parameters and the result of a function type.
 	**/
 	function openMapInterface(declared:Null<Type>, applied:Type):Type {
-		if (declared == null || !isInterfaceType(declared))
+		if (declared == null)
+			return applied;
+		switch [TypeTools.follow(declared), TypeTools.follow(applied)] {
+			case [TFun(open, openResult), TFun(known, knownResult)] if (open.length == known.length):
+				var parameters = [for (i in 0...known.length) {name: known[i].name, opt: known[i].opt, t: openMapInterface(open[i].t, known[i].t)}];
+				var result = openMapInterface(openResult, knownResult);
+				return result == knownResult && Lambda.foreach([for (i in 0...known.length) parameters[i].t == known[i].t], same -> same) ? applied : TFun(parameters, result);
+			case _:
+		}
+		if (!isInterfaceType(declared))
 			return applied;
 		return switch [TypeTools.follow(declared), TypeTools.follow(applied)] {
 			case [TAbstract(_.toString() => "haxe.ds.Map", _), TAbstract(_.toString() => "haxe.ds.Map", [key, value])]:
@@ -27939,10 +27976,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** A map that a generic function or object gives back as `IMap<K, V>`, as the map class that this place knows (haxe_rust-nkpx). **/
 	function knownMap(value:RustExpr, declared:Null<Type>, expression:TypedExpr):RustExpr
-		return declared == null ? value : ECall(rustRelativeExpr(["hxrt", "hxref", "cast_ref"], [
-			GenericInfer,
-			GenericType(toRustType(expression.t, expression.pos))
-		]), [EUnary("&", value)]);
+		return declared == null ? value : castToKnownMap(value, expression.t, expression.pos);
+
+	/** Whether a value of `open`, an `IMap<K, V>`, is one of the map class that `known` names. **/
+	function isKnownMapOf(open:Type, known:Type):Bool
+		return isInterfaceType(open) && !isInterfaceType(known) && TypeTools.follow(known).match(TAbstract(_.toString() => "haxe.ds.Map", _));
+
+	function castToKnownMap(value:RustExpr, known:Type, pos:Position):RustExpr
+		return ECall(rustRelativeExpr(["hxrt", "hxref", "cast_ref"], [GenericInfer, GenericType(toRustType(known, pos))]), [EUnary("&", value)]);
 
 	/**
 		A function value as one with the signature `expected`, or null when both signatures are the same Rust type.
@@ -27975,7 +28016,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (open in GenericNeedAnalyzer.openParameters(parameter.t)) GenericNeedAnalyzer.parameterId(open)];
 		function stands(declared:Type, given:Type):Type
 			return Lambda.exists(GenericNeedAnalyzer.openParameters(declared), open -> !own.contains(GenericNeedAnalyzer.parameterId(open)))
-				&& !typeMentionsTypeParameter(given) ? given : declared;
+				&& !typeMentionsTypeParameter(given) ? openMapInterface(declared, given) : declared;
 		target = {
 			params: [
 				for (i in 0...target.params.length)
@@ -27985,9 +28026,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 		target.params = functionValueParameters(target.params, valueExpr.pos);
 		source.params = functionValueParameters(source.params, valueExpr.pos);
-		if (unwrapMetaParen(valueExpr).expr.match(TFunction(_)))
-			source.result = target.result;
 		var pos = valueExpr.pos;
+		// `() -> new Map()` as a `Void->Map<K, V>`: the literal still gives the map class that this place knows.
+		if (unwrapMetaParen(valueExpr).expr.match(TFunction(_)) && !isKnownMapOf(target.result, source.result))
+			source.result = target.result;
 		var resultIsVoid = TypeHelper.isVoid(followType(target.result));
 		var targetTrait = functionValueTrait([for (p in target.params) p.t], target.result, pos);
 		var sourceTrait = functionValueTrait([for (p in source.params) p.t], source.result, pos);
@@ -27995,7 +28037,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return null;
 
 		function convert(name:String, value:RustExpr, from:Type, to:Type):RustExpr
-			return convertGenerated("function-signature:" + name, value, from, to, pos);
+			return isKnownMapOf(from, to) ? castToKnownMap(value, to, pos) : convertGenerated("function-signature:" + name, value, from, to, pos);
 		var parameters:Array<RustClosureParameter> = [];
 		var arguments:Array<RustExpr> = [];
 		for (i in 0...target.params.length) {
@@ -33641,9 +33683,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		The text of `value` for a runtime function that reads it by position. A portable string is passed itself,
 		because it knows where its characters are and a `&str` does not (haxe_rust-u4lg).
+
+		Null text throws before the `arguments` of the call run. The runtime function would find it only afterwards.
 	**/
-	function positionedText(value:TypedExpr, compiled:RustExpr):RustExpr
-		return useNullableStringRepresentation() && !isOptionalText(value) ? EUnary("&", compiled) : textOf(value, compiled);
+	function positionedText(value:TypedExpr, compiled:RustExpr, ?arguments:Array<TypedExpr>):RustExpr {
+		if (!useNullableStringRepresentation() || isOptionalText(value))
+			return textOf(value, compiled);
+		return Lambda.foreach(arguments ?? [], RustStructMutation.isSideEffectFree) ? EUnary("&", compiled) : ECall(rustField(compiled, "present"), []);
+	}
 
 	/** The `&str` that a String method reads. Null text throws, as a method of null does in Haxe. **/
 	function textOf(value:TypedExpr, compiled:RustExpr):RustExpr {

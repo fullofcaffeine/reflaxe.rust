@@ -26,11 +26,11 @@ const threadLifecycleFixture = path.join(root, 'test', 'runtime_e2e', 'thread_ev
 const semanticDiffRunner = path.join(root, 'test', 'run-semantic-diff.py')
 const pythonToolCommands = path.join(root, 'scripts', 'ci', 'python_tool_commands.py')
 const windowsSmokePath = path.join(root, 'scripts', 'ci', 'windows-smoke.sh')
-const portableSysRunnerSha256 = '744234e174329455cc072c365c70652d44191e60a6abecd8760abe95d2782961'
+const portableSysRunnerSha256 = '07becdc51cad99d6f0e0fda15c7bd60365267dbeca54637a5d91fbec40a400df'
 const portableSysFixtureSha256 = 'b42e9b66aedde4b4943ed9cd5519b28942e39ef9d2c9dd58b78927440512987e'
 const portableSysRuntimeSha256 = 'f010fdb8b42a71ecea8be965a809356a9dc16aac6d65cf4d108333b918d09712'
 const portableSysAdapterSha256 = '5e473605bc315be6d9af3273e327486c6bc61a4901fee8798d3fe12be106cd90'
-const portableSysGeneratedEnvelopeSha256 = '89bb67d0fcd9c70afa731cf67eecd297b6e71cf862c93795e5cd7c0fda3e0fb9'
+const portableSysGeneratedEnvelopeSha256 = '1617937e0c6da91787939d3d8ec20b7a95002dd5f67a42f622162ba177045234'
 
 const requireMatch = (text, pattern, message) => {
   assert(pattern.test(text), message)
