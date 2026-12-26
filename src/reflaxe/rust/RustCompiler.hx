@@ -17595,16 +17595,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 						function nullExprForExpected(t:Type):RustExpr {
 							// Core `Class<T>` / `Enum<T>` handles use `0u32` as a null sentinel.
-							switch (followType(t)) {
-								case TAbstract(absRef, _):
-									{
-										var abs = absRef.get();
-										if (abs != null && abs.module == "StdTypes" && (abs.name == "Class" || abs.name == "Enum")) {
-											return ECast(ELitInt(0), rustNamedType("u32"));
-										}
-									}
-								case _:
-							}
+							if (isClassHandleValueType(t))
+								return ECast(ELitInt(0), rustNamedType("u32"));
 
 							var rt = toRustType(t, e.pos);
 							var carrierInner = rustTypeSingleGenericArgument(rt);
@@ -20070,7 +20062,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function isAnonObjectType(t:Type):Bool {
 		var ft = followType(t);
 		return switch (ft) {
-			case TAnonymous(_): !isIteratorStructType(t);
+			case TAnonymous(_): !isIteratorStructType(t) && !isClassHandleValueType(t);
 			case _:
 				false;
 		}
@@ -24940,16 +24932,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return null;
 	}
 
-	/** `Class<T>` or `Enum<T>`, also when Haxe types a class named as a value (`Item`) as its statics. **/
+	/** `Class<T>` or `Enum<T>`, with or without `Null`, also when Haxe types a class named as a value (`Item`) as its statics. **/
 	function isClassHandleValueType(t:Type):Bool {
-		return isCoreClassOrEnumHandleType(t) || switch (followType(t)) {
-			case TAnonymous(anonRef): switch (anonRef.get().status) {
-					case AClassStatics(_) | AEnumStatics(_) | AAbstractStatics(_): true;
-					case _: false;
-				}
+		if (isCoreClassOrEnumHandleType(t))
+			return true;
+		var followed = followType(t);
+		return isCoreClassOrEnumHandleType(followed) || isTypeStatics(followed);
+	}
+
+	/** The type that Haxe gives to a class, enum or abstract named as a value (`Item`). **/
+	static function isTypeStatics(followed:Type):Bool
+		return switch (followed) {
+			case TAnonymous(_.get().status => AClassStatics(_) | AEnumStatics(_) | AAbstractStatics(_)): true;
 			case _: false;
 		};
-	}
 
 	/** Turns the `Option` of a shared trait object that generic code returns into the nullable handle. **/
 	function wrapOptionalTraitObject(call:RustExpr):RustExpr {
@@ -34272,15 +34268,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							optionNullTest(lhs, leftOperand.t, true);
 						} else {
 							// Erased null: compare the underlying nullable value.
-							switch (followType(leftOperand.t)) {
-								case TAbstract(absRef, _): {
-										var abs = absRef.get();
-										if (abs != null && abs.module == "StdTypes" && (abs.name == "Class" || abs.name == "Enum")) {
-											return EBinary("==", lhs, ECast(ELitInt(0), rustNamedType("u32")));
-										}
-									}
-								case _:
-							}
+							if (isClassHandleValueType(leftOperand.t))
+								return EBinary("==", lhs, ECast(ELitInt(0), rustNamedType("u32")));
 							ECall(rustField(lhs, "is_null"), []);
 						}
 					} else if ((isNullType(rightOperand.t) || isNullableTraitObject(rightOperand.t)) && isNullConstExpr(leftOperand)) {
@@ -34288,15 +34277,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						if (e2NullOpt) {
 							optionNullTest(rhs, rightOperand.t, true);
 						} else {
-							switch (followType(rightOperand.t)) {
-								case TAbstract(absRef, _): {
-										var abs = absRef.get();
-										if (abs != null && abs.module == "StdTypes" && (abs.name == "Class" || abs.name == "Enum")) {
-											return EBinary("==", rhs, ECast(ELitInt(0), rustNamedType("u32")));
-										}
-									}
-								case _:
-							}
+							if (isClassHandleValueType(rightOperand.t))
+								return EBinary("==", rhs, ECast(ELitInt(0), rustNamedType("u32")));
 							ECall(rustField(rhs, "is_null"), []);
 						}
 					} else if (e1NullOpt && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)) {
@@ -34383,15 +34365,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						if (e1NullOpt) {
 							optionNullTest(lhs, leftOperand.t, false);
 						} else {
-							switch (followType(leftOperand.t)) {
-								case TAbstract(absRef, _): {
-										var abs = absRef.get();
-										if (abs != null && abs.module == "StdTypes" && (abs.name == "Class" || abs.name == "Enum")) {
-											return EBinary("!=", lhs, ECast(ELitInt(0), rustNamedType("u32")));
-										}
-									}
-								case _:
-							}
+							if (isClassHandleValueType(leftOperand.t))
+								return EBinary("!=", lhs, ECast(ELitInt(0), rustNamedType("u32")));
 							EUnary("!", ECall(rustField(lhs, "is_null"), []));
 						}
 					} else if ((isNullType(rightOperand.t) || isNullableTraitObject(rightOperand.t)) && isNullConstExpr(leftOperand)) {
@@ -34399,15 +34374,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						if (e2NullOpt) {
 							optionNullTest(rhs, rightOperand.t, false);
 						} else {
-							switch (followType(rightOperand.t)) {
-								case TAbstract(absRef, _): {
-										var abs = absRef.get();
-										if (abs != null && abs.module == "StdTypes" && (abs.name == "Class" || abs.name == "Enum")) {
-											return EBinary("!=", rhs, ECast(ELitInt(0), rustNamedType("u32")));
-										}
-									}
-								case _:
-							}
+							if (isClassHandleValueType(rightOperand.t))
+								return EBinary("!=", rhs, ECast(ELitInt(0), rustNamedType("u32")));
 							EUnary("!", ECall(rustField(rhs, "is_null"), []));
 						}
 					} else if (e1NullOpt && !isNullType(rightOperand.t) && !isNullConstExpr(rightOperand)) {
@@ -35874,6 +35842,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (isCoreClassOrEnumHandleType(t))
 			return rustNamedType("u32");
 		var base = TypeTools.follow(t);
+		if (isTypeStatics(base))
+			return rustNamedType("u32");
 		// Expand typedefs explicitly (e.g. `Iterable<T>`, `Iterator<T>`, many std typedef helpers).
 		// `TypeTools.follow` doesn't always erase `TType` in practice (notably in macro/std contexts),
 		// so handle it here to keep type mapping predictable.
