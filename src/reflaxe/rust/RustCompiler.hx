@@ -20762,11 +20762,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return before.length == 0 ? view : EBlock({stmts: before, tail: view});
 	}
 
-	/** Whether a method gives an object whose Rust type is not the one of the class or interface that the record names. **/
+	/** Whether a method gives an object or a function whose Rust type is not the one that the record names. **/
 	function returnsOtherObject(actual:Type, wanted:Type, pos:Position):Bool {
 		return switch [followType(actual), followType(wanted)] {
 			case [TInst(_.get() => own, _), TInst(_.get() => asked, _)]:
 				!own.kind.match(KTypeParameter(_)) && !asked.kind.match(KTypeParameter(_)) && !rustTypesEqual(toRustType(actual, pos), toRustType(wanted, pos));
+			case [TFun(_, _), TFun(_, _)]:
+				!typeMentionsTypeParameter(actual) && !typeMentionsTypeParameter(wanted) && !rustTypesEqual(toRustType(actual, pos), toRustType(wanted, pos));
 			case _: false;
 		};
 	}
