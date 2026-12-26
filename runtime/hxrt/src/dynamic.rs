@@ -1610,7 +1610,7 @@ pub fn field_set(obj: &Dynamic, key: &str, value: Dynamic) {
             Err(message) => exception::throw(Dynamic::from(message)),
         }
     } else {
-        throw_text(String::from("Null Access"));
+        exception::null_access();
     }
     exception::throw(Dynamic::from(format!(
         "Dynamic field write on unsupported receiver (field: {key})"
@@ -1758,7 +1758,7 @@ fn numeric_operation(
     }
     match (number_payload(a), number_payload(b)) {
         (Some(x), Some(y)) => Dynamic::from(float(x, y)),
-        _ if a.is_null() || b.is_null() => throw_text(String::from("Null Access")),
+        _ if a.is_null() || b.is_null() => exception::null_access(),
         _ => throw_text(format!(
             "Invalid operation: {} {symbol} {}",
             a.to_haxe_string(),
@@ -1842,7 +1842,7 @@ pub fn to_f64(value: &Dynamic) -> f64 {
         return v;
     }
     if value.is_null() {
-        throw_text(String::from("Null Access"));
+        exception::null_access();
     }
     throw_text(format!(
         "Invalid operation: {} is not a number",
@@ -1874,7 +1874,7 @@ pub fn to_int(value: &Dynamic) -> i32 {
 pub fn to_ref<T: crate::hxref::HxNullRef + Clone + 'static>(value: &Dynamic) -> T {
     try_ref(value).unwrap_or_else(|| {
         if value.is_null() {
-            throw_text(String::from("Null Access"));
+            exception::null_access();
         }
         cast_failure(value.to_haxe_string())
     })
@@ -2228,7 +2228,7 @@ pub fn index_get_dyn(obj: &Dynamic, index: &Dynamic) -> Dynamic {
 
 fn enum_answer<T>(value: &Dynamic, ask: impl FnOnce(&dyn HxToString) -> Option<T>) -> T {
     let Some(payload) = value.0.as_ref() else {
-        throw_text(String::from("Null Access"));
+        exception::null_access();
     };
     (value.1.enum_value)(payload.as_ref().as_any())
         .and_then(ask)
@@ -2297,7 +2297,7 @@ pub fn compare_enum_keys(a: &Dynamic, b: &Dynamic) -> i32 {
 /// field does in `field_set`. A text index writes the field of that name.
 pub fn index_set(obj: &Dynamic, index: &Dynamic, value: Dynamic) {
     if obj.is_null() {
-        throw_text(String::from("Null Access"));
+        exception::null_access();
     }
     if let Some(key) = as_str(index) {
         return field_set(obj, key, value);
@@ -2315,7 +2315,7 @@ pub fn index_set(obj: &Dynamic, index: &Dynamic, value: Dynamic) {
 /// `value` itself, or the exception that a member access on null throws.
 pub fn not_null(value: &Dynamic) -> &Dynamic {
     if value.is_null() {
-        throw_text(String::from("Null Access"));
+        exception::null_access();
     }
     value
 }

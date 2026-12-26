@@ -64,7 +64,7 @@ impl HxString {
     pub fn as_str(&self) -> &str {
         match &self.0 {
             Some(s) => s,
-            None => crate::exception::throw(crate::dynamic::from(String::from("Null Access"))),
+            None => crate::exception::null_access(),
         }
     }
 

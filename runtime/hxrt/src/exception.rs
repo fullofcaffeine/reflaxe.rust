@@ -55,6 +55,15 @@ pub fn throw(value: Dynamic) -> ! {
     std::panic::panic_any(id);
 }
 
+/// Throw Haxe's "Null Access", which `catch` receives as a String.
+///
+/// Generated code calls this wherever a value that cannot be null turns out to be null. It is one
+/// function so that each of those places stays a short call out of the normal path (haxe_rust-tqwr).
+#[cold]
+pub fn null_access() -> ! {
+    throw(Dynamic::from(String::from("Null Access")))
+}
+
 /// Catch Haxe throws across unwind boundaries.
 ///
 /// Returns:

@@ -90,6 +90,7 @@ class BorrowedArrayField {
 	static function isPlainConstructor(path:reflaxe.rust.ast.RustAST.RustPath):Bool {
 		return RustPathAnalysis.localIdentifierName(path) == "Some"
 			|| RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "exception", "throw"])
+			|| RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "exception", "null_access"])
 			|| RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "dynamic", "from"])
 			|| RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "string", "HxString", "from"])
 			|| RustPathAnalysis.matchesPlainRelative(path, ["hxrt", "string", "HxString", "null"])

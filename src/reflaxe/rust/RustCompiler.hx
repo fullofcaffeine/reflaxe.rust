@@ -10494,8 +10494,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// When Haxe source supplies `null` in that slot, `Default::default()` is invalid
 			// because Rust trait objects do not implement `Default`; emit a typed diverging
 			// null access instead so the generated function remains well-typed.
-			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-				[boxCompilerGeneratedStringLiteral("trait-default-null-access", "Null Access")]);
+			return nullAccess();
 		}
 		switch (followType(t)) {
 			case TInst(clsRef, _) if (RustStructPolicy.isRustStruct(clsRef.get())):
@@ -10909,8 +10908,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// For types that don't have a null representation today (enums, trait objects, etc.),
 		// fall back to throwing when/if an out-of-bounds write requires a fill value.
-		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-			[boxCompilerGeneratedStringLiteral("array-fill-null-access", "Null Access")]);
+		return nullAccess();
 	}
 
 	/**
@@ -14031,7 +14029,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case ECall(func, _):
 				switch (RustOriginTools.withoutExpressionOrigin(func)) {
 					case EPath(path):
-						rustPathIsRelative(path, ["hxrt", "exception", "throw"]);
+						rustPathIsRelative(path, ["hxrt", "exception", "throw"]) || rustPathIsRelative(path, ["hxrt", "exception", "null_access"]);
 					case _:
 						false;
 				}
@@ -16612,6 +16610,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return replaceStructuralTailCore(option, ECall(rustField(read, isMissing ? "is_none" : "is_some"), []));
 	}
 
+	/** Throws the catchable "Null Access". It never returns, so it fits where Rust wants a value of any type. **/
+	function nullAccess():RustExpr {
+		return ECall(rustRelativeExpr(["hxrt", "exception", "null_access"]), []);
+	}
+
 	/** The `Option` that `value` takes its result from, when nothing there throws "Null Access"; else null. **/
 	function readThatCanMiss(value:RustExpr):Null<RustExpr> {
 		return switch (value) {
@@ -16620,7 +16623,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				option == null ? null : EOrigin(origin, option);
 			case ECall(EField(option, member), [EClosure([], {stmts: [], tail: ECall(EPath(failure), _)}, _)])
 				if (RustPathAnalysis.matchesPlainMember(member, "unwrap_or_else")
-					&& rustPathIsRelative(failure, ["hxrt", "exception", "throw"])): option;
+					&& rustPathIsRelative(failure, ["hxrt", "exception", "null_access"])): option;
 			case _: null;
 		};
 	}
@@ -17496,7 +17499,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				constraintOfReference(ECall(rustField(ECall(rustField(compileExpr(value), "as_ref"), []), "unwrap_or_else"),
 					[EClosure([], {
 						stmts: [],
-						tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("constrained-null-access", "Null Access")])
+						tail: nullAccess()
 					}, false)]), e.t, e.pos);
 			case TCall({expr: TIdent(GenericNeedAnalyzer.AS_CONSTRAINT)}, [value]): constraintValue(compileExpr(value), e.t, e.pos);
 			case TCall({expr: TIdent(GenericNeedAnalyzer.AS_NUMBER)}, [value]): numberValue(value, e.t);
@@ -17536,8 +17539,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									// handles. Trait objects have no default value, so a source `null` at this
 									// boundary must become the same diverging null access used by other
 									// non-nullable Rust representations.
-									ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-										[boxCompilerGeneratedStringLiteral("typed-null-access", "Null Access")]);
+									nullAccess();
 							} else if (rustTypeIsArrayCarrier(rt) && carrierInner != null) {
 								ECall(rustArrayMemberExpr(carrierInner, "null"), []);
 							} else if (rustTypeIsDynRefCarrier(rt) && carrierInner != null) {
@@ -17548,8 +17550,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									stringNullExpr();
 								case _:
 									lacksDefaultBound(e.t, e.pos) ? openNullValue(e.t)
-										?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-											[boxCompilerGeneratedStringLiteral("open-null-access", "Null Access")]) : ECall(rustRelativeExpr(["Default", "default"]), []);
+										?? nullAccess() : ECall(rustRelativeExpr(["Default", "default"]), []);
 							}
 						}
 					case TThis:
@@ -17594,8 +17595,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var idxT = followType(index.t);
 
 						function nullAccessThrow():RustExpr {
-							return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-								[boxCompilerGeneratedStringLiteral("dynamic-index-null-access", "Null Access")]);
+							return nullAccess();
 						}
 
 						function nullExprForExpected(t:Type):RustExpr {
@@ -18072,8 +18072,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var toIsDyn = mapsToRustDynamic(toT, e.pos);
 
 					function nullAccessThrow():RustExpr {
-						return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-							[boxCompilerGeneratedStringLiteral("cast-null-access", "Null Access")]);
+						return nullAccess();
 					}
 
 					function dynamicToConcrete(dynExpr:RustExpr, target:Type, pos:haxe.macro.Expr.Position):RustExpr {
@@ -19112,8 +19111,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		var opt = ECall(rustField(rustSingleExpr("__tmp"), "as_arc_opt"), []);
 		function nullAccessThrowExpr():RustExpr {
-			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-				[boxCompilerGeneratedStringLiteral("trait-upcast-null-access", "Null Access")]);
+			return nullAccess();
 		}
 		var arms = objectUpcastArms(expectedRustTy, nullAccessThrowExpr());
 
@@ -19182,8 +19180,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_same")]), expr: ECall(rustField(rustSingleExpr("__hx_same"), "clone"), [])},
 				{
 					pat: PPath(RustPath.single("None")),
-					expr: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-						[boxCompilerGeneratedStringLiteral("dynamic-string-downcast", "Null Access")])
+					expr: nullAccess()
 				}
 			]);
 			return EMatch(other, [
@@ -19736,8 +19733,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (nullOptionInnerType(type, pos) == null && (TypeHelper.isBool(followed) || TypeHelper.isInt(followed) || TypeHelper.isFloat(followed)))
 			return defaultValueExprForType(followed, pos);
 		var nullValue = explicitNullExprForExpected(type, pos) ?? openNullValue(type);
-		return nullValue != null ? nullValue : ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-			[boxCompilerGeneratedStringLiteral("missing-switch-result", "Null Access")]);
+		return nullValue != null ? nullValue : nullAccess();
 	}
 
 	function compilePattern(value:TypedExpr):Null<RustPattern> {
@@ -22757,8 +22753,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					case _: stored;
 				};
 				var nullValue = explicitNullExprForExpected(argument.type, argument.pos);
-				add(closed, generics, nullValue ?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-					[boxCompilerGeneratedStringLiteral("generic-null-access", "Null Access")]), nullValue == null && starts ? startValue(stored) : null);
+				add(closed, generics, nullValue ?? nullAccess(), nullValue == null && starts ? startValue(stored) : null);
 			}
 		}
 		var keys = [for (key in implementations.keys()) key];
@@ -23218,7 +23213,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			pos) : nullOptionInnerType(to, pos) != null ? toTypeArgument(ECall(rustSingleExpr("Some"), [rustSingleExpr(item)]), to) : ECall(rustField(rustSingleExpr(item), "unwrap_or_else"), [
 			EClosure([], {
 				stmts: [],
-				tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("array-element-null-access", "Null Access")])
+				tail: nullAccess()
 			}, false)
 		]);
 		var items = presentElements(ECall(rustField(array, "iter"), []), arrayElementType(actual));
@@ -23285,8 +23280,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			valueExpr = withPlainNumberType(valueExpr);
 
 		function nullAccessThrow():RustExpr {
-			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-				[boxCompilerGeneratedStringLiteral("coercion-null-access", "Null Access")]);
+			return nullAccess();
 		}
 
 		function isDefaultDefaultCall(expr:RustExpr):Bool {
@@ -24489,7 +24483,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Haxe's null-access error for reading the index or payload of a null enum value. */
 	function nullEnumAccessThrow():RustExpr {
-		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("enum-null-access", "Null Access")]);
+		return nullAccess();
 	}
 
 	function compileEnumParameter(e1:TypedExpr, ef:EnumField, index:Int, valueType:Type, pos:haxe.macro.Expr.Position):RustExpr {
@@ -25332,8 +25326,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TField(array, _): array;
 				case _: callExpr;
 			};
-			var fill = (openNull ? toTypeArgument(rustSingleExpr("None"), resized) : openElement ? openNullValue(resized) : enumNullValue(resized)) ?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-				[boxCompilerGeneratedStringLiteral("generic-null-access", "Null Access")]);
+			var fill = (openNull ? toTypeArgument(rustSingleExpr("None"), resized) : openElement ? openNullValue(resized) : enumNullValue(resized)) ?? nullAccess();
 			return ECall(rustField(compileExpr(array), "resize_with"), [
 				compileExpr(args[0]),
 				EClosure([], {stmts: [], tail: fill}, false)
@@ -32456,8 +32449,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Builds the catchable Haxe null-access throw used by typed covariant upcasts. */
 	function structuralNullAccessThrow():RustExpr {
-		return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-			[boxCompilerGeneratedStringLiteral("structural-upcast-null-access", "Null Access")]);
+		return nullAccess();
 	}
 
 	/**
@@ -33212,7 +33204,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			{pat: PTupleStruct(RustPath.single("Some"), [PBind("__v")]), expr: rustSingleExpr("__v")},
 			{
 				pat: PPath(RustPath.single("None")),
-				expr: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("coercion-null-access", "Null Access")])
+				expr: nullAccess()
 			}
 		]);
 	}
@@ -33286,7 +33278,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return ECall(rustField(ECall(rustField(compiled, "as_deref"), []), "unwrap_or_else"), [
 			EClosure([], {
 				stmts: [],
-				tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("coercion-null-access", "Null Access")])
+				tail: nullAccess()
 			}, false)
 		]);
 	}

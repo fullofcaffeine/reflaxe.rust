@@ -139,7 +139,7 @@ where
 {
     #[cold]
     fn hx_null() -> Self {
-        crate::exception::throw(crate::dynamic::from(String::from("Null Access")))
+        crate::exception::null_access()
     }
 
     fn hx_from_other_form(value: &crate::dynamic::Dynamic) -> Option<Self> {
