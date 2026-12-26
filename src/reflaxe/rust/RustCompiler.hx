@@ -6295,13 +6295,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (index in 0...opt.args.length) {
 				var name = "__hx_arg_" + index;
 				bindings.push(PBind(name));
-				texts.push(typeHasHaxeText(opt.args[index].type, opt.field.pos, ownParams, true)
+				texts.push(typeHasHaxeText(opt.args[index].type, opt.field.pos, ownParams)
 					? ECall(rustField(rustSingleExpr("__hx_nesting"), "text"), [rustSingleExpr(name)])
 					: ECall(rustRelativeExpr(["hxrt", "dynamic", "marker_text"]), [rustSingleExpr(name)]));
 			}
 			var template = opt.field.name + "(" + [for (_ in texts) "{}"].join(",") + ")";
 			var text = EMacroCall("format", [ELitString(template)].concat(texts));
-			var nests = Lambda.exists(opt.args, argument -> typeHasHaxeText(argument.type, opt.field.pos, ownParams, true));
+			var nests = Lambda.exists(opt.args, argument -> typeHasHaxeText(argument.type, opt.field.pos, ownParams));
 			arms.push({
 				pat: PTupleStruct(variant, bindings),
 				expr: nests ? EBlock({
@@ -6393,27 +6393,26 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  hxrt's `Option` impl, which prints `None` as `null`), and any other type parameter.
 
 		How
-		- `ofEnum` says that the question is about the text of a generated enum itself.
 		- The Haxe type gives the structure, and `toRustType` confirms each carrier, so a type whose Rust form
 		  changes (an inferred value struct, an abstract over a native type) answers false.
 	**/
-	function typeHasHaxeText(t:Type, pos:Position, ownParams:Array<String>, ofEnum:Bool):Bool {
+	function typeHasHaxeText(t:Type, pos:Position, ownParams:Array<String>):Bool {
 		if (noHxrtEnabled() || t == null)
 			return false;
 		switch (t) {
 			case TMono(ref):
 				// `var o:Dynamic = Leaf;` leaves `T` open; such a case holds untyped values. // dynamic-usage-guard: allow doc text names Haxe's type
 				var bound = ref.get();
-				return bound == null || typeHasHaxeText(bound, pos, ownParams, ofEnum);
+				return bound == null || typeHasHaxeText(bound, pos, ownParams);
 			case TLazy(force):
-				return typeHasHaxeText(force(), pos, ownParams, ofEnum);
+				return typeHasHaxeText(force(), pos, ownParams);
 			case TType(_, _):
-				return typeHasHaxeText(TypeTools.follow(t, true), pos, ownParams, ofEnum);
+				return typeHasHaxeText(TypeTools.follow(t, true), pos, ownParams);
 			case TAbstract(abstractRef, [inner]) if (abstractRef.get().pack.length == 0 && abstractRef.get().name == "Null"):
-				return typeHasHaxeText(inner, pos, ownParams, ofEnum);
+				return typeHasHaxeText(inner, pos, ownParams);
 			// `abstract Maybe(Null<Int>)` prints as its `Null<Int>`.
 			case TAbstract(abstractRef, parameters) if (RepresentationTypeAnalyzer.abstractOverNull(abstractRef, parameters) != null):
-				return typeHasHaxeText(RepresentationTypeAnalyzer.abstractOverNull(abstractRef, parameters), pos, ownParams, ofEnum);
+				return typeHasHaxeText(RepresentationTypeAnalyzer.abstractOverNull(abstractRef, parameters), pos, ownParams);
 			case TInst(classRef, params):
 				var cls = classRef.get();
 				switch (cls.kind) {
@@ -6425,14 +6424,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					return true;
 				var rust = toRustType(t, pos);
 				if (cls.pack.length == 0 && cls.name == "Array")
-					return rustTypeIsArrayCarrier(rust) && params.length == 1 && typeHasHaxeText(params[0], pos, ownParams, ofEnum);
+					return rustTypeIsArrayCarrier(rust) && params.length == 1 && typeHasHaxeText(params[0], pos, ownParams);
 				if (cls.isExtern)
 					return false;
-				// A generic class's `HxObject` impl needs `Send + Sync` on its arguments, which an enum's own type
-				// parameters do not promise. Outside an enum's own impl, a value of type `Box<T>` can only exist where
-				// `T` has the bounds of the class, and the impl asks for the same bounds (haxe_rust-mtcq).
-				if (ofEnum && typeMentionsTypeParameter(t))
-					return false;
+				// A generic class's `HxObject` impl needs bounds on its arguments. A function or an enum with a value of type
+				// `Box<T>` states the same bounds on its own `T`, or that type could not exist (haxe_rust-mtcq).
 				if (rustTypeIsHxRef(rust)) {
 					// Whether the class has a constructor (part of its shape) decides whether it has an `HxObject` impl.
 					ClassShape.recordOwn(cls);
@@ -6444,7 +6440,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (isBuiltinEnum(en) || !shouldEmitEnum(en))
 					return false;
 				for (param in params)
-					if (!typeHasHaxeText(param, pos, ownParams, ofEnum))
+					if (!typeHasHaxeText(param, pos, ownParams))
 						return false;
 				return true;
 			case TFun(_, _):
@@ -6454,6 +6450,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return rustTypeIsHxRef(toRustType(t, pos));
 			case _:
 				var rust = toRustType(t, pos);
+				// A `Map<String, V>`, or another abstract over an object, prints as that object.
+				if (t.match(TAbstract(_, _)) && rustTypeIsHxRef(rust)) {
+					var object = Context.followWithAbstracts(t);
+					return object.match(TInst(_, _)) && typeHasHaxeText(object, pos, ownParams);
+				}
 				return switch (rust) {
 					case RBool | RI32 | RF64 | RString: true;
 					case _: rustTypeIsRelativePath(rust, ["i64"]) || rustTypeIsNullableStringCarrier(rust) || rustTypeIsDynamicCarrier(rust);
@@ -9018,6 +9019,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				// The thrown array is read as an untyped one.
 				case TTry(_, catches) if (Lambda.exists(catches, c -> isArrayType(c.v.t))):
 					classNames.set(UNTYPED_ARRAY, true);
+				case TField(object, FInstance(_, _, fieldRef) | FClosure(_, fieldRef)) if (fieldRef.get().params.length > 0 && !isThisExpr(object)):
+					function called(classRef:Ref<ClassType>):Void
+						classNames.set(GENERIC_CALL + classKey(classRef.get()) + "." + fieldRef.get().name, true);
+					// `dyn Child` has only the methods of its own list, so an interface that inherits the method counts too.
+					switch (followType(object.t)) {
+						case TInst(receiverRef, _): called(receiverRef);
+						case _:
+					}
+					switch (expr.expr) {
+						case TField(_, FInstance(declaring, _, _)): called(declaring);
+						case _:
+					}
 				case TField(_, FDynamic(name)):
 					classNames.set(name, true);
 					if (name == "length")
@@ -9268,31 +9281,37 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		`class Slot<T> { var at:T; function new() {} }` makes an object before `at` has a value, so `T` must have
 		one to start with. A constructor that gives the field its value first, or that can use an argument of type
-		`T` until then, asks for nothing.
+		`T` until then, asks for nothing. An object holds the fields of its parents too, and only the constructor of
+		its own class starts them, so an abstract class asks for nothing.
 	**/
 	function addStartValueSeeds(classType:ClassType, seeds:Array<GenericNeedSeed>):Void {
-		if (classType.params.length == 0 || classType.isExtern || classType.isInterface || isFrameworkStdClass(classType))
+		if (classType.params.length == 0 || classType.isExtern || classType.isInterface || classType.isAbstract || isFrameworkStdClass(classType))
 			return;
-		var constructor = classType.constructor == null ? null : classType.constructor.get();
-		var body = constructor == null ? null : constructor.expr();
-		var arguments = switch (body) {
-			case {expr: TFunction(fn)}:
-				body = fn.expr;
-				[for (argument in fn.args) argument.v.t];
-			case _: [];
-		};
-		for (field in classType.fields.get()) {
-			var parameter = field.kind.match(FVar(_, _)) ? GenericNeedAnalyzer.openParameter(field.type) : null;
-			if (parameter == null || !varFieldHasPhysicalStorage(classType, field))
-				continue;
-			if (body != null) {
-				if (TypedExprControlFlow.firstAssignsThisField(body, field.name))
-					continue;
-				var argument = Lambda.find(arguments, type -> !isNullType(type) && GenericNeedAnalyzer.openParameter(type) == parameter);
-				if (argument != null && TypedExprControlFlow.alwaysAssignsThisField(body, field.name))
-					continue;
+		// The constructors that run, the object's own first. A class without one uses its parent's.
+		var bodies:Array<TypedExpr> = [];
+		var arguments:Null<Array<Type>> = null;
+		var owner:Null<ClassType> = classType;
+		while (owner != null) {
+			switch (owner.constructor == null ? null : owner.constructor.get().expr()) {
+				case {expr: TFunction(fn)}:
+					bodies.push(fn.expr);
+					if (arguments == null)
+						arguments = [for (argument in fn.args) specializeAncestorType(classType, owner, argument.v.t)];
+				case _:
 			}
-			for (seed in GenericNeedAnalyzer.needSeedsOf(field.type, GenericNeed.Start, field.pos))
+			owner = owner.superClass == null ? null : owner.superClass.t.get();
+		}
+		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+			var field = spec.field;
+			var type = specializeAncestorType(classType, spec.owner, field.type);
+			var parameter = GenericNeedAnalyzer.openParameter(type);
+			if (parameter == null || Lambda.exists(bodies, body -> TypedExprControlFlow.firstAssignsThisField(body, field.name)))
+				continue;
+			var argument = arguments == null ? null : Lambda.find(arguments,
+				type -> !isNullType(type) && GenericNeedAnalyzer.openParameter(type) == parameter);
+			if (argument != null && Lambda.exists(bodies, body -> TypedExprControlFlow.alwaysAssignsThisField(body, field.name)))
+				continue;
+			for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Start, field.pos))
 				seeds.push(seed);
 		}
 	}
@@ -11179,7 +11198,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 																					},
 																				}
 																			}
-																		case _ if (rhsUsesOnlyCtorArgsAndConsts(r)): {
+																		// A field of type `T` has no placeholder, so any value that does not need the object comes first.
+																		case _ if (rhsUsesOnlyCtorArgsAndConsts(r)
+																			|| haxeFieldType != null && GenericNeedAnalyzer.openParameter(haxeFieldType) != null
+																			&& !mentionsThis(r) && !TypedExprControlFlow.returnsFromItself(r)): {
 																				// Compile with substitutions that clone non-Copy ctor args to avoid moving them.
 																				var prevSubst = inlineLocalSubstitutions;
 																				var subst:Map<String, RustExpr> = new Map();
@@ -11247,7 +11269,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							function startsWithNull(e:TypedExpr):Bool
 								return assignsThisField(e) && switch (unwrapMetaParen(e).expr) {
-									case TBinop(_, target, value): isNullConstExpr(value) && openStartValue(target.t) != null;
+									case TBinop(_, {expr: TField(_, FInstance(_, _, _.get() => field))}, value):
+										isNullConstExpr(value) && !liftedFieldInit.exists(field.getHaxeName()) && openStartValue(field.type) != null;
 									case _: false;
 								};
 							var out:Array<TypedExpr> = [];
@@ -20605,7 +20628,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var staticTypeId = staticDynamicBoundaryTypeIdExpr(valueType);
 		if (staticTypeId != null) {
 			// An enum value keeps its Haxe text through Dynamic (haxe_rust-a5e5).
-			if (!byRef && followType(valueType).match(TEnum(_, _)) && typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context), false)) {
+			if (!byRef && followType(valueType).match(TEnum(_, _)) && typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context))) {
 				// `Gen::Nil` alone does not say which `Gen` it is.
 				var typeArguments = switch [followType(valueType), RustOriginTools.withoutExpressionOrigin(value)] {
 					case [TEnum(_, params), EPath(_)] if (params.length > 0 && !Lambda.exists(params, p -> TypeTools.follow(p).match(TMono(_)))): [GenericType(toRustType(valueType, context.pos))];
@@ -20625,7 +20648,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (elementTable != null)
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_array"]), [value, EUnary("&", elementTable)]);
 		if (byRef && isArrayType(valueType) && !runtimeKnowsArrayText(valueType, context.pos)
-			&& typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context), false))
+			&& typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context)))
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref_with_text"]), [value]);
 		return ECall(rustDynamicBoxFunctionExpr(byRef, false), [value]);
 	}
@@ -21210,7 +21233,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		addGenericCallSeeds(seeds);
 		if (noHxrtEnabled())
 			seeds = seeds.filter(seed -> seed.needs == GenericNeed.Clone || seed.needs == GenericNeed.Eq || seed.needs == GenericNeed.Null);
-		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, [], false), typeHoldsNull,
+		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, []), typeHoldsNull,
 			type -> RepresentationTypeAnalyzer.payloadStorageProblem(type, useNullableStringRepresentation(), classHasSubclasses), isKeptClass, declaredGenericNeeds,
 			libraryModules);
 		if (found.structs.length > 0) {
@@ -21613,7 +21636,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					concrete = TEnum(enumRef, [for (parameter in enumType.params) parameter.t]);
 					var names = [for (parameter in enumType.params) parameter.name];
-					if (names.length > 0 && typeHasHaxeText(concrete, pos, names, true))
+					if (names.length > 0 && typeHasHaxeText(concrete, pos, names))
 						text = names;
 					openWith(enumType.params, rustGenericParametersForEnum(enumType), (GenericNeed.Own : Int) | (text.length > 0 ? (GenericNeed.Text : Int) | GenericNeed.Eq : 0));
 				case _:
@@ -21707,6 +21730,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		];
 	}
 
+	/** Before `Class.method` for a generic method that the program calls on a value of that type, other than `this`. **/
+	static inline final GENERIC_CALL = "@generic:";
+
 	/** Whether a call of `field` through the trait object of `owner` needs a method of `genericCallItems`. **/
 	function hasGenericCallMethod(owner:ClassType, field:ClassField):Bool
 		return field.params.length > 0 && !owner.isExtern && !noHxrtEnabled() && !field.meta.has(":generic") && !field.meta.has(":rustGeneric");
@@ -21715,15 +21741,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	static function genericCallName(traitMethod:String):String
 		return "__hx_call_" + (StringTools.startsWith(traitMethod, "__hx_") ? traitMethod.substr(5) : traitMethod);
 
-	/** The methods of `owner`, inherited ones included, that have type parameters of their own. **/
+	/** The Rust method that a call of `field` on a trait object of `owner` uses. **/
+	function traitObjectMethodName(owner:ClassType, field:ClassField):String {
+		var name = classTraitMethodName(owner, field);
+		return hasGenericCallMethod(owner, field) ? genericCallName(name) : name;
+	}
+
+	/** The methods of `owner`, inherited ones included, that have type parameters of their own and that the program uses. **/
 	function genericTraitMethods(owner:ClassType):Array<{field:ClassField, toOwner:Type->Type}> {
 		var found:Array<{field:ClassField, toOwner:Type->Type}> = [];
+		var called = dynamicFieldAccessNames();
 		var seen:Map<String, Bool> = [];
 		function consider(field:ClassField, toOwner:Type->Type):Void {
 			if (!field.kind.match(FMethod(MethNormal | MethInline)) || seen.exists(field.name))
 				return;
 			seen.set(field.name, true);
-			if (hasGenericCallMethod(owner, field))
+			if (hasGenericCallMethod(owner, field) && called.exists(GENERIC_CALL + classKey(owner) + "." + field.name))
 				found.push({field: field, toOwner: toOwner});
 		}
 		if (owner.isInterface) {
@@ -22304,7 +22337,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case RF64: ELitFloat(0.0);
 				case RBool: ELitBool(false);
 				case RString: ECall(rustRelativeExpr(["String", "new"]), []);
-				case _: null;
+				case _: switch (RustASTPrinter.printTypeSyntax(type)) {
+						case "i8" | "i16" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize": ELitInt(0);
+						case "f32": ELitFloat(0.0);
+						case _: null;
+					};
 			};
 		for (argument in genericNeeds.startArguments)
 			rejectStartWithoutValue(argument.type, argument.pos);
@@ -22322,8 +22359,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var generics:Array<RustGenericParameter> = [];
 				var closed = switch (followType(argument.type)) {
 					case TEnum(enumRef, arguments) if (arguments.length > 0):
-						for (parameter in enumRef.get().params)
-							generics.push(GenericTypeParam(RustIdentifier.named(parameter.name), [], null));
+						for (parameter in rustGenericParametersForEnum(enumRef.get()))
+							generics.push(parameter);
 						toRustType(TEnum(enumRef, [for (parameter in enumRef.get().params) parameter.t]), argument.pos);
 					case _: stored;
 				};
@@ -26329,9 +26366,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									};
 									var callArguments = compilePositionalArgsFor(paramDefs);
 									var bindsReceiver = asksReceiver && place != recv;
-									var traitName = classTraitMethodName(receiverClass, cf);
 									var callee = rustField(bindsReceiver ? place : recv,
-										!isThisExpr(obj) && hasGenericCallMethod(receiverClass, cf) ? genericCallName(traitName) : traitName);
+										isThisExpr(obj) ? classTraitMethodName(receiverClass, cf) : traitObjectMethodName(receiverClass, cf));
 									var typeArguments = erasedMethodTypeArguments(cf, specializeAncestorType(receiverClass, owner, cf.type), callExpr.t, fullExpr.pos);
 									var call = ECall(typeArguments == null ? callee : withCalleeTypeArguments(callee, typeArguments), callArguments);
 									if (bindsReceiver)
@@ -28240,7 +28276,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return boundFunctionValue(recvExpr, sig.params, sig.ret, fullExpr.pos, given -> { var callArgs = methodArguments(given); methodResult(if (isExternInstanceType(obj.t)) {
 			ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(cf)), callArgs);
 		} else if ((isInterfaceType(obj.t) || isPolymorphicClassType(obj.t)) && !isThisExpr(obj)) {
-			ECall(rustField(rustSingleExpr(recvName), classTraitMethodName(traitObjectReceiverClass(obj.t, owner), cf)),
+			ECall(rustField(rustSingleExpr(recvName), traitObjectMethodName(traitObjectReceiverClass(obj.t, owner), cf)),
 				isInterfaceType(obj.t) ? [for (i in 0...callArgs.length) rustSingleExpr("a" + i)] : callArgs);
 		} else {
 			var recvOwner = if (isThisExpr(obj) && currentClassType != null) currentClassType else owner;

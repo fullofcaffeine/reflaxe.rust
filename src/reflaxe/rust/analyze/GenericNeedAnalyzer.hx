@@ -84,6 +84,10 @@ enum abstract GenericNeed(Int) to Int {
 		`crate::hx_box::HxNullValue`, for a field of type `T` that has no value when its object is made
 		(`class Slot<T> { var at:T; function new() {} }`). It comes with `NullValue`, also when no type given for `T`
 		has a null: a number then starts at 0 and a `Bool` at `false`, as in a class that is not generic.
+
+		Only `new Slot<Int>()` starts the fields of `Slot`. `class Full<T> extends Slot<T>` makes objects of its own,
+		and its constructor can assign the field first, so `new Full<Color>()` does not ask `Color` for a value.
+		Code inside a class that makes such an object (`new Slot<T>()`) asks for it on every use of that class.
 	**/
 	var Start = 16384;
 
@@ -118,6 +122,9 @@ typedef GenericNeedSeed = {
 private typedef GenericUse = {
 	/** The use is in library code, where a type that cannot be converted is not the user's mistake. **/
 	var optional:Bool;
+
+	/** The use makes an object: `new Slot<Int>()`. **/
+	var creates:Bool;
 
 	var parameter:String;
 	var argument:Type;
@@ -1003,23 +1010,23 @@ class GenericNeedAnalyzer {
 		}
 	}
 
-	function addUse(parameter:ClassType, argument:Type, pos:Position):Void {
+	function addUse(parameter:ClassType, argument:Type, pos:Position, creates:Bool = false):Void {
 		var id = parameterId(parameter);
 		var same = openParameter(argument);
 		if (same != null && parameterId(same) == id)
 			return;
-		var use:GenericUse = {parameter: id, argument: argument, pos: pos, optional: usesOnly};
+		var use:GenericUse = {parameter: id, argument: argument, pos: pos, optional: usesOnly, creates: creates};
 		uses.push(use);
 		if (!usesByParameter.exists(id))
 			usesByParameter.set(id, []);
 		usesByParameter.get(id).push(use);
 	}
 
-	function addUses(parameters:Array<TypeParameter>, arguments:Array<Type>, pos:Position):Void {
+	function addUses(parameters:Array<TypeParameter>, arguments:Array<Type>, pos:Position, creates:Bool = false):Void {
 		for (index in 0...parameters.length) {
 			var parameter = index < arguments.length ? openParameter(parameters[index].t) : null;
 			if (parameter != null)
-				addUse(parameter, arguments[index], pos);
+				addUse(parameter, arguments[index], pos, creates);
 		}
 	}
 
@@ -1133,6 +1140,18 @@ class GenericNeedAnalyzer {
 	static function sameType(left:BaseType, right:BaseType):Bool
 		return left.name == right.name && left.module == right.module && left.pack.join(".") == right.pack.join(".");
 
+	/** `Map<String, T>` is a `StringMap<T>`, and needs of `T` what that class needs. **/
+	function collectMap(type:Type, pos:Position):Void {
+		switch (type) {
+			case TAbstract(_.get() => map, params) if (map.meta.has(":multiType") && openParameters(params[0]).length == 0 && openParameters(type).length > 0):
+				switch (OpenMapValue.follow(type)) {
+					case TInst(classRef, arguments): addUses(classRef.get().params, arguments, pos);
+					case _:
+				}
+			case _:
+		}
+	}
+
 	/** Records the type arguments of every generic class mentioned in `type`. **/
 	function collectType(type:Null<Type>, pos:Position):Void {
 		switch (type) {
@@ -1148,6 +1167,7 @@ class GenericNeedAnalyzer {
 				var target = TypeTools.follow(type, true);
 				if (target.match(TInst(_, _)))
 					collectType(target, pos);
+				collectMap(target, pos);
 			case TInst(classRef, params):
 				if (params.length > 0) {
 					addStated(classRef.get().params, classRef.get().meta, pos);
@@ -1165,6 +1185,7 @@ class GenericNeedAnalyzer {
 					addUses(abstractRef.get().params, params, pos);
 					for (param in params)
 						collectType(param, pos);
+					collectMap(type, pos);
 				}
 			case TFun(args, ret):
 				for (arg in args)
@@ -1260,7 +1281,7 @@ class GenericNeedAnalyzer {
 				matchTypes(fieldRef.get().type, expr.t, expr.pos);
 			case TNew(classRef, params, _):
 				addStated(classRef.get().params, classRef.get().meta, expr.pos);
-				addUses(classRef.get().params, params, expr.pos);
+				addUses(classRef.get().params, params, expr.pos, true);
 				for (param in params)
 					collectType(param, expr.pos);
 			case TVar(variable, _):
@@ -1301,6 +1322,8 @@ class GenericNeedAnalyzer {
 				places.set(id, place);
 			pending.push(id);
 		}
+		// The parameters whose `Start` need comes from code that makes an object, not only from their class's fields.
+		var startsInside:Map<String, Bool> = [];
 		for (id in ownerOrder) {
 			if (isNumberParameter(owners.get(id).parameter))
 				add(id, GenericNeed.Number, "");
@@ -1360,8 +1383,17 @@ class GenericNeedAnalyzer {
 				if (passed & GenericNeed.Box != 0 && !converted.exists(id))
 					passed = passed & ~(GenericNeed.Box : Int) | GenericNeed.Element;
 				if (found != null)
-					for (use in found)
-						spread(use.argument, passed, (parameter, needed) -> add(parameterId(parameter), needed, places.get(id)), true);
+					for (use in found) {
+						var given = use.creates || startsInside.exists(id) ? passed : passed & ~(GenericNeed.Start : Int);
+						spread(use.argument, given, (parameter, needed) -> {
+							var target = parameterId(parameter);
+							add(target, needed, places.get(id));
+							if (needed & GenericNeed.Start != 0 && needs.exists(target) && needs.get(target) & GenericNeed.Start != 0 && !startsInside.exists(target)) {
+								startsInside.set(target, true);
+								pending.push(target);
+							}
+						}, true);
+					}
 			}
 		}
 		propagate();
@@ -1379,7 +1411,7 @@ class GenericNeedAnalyzer {
 				nullArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
 			if (needs.get(use.parameter) & GenericNeed.NullValue != 0)
 				nullValueArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
-			if (needs.get(use.parameter) & GenericNeed.Start != 0) {
+			if (needs.get(use.parameter) & GenericNeed.Start != 0 && (use.creates || startsInside.exists(use.parameter))) {
 				startArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
 				// A plain struct has no null to start with, so its class stays a shared one.
 				var held = RustStructPolicy.mentionedStructClasses(use.argument);

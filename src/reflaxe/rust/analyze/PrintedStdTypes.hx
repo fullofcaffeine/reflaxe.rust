@@ -28,6 +28,9 @@ class PrintedStdTypes {
 	/** The keys (`ClassType` pack and name) of the recorded classes. **/
 	public final classes:Map<String, Bool> = [];
 
+	/** The enum types whose arguments were recorded. **/
+	final enums:Map<String, Bool> = [];
+
 	public function new() {}
 
 	public function visit(expression:TypedExpr):Void {
@@ -134,7 +137,19 @@ class PrintedStdTypes {
 					classes.set(key(classType), true);
 				for (parameter in parameters)
 					add(parameter, depth + 1);
-			case TEnum(_, parameters):
+			case TEnum(enumRef, parameters):
+				// The text of an enum value has the text of its arguments.
+				var name = TypeTools.toString(TypeTools.follow(type));
+				if (enums.exists(name))
+					return;
+				enums.set(name, true);
+				for (constructor in enumRef.get().constructs)
+					switch (TypeTools.follow(TypeTools.applyTypeParameters(constructor.type, enumRef.get().params, parameters))) {
+						case TFun(arguments, _):
+							for (argument in arguments)
+								add(argument.t, depth + 1);
+						case _:
+					}
 				for (parameter in parameters)
 					add(parameter, depth + 1);
 			case TAnonymous(anonymous):

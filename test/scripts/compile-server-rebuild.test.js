@@ -247,7 +247,8 @@ function checkGenericNeedReuse(scratch, connect) {
   write("BoxShelf.hx", boxShelf("\t\treturn false;\n"));
   write("Main.hx", main(""));
   const plain = request("generic needs: first request", "no entry");
-  assert.equal(plain["src/hx_box.rs"], undefined, "a program that boxes no type parameter has no hx_box module");
+  // `Main` calls `put` through a `Shelf`, so the module has the list of classes (see `checkGenericCallReuse`).
+  assert.doesNotMatch(plain["src/hx_box.rs"], /HxBox/, "a program that boxes no type parameter has no conversions");
   assert.doesNotMatch(plain["src/shelf.rs"], bounded);
   write("BoxShelf.hx", boxShelf("\t\tvar boxed:Dynamic = value;\n\t\treturn boxed != null;\n"));
   const boxing = request("generic needs: an override starts to box its value", "stale");
@@ -258,7 +259,54 @@ function checkGenericNeedReuse(scratch, connect) {
   assert.match(wider["src/hx_box.rs"], /impl HxBox for hxrt::string::HxString/);
   write("BoxShelf.hx", boxShelf("\t\treturn false;\n"));
   const unboxed = request("generic needs: the override stops boxing", "stale");
-  assert.equal(unboxed["src/hx_box.rs"], undefined, "the hx_box module must be removed when nothing needs it");
+  assert.doesNotMatch(unboxed["src/hx_box.rs"], /HxBox/, "the conversions must be removed when nothing needs them");
+  write("Main.hx", "class Main {\n\tstatic function main():Void {\n\t\tSys.println(new BoxShelf().put(2));\n\t}\n}\n");
+  const direct = request("generic needs: no call through the parent class", "reused");
+  assert.equal(direct["src/hx_box.rs"], undefined, "the hx_box module must be removed when nothing needs it");
+}
+
+/**
+	A call of a generic method through a parent class goes through a list of the program's classes in the
+	`hx_box` module (haxe_rust-1adt). A subclass in a new file does not change a caller of the parent
+	class, so the caller's saved output is reused, and the list must still gain and lose that subclass.
+*/
+function checkGenericCallReuse(scratch, connect) {
+  const source = path.join(scratch, "generic-call-src");
+  fs.mkdirSync(source);
+  let clock = Date.now() / 1000;
+  const write = (name, text) => {
+    const file = path.join(source, name);
+    fs.writeFileSync(file, text);
+    // The server notices an edit by its modification time, and two quick edits can share one tick.
+    clock += 10;
+    fs.utimesSync(file, clock, clock);
+  };
+  const main = (extra) => "class Main {\n\tstatic function main():Void {\n\t\tSys.println(Caller.run(new Leaf()));\n"
+    + `${extra}\t}\n}\n`;
+  const child = (name, body) => `class ${name} extends Node {\n\tpublic function new() {\n\t\tsuper();\n\t}\n\n`
+    + `\toverride public function visit<R>(make:Int->R):R {\n\t\treturn ${body};\n\t}\n}\n`;
+  const reuse = ["-D", "reflaxe_rust_incremental", "-D", "reflaxe_rust_incremental_log"];
+  const request = (label, expected) => {
+    const warm = compileWithMessages(label, source, path.join(scratch, "generic-call-out"), connect, reuse);
+    const cold = compileWithMessages(`${label} (cold)`, source, path.join(scratch, "generic-call-cold"), [], []);
+    const verdicts = new Map(warm.tree["incremental_log.txt"].split("\n").filter((line) => line.length > 0).map((line) => line.split("\t")));
+    assert.equal(warm.messages, cold.messages, `${label}: the server must show what a cold compile shows`);
+    const generated = (tree) => Object.fromEntries(Object.entries(tree).filter(([file]) => file.startsWith("src/") || file === "rust-source-map.json"));
+    assert.deepEqual(generated(warm.tree), generated(cold.tree), `${label}: the server must write what a cold compile writes`);
+    assert.equal(verdicts.get("class:.Caller"), expected, `${label}: verdict of class:.Caller`);
+    return cold.tree["src/hx_box.rs"];
+  };
+  write("Node.hx", "class Node {\n\tpublic function new() {}\n\n\tpublic function visit<R>(make:Int->R):R {\n\t\treturn make(0);\n\t}\n}\n");
+  write("Leaf.hx", child("Leaf", "make(1)"));
+  write("Caller.hx", "class Caller {\n\tpublic static function run(node:Node):String {\n\t\treturn node.visit(value -> \"n\" + value);\n\t}\n}\n");
+  write("Main.hx", main(""));
+  const first = request("generic calls: first request", "no entry");
+  assert.match(first, /crate::leaf::__HX_TYPE_ID =>/);
+  write("Other.hx", child("Other", "make(2)"));
+  write("Main.hx", main("\t\tSys.println(Caller.run(new Other()));\n"));
+  assert.match(request("generic calls: a new subclass", "reused"), /crate::other::__HX_TYPE_ID =>/, "a new subclass must be in the list");
+  write("Main.hx", main(""));
+  assert.doesNotMatch(request("generic calls: the subclass is no longer used", "reused"), /crate::other::/, "a removed subclass must leave the list");
 }
 
 async function main() {
@@ -331,8 +379,10 @@ async function main() {
     const reused = checkReuse(scratch, connect);
     checkSendSyncReuse(scratch, connect);
     checkGenericNeedReuse(scratch, connect);
+    checkGenericCallReuse(scratch, connect);
     console.log(`[compile-server-rebuild] OK (with incremental reuse: ${reused} units reused over 5 requests, output and messages equal to cold; `
-      + "a reused class's send-sync warning still shown; bounds and conversions of boxed type parameters current)");
+      + "a reused class's send-sync warning still shown; bounds and conversions of boxed type parameters current; "
+        + "generic calls through a parent class reach every subclass)");
   } finally {
     server.kill("SIGTERM");
     fs.rmSync(scratch, { recursive: true, force: true });
