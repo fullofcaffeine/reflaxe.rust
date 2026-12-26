@@ -1,0 +1,6 @@
+-cp .
+-lib reflaxe.rust
+-D reflaxe_rust_strict_examples
+-D rust_output=out_single
+-D rust_thread_model=single
+-main Main
