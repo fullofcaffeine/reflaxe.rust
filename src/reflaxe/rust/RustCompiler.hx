@@ -26350,44 +26350,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var name = cf.getHaxeName();
 					var recv = compileExpr(obj);
 					var asStr = textOf(obj, recv);
+					var positioned = positionedText(obj, recv);
 					var params = funParamDefsForCall(cf.type);
 					var compiledArgs = compilePositionalArgsFor(params);
 
 					function argAsStr(i:Int):RustExpr {
 						return ECall(rustField(compiledArgs[i], "as_str"), []);
-					}
-
-					function compileSubstringCall():RustExpr {
-						var s = rustSingleExpr("__hx_s");
-						function sAsStr():RustExpr {
-							return ECall(rustField(s, "as_str"), []);
-						}
-						function assign(name:String, value:RustExpr):RustStmt {
-							return RSemi(EAssign(rustSingleExpr(name), value));
-						}
-						function ifStmt(cond:RustExpr, stmt:RustStmt):RustStmt {
-							return RExpr(EIf(cond, EBlock({stmts: [stmt], tail: null}), null), false);
-						}
-
-						var stmts:Array<RustStmt> = [];
-						var recvForBlock = isOptionalText(obj) ? ECall(rustField(asStr, "to_string"),
-							[]) : isLocalExpr(obj) ? ECall(rustField(recv, "clone"), []) : maybeCloneForReuseValue(recv, obj);
-						stmts.push(RLet("__hx_s", false, null, recvForBlock));
-						stmts.push(RLet("__hx_total", false, RI32, ECall(rustRelativeExpr(["hxrt", "string", "len"]), [sAsStr()])));
-						stmts.push(RLet("__hx_start", true, RI32, compiledArgs[0]));
-						stmts.push(RLet("__hx_end", true, RI32, ECall(rustField(compiledArgs[1], "unwrap_or"), [rustSingleExpr("__hx_total")])));
-						stmts.push(ifStmt(EBinary("<", rustSingleExpr("__hx_start"), ELitInt(0)), assign("__hx_start", ELitInt(0))));
-						stmts.push(ifStmt(EBinary("<", rustSingleExpr("__hx_end"), ELitInt(0)), assign("__hx_end", ELitInt(0))));
-						stmts.push(ifStmt(EBinary(">", rustSingleExpr("__hx_start"), rustSingleExpr("__hx_total")), assign("__hx_start", rustSingleExpr("__hx_total"))));
-						stmts.push(ifStmt(EBinary(">", rustSingleExpr("__hx_end"), rustSingleExpr("__hx_total")), assign("__hx_end", rustSingleExpr("__hx_total"))));
-						stmts.push(ifStmt(EBinary(">", rustSingleExpr("__hx_start"), rustSingleExpr("__hx_end")),
-							RSemi(ECall(rustRelativeExpr(["std", "mem", "swap"]), [EUnary("&mut ", rustSingleExpr("__hx_start")), EUnary("&mut ", rustSingleExpr("__hx_end"))]))));
-
-						var lenExpr = EBinary("-", rustSingleExpr("__hx_end"), rustSingleExpr("__hx_start"));
-						return EBlock({
-							stmts: stmts,
-							tail: wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "string", "substr"]), [sAsStr(), rustSingleExpr("__hx_start"), ECall(rustSingleExpr("Some"), [lenExpr])]))
-						});
 					}
 
 					switch (name) {
@@ -26408,27 +26376,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case "charCodeAt":
 							if (compiledArgs.length != 1)
 								return unsupported(fullExpr, "String.charCodeAt args");
-							return ECall(rustRelativeExpr(["hxrt", "string", "char_code_at"]), [asStr, compiledArgs[0]]);
+							return ECall(rustRelativeExpr(["hxrt", "string", "char_code_at"]), [positioned, compiledArgs[0]]);
 						case "charAt":
 							if (compiledArgs.length != 1)
 								return unsupported(fullExpr, "String.charAt args");
-							return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "string", "char_at"]), [asStr, compiledArgs[0]]));
+							return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "string", "char_at"]), [positioned, compiledArgs[0]]));
 						case "substr":
 							if (compiledArgs.length != 2)
 								return unsupported(fullExpr, "String.substr args");
-							return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "string", "substr"]), [asStr, compiledArgs[0], compiledArgs[1]]));
+							return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "string", "substr"]), [positioned, compiledArgs[0], compiledArgs[1]]));
 						case "substring":
 							if (compiledArgs.length != 2)
 								return unsupported(fullExpr, "String.substring args");
-							return compileSubstringCall();
+							return wrapRustStringExpr(ECall(rustRelativeExpr(["hxrt", "string", "substring"]), [positioned, compiledArgs[0], compiledArgs[1]]));
 						case "indexOf":
 							if (compiledArgs.length != 2)
 								return unsupported(fullExpr, "String.indexOf args");
-							return ECall(rustRelativeExpr(["hxrt", "string", "index_of"]), [asStr, argAsStr(0), compiledArgs[1]]);
+							return ECall(rustRelativeExpr(["hxrt", "string", "index_of"]), [positioned, argAsStr(0), compiledArgs[1]]);
 						case "lastIndexOf":
 							if (compiledArgs.length != 2)
 								return unsupported(fullExpr, "String.lastIndexOf args");
-							return ECall(rustRelativeExpr(["hxrt", "string", "last_index_of"]), [asStr, argAsStr(0), compiledArgs[1]]);
+							return ECall(rustRelativeExpr(["hxrt", "string", "last_index_of"]), [positioned, argAsStr(0), compiledArgs[1]]);
 						case "split":
 							if (compiledArgs.length != 1)
 								return unsupported(fullExpr, "String.split args");
@@ -29237,9 +29205,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							false) : BorrowedArrayField.call(ECall(rustField(compileExpr(obj), "len"), [])), RI32);
 					}
 
-					// Haxe String length: `s.length` -> `hxrt::string::len(s.as_str())`
+					// Haxe String length: `s.length` -> `hxrt::string::len(&s)`
 					if (isStringType(obj.t) && cf.getHaxeName() == "length") {
-						return ECall(rustRelativeExpr(["hxrt", "string", "len"]), [textOf(obj, compileExpr(obj))]);
+						return ECall(rustRelativeExpr(["hxrt", "string", "len"]), [positionedText(obj, compileExpr(obj))]);
 					}
 
 					switch (cf.kind) {
@@ -33563,6 +33531,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 		return ECall(rustField(ECall(rustField(place, "as_deref"), []), "unwrap_or"), [ELitString("null")]);
 	}
+
+	/**
+		The text of `value` for a runtime function that reads it by position. A portable string is passed itself,
+		because it knows where its characters are and a `&str` does not (haxe_rust-u4lg).
+	**/
+	function positionedText(value:TypedExpr, compiled:RustExpr):RustExpr
+		return useNullableStringRepresentation() && !isOptionalText(value) ? EUnary("&", compiled) : textOf(value, compiled);
 
 	/** The `&str` that a String method reads. Null text throws, as a method of null does in Haxe. **/
 	function textOf(value:TypedExpr, compiled:RustExpr):RustExpr {

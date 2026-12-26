@@ -256,10 +256,7 @@ class StringTools {
 		var padLen = l - s.length;
 		if (padLen <= 0)
 			return s;
-		var buf = "";
-		while (buf.length < padLen)
-			buf += c;
-		return buf + s;
+		return repeated(c, padLen) + s;
 	}
 
 	/**
@@ -270,9 +267,18 @@ class StringTools {
 			return s;
 		if (l <= s.length)
 			return s;
-		var out = s;
-		while (out.length < l)
-			out += c;
+		return s + repeated(c, l - s.length);
+	}
+
+	/** `text` as often as it takes to have at least `length` characters. **/
+	static function repeated(text:String, length:Int):String {
+		var out = "";
+		var step = text.length;
+		var made = 0;
+		while (made < length) {
+			out += text;
+			made += step;
+		}
 		return out;
 	}
 
