@@ -6487,8 +6487,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// `abstract Maybe(Null<Int>)` prints as its `Null<Int>`.
 			case TAbstract(abstractRef, parameters) if (RepresentationTypeAnalyzer.abstractOverNull(abstractRef, parameters) != null):
 				return typeHasHaxeText(RepresentationTypeAnalyzer.abstractOverNull(abstractRef, parameters), pos, ownParams);
-			// An abstract over an enum is that enum in Rust.
-			case TAbstract(abstractRef, _) if (TypeTools.followWithAbstracts(t).match(TEnum(_, _))):
+			// An abstract over an enum or an array is that enum or array in Rust.
+			case TAbstract(_, _) if (TypeTools.followWithAbstracts(t).match(TEnum(_, _)) || isArrayType(TypeTools.followWithAbstracts(t))):
 				return typeHasHaxeText(TypeTools.followWithAbstracts(t), pos, ownParams);
 			case TInst(classRef, params):
 				var cls = classRef.get();
@@ -11872,7 +11872,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 													switch (RustOriginTools.withoutExpressionOrigin(liftedFieldInit.get(name))) {
 														case ELitInt(_) | ELitFloat(_) | ELitBool(_):
 														case _:
-															var early = allocTemp("__hx_first_" + name);
+															var early = allocTemp("__hx_first_" + RustNaming.toSnakeCase(name));
 															stmts.push(RLet(early, false, null, liftedFieldInit.get(name)));
 															liftedFieldInit.set(name, rustSingleExpr(early));
 													}
