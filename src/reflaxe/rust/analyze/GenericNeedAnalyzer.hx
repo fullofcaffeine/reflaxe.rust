@@ -1295,13 +1295,16 @@ class GenericNeedAnalyzer {
 	}
 
 	/** Whether Haxe never found out what `type` is, as for the `T` of a lone `None`. **/
-	static function isUnknown(type:Type):Bool {
+	public static function isUnknown(type:Type):Bool {
 		return switch (type) {
 			case TMono(ref): ref.get() == null || isUnknown(ref.get());
 			case TLazy(force): isUnknown(force());
 			case _: false;
 		};
 	}
+
+	/** Parameters of enum values such as `Z` whose type nothing says. Rust gets an untyped value there. **/
+	final unknownUses:Array<GenericUse> = [];
 
 	function collectExpr(expr:TypedExpr):Void {
 		switch (TypeTools.follow(expr.t)) {
@@ -1327,6 +1330,9 @@ class GenericNeedAnalyzer {
 					case TEnum(_, params) | TFun(_, TypeTools.follow(_) => TEnum(_, params)):
 						var own = enumRef.get().params;
 						addUses(own, [for (index => param in params) isUnknown(param) ? own[index].t : param], expr.pos);
+						for (index => param in params)
+							if (isUnknown(param))
+								unknownUses.push({parameter: parameterId(openParameter(own[index].t)), argument: TDynamic(null), pos: expr.pos, optional: false, creates: false});
 					case _:
 				}
 			case TNew(classRef, params, _):
@@ -1482,7 +1488,9 @@ class GenericNeedAnalyzer {
 		var structs:Array<{classes:Array<ClassType>, pos:Position}> = [];
 		var nestedBoxes = Lambda.exists(needs, need -> need & GenericNeed.Nested != 0
 			&& need & ((GenericNeed.Box : Int) | GenericNeed.Read | GenericNeed.Call) != 0);
-		for (use in uses) {
+		// Rust checks `HxNullable` for the untyped value too. The other needs are met without it.
+		var known = uses.concat(unknownUses.filter(use -> needs.exists(use.parameter) && needs.get(use.parameter) & GenericNeed.Nested != 0));
+		for (use in known) {
 			if (!needs.exists(use.parameter) || openParameter(use.argument) != null)
 				continue;
 			if (needs.get(use.parameter) & GenericNeed.Null != 0)
