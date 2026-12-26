@@ -22872,9 +22872,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				add(stored, generics, nullType, value, value, generics.length > 0);
 			} else {
 				var enumNull = enumNullValue(type);
-				own(stored, generics, explicitNullExprForExpected(nullable, argument.pos),
-					enumNull != null ? EMacroCall("matches", [value, enumNull]) : rustTypeIsRelativePath(stored, ["u32"]) ? EBinary("==", value,
-						ELitInt(0)) : null, generics.length > 0);
+				// A `Class<T>` or `Enum<T>` is a number, and 0 is its null.
+				var isHandle = rustTypeIsRelativePath(stored, ["u32"]);
+				own(stored, generics, isHandle ? ELitInt(0) : explicitNullExprForExpected(nullable, argument.pos),
+					enumNull != null ? EMacroCall("matches", [value, enumNull]) : isHandle ? EBinary("==", value, ELitInt(0)) : null, generics.length > 0);
 			}
 		}
 		var keys = [for (key in implementations.keys()) key];
