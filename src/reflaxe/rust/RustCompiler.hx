@@ -23320,7 +23320,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var fields = records.get(key);
 					if (fields == null)
 						records.set(key, fields = []);
-					addsFields = addRecordFields(fields, record.get().fields, type, argument.pos);
+					addsFields = addRecordFields(fields, record.get().fields, argument.type, argument.pos);
 					joined = addsFields && fields.length > record.get().fields.length ? fields : null;
 				case _:
 			}
@@ -23347,9 +23347,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		].concat([for (key in keys) implementations.get(key)]);
 	}
 
+	/** Whether `field` of a record names a method that the class of `given` declares. **/
+	function givesMethod(given:Type, field:ClassField):Bool {
+		return switch (followType(given)) {
+			case TInst(classRef, _):
+				var own = findInstanceMethodInChain(classRef.get(), field.getHaxeName());
+				own != null && !isDynamicMethodField(own);
+			case _: field.kind.match(FMethod(_));
+		};
+	}
+
 	/**
 		Adds the fields of a record constraint to those that other constraints read in the same object. Returns whether
-		it added one. Stops with an error when two constraints give one field different Rust types.
+		it added one. Stops with an error when two constraints give one method different Rust types.
+
+		A variable is read and written in the object itself, so `{var n:Int;}` and `{var n:Null<Int>;}` can share a view.
 	**/
 	function addRecordFields(fields:Array<ClassField>, wanted:Array<ClassField>, given:Type, pos:Position):Bool {
 		var added = false;
@@ -23358,10 +23370,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (other == null) {
 				fields.push(field);
 				added = true;
-			} else if (!rustTypesEqual(toRustType(other.type, pos), toRustType(field.type, pos))) {
-				RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue, "`" + TypeTools.toString(given) + "` is given for two constraints that declare its field `" + field.name + "` as `"
+			} else if (givesMethod(given, field) && !rustTypesEqual(toRustType(other.type, pos), toRustType(field.type, pos))) {
+				RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue, "`" + TypeTools.toString(given) + "` is given for two constraints that declare its method `" + field.name + "` as `"
 					+ TypeTools.toString(other.type) + "` and as `" + TypeTools.toString(field.type)
-					+ "`, which Rust stores differently. Declare the field with one type in both constraints.", pos);
+					+ "`, which Rust stores differently. Declare the method with one type in both constraints.", pos);
 			}
 		}
 		return added;

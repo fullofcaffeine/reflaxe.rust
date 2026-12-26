@@ -34,5 +34,9 @@ class Main {
 		var zero = new Vector<Int>(2);
 		zero.fill(6);
 		Sys.println(zero[1]);
+		var typed = Vector.fromArrayCopy([8, 9]);
+		var untypedCopy = typed.copy();
+		var first:Int = untypedCopy[0];
+		Sys.println(first);
 	}
 }
