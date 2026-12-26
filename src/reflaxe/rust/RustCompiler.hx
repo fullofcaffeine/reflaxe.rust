@@ -23273,6 +23273,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How: an implementation for `Node<Int>` is written once for every `Node<T>`, with the constraint as `Node<T>`
 		implements it, because two implementations for one type may not overlap. Every record has the same Rust type,
 		so an object given for `T:{name:String}` and for `T:{count:Int}` gets one record with both fields.
+		A record's method names closed types: only `Box<Int>` gives `get():Int`. Such a class gets one implementation
+		for each closed type, unless generic code gives a `Box<T>` too.
 	**/
 	function constraintItems():Array<RustItem> {
 		if (!genericNeeds.needsConstraints())
@@ -23283,11 +23285,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				ReceiverBorrowed(false, null), [], result, RustWhereClause.empty(), body == null ? null : {stmts: [], tail: body}));
 		var implementations:Map<String, RustItem> = [];
 		var records:Map<String, Array<ClassField>> = [];
+		var givesMethods:Map<String, Bool> = [];
+		var givenOpen:Map<String, Bool> = [];
+		for (argument in genericNeeds.constraintArguments)
+			switch [followType(argument.type), followType(argument.constraint)] {
+				case [TInst(classRef, _), TAnonymous(record)]:
+					var key = classKey(classRef.get());
+					if (Lambda.exists(record.get().fields, field -> givesMethod(argument.type, field)))
+						givesMethods.set(key, true);
+					if (typeMentionsTypeParameter(argument.type))
+						givenOpen.set(key, true);
+				case _:
+			}
 		for (argument in genericNeeds.constraintArguments) {
 			var type = followType(argument.type);
 			var constraint = argument.constraint;
 			var generics:Array<RustGenericParameter> = [];
 			switch (type) {
+				case TInst(classRef, _) if (followType(constraint).match(TAnonymous(_)) && givesMethods.exists(classKey(classRef.get()))
+					&& !givenOpen.exists(classKey(classRef.get()))):
 				case TInst(classRef, arguments) if (arguments.length > 0 && !classRef.get().isExtern):
 					var classType = classRef.get();
 					var declared = rustGenericDeclsForClass(classType);
