@@ -691,6 +691,8 @@ class GenericNeedAnalyzer {
 						return target;
 					var name = switch (access) {
 						case FInstance(_, _, fieldRef) | FAnon(fieldRef) | FClosure(_, fieldRef): fieldRef.get().name;
+						// Haxe reads `item.size` as `item.get_size()` when the record declares `size(get, never)`.
+						case FDynamic(accessor) if (StringTools.startsWith(accessor, "get_") || StringTools.startsWith(accessor, "set_")): accessor.substr(4);
 						case _: return target;
 					};
 					for (constraint in constraintsOf(parameter)) {

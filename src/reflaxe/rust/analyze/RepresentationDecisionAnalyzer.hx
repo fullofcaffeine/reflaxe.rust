@@ -1479,7 +1479,13 @@ class RepresentationDecisionAnalyzer {
 							addConstraintNeeds(operand);
 					case TBinop(OpAssign, left, right):
 						var expected = left.t;
+						// `item.value = s` with `T:{var value:String;}` writes the field of the record that `item` is used as.
+						var target = GenericNeedAnalyzer.withConstrainedReceiver(unwrapMetaParen(left));
 						switch (unwrapMetaParen(left).expr) {
+							case TField(receiver, _) if (target != unwrapMetaParen(left)): addConstraintNeeds(receiver);
+							case _:
+						}
+						switch (target.expr) {
 							// `new haxe.ds.Vector<Shade>(3)` sets the length of a new array: its slots start as null.
 							case TField(array, FInstance(_, _, fieldRef))
 								if (fieldRef.get().name == "length" && GenericNeedAnalyzer.arrayElement(array.t) != null):
