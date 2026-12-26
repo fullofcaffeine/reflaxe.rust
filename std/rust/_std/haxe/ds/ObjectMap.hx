@@ -28,10 +28,6 @@ import rust.Ref;
 		function expects the runtime handle identity interface.
 	  - Value-returning operations clone (`K: Clone`, `V: Clone`) for Haxe-like reuse semantics.
 **/
-@:rustGeneric([
-	"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static",
-	"V: Clone + Send + Sync + 'static"
-])
 @:rustInferBounds
 class ObjectMap<K:{}, V> implements IMap<K, V> {
 	/** The keys by their identity. **/

@@ -21572,7 +21572,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue,
 					"the `@:rustGeneric` bounds of `" + owner.owner + "` must include `" + text + "`, because "
 					+ (found.needsOf(owner.parameter) & ~((GenericNeed.Clone : Int) | GenericNeed.Eq) == 0 ? "two values of `" + owner.parameter.name
-						+ "` are compared at " : "a value of `" + owner.parameter.name + "` is stored as Dynamic at ") // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
+						+ "` are compared at " : found.needsOf(owner.parameter) & GenericNeed.Identity != 0 ? "an object of `" + owner.parameter.name
+						+ "` is a map key at " : "a value of `" + owner.parameter.name + "` is stored as Dynamic at ") // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
 					+ found.placeOf(owner.parameter) + ". Add the bounds or remove the metadata.", owner.pos); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
 			}
 		}
@@ -21600,7 +21601,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return null;
 		var declared:Int = GenericNeed.None;
 		for (need in [GenericNeed.Box, GenericNeed.Own, GenericNeed.Text, GenericNeed.Eq, GenericNeed.Clone, GenericNeed.Read, GenericNeed.Null, GenericNeed.Call,
-			GenericNeed.NullValue])
+			GenericNeed.NullValue, GenericNeed.Identity])
 			if (missingGenericNeedBounds(need, bounds).length == 0)
 				declared |= need;
 		return declared;
@@ -21623,6 +21624,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			wanted.push(GenericTraitBound(rustCratePath([HX_BOX_MODULE, "HxNumber"])));
 		if (needs & GenericNeed.Eq != 0 && needs & GenericNeed.Number == 0)
 			wanted.push(GenericTraitBound(RustPath.single("PartialEq")));
+		if (needs & GenericNeed.Identity != 0)
+			wanted.push(GenericTraitBound(rustRelativePath(["hxrt", "hxref", "HxRefLike"])));
 		if (needs & GenericNeed.Own != 0 && needs & GenericNeed.Box == 0)
 			wanted = wanted.concat(ownedPayloadBounds());
 		if (needs & GenericNeed.Clone != 0 && needs & (GenericNeed.Box | GenericNeed.Own) == 0)

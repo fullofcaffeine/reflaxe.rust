@@ -102,8 +102,14 @@ enum abstract GenericNeed(Int) to Int {
 	**/
 	var Nested = 32768;
 
+	/**
+		`hxrt::hxref::HxRefLike`: the value is a shared object whose identity is asked, as `ObjectMap<K, V>` does for its
+		keys. It comes only from the `@:rustGeneric` bound of a used function.
+	**/
+	var Identity = 65536;
+
 	/** The needs that say something about the value itself, not about what it holds. **/
-	var ValueOnly = 64 | 512 | 1024 | 2048 | 16384 | 32768;
+	var ValueOnly = 64 | 512 | 1024 | 2048 | 16384 | 32768 | 65536;
 
 	public static inline var None = 0;
 }
@@ -395,7 +401,7 @@ class GenericNeeds {
 **/
 class GenericNeedAnalyzer {
 	/** The needs that a value satisfies without being stored as a runtime payload. **/
-	static inline final COPY_OR_COMPARE:Int = 1024 | 512 | 64 | 16 | 8;
+	static inline final COPY_OR_COMPARE:Int = 65536 | 1024 | 512 | 64 | 16 | 8;
 
 	final hasHaxeText:(Type, Position) -> Bool;
 	final hasNull:(Type, Position) -> Bool;
@@ -1052,7 +1058,7 @@ class GenericNeedAnalyzer {
 	}
 
 	/** The stated bounds that a caller's own type parameter must repeat. **/
-	static inline final STATED = (GenericNeed.Own : Int) | GenericNeed.Clone | GenericNeed.Eq | GenericNeed.Text;
+	static inline final STATED = (GenericNeed.Own : Int) | GenericNeed.Clone | GenericNeed.Eq | GenericNeed.Text | GenericNeed.Identity;
 
 	/** The typedef comparisons that `matchTypes` is inside. **/
 	final openedPairs:Map<String, Bool> = [];
