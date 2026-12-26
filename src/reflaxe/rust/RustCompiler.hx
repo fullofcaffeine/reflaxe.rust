@@ -24341,7 +24341,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		So does an `Array<<T as HxNullable>::Null>` in `Cells(items)`: another `T` could have the same `Null`.
 	**/
 	function namedNullCase(variant:RustExpr, values:Array<RustExpr>, type:Type, pos:Position):RustExpr {
-		var isNull = Lambda.exists(values, value -> switch (value) {
+		var isNull = Lambda.exists(values, value -> switch (RustOriginTools.withoutExpressionOrigin(value)) {
 			case EPath(path): rustPathIsRelative(path, ["None"]);
 			case _: false;
 		});
