@@ -1083,6 +1083,12 @@ class RepresentationDecisionAnalyzer {
 				if (current.expr.match(TNew(_, _, _) | TCall(_, _)))
 					addHeldObjectNeeds(current.t, current.pos);
 				switch (current.expr) {
+					// `box.set` as a value keeps `box`.
+					case TField(object, FClosure(_, _)) if (RepresentationTypeAnalyzer.containsTypeParameter(object.t)):
+						addSharedObjectNeeds(object.t, current.pos);
+					case _:
+				}
+				switch (current.expr) {
 					case TCall(callee, arguments) if (isSourceDynamic(callee.t) || TypedCallableTarget.untypedMember(callee) != null):
 						addUntypedCallNeed();
 						for (argument in arguments)

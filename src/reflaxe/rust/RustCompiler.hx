@@ -23024,15 +23024,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var to = arrayElementType(expected);
 		var item = "__hx_item";
 		var element = mapsToRustDynamic(to, pos) ? convertGenerated("array-element", rustSingleExpr(item), arrayElementType(actual), to,
-			pos) : nullOptionInnerType(to, pos) != null ? ECall(rustSingleExpr("Some"), [rustSingleExpr(item)]) : ECall(rustField(rustSingleExpr(item), "unwrap_or_else"), [
+			pos) : nullOptionInnerType(to, pos) != null ? toTypeArgument(ECall(rustSingleExpr("Some"), [rustSingleExpr(item)]), to) : ECall(rustField(rustSingleExpr(item), "unwrap_or_else"), [
 			EClosure([], {
 				stmts: [],
 				tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("array-element-null-access", "Null Access")])
 			}, false)
 		]);
-		var items = ECall(rustField(array, "iter"), []);
+		var items = presentElements(ECall(rustField(array, "iter"), []), arrayElementType(actual));
 		var mapped = ECall(rustField(items, "map"), [EClosure([RustClosureParameter.binding(item)], {stmts: [], tail: element}, false)]);
-		return ECall(rustArrayMemberExpr(toRustType(to, pos), "from_vec"), [ECall(rustField(mapped, "collect"), [])]);
+		return ECall(rustArrayMemberExpr(toRustTypeArgument(to, pos), "from_vec"), [ECall(rustField(mapped, "collect"), [])]);
 	}
 
 	/**
