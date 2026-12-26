@@ -134,8 +134,8 @@ class MutInferencePass implements RustPass {
 				RWhile(rewriteExpr(cond), rewriteBlock(body));
 			case RLoop(body):
 				RLoop(rewriteBlock(body));
-			case RFor(name, iter, body):
-				RFor(name, rewriteExpr(iter), rewriteBlock(body));
+			case RFor(binding, iter, body):
+				RFor(binding, rewriteExpr(iter), rewriteBlock(body));
 			case RBreak | RContinue:
 				stmt;
 		};
@@ -345,13 +345,13 @@ class MutInferencePass implements RustPass {
 					visitBlock(body, false);
 				case RLoop(body):
 					visitBlock(body, false);
-				case RFor(name, iter, body):
+				case RFor(binding, iter, body):
 					visitExpr(iter);
-					var shadows = name != "_";
-					if (shadows)
-						shadowNames.push(name);
+					var bound = RustPathAnalysis.patternBindingNames(binding);
+					for (shadow in bound)
+						shadowNames.push(shadow);
 					visitBlock(body, false);
-					if (shadows)
+					for (_ in bound)
 						shadowNames.pop();
 				case RBreak | RContinue:
 			}
@@ -440,9 +440,9 @@ class MutInferencePass implements RustPass {
 				(maxDirectWritesOnPathInExpr(cond, target) > 0 || maxDirectWritesOnPathInBlock(body, target, false) > 0) ? 2 : 0;
 			case RLoop(body):
 				maxDirectWritesOnPathInBlock(body, target, false) > 0 ? 2 : 0;
-			case RFor(name, iter, body):
+			case RFor(binding, iter, body):
 				var iterWrites = maxDirectWritesOnPathInExpr(iter, target);
-				var bodyWrites = name == target ? 0 : maxDirectWritesOnPathInBlock(body, target, false);
+				var bodyWrites = RustPathAnalysis.patternBindsName(binding, target) ? 0 : maxDirectWritesOnPathInBlock(body, target, false);
 				(iterWrites > 0 || bodyWrites > 0) ? 2 : 0;
 			case RBreak | RContinue:
 				0;

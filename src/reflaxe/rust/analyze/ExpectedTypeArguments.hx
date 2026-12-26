@@ -27,15 +27,17 @@ class ExpectedTypeArguments {
 	public static function applyIn(body:Null<TypedExpr>):Void {
 		switch (body == null ? null : body.expr) {
 			case TFunction(fn):
-				visit(fn.expr, null, fn.t);
+				applyInFunction(fn.expr, fn.t);
 			case _:
 		}
 	}
 
 	/** `applyIn` for the inside of a function that returns `result`. **/
 	public static function applyInFunction(body:Null<TypedExpr>, result:Null<Type>):Void {
-		if (body != null)
+		if (body != null) {
+			ArrayPairLoop.separate(body);
 			visit(body, null, result);
+		}
 	}
 
 	static function visit(expression:TypedExpr, expected:Null<Type>, result:Null<Type>):Void {
@@ -60,7 +62,7 @@ class ExpectedTypeArguments {
 				inner(left, null);
 				inner(right, left.t);
 			case TFunction(fn):
-				visit(fn.expr, null, fn.t);
+				applyInFunction(fn.expr, fn.t);
 			case TParenthesis(value) | TMeta(_, value):
 				inner(value, expected);
 				expression.t = value.t;

@@ -156,8 +156,8 @@ class BorrowScopeTighteningPass implements RustPass {
 				RWhile(rewriteExpr(cond, inLoopContext), rewriteBlock(body, true));
 			case RLoop(body):
 				RLoop(rewriteBlock(body, true));
-			case RFor(name, iter, body):
-				RFor(name, rewriteExpr(iter, inLoopContext), rewriteBlock(body, true));
+			case RFor(binding, iter, body):
+				RFor(binding, rewriteExpr(iter, inLoopContext), rewriteBlock(body, true));
 			case RBreak | RContinue:
 				stmt;
 		};
@@ -474,8 +474,8 @@ class BorrowScopeTighteningPass implements RustPass {
 				countPathUsesInExpr(cond, pathName) + countPathUsesInBlock(body, pathName);
 			case RLoop(body):
 				countPathUsesInBlock(body, pathName);
-			case RFor(name, iter, body):
-				countPathUsesInExpr(iter, pathName) + (name == pathName ? 0 : countPathUsesInBlock(body, pathName));
+			case RFor(binding, iter, body):
+				countPathUsesInExpr(iter, pathName) + (RustPathAnalysis.patternBindsName(binding, pathName) ? 0 : countPathUsesInBlock(body, pathName));
 			case RBreak | RContinue:
 				0;
 		};
@@ -663,9 +663,9 @@ class BorrowScopeTighteningPass implements RustPass {
 				RWhile(replacePathInExpr(cond, pathName, replacement), replacePathInBlock(body, pathName, replacement));
 			case RLoop(body):
 				RLoop(replacePathInBlock(body, pathName, replacement));
-			case RFor(name, iter, body):
-				RFor(name, replacePathInExpr(iter, pathName, replacement),
-					name == pathName ? body : replacePathInBlock(body, pathName, replacement));
+			case RFor(binding, iter, body):
+				RFor(binding, replacePathInExpr(iter, pathName, replacement),
+					RustPathAnalysis.patternBindsName(binding, pathName) ? body : replacePathInBlock(body, pathName, replacement));
 			case RBreak | RContinue:
 				stmt;
 		};

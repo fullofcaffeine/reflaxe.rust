@@ -16,8 +16,9 @@ import haxe.macro.TypeTools;
 
 	What
 	- `rewrite(block)` changes the block in place to the code that Haxe's inline methods give:
-	  `var _g_array = array; var _g_current = 0; while (_g_current < _g_array.length) { var item = _g_array[_g_current];
+	  `var _g_current = 0; var _g_array = array; while (_g_current < _g_array.length) { var item = _g_array[_g_current];
 	  var index = _g_current; ++_g_current; ... }`. The length is read again each time, so the loop sees added items.
+	- Lowering turns most of these into `for (index, item) in (0..i32::MAX).zip(array.iter_borrowed())`.
 	- An iterator that a program stores or passes on keeps its type.
 
 	How
@@ -25,6 +26,26 @@ import haxe.macro.TypeTools;
 	  take their ids, so no new ids are needed and the analysis and lowering get the same tree.
 **/
 class ArrayPairLoop {
+	/**
+		Gives a loop that is the whole body of a function its own block again. Haxe merges the block of such a
+		`for` loop into the body, where lowering does not look for it.
+	**/
+	public static function separate(body:TypedExpr):Void {
+		switch (body.expr) {
+			case TBlock(statements) if (statements.length == 2 || statements.length == 3):
+				var last = statements.length - 1;
+				if (!statements[last].expr.match(TWhile(_, _, true)))
+					return;
+				for (index in 0...last)
+					switch (statements[index].expr) {
+						case TVar(local, _) if (StringTools.startsWith(local.name, "_g")):
+						case _: return;
+					}
+				body.expr = TBlock([{expr: TBlock(statements), t: body.t, pos: statements[last].pos}]);
+			case _:
+		}
+	}
+
 	/** Changes `block` when it is such a loop. A changed block no longer matches, so a second call does nothing. **/
 	public static function rewrite(block:TypedExpr):Void {
 		switch (block.expr) {
@@ -71,8 +92,8 @@ class ArrayPairLoop {
 		].concat(statements.slice(3));
 		var test = at(TBinop(OpLt, use(counter, condition), size), condition.t, condition);
 		block.expr = TBlock([
-			at(TVar(held, array), statements[0].t, array),
 			at(TVar(counter, at(TConst(TInt(0)), int, condition)), statements[0].t, condition),
+			at(TVar(held, array), statements[0].t, array),
 			at(TWhile(test, at(TBlock(counted), body.t, body), true), loop.t, loop)
 		]);
 	}
@@ -81,6 +102,13 @@ class ArrayPairLoop {
 	static function iteratedArray(made:TypedExpr):Null<TypedExpr>
 		return switch (made.expr) {
 			case TMeta(_, inner) | TParenthesis(inner): iteratedArray(inner);
+			// `items.keyValueIterator()` on a field: `{ var _this = items; new ArrayKeyValueIterator(_this); }`.
+			case TBlock([{expr: TVar(local, array)}, last]) if (array != null):
+				var inner = iteratedArray(last);
+				switch (inner == null ? null : inner.expr) {
+					case TLocal(used) if (used.id == local.id): array;
+					case _: null;
+				}
 			case TNew(_.get() => {module: "haxe.iterators.ArrayKeyValueIterator"}, _, [array]): array;
 			case _: null;
 		};

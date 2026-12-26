@@ -137,8 +137,8 @@ class StatementCleanupPass implements RustPass {
 				RWhile(rewriteExpr(cond), rewriteBlock(body));
 			case RLoop(body):
 				RLoop(rewriteBlock(body));
-			case RFor(name, iter, body):
-				RFor(name, rewriteExpr(iter), rewriteBlock(body));
+			case RFor(binding, iter, body):
+				RFor(binding, rewriteExpr(iter), rewriteBlock(body));
 			case RBreak | RContinue:
 				stmt;
 		};
@@ -503,8 +503,8 @@ class StatementCleanupPass implements RustPass {
 			case RWhile(cond, body): exprHasDirectAssignmentToName(cond, name) || blockHasDirectAssignmentToName(body, name);
 			case RLoop(body):
 				blockHasDirectAssignmentToName(body, name);
-			case RFor(bindName, iter, body):
-				exprHasDirectAssignmentToName(iter, name) || (bindName != name && blockHasDirectAssignmentToName(body, name));
+			case RFor(binding, iter, body):
+				exprHasDirectAssignmentToName(iter, name) || (!RustPathAnalysis.patternBindsName(binding, name) && blockHasDirectAssignmentToName(body, name));
 			case RBreak | RContinue:
 				false;
 		};
@@ -620,8 +620,8 @@ class StatementCleanupPass implements RustPass {
 			case RWhile(cond, body): exprMentionsName(cond, name) || blockMentionsNameInBlock(body, name);
 			case RLoop(body):
 				blockMentionsNameInBlock(body, name);
-			case RFor(bindName, iter, body):
-				exprMentionsName(iter, name) || (bindName != name && blockMentionsNameInBlock(body, name));
+			case RFor(binding, iter, body):
+				exprMentionsName(iter, name) || (!RustPathAnalysis.patternBindsName(binding, name) && blockMentionsNameInBlock(body, name));
 			case RBreak | RContinue:
 				false;
 		};

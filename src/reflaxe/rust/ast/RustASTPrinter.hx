@@ -855,8 +855,8 @@ class RustASTPrinter {
 				"while " + printExpr(cond, indent) + " " + printBlock(body, indent);
 			case RLoop(body):
 				"loop " + printBlock(body, indent);
-			case RFor(name, iter, body):
-				"for " + name + " in " + printExpr(iter, indent) + " " + printBlock(body, indent);
+			case RFor(binding, iter, body):
+				"for " + printPattern(binding) + " in " + printExpr(iter, indent) + " " + printBlock(body, indent);
 			case RBreak:
 				"break;";
 			case RContinue:

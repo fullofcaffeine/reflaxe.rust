@@ -2368,7 +2368,8 @@ enum RustStmt {
 	RReturn(e:Null<RustExpr>);
 	RWhile(cond:RustExpr, body:RustBlock);
 	RLoop(body:RustBlock);
-	RFor(name:String, iter:RustExpr, body:RustBlock);
+	/** `for binding in iter { body }`; a tuple pattern takes a pair apart: `for (key, value) in entries`. **/
+	RFor(binding:RustPattern, iter:RustExpr, body:RustBlock);
 	RBreak;
 	RContinue;
 }

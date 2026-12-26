@@ -8053,6 +8053,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return visible;
 	}
 
+	/** Whether `cls` is a standard map that keeps its entries in one Rust `HashMap`, the field `h`. **/
+	static function storesEntries(cls:ClassType):Bool
+		return cls.pack.join(".") == "haxe.ds" && (cls.name == "IntMap" || cls.name == "StringMap");
+
 	/** Returns whether one exact Haxe-private member is used across generated Rust modules. */
 	function needsCrateVisibility(cls:ClassType, cf:ClassField):Bool {
 		var key = haxeCrateVisibleFieldKey(cls, cf);
@@ -8068,6 +8072,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				&& cls.pack[0] == "haxe"
 				&& (cls.name == "Exception" && (cf.name == "caught" || cf.name == "rethrown")
 					|| cls.name == "ValueException" && (cf.name == "caught" || cf.name == "caughtAsException")))
+			// `for (key => value in map)` reads the entries from any module (haxe_rust-82c4).
+			|| (cf.name == "h" && storesEntries(cls))
 			// String formatting calls a private `toString` from any module (haxe_rust-4uuz).
 			|| RepresentationTypeAnalyzer.isFormattingToString(cf);
 	}
@@ -14471,12 +14477,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return null;
 
 							var userBodyExprs = bodyExprs.slice(1);
+							// `for (index => item in items)`, written as a counting loop by `ArrayPairLoop`.
+							var indexVar = userBodyExprs.length == 0 ? null : switch (unwrapMetaParen(userBodyExprs[0]).expr) {
+								case TVar(v, init) if (init != null && localFromExpr(init)?.id == idxVar.id): v;
+								case _: null;
+							};
+							if (indexVar != null) {
+								if (isChangedLocal(indexVar) || isChangedLocal(loopVar))
+									return null;
+								userBodyExprs = userBodyExprs.slice(1);
+							}
 							if (userBodyExprs.length > 0 && isIndexAdvanceExpr(userBodyExprs[0], idxVar.id))
 								userBodyExprs = userBodyExprs.slice(1);
-
-							// The loop of `ArrayPairLoop` uses the counter as the index of the item.
-							if (exprListReferencesAnyLocalIds(userBodyExprs, [idxVar.id => true]))
-								return null;
 
 							// Conservative safety gate: if user loop body touches the iterated array
 							// binding (or its immediate source local), keep canonical index/while lowering.
@@ -14497,8 +14509,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							iterExpr = presentElements(iterExpr, arrayElementType(arraySource.t));
 							recordLoopOptimizationApplied("array_iter_borrowed.desugared_for");
 							nameLoopVariable(loopVar, userBodyExprs);
+							var binding = loopBinding(rustLocalDeclIdent(loopVar));
+							if (indexVar != null) {
+								nameLoopVariable(indexVar, userBodyExprs);
+								binding = PTuple([loopBinding(rustLocalDeclIdent(indexVar)), binding]);
+								iterExpr = ECall(rustField(ERange(ELitInt(0), rustRelativeExpr(["i32", "MAX"])), "zip"), [iterExpr]);
+							}
 							var bodyBlock = compileRepeatedBlock(userBodyExprs, false);
-							var loweredFor = RFor(rustLocalDeclIdent(loopVar), iterExpr, bodyBlock);
+							var loweredFor = RFor(binding, iterExpr, bodyBlock);
 							return if (preludeStmt == null) {
 								loweredFor;
 							} else {
@@ -14604,6 +14622,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											return null;
 										case _:
 									}
+
+									var entries = compileMapEntryLoop(itInit, loopVar, bodyExprs.slice(1));
+									if (entries != null)
+										return entries;
 
 									var it = extractRustForIterable(itInit);
 									// If we can't recover a Rust-native iterable, fall back to using the iterator value
@@ -16847,6 +16869,80 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return RSemi(ECall(rustField(rustSingleExpr(arrayName), "set_haxe"), [rustSingleExpr(indexName), value, fill]));
 	}
 
+	static function loopBinding(name:String):RustPattern
+		return name == "_" ? PWildcard : PBind(name);
+
+	/** Whether the function changes this local, or shares it with a closure. Such a local needs its own `let`. **/
+	function isChangedLocal(variable:TVar):Bool
+		return isCapturedCellLocal(variable) || currentMutatedLocals == null || currentMutatedLocals.exists(variable.id);
+
+	/**
+		`for (key => value in map)` over an `IntMap` or a `StringMap`: `for (key, value) in entries` (haxe_rust-82c4).
+
+		Why
+		- `keyValueIterator()` makes a shared record for each entry, and the loop takes it apart at once.
+
+		What / How
+		- Copies the entries first, as `keyValueIterator()` does, so the body can change the map.
+		- Gives null, and the loop keeps the records, when the body needs one, changes the key or the value, or uses
+		  another type than the map does.
+	**/
+	function compileMapEntryLoop(source:TypedExpr, entry:TVar, body:Array<TypedExpr>):Null<RustStmt> {
+		function part(statement:TypedExpr, name:String):Null<TVar>
+			return switch (unwrapMetaParen(statement).expr) {
+				case TVar(local, {expr: TField({expr: TLocal(from)}, FAnon(field))}) if (from.id == entry.id && field.get().name == name): local;
+				case _: null;
+			};
+		if (body.length < 2)
+			return null;
+		var key = part(body[0], "key");
+		var value = part(body[1], "value");
+		var rest = body.slice(2);
+		if (key == null || value == null || isChangedLocal(key) || isChangedLocal(value)
+			|| !Lambda.foreach(rest, expression -> neverMentions(expression, entry)))
+			return null;
+		// `for (key => value in this.map)` can read the map first: `{ var _this = this.map; _this.keyValueIterator(); }`.
+		var read:Null<{local:TVar, map:TypedExpr}> = null;
+		var made = unwrapMetaParen(source);
+		switch (made.expr) {
+			case TBlock([{expr: TVar(local, map)}, call]) if (map != null):
+				read = {local: local, map: map};
+				made = unwrapMetaParen(call);
+			case _:
+		}
+		switch (made.expr) {
+			case TCall({expr: TField(receiver, FInstance(classRef, [held], _.get() => {name: "keyValueIterator"}))}, []):
+				var map = receiver;
+				if (read != null) {
+					switch (unwrapMetaParen(receiver).expr) {
+						case TLocal(used) if (used.id == read.local.id): map = read.map;
+						case _: return null;
+					}
+				}
+				var owner = classRef.get();
+				if (!storesEntries(owner))
+					return null;
+				var keyType = owner.name == "IntMap" ? Context.getType("Int") : Context.getType("String");
+				if (!rustTypesEqual(toRustType(key.t, source.pos), toRustType(keyType, source.pos))
+					|| !rustTypesEqual(toRustType(value.t, source.pos), toRustTypeArgument(held, source.pos)))
+					return null;
+				var entries = "__hx_entries";
+				var stored = ECall(rustField(rustField(ECall(rustField(compileExpr(map), "borrow"), []), "h"), "clone"), []);
+				nameLoopVariable(key, rest);
+				nameLoopVariable(value, rest);
+				var binding = PTuple([loopBinding(rustLocalDeclIdent(key)), loopBinding(rustLocalDeclIdent(value))]);
+				return RExpr(EBlock({
+					stmts: [
+						RLet(entries, false, null, stored),
+						RFor(binding, rustSingleExpr(entries), compileRepeatedBlock(rest, false))
+					],
+					tail: null
+				}), false);
+			case _:
+				return null;
+		}
+	}
+
 	/**
 		`for (item in source)`, where `iterator` is the Rust code of `source`.
 
@@ -16863,7 +16959,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var actual = calledIteratorType(source);
 		var element = iteratorElementType(actual);
 		if (element == null)
-			return RFor(name, iterator, body);
+			return RFor(loopBinding(name), iterator, body);
 		switch (followType(actual)) {
 			case TInst(classRef, _) if (isIteratorStructType(source.t) && haxeArrayIteratorKind(classRef.get()) == null && !classRef.get().isExtern):
 				var structural = TypeTools.applyTypeParameters(iteratorTypedef.type, iteratorTypedef.params, [element]);
@@ -16873,9 +16969,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (nestedNullParameter(element) != null)
 			iterator = presentElements(ECall(rustField(iterator, "into_iter"), []), element);
 		if (rustTypesEqual(toRustType(element, source.pos), toRustType(item.t, source.pos)))
-			return RFor(name, iterator, body);
+			return RFor(loopBinding(name), iterator, body);
 		var converted = convertGenerated("__hx_item", rustSingleExpr("__hx_item"), element, item.t, source.pos);
-		return RFor("__hx_item", iterator, {stmts: [RLet(name, false, null, converted)].concat(body.stmts), tail: body.tail});
+		return RFor(PBind("__hx_item"), iterator, {stmts: [RLet(name, false, null, converted)].concat(body.stmts), tail: body.tail});
 	}
 
 	/** The type of `source`, or the declared result of the method when `source` is a call without arguments. **/
@@ -18555,7 +18651,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 		stmts.push(RLet(joinedName, true, null, ECall(rustRelativeExpr(["String", "new"]), [])));
 		stmts.push(RLet(firstName, true, null, ELitBool(true)));
-		stmts.push(RFor(itemName, rustSingleExpr(itemsName), {
+		stmts.push(RFor(PBind(itemName), rustSingleExpr(itemsName), {
 			stmts: [
 				RExpr(EIf(EUnary("!", rustSingleExpr(firstName)), EBlock({
 					stmts: [RSemi(ECall(rustField(rustSingleExpr(joinedName), "push_str"), [separatorText]))],
