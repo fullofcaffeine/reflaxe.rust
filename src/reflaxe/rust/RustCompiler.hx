@@ -14220,7 +14220,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function compileStmt(e:TypedExpr):RustStmt {
-		return RustOriginTools.sourceStatement(compileStmtWithoutOrigin(e), e.pos);
+		var statement = switch (compileStmtWithoutOrigin(e)) {
+			case RSemi(value): RSemi(withoutUnusedHandle(value));
+			case other: other;
+		};
+		return RustOriginTools.sourceStatement(statement, e.pos);
+	}
+
+	/** `items.pop();` drops the result, so it needs no nullable handle (`wrapOptionalTraitObject`), and Rust warns about one. **/
+	function withoutUnusedHandle(value:RustExpr):RustExpr {
+		return switch (value) {
+			case EOrigin(origin, inner): EOrigin(origin, withoutUnusedHandle(inner));
+			case ECall(EField(call, member), [ECall(EPath(_), []), EPath(make)])
+				if (RustPathAnalysis.matchesPlainMember(member, "map_or") && printedExpr(EPath(make)) == printedExpr(rustDynRefMemberExpr("new"))): call;
+			case _: value;
+		};
 	}
 
 	function compileStmtWithoutOrigin(e:TypedExpr):RustStmt {
