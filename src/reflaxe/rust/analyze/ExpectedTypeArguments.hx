@@ -97,6 +97,8 @@ class ExpectedTypeArguments {
 				for (field in fields) {
 					var declared = Lambda.find(wanted, other -> other.name == field.name);
 					inner(field.expr, declared == null ? null : declared.type);
+					if (declared != null)
+						takeNullElements(field.expr, declared.type);
 				}
 			case TArrayDecl(items):
 				var element = GenericNeedAnalyzer.arrayElement(expected ?? expression.t);
@@ -122,6 +124,23 @@ class ExpectedTypeArguments {
 			case _:
 				TypedExprTools.iter(expression, value -> visit(value, null, result));
 		}
+	}
+
+	/**
+		`{l: ["k"]}` as a `{l:Array<Null<String>>}`: the new array holds nullable elements from the start.
+
+		A record keeps the array as an untyped value, and a later read asks for the type that the record declares.
+		Any other array gets a cast to that type. Lowering then converts a new array, as in `{l: names.copy()}`, and
+		reports one that other code can still use.
+	**/
+	static function takeNullElements(value:TypedExpr, declared:Type):Void {
+		var own = GenericNeedAnalyzer.arrayElement(value.t);
+		var wanted = GenericNeedAnalyzer.arrayElement(declared);
+		if (own == null || wanted == null || !loses(wanted, own) && !loses(own, wanted))
+			return;
+		if (!value.expr.match(TArrayDecl(_)))
+			value.expr = TCast({expr: value.expr, t: value.t, pos: value.pos}, null);
+		value.t = declared;
 	}
 
 	/** A branch may have given `expression` the type that was changed inside it. **/
@@ -169,7 +188,7 @@ class ExpectedTypeArguments {
 			if (now == null)
 				return;
 			var other = wanted[index];
-			if (other != null && loses(now, other)) {
+			if (other != null && losesInside(now, other)) {
 				if (!isGivenDirectly(field.type, parameter, arguments.length))
 					return;
 				changed = true;
@@ -220,6 +239,10 @@ class ExpectedTypeArguments {
 		return isNull(from) && !isNull(to) && TypeTools.toString(TypeTools.follow(inner)) == TypeTools.toString(TypeTools.follow(to));
 	}
 
+	/** `loses`, also for a type argument at any depth: `Cell<Null<Int>>` and `Cell<Int>` in `new Cell(Cell.of(n))`. **/
+	static function losesInside(from:Type, to:Type):Bool
+		return loses(from, to) || changedArguments(from, to) != null;
+
 	static function isNull(type:Type):Bool
 		return switch (type) {
 			case TMono(ref): ref.get() != null && isNull(ref.get());
@@ -238,7 +261,7 @@ class ExpectedTypeArguments {
 			var changed = false;
 			var next = [
 				for (index => type in given)
-					if (loses(type, wanted[index])) {
+					if (losesInside(type, wanted[index])) {
 						changed = true;
 						wanted[index];
 					} else type

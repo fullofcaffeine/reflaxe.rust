@@ -1022,6 +1022,9 @@ class RepresentationTypeAnalyzer {
 	/** Starts an entry of the saved object targets that names a field which a record type reads in an object. **/
 	public static inline final VIEWED_FIELD = "field:";
 
+	/** The prefix of a saved class whose objects become untyped values, so untyped code can read their fields. **/
+	public static inline final UNTYPED_OBJECT = "untyped:";
+
 	/** The key of `objectClassOf(type)`, or null. **/
 	public static function objectTargetKey(type:Type):Null<String> {
 		var target = objectClassOf(type);

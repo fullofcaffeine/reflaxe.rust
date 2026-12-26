@@ -152,6 +152,9 @@ typedef GenericParameterOwner = {
 	/** The owner's metadata, or null when it cannot carry explicit Rust bounds (an abstract). **/
 	var meta:Null<MetaAccess>;
 
+	/** Whether this is a parameter of a class without its own Rust bounds. It is always `Send + Sync` in Rust. **/
+	var ofClass:Bool;
+
 	var pos:Position;
 }
 
@@ -991,7 +994,7 @@ class GenericNeedAnalyzer {
 	/** Whether the class being read only shows which types it gives to other classes (`analyze`). **/
 	var usesOnly = false;
 
-	function addOwner(parameters:Array<TypeParameter>, owner:String, meta:Null<MetaAccess>, pos:Position):Void {
+	function addOwner(parameters:Array<TypeParameter>, owner:String, meta:Null<MetaAccess>, pos:Position, ofClass:Bool = false):Void {
 		if (usesOnly)
 			return;
 		for (parameter in parameters) {
@@ -1005,6 +1008,7 @@ class GenericNeedAnalyzer {
 				parameter: classType,
 				owner: owner,
 				meta: meta,
+				ofClass: ofClass,
 				pos: pos
 			});
 			ownerOrder.push(id);
@@ -1042,7 +1046,7 @@ class GenericNeedAnalyzer {
 			var classType = openParameter(parameter.t);
 			if (classType == null || stated.exists(parameterId(classType)))
 				continue;
-			var needs = declaredNeeds({parameter: classType, owner: "", meta: meta, pos: pos});
+			var needs = declaredNeeds({parameter: classType, owner: "", meta: meta, ofClass: false, pos: pos});
 			stated.set(parameterId(classType), needs == null ? 0 : needs & STATED);
 		}
 	}
@@ -1254,7 +1258,7 @@ class GenericNeedAnalyzer {
 	}
 
 	function collectClass(classType:ClassType):Void {
-		addOwner(classType.params, classType.name, classType.meta, classType.pos);
+		addOwner(classType.params, classType.name, classType.meta, classType.pos, !classType.meta.has(":rustGeneric"));
 		if (!usesOnly && classType.params.length > 0 && Lambda.exists(classType.fields.get(), field -> isOpenArray(field.type)))
 			hasOpenArrayField = true;
 		if (classType.superClass != null)

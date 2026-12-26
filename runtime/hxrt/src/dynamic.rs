@@ -87,6 +87,8 @@ pub struct Dynamic(
 ///   pointer without it, so the other tables answer `false`.
 pub struct PayloadOps {
     to_string: fn(&dyn Any) -> String,
+    /// Whether `to_string` gives the Haxe text of the value, so no other check of its type is needed.
+    has_text: bool,
     field_get: fn(&dyn Any, &str) -> Option<Dynamic>,
     field_set: fn(&dyn Any, &str, &Dynamic) -> Result<bool, String>,
     convert: fn(&dyn Any, &mut dyn Any) -> bool,
@@ -110,6 +112,7 @@ impl PayloadOps {
     pub const fn function(call: CallFn, arity: usize) -> PayloadOps {
         PayloadOps {
             to_string: function_text,
+            has_text: true,
             field_get: no_field_get,
             field_set: no_field_set,
             convert: no_convert,
@@ -126,6 +129,7 @@ impl PayloadOps {
     pub const fn array(elements: &'static dyn UntypedArray) -> PayloadOps {
         PayloadOps {
             to_string: null_to_string,
+            has_text: false,
             field_get: no_field_get,
             field_set: no_field_set,
             convert: no_convert,
@@ -224,6 +228,7 @@ fn typed_field_set<T: HxToString + 'static>(
 
 static NULL_OPS: PayloadOps = PayloadOps {
     to_string: null_to_string,
+    has_text: false,
     field_get: no_field_get,
     field_set: no_field_set,
     convert: no_convert,
@@ -239,6 +244,7 @@ struct MarkerOps<T>(std::marker::PhantomData<T>);
 impl<T: 'static> MarkerOps<T> {
     const OPS: &'static PayloadOps = &PayloadOps {
         to_string: marker_to_string::<T>,
+        has_text: false,
         field_get: no_field_get,
         field_set: no_field_set,
         convert: no_convert,
@@ -255,6 +261,7 @@ struct TypedOps<T>(std::marker::PhantomData<T>);
 impl<T: HxToString + 'static> TypedOps<T> {
     const OPS: &'static PayloadOps = &PayloadOps {
         to_string: typed_to_string::<T>,
+        has_text: true,
         field_get: typed_field_get::<T>,
         field_set: typed_field_set::<T>,
         convert: typed_convert::<T>,
@@ -271,6 +278,7 @@ struct ValueOps<T>(std::marker::PhantomData<T>);
 impl<T: HxToString + PartialEq + 'static> ValueOps<T> {
     const OPS: &'static PayloadOps = &PayloadOps {
         to_string: typed_to_string::<T>,
+        has_text: true,
         field_get: typed_field_get::<T>,
         field_set: typed_field_set::<T>,
         convert: typed_convert::<T>,
@@ -279,6 +287,30 @@ impl<T: HxToString + PartialEq + 'static> ValueOps<T> {
         call: None,
         array: None,
     };
+}
+
+/// The operations of a boxed case of Haxe's `Option` enum (`from_option_case`).
+struct OptionCaseOps<T>(std::marker::PhantomData<T>);
+
+impl<T: HxToString + PartialEq + 'static> OptionCaseOps<T> {
+    const OPS: &'static PayloadOps = &PayloadOps {
+        to_string: option_case_to_string::<T>,
+        has_text: true,
+        field_get: no_field_get,
+        field_set: no_field_set,
+        convert: no_convert,
+        equals: value_equals::<Option<T>>,
+        enum_value: no_enum_value,
+        call: None,
+        array: None,
+    };
+}
+
+fn option_case_to_string<T: HxToString + 'static>(value: &dyn Any) -> String {
+    match value.downcast_ref::<Option<T>>() {
+        Some(Some(held)) => format!("Some({})", held.__hx_to_string()),
+        _ => String::from("None"),
+    }
 }
 
 /// Haxe's string conversion (`Std.string`) of a typed value.
@@ -815,8 +847,14 @@ impl Dynamic {
     }
 
     pub fn to_haxe_string(&self) -> String {
-        if self.0.is_none() {
+        let Some(payload) = self.0.as_ref() else {
             return String::from("null");
+        };
+
+        // A class instance or an enum value prints itself. `Some(1)` of Haxe's `Option` has the Rust type of a
+        // `Null<Int>`, so the checks below would take it for one.
+        if self.1.has_text {
+            return (self.1.to_string)(payload.as_ref().as_any());
         }
 
         if let Some(v) = self.downcast_ref::<crate::string::HxString>() {
@@ -1044,6 +1082,24 @@ where
     T: HxToString + PartialEq + Any + Clone + HxShare + 'static,
 {
     Dynamic::from_value_with_type_id(value, type_id)
+}
+
+/// Boxes a value of Haxe's `Option` enum, which metal stores as Rust's `Option`.
+///
+/// Why
+/// - The same Rust type also stands for `Null<T>`, whose text is the value itself or `null`. Once the value
+///   is a `Dynamic`, only its box can tell that `Some(1)` and `None` are meant (haxe_rust-8gx3).
+#[inline]
+pub fn from_option_case<T>(value: Option<T>, type_id: u32) -> Dynamic
+where
+    T: HxToString + PartialEq + Any + Clone + Send + Sync + 'static,
+{
+    Dynamic(
+        Some(Box::new(value)),
+        OptionCaseOps::<T>::OPS,
+        0,
+        Some(type_id),
+    )
 }
 
 /// The text a `Dynamic` holding a value of type `T` prints when `T` has no Haxe text: the Rust

@@ -403,7 +403,11 @@ class RustStructPolicy {
 		The value-struct classes (explicit or inferred) that `type` mentions, in the same places
 		`mentionsStructValue` looks, without duplicates.
 	**/
-	public static function mentionedStructClasses(type:Null<Type>):Array<ClassType> {
+	public static function mentionedStructClasses(type:Null<Type>):Array<ClassType>
+		return mentionedClasses(type, isRustStructRef);
+
+	/** The classes that `type` mentions and `accepts` takes, without duplicates. **/
+	public static function mentionedClasses(type:Null<Type>, accepts:Ref<ClassType>->Bool):Array<ClassType> {
 		var found:Array<ClassType> = [];
 		var seen:Map<String, Bool> = [];
 		var visitedTypedefs:Map<String, Bool> = [];
@@ -425,7 +429,7 @@ class RustStructPolicy {
 						visit(TypeTools.follow(current, true));
 					}
 				case TInst(classRef, params):
-					if (isRustStructRef(classRef)) {
+					if (accepts(classRef)) {
 						var classType = classRef.get();
 						if (!seen.exists(classKey(classType))) {
 							seen.set(classKey(classType), true);
