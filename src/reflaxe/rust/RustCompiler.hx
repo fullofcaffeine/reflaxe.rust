@@ -22534,7 +22534,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 							arguments.push(value);
 						}
-						var call = ECall(EPath(RustPath.qualified(cellOf(candidate, choice), traitPath, [RustPathSegment.plain(name)])), arguments);
+						var call = ECall(forwardingCallee(EPath(RustPath.qualified(cellOf(candidate, choice), traitPath, [RustPathSegment.plain(name)])), field, field),
+							arguments);
 						if (!crosses(signature.result))
 							return call;
 						usesSame = true;
@@ -25677,6 +25678,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/** `callee::<A, B>`, or `callee` when it cannot take type arguments. **/
+	/**
+		`callee`, a method that a generated method with the type parameters of `declared` forwards to.
+
+		`count<T:View>(type:Class<T>)` takes a plain number in Rust, so Rust cannot find `T` in the arguments. Only
+		then does the call name the type parameters.
+	**/
+	function forwardingCallee(callee:RustExpr, method:ClassField, declared:ClassField):RustExpr {
+		if (method.params.length == 0 || method.params.length != declared.params.length || method.meta.has(":rustGeneric") || declared.meta.has(":rustGeneric"))
+			return callee;
+		var parameters = switch (followType(method.type)) {
+			case TFun(found, _): found;
+			case _: return callee;
+		};
+		var named:Map<String, Bool> = [];
+		for (parameter in parameters)
+			if (!TypeTools.follow(GenericNeedAnalyzer.withoutNull(parameter.t)).match(TAbstract(_.toString() => "Class", _)))
+				for (open in GenericNeedAnalyzer.openParameters(parameter.t))
+					named.set(GenericNeedAnalyzer.parameterId(open), true);
+		return Lambda.foreach(method.params, parameter -> named.exists(GenericNeedAnalyzer.parameterId(GenericNeedAnalyzer.openParameter(parameter.t)))) ? callee : withCalleeTypeArguments(callee,
+			[for (parameter in declared.params) GenericType(toRustType(parameter.t, declared.pos))]);
+	}
+
 	function withCalleeTypeArguments(callee:RustExpr, arguments:Array<RustGenericArgument>):RustExpr {
 		return switch (callee) {
 			case EPath(path): EPath(rustPathWithFinalArguments(path, arguments));
@@ -27253,7 +27276,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						};
 						for (x in compilePositionalArgsFor(paramDefs))
 							callArgs.push(x);
-						return ECall(rustGeneratedClassMemberExpr(currentClassType, thunk), callArgs);
+						var typeArguments = erasedMethodTypeArguments(cf, specializeAncestorType(currentClassType, owner, cf.type), callExpr.t, args, fullExpr.pos);
+						var callee = rustGeneratedClassMemberExpr(currentClassType, thunk);
+						return ECall(typeArguments == null ? callee : withCalleeTypeArguments(callee, typeArguments), callArgs);
 					}
 					if (isBytesType(obj.t)) {
 						// A nullable argument must hold a value, and an `Int` becomes a `Float` where one is expected.
@@ -32946,7 +32971,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				continue;
 			var arguments = structuralClassMethodArguments(f);
 			var rustName = rustMethodName(classType, f.field);
-			var call = ECall(rustRelativeMemberExpr([rustTypeNameForClass(classType)], genericArguments, rustName), arguments.callArguments);
+			var call = ECall(forwardingCallee(rustRelativeMemberExpr([rustTypeNameForClass(classType)], genericArguments, rustName), f.field, f.field),
+				arguments.callArguments);
 			associated.push(borrowedAssociatedMethod(traitMethodName, arguments.parameters, toRustType(f.ret, f.field.pos), {stmts: [], tail: call},
 				rustGenericParamsForClassTraitMethod(classType, f.field, [for (arg in f.args) arg.type], f.ret, f.expr)));
 		}
@@ -33150,8 +33176,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var expectedReturn = applyInterfaceParameters(ifaceReturn);
 			var resultSlot = implementedTraitSlot(ifaceReturn, expectedReturn, ifaceField.pos);
 			var rustReturnType = resultSlot == null ? rustReturnTypeForField(ifaceField, expectedReturn, ifaceField.pos) : resultSlot.type;
-			var call = ECall(rustRelativeMemberExpr([rustTypeNameForClass(classType)], classGenericArguments,
-				rustMethodName(classType, implementation.field)), callArguments);
+			var call = ECall(forwardingCallee(rustRelativeMemberExpr([rustTypeNameForClass(classType)], classGenericArguments,
+				rustMethodName(classType, implementation.field)), implementation.field, ifaceField), callArguments);
 			if (resultSlot != null)
 				call = resultSlot.toTrait(convertGenerated("interface-result", call, implementation.ret, expectedReturn, ifaceField.pos));
 			// `function all() return [for (id in ids) map[id]];` gives `Array<Null<T>>` for the interface's `Array<T>`.
@@ -33377,8 +33403,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						for (i => argument in forwarded)
 							if (argument.plain)
 								callArguments[argument.index] = inferredArgument(callArguments[argument.index], argument.type, overrideFunc, i, cf.pos);
-						var call = ECall(rustRelativeMemberExpr([rustTypeNameForClass(subType)], subGenericArguments,
-							rustMethodName(subType, overrideFunc.field)), callArguments);
+						var call = ECall(forwardingCallee(rustRelativeMemberExpr([rustTypeNameForClass(subType)], subGenericArguments,
+							rustMethodName(subType, overrideFunc.field)), overrideFunc.field, cf), callArguments);
 
 						var baseRetIsTrait = isInterfaceType(retTy) || isPolymorphicClassType(retTy);
 						var overrideRetRust = toRustType(overrideFunc.ret, overrideFunc.field.pos);
