@@ -18234,7 +18234,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var a = fn.args[i];
 							var baseName = baseArgNames[i];
 							var rustName = rustArgIdent(baseName);
-							argParts.push(typedClosureParameter(a.value == null ? parameterIdent(baseName, a.v, fn.expr) : rustName, toRustType(parameterTypes[i], e.pos)));
+							var shown = a.value != null ? rustName : baseName == "_" && neverMentions(fn.expr, a.v) ? "_" : parameterIdent(baseName, a.v, fn.expr);
+							argParts.push(typedClosureParameter(shown, toRustType(parameterTypes[i], e.pos)));
 							if (a.value != null && !isNullConstExpr(a.value))
 								defaults.push(RLet(rustName, false, null, declaredArgument(rustSingleExpr(rustName), parameterTypes[i], a.v.t, a.value, e.pos)));
 						}
