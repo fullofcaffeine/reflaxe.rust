@@ -17392,6 +17392,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return accumulatorExpr;
 
 		return switch (e.expr) {
+			case TCall({expr: TIdent(GenericNeedAnalyzer.AS_CONSTRAINT)}, [value]) if (isOpenNullParameter(value.t)):
+				// `a.name()` with `a:Null<R>` throws when `a` is null.
+				constraintOfReference(ECall(rustField(ECall(rustField(compileExpr(value), "as_ref"), []), "unwrap_or_else"),
+					[EClosure([], {
+						stmts: [],
+						tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [boxCompilerGeneratedStringLiteral("constrained-null-access", "Null Access")])
+					}, false)]), e.t, e.pos);
 			case TCall({expr: TIdent(GenericNeedAnalyzer.AS_CONSTRAINT)}, [value]): constraintValue(compileExpr(value), e.t, e.pos);
 			case TCall({expr: TIdent(GenericNeedAnalyzer.AS_NUMBER)}, [value]): numberValue(value, e.t);
 			// A parameter of a closure that only generated code has (`standardFunctionValue`).
@@ -22344,7 +22351,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** A value of a type parameter as a value of its constraint. **/
 	function constraintValue(value:RustExpr, constraint:Type, pos:Position):RustExpr
-		return ECall(rustCrateMemberExpr([HX_BOX_MODULE, "HxAs"], [GenericType(toRustType(constraint, pos))], "hx_as"), [EUnary("&", value)]);
+		return constraintOfReference(EUnary("&", value), constraint, pos);
+
+	function constraintOfReference(reference:RustExpr, constraint:Type, pos:Position):RustExpr
+		return ECall(rustCrateMemberExpr([HX_BOX_MODULE, "HxAs"], [GenericType(toRustType(constraint, pos))], "hx_as"), [reference]);
 
 	/** A value of a number parameter as `type` (Int, Float or the parameter), or an Int as the parameter (haxe_rust-ni3a). **/
 	function numberValue(value:TypedExpr, type:Type):RustExpr {
@@ -22840,7 +22850,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		rejectNullableTypeArgument(valueExpr, expected);
 
 		var constraint = GenericNeedAnalyzer.constraintFor(valueExpr.t, expected);
-		if (constraint != null && genericNeedsOf(GenericNeedAnalyzer.openParameter(valueExpr.t)) & GenericNeed.As != 0) {
+		if (constraint != null && genericNeedsOf(GenericNeedAnalyzer.openParameter(GenericNeedAnalyzer.nullContent(valueExpr.t))) & GenericNeed.As != 0) {
+			if (isOpenNullParameter(valueExpr.t))
+				return EMatch(ECall(rustField(switch (compiled) {
+					// Only borrowed here, so a copy made for later uses is not needed.
+					case ECall(EField(source = EPath(_), member), []) if (RustPathAnalysis.matchesPlainMember(member, "clone")): source;
+					case _: compiled;
+				}, "as_ref"), []), [
+					{
+						pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_value")]),
+						expr: convertGenerated("constrained", constraintOfReference(rustSingleExpr("__hx_value"), constraint, valueExpr.pos), constraint, expected, valueExpr.pos)
+					},
+					{pat: PPath(RustPath.single("None")), expr: nullFillExprForType(expected, valueExpr.pos)}
+				]);
 			return convertGenerated("constrained", constraintValue(compiled, constraint, valueExpr.pos), constraint, expected, valueExpr.pos);
 		}
 

@@ -614,7 +614,7 @@ class GenericNeedAnalyzer {
 	}
 
 	/** `T` for `Null<T>`; any other type is itself. **/
-	static function nullContent(type:Type):Type
+	public static function nullContent(type:Type):Type
 		return switch (type) {
 			case TMono(ref) if (ref.get() != null): nullContent(ref.get());
 			case TLazy(force): nullContent(force());
@@ -623,11 +623,11 @@ class GenericNeedAnalyzer {
 			case _: type;
 		};
 
-	/** The constraint through which a value of the open type `type` is used as a `wanted`, or null. **/
+	/** The constraint through which a value of the open type `type`, or `Null` of it, is used as a `wanted`, or null. **/
 	public static function constraintFor(type:Type, wanted:Type):Null<Type> {
-		var parameter = openParameter(type);
+		var parameter = openParameter(nullContent(type));
 		return parameter == null
-			|| openParameter(wanted) != null ? null : Lambda.find(constraintsOf(parameter), constraint -> TypeTools.unify(constraint, wanted));
+			|| openParameter(nullContent(wanted)) != null ? null : Lambda.find(constraintsOf(parameter), constraint -> TypeTools.unify(constraint, wanted));
 	}
 
 	/** The callee of a generated call that gives a value of a type parameter as its constraint. **/
@@ -642,7 +642,7 @@ class GenericNeedAnalyzer {
 		function field(target:TypedExpr):TypedExpr {
 			switch (target.expr) {
 				case TField(receiver, access):
-					var parameter = openParameter(receiver.t);
+					var parameter = openParameter(nullContent(receiver.t));
 					if (parameter == null)
 						return target;
 					var name = switch (access) {

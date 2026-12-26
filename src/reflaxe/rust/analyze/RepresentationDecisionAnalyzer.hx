@@ -607,10 +607,10 @@ class RepresentationDecisionAnalyzer {
 
 		/** Saves that a value of a type parameter is used as its constraint. **/
 		function addConstraintNeeds(value:TypedExpr):Void {
-			for (seed in GenericNeedAnalyzer.needSeedsOf(value.t, GenericNeed.As, value.pos))
+			for (seed in GenericNeedAnalyzer.needSeedsOf(GenericNeedAnalyzer.nullContent(value.t), GenericNeed.As, value.pos))
 				current.genericNeedSeeds.push(seed);
 			// A shared object of type `Ranked<T>` holds nothing borrowed.
-			for (constraint in GenericNeedAnalyzer.constraintsOf(GenericNeedAnalyzer.openParameter(value.t)))
+			for (constraint in GenericNeedAnalyzer.constraintsOf(GenericNeedAnalyzer.openParameter(GenericNeedAnalyzer.nullContent(value.t))))
 				for (seed in GenericNeedAnalyzer.needSeedsOf(constraint, GenericNeed.Own, value.pos))
 					current.genericNeedSeeds.push(seed);
 		}
