@@ -20762,6 +20762,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return before.length == 0 ? view : EBlock({stmts: before, tail: view});
 	}
 
+	/** Whether a method gives an object whose Rust type is not the one of the class or interface that the record names. **/
+	function returnsOtherObject(actual:Type, wanted:Type, pos:Position):Bool {
+		return switch [followType(actual), followType(wanted)] {
+			case [TInst(_.get() => own, _), TInst(_.get() => asked, _)]:
+				!own.kind.match(KTypeParameter(_)) && !asked.kind.match(KTypeParameter(_)) && !rustTypesEqual(toRustType(actual, pos), toRustType(wanted, pos));
+			case _: false;
+		};
+	}
+
 	/**
 		Gives an object of `actualCls` as a record with `fields`.
 
@@ -20866,7 +20875,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						call = convertGenerated("structural-result:" + haxeName, call, actualResult, sig.ret, valueExpr.pos);
 					else if (openNullTraitSlot(result, sig.ret, valueExpr.pos) != null)
 						call = openNullTraitSlot(result, sig.ret, valueExpr.pos).toOwn(call);
-					else if (differsByNull(actualResult, sig.ret, valueExpr.pos))
+					// `pick():Dog` stands in for `pick():Animal`.
+					else if (differsByNull(actualResult, sig.ret, valueExpr.pos) || returnsOtherObject(actualResult, sig.ret, valueExpr.pos))
 						call = convertGenerated("structural-result:" + haxeName, call, actualResult, sig.ret, valueExpr.pos);
 					else if (isIteratorStructType(sig.ret))
 						call = iteratorWithItems(call,
