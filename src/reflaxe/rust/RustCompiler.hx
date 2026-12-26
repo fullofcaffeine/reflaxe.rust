@@ -6033,6 +6033,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return {items: attachTopLevelOrigins(items, enumType.pos)};
 	}
 
+	/** `parameters` with the further bounds that `declared` states for the same places. **/
+	function withDeclaredBounds(parameters:RustGenericParameters, declared:RustGenericParameters):RustGenericParameters {
+		if (parameters.count == 0)
+			return parameters;
+		return RustGenericParameters.of([
+			for (i in 0...parameters.count)
+				switch [parameters.at(i), declared.at(i)] {
+					case [GenericTypeParam(name, own, value), GenericTypeParam(_, further, _)]:
+						var all:Map<String, Array<RustGenericBound>> = ["" => own.copy()];
+						for (bound in further)
+							addRustGenericBound(all, "", bound);
+						GenericTypeParam(name, all.get(""), value);
+					case [parameter, _]: parameter;
+				}
+		]);
+	}
+
 	/**
 		How one constructor argument of `enumType` is stored, given its declared type (haxe_rust-ldbv).
 
@@ -6313,6 +6330,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (name in ownParams)
 				GenericTypeParam(RustIdentifier.named(name), [GenericTraitBound(haxeText), GenericTraitBound(rustRelativePath(["Clone"]))], null)
 		]);
+		generics = withDeclaredBounds(generics, rustGenericParametersForEnum(enumType));
 		var arms:Array<RustMatchArm> = [];
 		for (opt in options) {
 			var variant = rustRelativePath([enumTypeName, opt.name]);
@@ -7658,12 +7676,38 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return RustNaming.typeIdent(enumType.name);
 	}
 
+	/** The enums whose bounds are being worked out: a recursive enum reaches itself again. **/
+	final openEnumBounds:Map<String, Bool> = [];
+
+	/**
+		The type parameters of an enum, with the bounds that its constructor arguments need.
+
+		`Two(m:Map<String, T>)` holds an object of a generated class, whose own declaration asks for
+		`T: Clone + Send + Sync`, and Rust wants the enum to promise the same. An argument of type `T` or
+		`Array<T>` needs nothing, so most enums stay free of bounds.
+	**/
 	function rustGenericParametersForEnum(enumType:EnumType):RustGenericParameters {
 		if (enumType.params == null || enumType.params.length == 0)
 			return RustGenericParameters.empty();
+		var bounds:Map<String, Array<RustGenericBound>> = [];
+		var key = enumKey(enumType);
+		if (!openEnumBounds.exists(key)) {
+			openEnumBounds.set(key, true);
+			var own = [for (parameter in enumType.params) parameter.name => true];
+			for (constructor in enumType.constructs)
+				switch (followType(constructor.type)) {
+					case TFun(arguments, _):
+						for (argument in arguments)
+							inferFunctionGenericBoundsFromType(argument.t, own, bounds);
+					case _:
+				}
+			openEnumBounds.remove(key);
+		}
 		return RustGenericParameters.of([
-			for (parameter in enumType.params)
-				GenericTypeParam(RustIdentifier.named(parameter.name), [], null)
+			for (parameter in enumType.params) {
+				var declared = bounds.get(parameter.name) ?? [];
+				GenericTypeParam(RustIdentifier.named(parameter.name), declared.concat(rustGenericNeedBounds(parameter, declared)), null);
+			}
 		]);
 	}
 
@@ -12661,6 +12705,27 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// A recursive record type reaches itself again through its fields (haxe_rust-nxq2).
 		var open = opened != null ? opened : new Map<String, Bool>();
 		var ft = followType(t);
+		var typeArguments = switch (ft) {
+			case TInst(_, params) | TEnum(_, params): params;
+			case _: [];
+		};
+		// Gives each parameter used in a type argument the bounds that the declaration asks for in that place.
+		function copyDeclaredBounds(declared:RustGenericParameters):Void {
+			var count = typeArguments.length < declared.count ? typeArguments.length : declared.count;
+			for (i in 0...count) {
+				var declaredBounds:Array<RustGenericBound> = switch (declared.at(i)) {
+					case GenericTypeParam(_, own, _): own;
+					case _: [];
+				};
+				if (declaredBounds.length == 0)
+					continue;
+				var used:Map<String, Bool> = [];
+				collectMethodTypeParamsInType(typeArguments[i], methodParams, used);
+				for (name in used.keys())
+					for (bound in declaredBounds)
+						addRustGenericBound(bounds, name, bound);
+			}
+		}
 		switch (ft) {
 			case TInst(clsRef, params):
 				{
@@ -12672,33 +12737,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								if (shouldEmitClass(cls, isMainClass(cls))) {
 									// `rustGenericNeedBounds` follows the exact type arguments, so only the class's own
 									// bounds are copied to every parameter inside an argument.
-									var classDecls = rustGenericDeclsForClass(cls, false);
-									var max = params.length < classDecls.count ? params.length : classDecls.count;
-									for (i in 0...max) {
-										var classBounds:Array<RustGenericBound> = switch (classDecls.at(i)) {
-											case GenericTypeParam(_, declaredBounds, _): declaredBounds;
-											case _: [];
-										};
-										if (classBounds.length == 0)
-											continue;
-										var usedMethodParams:Map<String, Bool> = [];
-										collectMethodTypeParamsInType(params[i], methodParams, usedMethodParams);
-										for (name in usedMethodParams.keys()) {
-											for (classBound in classBounds)
-												addRustGenericBound(bounds, name, classBound);
-										}
-									}
+									copyDeclaredBounds(rustGenericDeclsForClass(cls, false));
 								}
 						}
 					}
 					for (p in params)
 						inferFunctionGenericBoundsFromType(p, methodParams, bounds, open);
 				}
-			case TEnum(_, params) | TAbstract(_, params):
-				{
-					for (p in params)
-						inferFunctionGenericBoundsFromType(p, methodParams, bounds, open);
-				}
+			case TEnum(enumRef, params):
+				if (params.length > 0 && shouldEmitEnum(enumRef.get()))
+					copyDeclaredBounds(rustGenericParametersForEnum(enumRef.get()));
+				for (p in params)
+					inferFunctionGenericBoundsFromType(p, methodParams, bounds, open);
+			case TAbstract(_, params):
+				for (p in params)
+					inferFunctionGenericBoundsFromType(p, methodParams, bounds, open);
 			case TFun(params, ret):
 				{
 					for (p in params)
@@ -22579,6 +22632,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustField(compiled, "to_haxe_string"), []);
 		}
 
+		// `Sys.println(Left(1))` leaves the other type argument open.
+		if (expectedIsDyn && !actualIsDyn)
+			compiled = openEnumCase(compiled, valueExpr, valueExpr.t);
 		var boxContext:DynamicBoxContext = {
 			pos: valueExpr.pos,
 			boundary: dynamicBoundaryDecision,

@@ -1106,7 +1106,9 @@ class GenericNeedAnalyzer {
 					for (param in params)
 						collectType(param, pos);
 				}
-			case TEnum(_, params):
+			case TEnum(enumRef, params):
+				// `Tree<T>` needs of `T` what the objects inside its constructor arguments need.
+				addUses(enumRef.get().params, params, pos);
 				for (param in params)
 					collectType(param, pos);
 			case TAbstract(abstractRef, params):
@@ -1141,6 +1143,7 @@ class GenericNeedAnalyzer {
 				collectClass(classType);
 			case TEnumDecl(enumRef):
 				var enumType = enumRef.get();
+				addOwner(enumType.params, enumType.name, enumType.meta, enumType.pos);
 				for (constructor in enumType.constructs)
 					collectType(constructor.type, constructor.pos);
 			case TAbstract(_) | TTypeDecl(_):
