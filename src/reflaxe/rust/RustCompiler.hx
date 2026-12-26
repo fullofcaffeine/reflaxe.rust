@@ -17933,7 +17933,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// A function gets an adapter to the signature that this call gives it, such as `Int->String`, and
 								// an object becomes the interface or parent class that this call names, such as `Repo<Int>`.
 								var target = followType(p.t).match(TFun(_, _) | TAnonymous(_))
-									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : slotType;
+									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides
+									|| namesInheritedParameter(p.t) ? applied : slotType;
 								outArgs.push(openNull ?? givenToParameter(nullableArgumentOrDefault(compiled, a, target, explicitDefault) ?? coerceArgForParam(compiled, a, target),
 									p.t, applied, a.pos));
 							} else if (p.opt) {
@@ -24323,6 +24324,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				rustCratePath(names);
 		}
 	}
+
+	/**
+		Whether `type` mentions a type parameter that means a type of the child in the method that is compiled now.
+
+		`Pair<A, B>.flip()` returns `new Pair(b, a)`. In the copy of `flip` for `class D<K> extends Pair<Array<K>, K>`,
+		`A` is `Array<K>`, but the `A` that the constructor of `Pair` declares is the type given in this call
+		(haxe_rust-8yii).
+	**/
+	function namesInheritedParameter(type:Type):Bool
+		return typeMentionsTypeParameter(type) && TypeTools.toString(specializeCurrentMethodType(type)) != TypeTools.toString(type);
 
 	/**
 		`show(None)` with `show<T>(o:Opt<T>)`: names the enum's type arguments (`Opt::None::<i32>`).
