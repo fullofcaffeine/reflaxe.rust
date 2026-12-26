@@ -3,6 +3,7 @@ package reflaxe.rust.analyze;
 #if (macro || reflaxe_runtime)
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
+import haxe.macro.TypedExprTools;
 
 /**
 	Turns `for (index => item in array)` into a loop that counts (haxe_rust-ytik).
@@ -77,6 +78,9 @@ class ArrayPairLoop {
 		var length = arrayLength(array.t);
 		if (index == null || item == null || length == null || !isCallOn(condition, iterator, "hasNext"))
 			return;
+		// A hand-written loop can use the iterator or the pair again.
+		if (Lambda.exists(statements.slice(3), statement -> mentions(statement, iterator) || mentions(statement, pair)))
+			return;
 		var int = index.read.t;
 		var held = local(iterator, "_g_array", array.t);
 		var counter = local(pair, "_g_current", int);
@@ -130,6 +134,17 @@ class ArrayPairLoop {
 				}
 			case _: null;
 		};
+
+	static function mentions(expression:TypedExpr, variable:TVar):Bool {
+		var found = false;
+		function look(part:TypedExpr):Void
+			switch (part.expr) {
+				case TLocal(used) if (used.id == variable.id): found = true;
+				case _: TypedExprTools.iter(part, look);
+			}
+		look(expression);
+		return found;
+	}
 
 	static function arrayLength(type:Type):Null<FieldAccess>
 		return switch (TypeTools.follow(type)) {

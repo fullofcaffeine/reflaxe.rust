@@ -14340,9 +14340,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 										if (arrLocal == null || arrLocal.id != arrayLocalId) {
 											false;
 										} else {
-											var idxAliases:Map<Int, Bool> = [];
-											idxAliases.set(idxVarId, true);
-											exprReferencesAnyLocalIds(idx, idxAliases);
+											localFromExpr(idx)?.id == idxVarId;
 										}
 									}
 								case _:
@@ -14350,41 +14348,28 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							}
 						}
 
+						function isIntConstant(value:Null<TypedExpr>, number:Int):Bool
+							return value != null && switch (unwrapMetaParenCast(value).expr) {
+								case TConst(TInt(constant)): constant == number;
+								case _: false;
+							};
+
+						/** `++index`, `index++`, `index += 1` or `index = index + 1`. **/
 						function isIndexAdvanceExpr(expr:TypedExpr, idxVarId:Int):Bool {
-							var idxAliases:Map<Int, Bool> = [];
-							idxAliases.set(idxVarId, true);
+							function isIndex(value:TypedExpr):Bool
+								return localFromExpr(value)?.id == idxVarId;
 							return switch (unwrapMetaParenCast(expr).expr) {
-								case TBinop(OpAssign, lhs, rhs) | TBinop(OpAssignOp(_), lhs, rhs): {
-										var lhsLocal = localFromExpr(lhs);
-										lhsLocal != null && lhsLocal.id == idxVarId && exprReferencesAnyLocalIds(rhs, idxAliases)
-										;
-									}
-								case TUnop(op, _, inner) if (op == OpIncrement || op == OpDecrement): {
-										var innerLocal = localFromExpr(inner);
-										innerLocal != null && innerLocal.id == idxVarId
-										;
-									}
+								case TUnop(OpIncrement, _, inner): isIndex(inner);
+								case TBinop(OpAssignOp(OpAdd), target, step): isIndex(target) && isIntConstant(step, 1);
+								case TBinop(OpAssign, target, value): isIndex(target) && switch (unwrapMetaParenCast(value).expr) {
+										case TBinop(OpAdd, from, step): isIndex(from) && isIntConstant(step, 1);
+										case _: false;
+									};
 								case TBlock(inner):
-									{
-										var cleaned = stripNulls(inner);
-										if (cleaned.length == 0) {
-											false;
-										} else {
-											var firstIsAdvance = isIndexAdvanceExpr(cleaned[0], idxVarId);
-											var tailIsIdxOnly = true;
-											for (i in 1...cleaned.length) {
-												if (!exprReferencesAnyLocalIds(cleaned[i], idxAliases)) {
-													tailIsIdxOnly = false;
-													break;
-												}
-											}
-											firstIsAdvance && tailIsIdxOnly
-											;
-										}
-									}
-								case _:
-									false;
-							}
+									var cleaned = stripNulls(inner);
+									cleaned.length > 0 && isIndexAdvanceExpr(cleaned[0], idxVarId) && Lambda.foreach(cleaned.slice(1), isIndex);
+								case _: false;
+							};
 						}
 
 						function tryLowerDesugaredArrayFor(es:Array<TypedExpr>):Null<RustStmt> {
@@ -14393,7 +14378,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 							var idxVar:Null<TVar> = null;
 							switch (unwrapMetaParen(es[0]).expr) {
-								case TVar(v, _):
+								case TVar(v, init) if (isIntConstant(init, 0)):
 									idxVar = v;
 								case _:
 									return null;
@@ -14429,7 +14414,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 							var aliasIds:Map<Int, Bool> = [];
 							aliasIds.set(arraySourceLocal.id, true);
-							var preludeStmt:Null<RustStmt> = null;
+							// Compiled only when nothing can refuse the loop any more: the `while` form compiles it again.
+							var prelude:Null<TypedExpr> = null;
 
 							if (es.length == 3) {
 								switch (unwrapMetaParen(es[1]).expr) {
@@ -14440,7 +14426,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												var sourceLocal = localFromExpr(init);
 												if (sourceLocal != null)
 													aliasIds.set(sourceLocal.id, true);
-												preludeStmt = compileStmt(es[1]);
+												prelude = es[1];
 											}
 										}
 									case _:
@@ -14487,8 +14473,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									return null;
 								userBodyExprs = userBodyExprs.slice(1);
 							}
-							if (userBodyExprs.length > 0 && isIndexAdvanceExpr(userBodyExprs[0], idxVar.id))
-								userBodyExprs = userBodyExprs.slice(1);
+							// A hand-written loop can advance in another way, or still use its counter (haxe_rust-ytik).
+							if (userBodyExprs.length == 0 || !isIndexAdvanceExpr(userBodyExprs[0], idxVar.id))
+								return null;
+							userBodyExprs = userBodyExprs.slice(1);
+							if (exprListReferencesAnyLocalIds(userBodyExprs, [idxVar.id => true]))
+								return null;
 
 							// Conservative safety gate: if user loop body touches the iterated array
 							// binding (or its immediate source local), keep canonical index/while lowering.
@@ -14497,6 +14487,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								return null;
 							}
 
+							var preludeStmt = prelude == null ? null : compileStmt(prelude);
 							// An owned local array (haxe_rust-wmo1) is a plain `Vec`: iterate its elements directly.
 							var iterExpr = if (isDirect) {
 								directArrayElements(arraySource);
@@ -16885,7 +16876,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		What / How
 		- Copies the entries first, as `keyValueIterator()` does, so the body can change the map.
 		- Gives null, and the loop keeps the records, when the body needs one, changes the key or the value, or uses
-		  another type than the map does.
+		  another type than the map does. A class that extends the map has its own fields and can override the iterator.
 	**/
 	function compileMapEntryLoop(source:TypedExpr, entry:TVar, body:Array<TypedExpr>):Null<RustStmt> {
 		function part(statement:TypedExpr, name:String):Null<TVar>
@@ -16920,7 +16911,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 				}
 				var owner = classRef.get();
-				if (!storesEntries(owner))
+				var isPlainMap = switch (followType(map.t)) {
+					case TInst(mapRef, _): storesEntries(mapRef.get()) && !isPolymorphicClassType(map.t);
+					case _: false;
+				};
+				if (!storesEntries(owner) || !isPlainMap)
 					return null;
 				var keyType = owner.name == "IntMap" ? Context.getType("Int") : Context.getType("String");
 				if (!rustTypesEqual(toRustType(key.t, source.pos), toRustType(keyType, source.pos))
