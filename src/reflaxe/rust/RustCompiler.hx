@@ -14474,6 +14474,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							if (userBodyExprs.length > 0 && isIndexAdvanceExpr(userBodyExprs[0], idxVar.id))
 								userBodyExprs = userBodyExprs.slice(1);
 
+							// The loop of `ArrayPairLoop` uses the counter as the index of the item.
+							if (exprListReferencesAnyLocalIds(userBodyExprs, [idxVar.id => true]))
+								return null;
+
 							// Conservative safety gate: if user loop body touches the iterated array
 							// binding (or its immediate source local), keep canonical index/while lowering.
 							if (exprListReferencesAnyLocalIds(userBodyExprs, aliasIds)) {

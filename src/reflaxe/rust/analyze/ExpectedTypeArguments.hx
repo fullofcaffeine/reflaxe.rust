@@ -66,7 +66,13 @@ class ExpectedTypeArguments {
 				expression.t = value.t;
 			case TCast(value, null):
 				inner(value, expected ?? expression.t);
-			case TBlock(statements):
+			case TBlock(_):
+				// Here, because this walk already visits every body that the analysis and lowering read.
+				ArrayPairLoop.rewrite(expression);
+				var statements = switch (expression.expr) {
+					case TBlock(current): current;
+					case _: [];
+				};
 				for (index => statement in statements)
 					inner(statement, index == statements.length - 1 ? expected : null);
 				takeExpected(expression, expected);
