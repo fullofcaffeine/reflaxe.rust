@@ -17934,7 +17934,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// an object becomes the interface or parent class that this call names, such as `Repo<Int>`.
 								var target = followType(p.t).match(TFun(_, _) | TAnonymous(_))
 									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides ? applied : slotType;
-								outArgs.push(givenToParameter(openNull ?? nullableArgumentOrDefault(compiled, a, target, explicitDefault) ?? coerceArgForParam(compiled, a, target), p.t, applied));
+								outArgs.push(openNull ?? givenToParameter(nullableArgumentOrDefault(compiled, a, target, explicitDefault) ?? coerceArgForParam(compiled, a, target),
+									p.t, applied, a.pos));
 							} else if (p.opt) {
 								var def:Null<TypedExpr> = (ctorParamDefaultExprs != null && i < ctorParamDefaultExprs.length) ? ctorParamDefaultExprs[i] : null;
 								if (def != null && defaultArgExprIsCallsiteSafe(def)) {
@@ -22951,9 +22952,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return parameter == null ? value : ECall(EPath(nullableMember(parameter, "hx_nullable")), [value]);
 	}
 
-	/** `value` for a parameter declared `T` to which the call gives `Null<U>`, so that `T` is `<U as HxNullable>::Null`. **/
-	function givenToParameter(value:RustExpr, declared:Null<Type>, applied:Type):RustExpr
-		return GenericNeedAnalyzer.openParameter(declared) == null ? value : toTypeArgument(value, applied);
+	/**
+		`value` for a parameter declared `T` or `?value:T` to which the call gives `Null<U>`, so that `T` is
+		`<U as HxNullable>::Null`.
+	**/
+	function givenToParameter(value:RustExpr, declared:Type, applied:Type, pos:Position):RustExpr {
+		if (GenericNeedAnalyzer.openParameter(declared) != null)
+			return toTypeArgument(value, applied);
+		var held = isOpenNullParameter(declared) ? nullInnerType(applied) : null;
+		var isNone = switch (RustOriginTools.withoutExpressionOrigin(value)) {
+			case EPath(path): RustPathAnalysis.matchesPlainRelative(path, ["None"]);
+			case _: false;
+		};
+		return isNone || held == null || nestedNullParameter(held) == null ? value : openNullTraitSlot(declared, applied, pos).toTrait(value);
+	}
 
 	/**
 		The result of a call declared to return `T` or `Null<T>`, where the call gives `Null<U>` for `T`, as an
@@ -25517,7 +25529,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							ownDefault == null ? null : ownDefault.bind(i)) : null;
 					compiled = openNull ?? defaulted ?? coerceArgForParam(compiled, arg, target);
 					compiled = namedEnumCase(compiled, arg, declaredTarget, specializedTarget);
-					compiled = givenToParameter(compiled, i < params.length ? params[i].t : null, specializedTarget);
+					if (openNull == null && i < params.length)
+						compiled = givenToParameter(compiled, params[i].t, specializedTarget, arg.pos);
 				}
 				out.push(compiled);
 			}
@@ -27570,7 +27583,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					&& calleeDefaults.exprs != null ? nullableArgumentOrDefault(compiled, arg, paramDefs[i].t, calleeDefaults.exprs[i]) : null;
 				compiled = openNull ?? defaulted ?? coerceArgForParam(compiled, arg, openMapInterface(declared, paramDefs[i].t));
 				compiled = namedEnumCase(compiled, arg, declared, paramDefs[i].t);
-				compiled = callsValue ? toTypeArgument(compiled, paramDefs[i].t) : givenToParameter(compiled, declared, paramDefs[i].t);
+				if (callsValue)
+					compiled = toTypeArgument(compiled, paramDefs[i].t);
+				else if (openNull == null && declared != null)
+					compiled = givenToParameter(compiled, declared, paramDefs[i].t, arg.pos);
 			}
 
 			a.push(compiled);
@@ -27846,7 +27862,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var arguments = [
 						for (i in 0...params.length) {
 							var given = declaredArgument(rustSingleExpr("a" + i), types[i].t, params[i].t, defaults[i], valueExpr.pos);
-							slots[i] == null ? givenToParameter(given, generic == null ? null : generic.params[i].t, params[i].t) : slots[i].toTrait(given);
+							slots[i] != null ? slots[i].toTrait(given) : generic == null ? given : givenToParameter(given, generic.params[i].t, params[i].t, valueExpr.pos);
 						}
 					];
 					var call = ECall(compiled, arguments);
@@ -29151,15 +29167,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// `cell.put` of a `Cell<String>`: the method takes `Option<T>`, and the function value takes text (haxe_rust-a7j3).
 		// For a function value, Haxe names the object's class as the owner of an inherited method.
 		var declaring = receiverClass == null ? null : instanceMember(receiverClass, cf.getHaxeName());
-		var generic = switch (followType(throughTrait
+		// The trait can have the parent's `T` where the child's own method has `Null<U>`.
+		var parentSlot = throughTrait ? nullableParentSlot(traitObjectReceiverClass(obj.t, owner), cf) : null;
+		var generic = if (parentSlot != null) null else switch (followType(throughTrait
 			|| declaring == null ? traitMemberType(obj.t, owner, cf) : specializeAncestorType(receiverClass, declaring.owner, declaring.field.type))) {
 			case TFun(params, ret) if (params.length == sig.params.length): {params: params, ret: ret};
 			case _: null;
 		};
 		// `items.push` of an `Array<Null<T>>` takes a `<T as HxNullable>::Null`.
+		// An inherited method of a `Child<Null<T>>` names the parameters of the class that declares it.
 		var stated = switch [TypeTools.follow(cf.type), followType(obj.t)] {
-			case [TFun(params, ret), TInst(classRef, arguments)] if (params.length == sig.params.length && arguments.length == classRef.get().params.length):
-				{params: params, ret: ret, apply: (type:Type) -> specializeCurrentMethodType(TypeTools.applyTypeParameters(type, classRef.get().params, arguments))};
+			case [TFun(params, ret), TInst(_, arguments)] if (params.length == sig.params.length && receiverClass != null
+				&& arguments.length == receiverClass.params.length):
+				var declarer = parentSlot != null ? parentSlot.owner : declaring != null ? declaring.owner : receiverClass;
+				{
+					params: parentSlot != null ? parentSlot.parameters : [for (param in params) param.t],
+					ret: parentSlot != null ? parentSlot.result : ret,
+					apply: (type:Type) -> specializeCurrentMethodType(TypeTools.applyTypeParameters(specializeAncestorType(receiverClass, declarer, type),
+						receiverClass.params, arguments))
+				};
 			case _: null;
 		};
 		function methodArguments(values:Array<RustExpr>):Array<RustExpr>
@@ -29167,7 +29193,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var slot = generic == null ? null : openNullTraitSlot(generic.params[i].t, sig.params[i].t, fullExpr.pos);
 				if (slot != null) slot.toTrait(values[i]);
 				else if (stated == null) values[i];
-				else givenToParameter(values[i], stated.params[i].t, stated.apply(stated.params[i].t));
+				else givenToParameter(values[i], stated.params[i], stated.apply(stated.params[i]), fullExpr.pos);
 			}];
 		function methodResult(value:RustExpr):RustExpr {
 			var slot = generic == null ? null : openNullTraitSlot(generic.ret, sig.ret, fullExpr.pos);
@@ -29178,7 +29204,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			ECall(EField(rustSingleExpr(recvName), rustExternInstanceMember(cf)), callArgs);
 		} else if ((isInterfaceType(obj.t) || isPolymorphicClassType(obj.t)) && !isThisExpr(obj)) {
 			ECall(rustField(rustSingleExpr(recvName), traitObjectMethodName(traitObjectReceiverClass(obj.t, owner), cf)),
-				isInterfaceType(obj.t) ? [for (i in 0...callArgs.length) rustSingleExpr("a" + i)] : callArgs);
+				// An interface applies its own defaults, so it receives what the function value was given.
+				isInterfaceType(obj.t) ? methodArguments([for (i in 0...given.length) rustSingleExpr("a" + i)]) : callArgs);
 		} else {
 			var recvOwner = if (isThisExpr(obj) && currentClassType != null) currentClassType else owner;
 			var path = rustGeneratedClassMemberExpr(recvOwner, rustMethodName(recvOwner, cf));
@@ -29960,7 +29987,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (slot != null) {
 			if (isNullConstExpr(rhs))
 				stmts[stmts.length - 1] = RLet("__tmp", false, toRustType(applied, rhs.pos), rhsExpr);
-			stmts.push(RSemi(EAssign(access, isNullConstExpr(rhs) ? rustSingleExpr("None") : slot.toTrait(coerceExprToExpected(rhsVal, rhs, applied)))));
+			// The null of a field declared `T` is the null of the type that the object gives for `T`.
+			var given = if (!isNullConstExpr(rhs)) slot.toTrait(coerceExprToExpected(rhsVal, rhs, applied)); else if (isOpenNullParameter(cf.type))
+				rustSingleExpr("None"); else slot.toTrait(ECall(rustField(rustSingleExpr("__tmp"), "clone"), []));
+			stmts.push(RSemi(EAssign(access, given)));
 			return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 		}
 		if (!rhsIsNullish) {
@@ -32220,7 +32250,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			};
 			holder == null ? field.type : specializeAncestorType(holder, owner, field.type);
 		};
-		return openNullTraitSlot(switch (followType(declared)) {
+		return implementedTraitSlot(switch (followType(declared)) {
 			case TFun(_, result) if (field.kind.match(FMethod(_))): result;
 			case _: declared;
 		}, applied, field.pos);
