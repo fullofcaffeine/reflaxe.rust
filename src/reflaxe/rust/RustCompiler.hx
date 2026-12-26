@@ -2865,6 +2865,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  decisions assumed the old set. Each round removes at least one class, so the loop ends.
 	**/
 	function collectRepresentationSnapshotWithInference(userModules:Array<ModuleType>, allModules:Array<ModuleType>):RustRepresentationAnalysisSnapshot {
+		// The enums that a field of type `T` starts with.
+		var startEnums:Array<String> = [];
 		while (true) {
 			var late:Array<RustStructInferenceRejection> = [];
 			var lateKeys:Map<String, Bool> = [];
@@ -2884,9 +2886,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			var snapshot = RepresentationDecisionAnalyzer.collectSnapshot(userModules, useNullableStringRepresentation(), classHasSubclasses,
 				valueStructInference.accepted, rejectInferred, isKeptClass, classType -> !isFrameworkStdClass(classType));
-			var holdersChanged = installEnumNullHolders(snapshot.enumNullSeeds(), allModules);
-			if (late.length == 0 && !holdersChanged)
+			var holdersChanged = installEnumNullHolders(snapshot.enumNullSeeds().concat(startEnums), allModules);
+			if (late.length == 0 && !holdersChanged) {
 				genericNeeds = collectGenericNeeds(snapshot, userModules, otherLibraryModules(allModules, userModules), rejectInferred);
+				var added = [
+					for (argument in genericNeeds.startArguments)
+						switch (followType(argument.type)) {
+							case TEnum(enumRef, _) if (useNullableStringRepresentation() && enumNullValue(argument.type) == null
+								&& !enumRef.get().isExtern && !isBuiltinEnum(enumRef.get()) && !startEnums.contains(enumRef.toString())): enumRef.toString();
+							case _: continue;
+						}
+				];
+				if (added.length > 0) {
+					startEnums = startEnums.concat(added);
+					holdersChanged = installEnumNullHolders(snapshot.enumNullSeeds().concat(startEnums), allModules);
+				}
+			}
 			var rejects = late.length > 0 && valueStructInference.rejectLate != null;
 			if (!rejects && !holdersChanged)
 				return snapshot;
@@ -9244,11 +9259,51 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return keys;
 	}
 
+	/**
+		`class Slot<T> { var at:T; function new() {} }` makes an object before `at` has a value, so `T` must have
+		one to start with. A constructor that gives the field its value first, or that can use an argument of type
+		`T` until then, asks for nothing.
+	**/
+	function addStartValueSeeds(classType:ClassType, seeds:Array<GenericNeedSeed>):Void {
+		if (classType.params.length == 0 || classType.isExtern || classType.isInterface || isFrameworkStdClass(classType))
+			return;
+		var constructor = classType.constructor == null ? null : classType.constructor.get();
+		var body = constructor == null ? null : constructor.expr();
+		var arguments = switch (body) {
+			case {expr: TFunction(fn)}:
+				body = fn.expr;
+				[for (argument in fn.args) argument.v.t];
+			case _: [];
+		};
+		for (field in classType.fields.get()) {
+			var parameter = field.kind.match(FVar(_, _)) ? GenericNeedAnalyzer.openParameter(field.type) : null;
+			if (parameter == null || !varFieldHasPhysicalStorage(classType, field))
+				continue;
+			if (body != null) {
+				if (TypedExprControlFlow.firstAssignsThisField(body, field.name))
+					continue;
+				var argument = Lambda.find(arguments, type -> !isNullType(type) && GenericNeedAnalyzer.openParameter(type) == parameter);
+				if (argument != null && TypedExprControlFlow.alwaysAssignsThisField(body, field.name))
+					continue;
+			}
+			for (seed in GenericNeedAnalyzer.needSeedsOf(field.type, GenericNeed.Start, field.pos))
+				seeds.push(seed);
+		}
+	}
+
+	/** The value that a field of type `T` has until the program gives it one, or null when `T` needs none. **/
+	function openStartValue(type:Type):Null<RustExpr> {
+		var parameter = GenericNeedAnalyzer.openParameter(type);
+		return parameter != null
+			&& genericNeedsOf(parameter) & GenericNeed.Start != 0 ? ECall(rustCrateExpr([HX_BOX_MODULE, "HxNullValue", "hx_start"]), []) : null;
+	}
+
 	/** `class Box<T> { var value:T; }` written as JSON converts `value` to an untyped value. **/
 	function listedFieldSeeds():Array<GenericNeedSeed> {
 		var seeds:Array<GenericNeedSeed> = [];
 		var names = dynamicFieldAccessNames();
 		for (classType in getEmittedClassesForTypeIdRegistry()) {
+			addStartValueSeeds(classType, seeds);
 			if (classType.module == "haxe.ds.StringMap" && names.exists(LISTED_MAP))
 				for (seed in GenericNeedAnalyzer.needSeedsOf(classType.params[0].t, GenericNeed.Box, classType.pos))
 					seeds.push(seed);
@@ -11132,6 +11187,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									exprs = exprs.slice(0, start).concat(exprs.slice(end));
 								}
 							}
+							function startsWithNull(e:TypedExpr):Bool
+								return assignsThisField(e) && switch (unwrapMetaParen(e).expr) {
+									case TBinop(_, target, value): isNullConstExpr(value) && openStartValue(target.t) != null;
+									case _: false;
+								};
 							var out:Array<TypedExpr> = [];
 							var lifting = true;
 							for (e in exprs) {
@@ -11144,6 +11204,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								}
 
 								if (lifting) {
+									// `var top:T = null;`: the field starts with that value anyway.
+									if (startsWithNull(e))
+										continue;
 									var lifted = tryLift(e);
 									// A second value for the same field must not hide what the first one does.
 									if (lifted != null && !liftedFieldInit.exists(lifted.field)) {
@@ -11195,6 +11258,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						}
 						// A field with no placeholder value (a bare type parameter) takes the argument that a
 						// parent constructor assigns to it (haxe_rust-krd8).
+						var start = rustExprAlwaysDiverges(defExpr) ? openStartValue(fieldType) : null;
+						if (start != null)
+							defExpr = start;
 						if (rustExprAlwaysDiverges(defExpr)) {
 							if (superSeeds == null)
 								superSeeds = superChainFieldSeeds(classType, f);
@@ -21841,16 +21907,29 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (!genericNeeds.needsNullValues())
 			return [];
 		var trait = rustRelativePath(["HxNullValue"]);
-		function method(body:Null<RustExpr>):RustAssociatedItem
-			return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "hx_null", false, RustGenericParameters.empty(), null, [],
+		var starts = genericNeeds.needsStartValues();
+		function method(body:Null<RustExpr>, name:String = "hx_null"):RustAssociatedItem
+			return AssocFunction(RustAssociatedFunction.declaration(VPrivate, name, false, RustGenericParameters.empty(), null, [],
 				RNamed(RustPath.typeSelf([])), RustWhereClause.empty(), body == null ? null : {stmts: [], tail: body}));
 		var implementations:Map<String, RustItem> = [];
-		function add(target:RustType, generics:Array<RustGenericParameter>, value:RustExpr):Void
+		function add(target:RustType, generics:Array<RustGenericParameter>, value:RustExpr, ?start:RustExpr):Void
 			implementations.set(RustASTPrinter.printTypeSyntax(target),
-				RImpl(RustImpl.traitImplementation(RustGenericParameters.of(generics), trait, target, RustWhereClause.empty(), [method(value)])));
+				RImpl(RustImpl.traitImplementation(RustGenericParameters.of(generics), trait, target, RustWhereClause.empty(),
+					start == null ? [method(value)] : [method(value), method(start, "hx_start")])));
 		var held = rustNamedType("T");
 		function shared(target:RustType, value:RustExpr, unsized:Bool = false):Void
 			add(target, [GenericTypeParam(RustIdentifier.named("T"), unsized ? [GenericRelaxedSized] : [], null)], value);
+		// A number, a `Bool` and metal's `String` have no null, but a field of that type starts with a value.
+		function startValue(type:RustType):Null<RustExpr>
+			return switch (type) {
+				case RI32: ELitInt(0);
+				case RF64: ELitFloat(0.0);
+				case RBool: ELitBool(false);
+				case RString: ECall(rustRelativeExpr(["String", "new"]), []);
+				case _: null;
+			};
+		for (argument in genericNeeds.startArguments)
+			rejectStartWithoutValue(argument.type, argument.pos);
 		for (argument in genericNeeds.nullValueArguments) {
 			var stored = toRustType(argument.type, argument.pos);
 			if (rustTypeIsOption(stored))
@@ -21870,16 +21949,33 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						toRustType(TEnum(enumRef, [for (parameter in enumRef.get().params) parameter.t]), argument.pos);
 					case _: stored;
 				};
-				add(closed, generics, explicitNullExprForExpected(argument.type, argument.pos) ?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
-					[boxCompilerGeneratedStringLiteral("generic-null-access", "Null Access")]));
+				var nullValue = explicitNullExprForExpected(argument.type, argument.pos);
+				add(closed, generics, nullValue ?? ECall(rustRelativeExpr(["hxrt", "exception", "throw"]),
+					[boxCompilerGeneratedStringLiteral("generic-null-access", "Null Access")]), nullValue == null && starts ? startValue(stored) : null);
 			}
 		}
 		var keys = [for (key in implementations.keys()) key];
 		keys.sort(compareStrings);
 		return [
 			(RAttributed(RustAttributedItem.of([RustAttribute.stringValue(rustRelativePath(["doc"]), "Gives Haxe's null for a value of a type parameter.")],
-				RTrait(RustTraitDeclaration.named(VPub, "HxNullValue", RustGenericParameters.empty(), [], RustWhereClause.empty(), [method(null)])))) : RustItem)
+				RTrait(RustTraitDeclaration.named(VPub, "HxNullValue", RustGenericParameters.empty(),
+					starts ? [GenericTraitBound(RustPath.single("Sized"))] : [], RustWhereClause.empty(),
+					starts ? [method(null), method(ECall(EPath(RustPath.typeSelf([]).append(RustPathSegment.plain("hx_null"))), []), "hx_start")] : [method(null)])))) : RustItem)
 		].concat([for (key in keys) implementations.get(key)]);
+	}
+
+	/** Reports an enum without a null that a field of type `T` would have to start with. **/
+	function rejectStartWithoutValue(type:Type, pos:Position):Void {
+		if (isNullType(type) || enumNullValue(type) != null)
+			return;
+		switch (followType(type)) {
+			case TEnum(enumRef, _) if (!isBuiltinEnum(enumRef.get())):
+				var name = TypeTools.toString(type);
+				RustDiagnostic.error(RustDiagnosticId.EnumFieldUnassigned,
+					"`" + name + "` cannot be the type argument here: a field of that type has no value when the object is made, and `" + name
+					+ "` has no null in Rust. Use `Null<" + name + ">`, or assign the field first in the constructor.", pos);
+			case _:
+		}
 	}
 
 	/** The operand of type `T` in `value == null`, or null for any other comparison. **/

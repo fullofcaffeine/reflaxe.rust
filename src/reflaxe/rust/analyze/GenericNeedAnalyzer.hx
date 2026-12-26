@@ -80,8 +80,15 @@ enum abstract GenericNeed(Int) to Int {
 	**/
 	var Element = 8192;
 
+	/**
+		`crate::hx_box::HxNullValue`, for a field of type `T` that has no value when its object is made
+		(`class Slot<T> { var at:T; function new() {} }`). It comes with `NullValue`, also when no type given for `T`
+		has a null: a number then starts at 0 and a `Bool` at `false`, as in a class that is not generic.
+	**/
+	var Start = 16384;
+
 	/** The needs that say something about the value itself, not about what it holds. **/
-	var ValueOnly = 64 | 512 | 1024 | 2048;
+	var ValueOnly = 64 | 512 | 1024 | 2048 | 16384;
 
 	public static inline var None = 0;
 }
@@ -177,6 +184,9 @@ class GenericNeeds {
 	/** The closed types given for parameters with the `NullValue` need. **/
 	public var nullValueArguments:Array<GenericBoxArgument> = [];
 
+	/** The closed types given for parameters with the `Start` need. **/
+	public var startArguments:Array<GenericBoxArgument> = [];
+
 	/** The constraints that a parameter with the `As` need must convert to, by `parameterId`. **/
 	public final constraints:Map<String, Array<Type>> = [];
 
@@ -246,6 +256,10 @@ class GenericNeeds {
 	/** Whether any parameter needs `HxNullValue`. **/
 	public function needsNullValues():Bool
 		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.NullValue != 0);
+
+	/** Whether any parameter types a field that has no value when its object is made. **/
+	public function needsStartValues():Bool
+		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Start != 0);
 
 	/** Whether any parameter needs `HxBox`. **/
 	public function needsBoxing():Bool
@@ -879,7 +893,7 @@ class GenericNeedAnalyzer {
 				case TAbstract(abstractRef, params):
 					var abstractType = abstractRef.get();
 					if (isNullAbstract(abstractType)) {
-						visit(params[0], need & ~((GenericNeed.NullValue : Int) | GenericNeed.As));
+						visit(params[0], need & ~((GenericNeed.NullValue : Int) | GenericNeed.As | GenericNeed.Start));
 						return;
 					}
 					if (abstractType.meta.has(":coreType")) {
@@ -1258,6 +1272,11 @@ class GenericNeedAnalyzer {
 					add(seed.parameter, needed, seed.place);
 				continue;
 			}
+			if (needed == GenericNeed.Start) {
+				if (declared == null || declared & GenericNeed.NullValue != 0)
+					add(seed.parameter, (GenericNeed.Start : Int) | GenericNeed.NullValue, seed.place);
+				continue;
+			}
 			if (needed == GenericNeed.Eq) {
 				add(seed.parameter, needed, seed.place);
 				continue;
@@ -1298,6 +1317,7 @@ class GenericNeedAnalyzer {
 		var boxArguments:Array<GenericBoxArgument> = [];
 		var nullArguments:Array<GenericBoxArgument> = [];
 		var nullValueArguments:Array<GenericBoxArgument> = [];
+		var startArguments:Array<GenericBoxArgument> = [];
 		var failures:Array<GenericNeedFailure> = [];
 		var structs:Array<{classes:Array<ClassType>, pos:Position}> = [];
 		for (use in uses) {
@@ -1307,6 +1327,15 @@ class GenericNeedAnalyzer {
 				nullArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
 			if (needs.get(use.parameter) & GenericNeed.NullValue != 0)
 				nullValueArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
+			if (needs.get(use.parameter) & GenericNeed.Start != 0) {
+				startArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
+				// A plain struct has no null to start with, so its class stays a shared one.
+				var held = RustStructPolicy.mentionedStructClasses(use.argument);
+				if (held.length > 0 && !Lambda.exists(held, RustStructPolicy.isExplicitRustStruct)) {
+					structs.push({classes: held, pos: use.pos});
+					continue;
+				}
+			}
 			// Copying and null values ask nothing of a closed type that this analysis could reject.
 			var needed = needs.get(use.parameter) & ~((GenericNeed.Clone : Int) | GenericNeed.ValueOnly);
 			if (needed == 0)
@@ -1356,6 +1385,7 @@ class GenericNeedAnalyzer {
 		solved.untypedCalls = untypedCalls;
 		solved.openArrays = openArrays || hasOpenArrayField && solved.needsBoxing();
 		solved.nullValueArguments = nullValueArguments;
+		solved.startArguments = startArguments;
 		addConstraints(solved);
 		return solved;
 	}

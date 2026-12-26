@@ -117,6 +117,47 @@ class TypedExprControlFlow {
 	}
 
 	/**
+		Whether a constructor gives `this.field` its value before anything else can use the object, so that the
+		object can be made with that value (haxe_rust-7okb).
+
+		That is an assignment of a value other than `null` among the first statements. Code that does not use `this`,
+		assignments of other fields and a `super(...)` call can come before it.
+	**/
+	public static function firstAssignsThisField(body:TypedExpr, field:String):Bool {
+		function mentionsThis(expression:TypedExpr):Bool {
+			var found = false;
+			function visit(part:TypedExpr):Void {
+				found = found || part.expr.match(TConst(TThis | TSuper));
+				if (!found)
+					TypedExprTools.iter(part, visit);
+			}
+			visit(expression);
+			return found;
+		}
+		var statements = switch (unwrap(body).expr) {
+			case TBlock(all): all;
+			case _: [body];
+		};
+		for (statement in statements)
+			switch (unwrap(statement).expr) {
+				case TBinop(OpAssign, target, value) if (!mentionsThis(value)):
+					switch (unwrap(target).expr) {
+						case TField(receiver, FInstance(_, _, fieldRef)) if (unwrap(receiver).expr.match(TConst(TThis))):
+							if (fieldRef.get().name == field)
+								return !unwrap(value).expr.match(TConst(TNull));
+						case _:
+							if (mentionsThis(statement))
+								return false;
+					}
+				case TCall({expr: TConst(TSuper)}, _):
+				case _:
+					if (mentionsThis(statement) || returnsFromItself(statement))
+						return false;
+			}
+		return false;
+	}
+
+	/**
 		Whether `body` assigns `this.field` on every path that can end normally.
 
 		Rust needs a value for every field before the constructor body runs. For a type with no null, the
