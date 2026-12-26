@@ -11409,7 +11409,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							out.push({param: p, rust: compileConstructorDefault(owner, i, slotDefault, p.t, f.field.pos, site), typed: null});
 						} else if (i < args.length) {
 							var a = args[i];
-							var compiled = compileExpr(a);
+							var compiled = compileExprWithExpectedFunction(a, p.t);
 							compiled = nullableArgumentOrDefault(compiled, a, p.t, slotDefault) ?? coerceArgForParam(compiled, a, p.t);
 							// A generic base constructor parameter is specialized before this call. If the
 							// actual argument is an already-typed local HxString, the general string bridge
@@ -26007,7 +26007,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						continue;
 					}
 				}
-				var compiled = compileExpr(arg);
+				// `log.add(() -> 3)` with `log:Log<Void->Dynamic>` // dynamic-usage-guard: allow comment names the Haxe type
+				var compiled = effectiveParams != null
+					&& i < effectiveParams.length ? compileExprWithExpectedFunction(arg, specializeMethodParameters(effectiveParams[i].t)) : compileExpr(arg);
 				if (effectiveParams != null && i < effectiveParams.length) {
 					var openNull = i < params.length ? compileOpenNullArgument(compiled, arg, params[i].t,
 						specializeMethodParameters(effectiveParams[i].t)) : null;
@@ -26703,6 +26705,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					var name = cf.getHaxeName();
 					var recv = compileExpr(obj);
+					// `t.charAt({ t = "abc"; 1; })` reads the text that `t` had before its arguments ran.
+					switch (unwrapMetaParen(obj).expr) {
+						case TLocal(v) if (argumentsAssignLocal(args, v)): recv = ECall(rustField(recv, "clone"), []);
+						case _:
+					}
 					var asStr = textOf(obj, recv);
 					var positioned = positionedText(obj, recv, args);
 					var params = funParamDefsForCall(cf.type);
