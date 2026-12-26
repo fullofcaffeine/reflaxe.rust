@@ -87,7 +87,19 @@ function refused(name, source, args, reason, extraFiles) {
 
 const SINGLE = ['-D', 'rust_thread_model=single']
 
+/** Bounds written anywhere else reach the `single` form too, where Rust rejects them (it has happened). */
+function onlyThreadModelWritesThreadBounds() {
+  const compiler = path.join(repoRoot, 'src', 'reflaxe', 'rust')
+  const others = fs.readdirSync(compiler, { recursive: true })
+    .filter((name) => name.endsWith('.hx') && path.basename(name) !== 'ThreadModel.hx')
+    .filter((name) => /RustPath\.single\("(Send|Sync)"\)/.test(fs.readFileSync(path.join(compiler, name), 'utf8')))
+  assert.deepEqual(others, [], 'use ThreadModel.shareBounds() for Send and Sync')
+  const dynamicValues = fs.readFileSync(path.join(repoRoot, 'runtime', 'hxrt', 'src', 'dynamic.rs'), 'utf8')
+  assert.doesNotMatch(dynamicValues, /\bSend \+ Sync\b/, 'use HxShare for Send and Sync')
+}
+
 try {
+  onlyThreadModelWritesThreadBounds()
   const shared = compile('shared', PROGRAM, [])
   assert.equal(shared.status, 0, shared.text)
   assert.match(generatedRust(shared.out), /Send \+ Sync/)

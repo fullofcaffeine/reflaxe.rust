@@ -23028,11 +23028,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var held = rustNamedType("T");
 		// A class's trait asks `Send + Sync` of every field, so an `Array<Null<T>>` field needs both of `T::Null`.
 		var ofClass = Lambda.exists(genericNeeds.owners, owner -> owner.ofClass && genericNeeds.needsOf(owner.parameter) & GenericNeed.Nested != 0);
-		var heldBounds = owned ? ownedPayloadBounds() : ofClass ? [
-			GenericTraitBound(RustPath.single("Clone")),
-			GenericTraitBound(RustPath.single("Send")),
-			GenericTraitBound(RustPath.single("Sync"))
-		] : [GenericTraitBound(RustPath.single("Clone"))];
+		var heldBounds = owned ? ownedPayloadBounds() : ofClass ? [GenericTraitBound(RustPath.single("Clone"))].concat(ThreadModel.shareBounds())
+			: [GenericTraitBound(RustPath.single("Clone"))];
 		function function_(name:String, from:RustType, to:RustType, body:Null<RustExpr>):RustAssociatedItem
 			return AssocFunction(RustAssociatedFunction.declaration(VPrivate, name, false, RustGenericParameters.empty(), null,
 				[RustFunctionParameter.named("value", from)], to, RustWhereClause.empty(), body == null ? null : {stmts: [], tail: body}));

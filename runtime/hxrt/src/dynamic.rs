@@ -1092,7 +1092,7 @@ where
 #[inline]
 pub fn from_option_case<T>(value: Option<T>, type_id: u32) -> Dynamic
 where
-    T: HxToString + PartialEq + Any + Clone + Send + Sync + 'static,
+    T: HxToString + PartialEq + Any + Clone + HxShare + 'static,
 {
     Dynamic(
         Some(Box::new(value)),
