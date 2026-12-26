@@ -1122,6 +1122,28 @@ A change that makes compilation or generated programs slower needs a measured re
 - Assignment statement rule: `lower/DiscardedAssignment` removes the copy that an assignment keeps for its value when
   the assignment is only a statement. It keeps the `__tmp` name when the value may hold a read guard, because that
   guard would block the write.
+- First field values (haxe_rust-ubw7): leading `this.field = value` assignments become the struct literal, also those of
+  parent constructors, which run at their `super(...)` call. The analysis and the lowering both ask
+  `analyze/ConstructorStart`; change the rule only there. A constructor argument that a later first value still reads is
+  cloned, not moved. Compile each value once.
+- Whose `T`? In the child's copy of an inherited method, `T` of the parent means the child's type, but a constructor or
+  method that this code calls declares a `T` of its own, even when both belong to the same class (`new Pair(b, a)` inside
+  `Pair.flip`). Ask `openParameter(declared)` for the callee's signature, and `specializeCurrentMethodType` or
+  `withChildType` for values of the code that is compiled now (haxe_rust-8yii, haxe_rust-h26m, haxe_rust-zs8l).
+- Nullable values through a generic parent (haxe_rust-x10s): the trait of `Pair<A, B>` declares `A`, where a child of
+  `Pair<Null<K>, K>` has an `Option<K>`. Convert with `implementedTraitSlot` or `nullableParentSlot`, whose answer is null
+  when both sides already have the same Rust type.
+- Null in enums (`analyze/EnumNullPolicy`): in portable, an enum that receives null gets the hidden variant `__HxNull`.
+  Test for it with `matches!`, because the enum need not have equality. `enumNullValue(type)` is null for every other
+  enum and in metal.
+- Object identity in generic code (haxe_rust-vrmx): `GenericNeed.Identity` is the bound `HxRefLike` of `ObjectMap` keys.
+  It comes from the `@:rustGeneric` bound of the used function. Do not state bounds on a std class that has
+  `@:rustInferBounds`: callers with their own type parameter do not see them.
+- Null access: generated code throws through `hxrt::exception::null_access()` (`nullAccess()` in the compiler). Do not
+  write the boxed text at each place.
+- Late text interpolation gotcha: Haxe 4 parses the expression in `'${...}'` from a text as long as the file up to that
+  place. In a large compiler file each one costs time and memory, so join texts with `+` there
+  (`npm run guard:late-interpolation`).
 - Array-loop gotcha: a Haxe `for (x in items)` checks the length for each element. Code that the loop calls can
   change the array, so never fix the length or copy the elements when a loop starts.
 - Snapshot-selection gotcha: `test/run-snapshots.sh --case NAME` must fail when no runnable case matches.
