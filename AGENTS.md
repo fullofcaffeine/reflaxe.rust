@@ -1059,6 +1059,15 @@ A change that makes compilation or generated programs slower needs a measured re
   clone is a reference-count increment. Build one from a `&str` directly (`HxString::from(slice)`);
   `HxString::from(slice.to_string())` copies the text twice. Converting an owned `String` copies once.
   Measure string changes with the `strings` perf case (`test/perf/strings`, per-case by name).
+- Text position gotcha (haxe_rust-u4lg): `HxString` knows where the characters of a long text are, and a
+  `&str` does not. A runtime function that reads text by character position takes `HaxeText`, and generated
+  code passes the string itself (`positionedText`), never `s.as_str()`; otherwise `while (i < s.length)
+  s.charCodeAt(i++)` takes quadratic time. Metal's Rust `String` still walks from the start.
+- Pair-loop gotcha (haxe_rust-ytik, haxe_rust-82c4): `ArrayPairLoop` turns `for (index => item in array)` into
+  a counting loop before analysis and lowering, reusing the ids of Haxe's two generated locals. Lowering
+  writes a Rust `for` only when the counter starts at 0, steps by 1, reads exactly `a[i]` and is not used
+  again. Decide every refusal before compiling any part, because the `while` form compiles the same parts
+  again. `RFor` holds a pattern, so passes ask `RustPathAnalysis.patternBindsName`, not a name.
 - Text-accumulator gotcha (haxe_rust-ynlj): a portable `var s = "literal"` or `var b = new StringBuf()`
   whose following statements only append (`s += x`, `b.add/addChar/addSub`, in statement position,
   values not mentioning the local, no closure mention) is a local Rust `String` grown with `push_str`
