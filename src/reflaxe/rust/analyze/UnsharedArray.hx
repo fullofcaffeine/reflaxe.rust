@@ -221,6 +221,14 @@ class UnsharedArray {
 					var outerBroken = brokenRead, outerContinued = continuedRead;
 					brokenRead = continuedRead = false;
 					TypedExprTools.iter(expression, scan);
+					// The condition runs once more on the way out, and `for` reads its values even when there are none.
+					var header = switch (expression.expr) {
+						case TWhile(condition, _, _): condition;
+						case TFor(_, values, _): values;
+						case _: expression;
+					};
+					if (contains(header, read))
+						brokenRead = true;
 					if (loops == 0) {
 						// The loop declares the local, so nothing after the loop can name it.
 						shared = isRead = false;
@@ -262,6 +270,14 @@ class UnsharedArray {
 			case TParenthesis(next) | TMeta(_, next) | TCast(next, null): isInside(inner, next);
 			case _: false;
 		};
+	}
+
+	/** Whether `part` is `whole` or an expression anywhere in it. **/
+	static function contains(whole:TypedExpr, part:TypedExpr):Bool {
+		var found = whole == part;
+		if (!found)
+			TypedExprTools.iter(whole, inner -> found = found || contains(inner, part));
+		return found;
 	}
 
 	static function mentions(expression:TypedExpr, variable:TVar):Bool {

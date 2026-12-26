@@ -21648,19 +21648,32 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return rustSingleExpr(table.name);
 	}
 
-	/** Whether `type` names an enum that is Rust's own `Option` or `Result`. **/
-	function mentionsRustOption(type:Type):Bool {
+	/**
+		How `type` uses Rust's `Option`, or null when it names no Haxe enum that is Rust's own.
+
+		Two types with one Rust form convert differently when this differs: `() -> Option<Int>` and
+		`() -> Null<Int>`. It does not look into a record, whose fields are converted on their own.
+	**/
+	function rustOptionShape(type:Type, pos:Position):Null<String> {
+		var shape = "";
 		var found = false;
 		function look(part:Type):Type {
+			if (nullOptionInnerType(part, pos) != null)
+				shape += "null ";
 			switch (TypeTools.follow(part)) {
-				case TEnum(enumRef, _) if (isBuiltinEnum(enumRef.get())): found = true;
-				case TDynamic(_):
+				case TEnum(enumRef, _) if (isBuiltinEnum(enumRef.get())):
+					found = true;
+					shape += enumRef.toString() + " ";
+				case _:
+			}
+			switch (TypeTools.follow(part)) {
+				case TAnonymous(_) | TDynamic(_):
 				case inner: TypeTools.map(inner, look);
 			}
 			return part;
 		}
 		look(type);
-		return found;
+		return found ? shape : null;
 	}
 
 	/** `type` once for each choice of the types that the program gives its type parameters, or nothing for too many. **/
@@ -22388,7 +22401,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var printed = RustASTPrinter.printTypeSyntax(rustType);
 						var first = seen.get(printed);
 						// In metal, `() -> Option<Int>` and `() -> Null<Int>` are one Rust type, but `None` is not null.
-						if (first != null && mentionsRustOption(first) != mentionsRustOption(other.type))
+						if (first != null && rustOptionShape(first, other.pos) != rustOptionShape(other.type, other.pos))
 							rejectBoxArgument(other.type, "in Rust it is the same type as `" + TypeTools.toString(first) + "`, and `None` is not null.", other.pos);
 						var decision = first != null ? null : boxDecision(other.type, other.pos);
 						if (first == null)
