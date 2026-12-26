@@ -11210,6 +11210,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					stmts.push(stmt);
 				currentCapturedCellArgsCreated = true;
 
+				var superSeeds:Null<Map<String, TypedExpr>> = null;
 				// Moves leading assignments of a constructor into the new object and gives the statements that are left.
 				var liftLeading:(owner:ClassType, exprs:Array<TypedExpr>, callSuper:Array<TypedExpr>->Void) -> Array<TypedExpr> = null;
 				// `super(n++)` changes an argument, which must be a mutable local before that.
@@ -11217,6 +11218,29 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					for (stmt in mutableArgumentLocals())
 						stmts.push(stmt);
 					currentMutatedArgs = null;
+				}
+				// The argument that a field without a placeholder starts with, if no leading assignment gives the field a value.
+				function startArgument(spec:{owner:ClassType, field:ClassField}, fieldType:Type):Null<TypedExpr> {
+					if (superSeeds == null)
+						superSeeds = superChainFieldSeeds(classType, f);
+					var name = spec.field.getHaxeName();
+					return superSeeds.get(name) ?? (chainAlwaysAssignsField(classType, spec.owner, f.expr, name) ? sameTypeArgument(f, fieldType) : null);
+				}
+				// `super(value)` runs before the object is made, so it must not move an argument that a field starts with.
+				function keepStartArguments():Void {
+					for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+						var fieldType = specializeAncestorType(classType, spec.owner, spec.field.type);
+						if (ConstructorStart.givesFirstValue(classType, spec.field.name) || isCopyType(fieldType)
+							|| !rustExprAlwaysDiverges(defaultValueExprForType(fieldType, spec.field.pos)))
+							continue;
+						switch (startArgument(spec, fieldType)) {
+							case {expr: TLocal(argument)}:
+								for (reads in [currentLocalReadCounts, currentLocalRemainingReads])
+									if (reads != null && reads.exists(argument.id))
+										reads.set(argument.id, reads.get(argument.id) + 1);
+							case _:
+						}
+					}
 				}
 				// What is left of the parents' constructors, to run once the object exists.
 				var afterObject:Array<() -> Void> = [];
@@ -11757,6 +11781,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							};
 							var parentClass = classType.superClass != null ? classType.superClass.t.get() : null;
 							var out = liftLeading(classType, exprs, superArgs -> {
+								keepStartArguments();
 								declareChangedArguments();
 								emitCtorChainInit(parentClass, superArgs, 0, "", null, true);
 							});
@@ -11769,7 +11794,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var fieldInits:Array<RustStructLitField> = [];
 				var liftedRustNames:Map<String, String> = [];
 				var ctorAssignedFields:Map<String, Bool> = collectThisAssignedFields(f.expr);
-				var superSeeds:Null<Map<String, TypedExpr>> = null;
 				for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
 					var cf = spec.field;
 					var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
@@ -11799,11 +11823,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						if (start != null)
 							defExpr = start;
 						if (rustExprAlwaysDiverges(defExpr)) {
-							if (superSeeds == null)
-								superSeeds = superChainFieldSeeds(classType, f);
-							var seed = superSeeds.get(haxeName);
-							if (seed == null && chainAlwaysAssignsField(classType, spec.owner, f.expr, haxeName))
-								seed = sameTypeArgument(f, fieldType);
+							var seed = startArgument(spec, fieldType);
 							if (seed != null) {
 								// The seed is an extra read the Haxe code does not have: keep the arguments' remaining
 								// read counts, so their real reads still clone before the last one moves.
