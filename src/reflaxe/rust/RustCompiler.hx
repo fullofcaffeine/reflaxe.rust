@@ -24173,7 +24173,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var stmts:Array<RustStmt> = [];
 				stmts.push(RLet("__hx_src", false, null, maybeCloneForReuseValue(compiled, valueExpr)));
 				// A record with variables is a view of the object: reads and writes go to the object (haxe_rust-xd1s).
-				var methods = [for (field in expectedAnon.fields) if (field.kind.match(FMethod(_))) field];
+				// A structure that Haxe worked out from `pen.text(x)` calls `text` a variable, also where the class has a method.
+				function isMethod(field:ClassField):Bool {
+					if (field.kind.match(FMethod(_)))
+						return true;
+					var own = findInstanceMethodInChain(actualCls, field.getHaxeName());
+					return own != null && !isDynamicMethodField(own);
+				}
+				var methods = [for (field in expectedAnon.fields) if (isMethod(field)) field];
 				var isView = methods.length < expectedAnon.fields.length;
 				if (isView && methods.length == 0)
 					return objectView(rustSingleExpr("__hx_src"), valueExpr, stmts);
@@ -29600,6 +29607,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				{name: a.getName(), type: a.type, variable: a.tvar, defaultValue: a.expr}
 		], f.expr);
 
+	/**
+		An argument that a trait method passes on to the class's own method.
+
+		`override function draw(pen, x) pen.text(x, "dot")` names no type for `pen`. Haxe then types it by its use, as a
+		structure with a `text` function, not as the parent's `Pen`. The object is passed as such a structure.
+	**/
+	function inferredArgument(value:RustExpr, given:Type, method:ClassFuncData, index:Int, pos:Position):RustExpr {
+		var own = index < method.args.length ? method.args[index].type : given;
+		return isAnonObjectType(own) && !isAnonObjectType(given) ? convertGenerated("inferred-argument", value, given, own, pos) : value;
+	}
+
 	function functionValueParameters(parameters:Array<{name:String, opt:Bool, t:Type}>, pos:Position):Array<{name:String, opt:Bool, t:Type}> {
 		return [for (parameter in parameters) {name: parameter.name, opt: parameter.opt, t: functionValueParameterType(parameter, pos)}];
 	}
@@ -33034,7 +33052,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					continue;
 				}
 				parameters.push(RustFunctionParameter.named(argumentName, slot == null ? toRustType(applied, ifaceField.pos) : slot.type));
-				callArguments.push(slot == null ? rustSingleExpr(argumentName) : slot.toOwn(rustSingleExpr(argumentName)));
+				callArguments.push(slot == null ? inferredArgument(rustSingleExpr(argumentName), applied, implementation, index, ifaceField.pos) : slot.toOwn(rustSingleExpr(argumentName)));
 			}
 
 			// Rust trait impls require the interface's exact return type even when Haxe accepts a
@@ -33228,6 +33246,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 						var parameters:Array<RustFunctionParameter> = [];
 						var callArguments:Array<RustExpr> = [ESelf];
+						var forwarded:Array<{index:Int, type:Type, plain:Bool}> = [];
 						var usedArgNames:Map<String, Bool> = [];
 						for (i in 0...args.length) {
 							var a = args[i];
@@ -33236,6 +33255,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							var slot = i < baseTraitSignature.args.length ? implementedTraitSlot(baseTraitSignature.args[i].t, a.t, cf.pos) : null;
 							parameters.push(RustFunctionParameter.named(rustArgName, slot == null ? toRustType(a.t, cf.pos) : slot.type));
 							callArguments.push(slot == null ? rustSingleExpr(rustArgName) : slot.toOwn(rustSingleExpr(rustArgName)));
+							forwarded.push({index: callArguments.length - 1, type: a.t, plain: slot == null});
 						}
 
 						var retTy = switch (ft) {
@@ -33264,6 +33284,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						if (implementation != null && classKey(implementation.owner) == classKey(baseType))
 							continue;
 						var overrideFunc = implFunc;
+						for (i => argument in forwarded)
+							if (argument.plain)
+								callArguments[argument.index] = inferredArgument(callArguments[argument.index], argument.type, overrideFunc, i, cf.pos);
 						var call = ECall(rustRelativeMemberExpr([rustTypeNameForClass(subType)], subGenericArguments,
 							rustMethodName(subType, overrideFunc.field)), callArguments);
 
