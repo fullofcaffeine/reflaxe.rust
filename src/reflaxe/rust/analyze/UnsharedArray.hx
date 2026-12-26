@@ -17,7 +17,7 @@ import haxe.macro.TypedExprTools;
 	  `slice`, `splice` and `split`.
 	- The result of a static or `final` method that returns only such values.
 	- A local that starts as a fresh value, is never assigned again, is used only through its own methods,
-	  indexes and length, and is not read after this expression.
+	  indexes and length, and is not read after this expression on any way through the function.
 
 	How
 	- Everything else answers `false`, such as a field, a parameter, the result of another function, or a local
@@ -87,11 +87,26 @@ class UnsharedArray {
 		return type.pack.length == 0 && type.module == "Array" && type.name == "Array";
 	}
 
+	/**
+		Whether `read` is the only use of a fresh local that passes the array on, on every way through the function.
+
+		`return filter == null ? items : items.filter(filter);` reads `items` twice, but only one of the two runs.
+	**/
 	static function isFinishedLocal(variable:TVar, read:TypedExpr, body:TypedExpr):Bool {
 		var startsFresh = false;
+		// Another expression can hold the array too, or needs it after `read`.
+		var wrong = false;
+		// What happened on the way to the current expression.
 		var shared = false;
-		var repeats = false;
-		var lastUse:Null<TypedExpr> = null;
+		var isRead = false;
+		var left = false;
+		// The same without regard for a `return`, for a `catch`, which can run after any part of its `try`.
+		var everShared = false;
+		var everRead = false;
+		var isReached = false;
+		// Whether the innermost loop can end, or start its next round, after `read`.
+		var brokenRead = false;
+		var continuedRead = false;
 		// The loops around the current expression since the declaration.
 		var loops = 0;
 
@@ -102,38 +117,167 @@ class UnsharedArray {
 				case _: false;
 			}
 		}
-		function scan(expression:TypedExpr):Void {
+		// Whether `expression` passes the array on anywhere other than at `read`. After a `return` no other round
+		// follows, except when a `try` around it catches an error.
+		function passesOn(expression:TypedExpr, inTry:Bool):Bool {
+			return switch (expression.expr) {
+				case TReturn(_) if (!inTry): false;
+				case TLocal(other) if (other.id == variable.id): expression != read;
+				case TField(owner, FInstance(classRef, _, _)) if (isVariable(owner) && isArrayClass(classRef.get())): false;
+				case TArray(owner, index) if (isVariable(owner)): passesOn(index, inTry);
+				case _:
+					var found = false;
+					TypedExprTools.iter(expression, inner -> found = found || passesOn(inner, inTry || expression.expr.match(TTry(_, _))));
+					found;
+			}
+		}
+		function share():Void {
+			shared = everShared = true;
+			if (isRead)
+				wrong = true;
+		}
+		function use():Void
+			if (isRead)
+				wrong = true;
+		var scan:TypedExpr->Void = null;
+		// Each part starts from here. A part that leaves the function says nothing about what follows.
+		function branches(parts:Array<Null<TypedExpr>>):Void {
+			var sharedBefore = shared, readBefore = isRead, leftBefore = left;
+			var sharedAfter = false, readAfter = false, leftAfter = true;
+			for (part in parts) {
+				shared = sharedBefore;
+				isRead = readBefore;
+				left = leftBefore;
+				if (part != null)
+					scan(part);
+				if (left)
+					continue;
+				leftAfter = false;
+				sharedAfter = sharedAfter || shared;
+				readAfter = readAfter || isRead;
+			}
+			shared = sharedAfter;
+			isRead = readAfter;
+			left = leftAfter;
+		}
+		scan = expression -> {
 			switch (expression.expr) {
 				case TVar(declared, initial) if (declared.id == variable.id):
 					startsFresh = initial != null && isUnshared(initial, body);
 					loops = 0;
+					shared = isRead = everShared = everRead = brokenRead = continuedRead = false;
 					if (initial != null)
 						scan(initial);
 				case TLocal(other) if (other.id == variable.id):
-					lastUse = expression;
-					if (expression == read)
-						repeats = loops > 0;
-					else
-						shared = true;
+					if (expression != read)
+						share();
+					else {
+						if (shared || isRead)
+							wrong = true;
+						isRead = everRead = isReached = true;
+					}
 				// `list.push(x)`, `list[i]` and `list.length` do not pass the array on.
 				case TField(owner, FInstance(classRef, _, _)) if (isVariable(owner) && isArrayClass(classRef.get())):
-					lastUse = expression;
+					use();
 				case TArray(owner, index) if (isVariable(owner)):
-					lastUse = expression;
+					use();
 					scan(index);
 				case TFunction(_):
 					if (mentions(expression, variable))
-						shared = true;
+						share();
+				case TIf(condition, whenTrue, whenFalse):
+					scan(condition);
+					branches([whenTrue, whenFalse]);
+				case TSwitch(subject, cases, otherwise):
+					scan(subject);
+					for (entry in cases)
+						for (value in entry.values)
+							scan(value);
+					branches([for (entry in cases) entry.expr].concat([otherwise]));
+				case TTry(value, catches):
+					var outerShared = everShared, outerRead = everRead;
+					everShared = shared;
+					everRead = isRead;
+					branches([value]);
+					var sharedInside = everShared, readInside = everRead;
+					var afterShared = shared, afterRead = isRead, afterLeft = left;
+					shared = sharedInside;
+					isRead = readInside;
+					left = false;
+					branches([for (entry in catches) entry.expr]);
+					if (!afterLeft) {
+						shared = left ? afterShared : shared || afterShared;
+						isRead = left ? afterRead : isRead || afterRead;
+						left = false;
+					}
+					everShared = everShared || outerShared;
+					everRead = everRead || outerRead;
 				case TWhile(_, _, _) | TFor(_, _, _):
+					// An earlier round can have run any part of the loop.
+					if (passesOn(expression, false))
+						share();
 					var outside = loops++;
+					var sharedBefore = shared, readBefore = isRead;
+					var outerBroken = brokenRead, outerContinued = continuedRead;
+					brokenRead = continuedRead = false;
 					TypedExprTools.iter(expression, scan);
+					// The condition runs once more on the way out, and `for` reads its values even when there are none.
+					var header = switch (expression.expr) {
+						case TWhile(condition, _, _): condition;
+						case TFor(_, values, _): values;
+						case _: expression;
+					};
+					if (contains(header, read))
+						brokenRead = true;
+					if (loops == 0) {
+						// The loop declares the local, so nothing after the loop can name it.
+						shared = isRead = false;
+					} else {
+						if (continuedRead && !readBefore || !left && isRead && !readBefore)
+							wrong = true;
+						// A round that returns says nothing about what follows: the loop ended before it or through a `break`.
+						shared = shared || sharedBefore;
+						isRead = left ? readBefore || brokenRead : isRead || readBefore || brokenRead;
+					}
+					brokenRead = outerBroken;
+					continuedRead = outerContinued;
 					loops = outside;
+					left = false;
+				case TBreak:
+					brokenRead = brokenRead || isRead;
+				case TContinue:
+					continuedRead = continuedRead || isRead;
+				// Only a null in the array can stop this, and then nothing has the new array. A `catch` can use the old one.
+				case TReturn(value) if (value != null && isVariable(value)):
+					if (isRead || shared && isInside(read, value))
+						wrong = true;
+					if (isInside(read, value))
+						isReached = true;
+					left = true;
+				case TReturn(_) | TThrow(_):
+					TypedExprTools.iter(expression, scan);
+					left = true;
 				case _:
 					TypedExprTools.iter(expression, scan);
 			}
-		}
+		};
 		scan(body);
-		return startsFresh && !shared && !repeats && lastUse == read;
+		return startsFresh && !wrong && isReached;
+	}
+
+	static function isInside(inner:TypedExpr, outer:TypedExpr):Bool {
+		return inner == outer || switch (outer.expr) {
+			case TParenthesis(next) | TMeta(_, next) | TCast(next, null): isInside(inner, next);
+			case _: false;
+		};
+	}
+
+	/** Whether `part` is `whole` or an expression anywhere in it. **/
+	static function contains(whole:TypedExpr, part:TypedExpr):Bool {
+		var found = whole == part;
+		if (!found)
+			TypedExprTools.iter(whole, inner -> found = found || contains(inner, part));
+		return found;
 	}
 
 	static function mentions(expression:TypedExpr, variable:TVar):Bool {

@@ -102,8 +102,14 @@ enum abstract GenericNeed(Int) to Int {
 	**/
 	var Nested = 32768;
 
+	/**
+		`hxrt::hxref::HxRefLike`: the value is a shared object whose identity is asked, as `ObjectMap<K, V>` does for its
+		keys. It comes only from the `@:rustGeneric` bound of a used function.
+	**/
+	var Identity = 65536;
+
 	/** The needs that say something about the value itself, not about what it holds. **/
-	var ValueOnly = 64 | 512 | 1024 | 2048 | 16384 | 32768;
+	var ValueOnly = 64 | 512 | 1024 | 2048 | 16384 | 32768 | 65536;
 
 	public static inline var None = 0;
 }
@@ -224,6 +230,9 @@ class GenericNeeds {
 
 	/** The closed types given for parameters with the `As` need, once for each constraint. **/
 	public var constraintArguments:Array<GenericConstraintArgument> = [];
+
+	/** The fields that generic code reads in objects through a record constraint such as `T:{id:Int}`. **/
+	public final viewedFields:Map<String, Bool> = [];
 
 	public final failures:Array<GenericNeedFailure>;
 
@@ -395,7 +404,7 @@ class GenericNeeds {
 **/
 class GenericNeedAnalyzer {
 	/** The needs that a value satisfies without being stored as a runtime payload. **/
-	static inline final COPY_OR_COMPARE:Int = 1024 | 512 | 64 | 16 | 8;
+	static inline final COPY_OR_COMPARE:Int = 65536 | 1024 | 512 | 64 | 16 | 8;
 
 	final hasHaxeText:(Type, Position) -> Bool;
 	final hasNull:(Type, Position) -> Bool;
@@ -682,6 +691,8 @@ class GenericNeedAnalyzer {
 						return target;
 					var name = switch (access) {
 						case FInstance(_, _, fieldRef) | FAnon(fieldRef) | FClosure(_, fieldRef): fieldRef.get().name;
+						// Haxe reads `item.size` as `item.get_size()` when the record declares `size(get, never)`.
+						case FDynamic(accessor) if (StringTools.startsWith(accessor, "get_") || StringTools.startsWith(accessor, "set_")): accessor.substr(4);
 						case _: return target;
 					};
 					for (constraint in constraintsOf(parameter)) {
@@ -935,6 +946,10 @@ class GenericNeedAnalyzer {
 					asBound = wasBound;
 				// A function value and a record are shared handles, so copying or comparing one needs nothing from `T`.
 				case TFun(_, _) | TAnonymous(_) if (need & ~COPY_OR_COMPARE == 0):
+				case TFun(args, ret) if (asBound):
+					// The conversion of a function type (`HxBox`) asks nothing of the types in its signature.
+					for (part in [for (arg in args) arg.t].concat([ret]))
+						visit(part, GenericNeed.Own);
 				case TFun(args, ret):
 					// An untyped call converts the arguments and the result.
 					for (part in [for (arg in args) arg.t].concat([ret]))
@@ -1052,7 +1067,7 @@ class GenericNeedAnalyzer {
 	}
 
 	/** The stated bounds that a caller's own type parameter must repeat. **/
-	static inline final STATED = (GenericNeed.Own : Int) | GenericNeed.Clone | GenericNeed.Eq | GenericNeed.Text;
+	static inline final STATED = (GenericNeed.Own : Int) | GenericNeed.Clone | GenericNeed.Eq | GenericNeed.Text | GenericNeed.Identity;
 
 	/** The typedef comparisons that `matchTypes` is inside. **/
 	final openedPairs:Map<String, Bool> = [];
@@ -1377,6 +1392,7 @@ class GenericNeedAnalyzer {
 	}
 
 	function solve(seeds:Array<GenericNeedSeed>):GenericNeeds {
+		seeds = seeds.concat(recordConstraintSeeds());
 		var pending:Array<String> = [];
 		// The parameters whose own values are converted, not only as elements of an array.
 		var converted:Map<String, Bool> = [];
@@ -1443,7 +1459,10 @@ class GenericNeedAnalyzer {
 					add(seed.parameter, needed, seed.place);
 				continue;
 			}
-			if (needed == GenericNeed.Start) {
+			if (needed & GenericNeed.Start != 0) {
+				// With `NullValue`, the code itself makes such a value (`new Vector<T>(n)`), not only a field.
+				if (needed & GenericNeed.NullValue != 0)
+					startsInside.set(seed.parameter, true);
 				if (declared == null || declared & GenericNeed.NullValue != 0)
 					add(seed.parameter, (GenericNeed.Start : Int) | GenericNeed.NullValue, seed.place);
 				continue;
@@ -1624,6 +1643,78 @@ class GenericNeedAnalyzer {
 			if (solved.constraints.exists(use.parameter) && openParameter(use.argument) == null)
 				for (constraint in solved.constraints.get(use.parameter))
 					solved.constraintArguments.push({type: use.argument, pos: use.pos, constraint: constraint});
+		for (argument in solved.constraintArguments)
+			for (field in viewedFieldsOf(argument.type, argument.constraint)) {
+				solved.viewedFields.set(field.name, true);
+				// The object gives such a field as an untyped value, which must not hold a copied value struct.
+				var held = RustStructPolicy.mentionedStructClasses(field.type);
+				if (Lambda.exists(held, RustStructPolicy.isExplicitRustStruct))
+					solved.failures.push({
+						message: "the field `" + field.name + "` of `" + TypeTools.toString(argument.type)
+						+ "` holds a `@:rustStruct` value, so it cannot be read through the constraint `" + TypeTools.toString(argument.constraint) + "`",
+						pos: argument.pos
+					});
+				else if (held.length > 0)
+					solved.structs.push({classes: held, pos: argument.pos});
+			}
+	}
+
+	/** The variables that `constraint` reads in an object of the type `argument`, with the types that the object gives them. **/
+	static function viewedFieldsOf(argument:Type, constraint:Type):Array<{name:String, type:Type}> {
+		var record = switch (TypeTools.follow(constraint)) {
+			case TAnonymous(anonymous): anonymous.get();
+			case _: return [];
+		};
+		var given = OpenMapValue.follow(withoutNull(argument));
+		if (given.match(TAnonymous(_)))
+			return [];
+		return [
+			for (wanted in record.fields)
+				if (wanted.kind.match(FVar(_, _))) {
+					var type = wanted.type;
+					switch (given) {
+						case TInst(classRef, arguments):
+							var owner = classRef.get();
+							while (owner != null) {
+								var found = Lambda.find(owner.fields.get(), field -> field.name == wanted.name);
+								if (found != null) {
+									type = TypeTools.applyTypeParameters(found.type, owner.params, arguments);
+									break;
+								}
+								var parent = owner.superClass;
+								if (parent != null)
+									arguments = [for (type in parent.params) TypeTools.applyTypeParameters(type, owner.params, arguments)];
+								owner = parent == null ? null : parent.t.get();
+							}
+						case _:
+					}
+					{name: wanted.name, type: type};
+				}
+		];
+	}
+
+	/**
+		What a generic object asks of its own type parameters when a record constraint reads its fields.
+
+		`function first<T:{value:Int}>(items:Array<T>)` can get a list of `Box<Int>`. `Box<V>` then gives `value` as an
+		untyped value, and converts one back to write it.
+	**/
+	function recordConstraintSeeds():Array<GenericNeedSeed> {
+		var seeds:Array<GenericNeedSeed> = [];
+		for (use in uses) {
+			var owner = owners.get(use.parameter);
+			if (owner == null)
+				continue;
+			switch (OpenMapValue.follow(withoutNull(use.argument))) {
+				case TInst(classRef, arguments) if (arguments.length > 0 && !classRef.get().isExtern):
+					var own = TInst(classRef, [for (parameter in classRef.get().params) parameter.t]);
+					for (constraint in constraintsOf(owner.parameter))
+						for (field in viewedFieldsOf(own, constraint))
+							seeds = seeds.concat(needSeedsOf(field.type, cast((GenericNeed.Box : Int) | GenericNeed.Write), use.pos));
+				case _:
+			}
+		}
+		return seeds;
 	}
 
 	/**

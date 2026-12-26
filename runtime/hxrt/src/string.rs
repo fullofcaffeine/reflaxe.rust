@@ -1,4 +1,6 @@
-use std::sync::Arc;
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, OnceLock};
 
 /// Nullable Haxe `String` representation.
 ///
@@ -20,6 +22,7 @@ use std::sync::Arc;
 /// How
 /// - Building from an owned `String` copies the text once into the shared buffer (`Arc<str>` keeps
 ///   its counts beside the text); building from `&str` allocates once, as before.
+/// - `marks` makes reading by position fast (haxe_rust-u4lg); see `TextMarks`.
 /// - `as_str()` throws a catchable Haxe exception on null dereference ("Null Access").
 /// - `to_haxe_string()` matches `Std.string` behavior: null becomes `"null"`.
 ///
@@ -31,46 +34,248 @@ use std::sync::Arc;
 /// - Where the compiler can prove a string is unshared it should still emit borrowed `&str` or an
 ///   owned Rust `String` (metal always uses plain `String`); this type only makes the remaining
 ///   copies cheap.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HxString(Option<Arc<str>>);
+#[derive(Clone, Default)]
+pub struct HxString {
+    text: Option<Arc<str>>,
+    marks: Option<Arc<OnceLock<TextMarks>>>,
+}
+
+/// A text with more bytes than this has its positions prepared; reading a shorter one just walks it.
+const SHORT_TEXT: usize = 64;
+
+/// The number of characters from one mark to the next.
+const MARK_STEP: usize = 64;
+
+/// Where the characters of a long text are.
+///
+/// Why
+/// - Haxe reads text by the position of a character: `while (i < s.length) s.charCodeAt(i++)`. UTF-8 characters
+///   have different sizes, so each such step walked the text from its start, and a parser took quadratic time.
+///
+/// What
+/// - `HxString` has marks only when its text is long and not plain ASCII. In long text without marks the position
+///   of a character is the position of its byte.
+///
+/// How
+/// - `starts` holds the byte position of every 64th character. A read walks at most 63 characters from there.
+/// - The first read by position finds them, and all copies of the string share them.
+struct TextMarks {
+    starts: Box<[usize]>,
+    count: usize,
+}
+
+impl TextMarks {
+    fn of(text: &str) -> Self {
+        let mut starts = Vec::new();
+        let mut count = 0;
+        for (byte, _) in text.char_indices() {
+            if count % MARK_STEP == 0 {
+                starts.push(byte);
+            }
+            count += 1;
+        }
+        Self {
+            starts: starts.into_boxed_slice(),
+            count,
+        }
+    }
+}
+
+/// A borrowed text with what is known about the positions of its characters.
+#[derive(Clone, Copy)]
+pub struct TextView<'a> {
+    text: &'a str,
+    marks: Marks<'a>,
+}
+
+#[derive(Clone, Copy)]
+enum Marks<'a> {
+    Unknown,
+    Ascii,
+    Found(&'a TextMarks),
+}
+
+impl TextView<'_> {
+    /// The number of characters.
+    fn count(&self) -> usize {
+        match self.marks {
+            Marks::Unknown => self.text.chars().count(),
+            Marks::Ascii => self.text.len(),
+            Marks::Found(marks) => marks.count,
+        }
+    }
+
+    /// The byte position of character `index`, or the end of the text.
+    fn byte_at(&self, index: usize) -> usize {
+        let (from, steps) = match self.marks {
+            Marks::Unknown => (0, index),
+            Marks::Ascii => return index.min(self.text.len()),
+            Marks::Found(marks) => match marks.starts.get(index / MARK_STEP) {
+                Some(start) => (*start, index % MARK_STEP),
+                None => return self.text.len(),
+            },
+        };
+        self.text[from..]
+            .char_indices()
+            .nth(steps)
+            .map_or(self.text.len(), |(byte, _)| from + byte)
+    }
+
+    /// The position of the character that starts at `byte`.
+    fn index_of_byte(&self, byte: usize) -> usize {
+        match self.marks {
+            Marks::Unknown => self.text[..byte].chars().count(),
+            Marks::Ascii => byte,
+            Marks::Found(marks) => {
+                let mark = marks.starts.partition_point(|start| *start <= byte) - 1;
+                mark * MARK_STEP + self.text[marks.starts[mark]..byte].chars().count()
+            }
+        }
+    }
+
+    fn char_at(&self, index: i32) -> Option<char> {
+        let index = usize::try_from(index).ok()?;
+        self.text[self.byte_at(index)..].chars().next()
+    }
+}
+
+/// Text that the functions of this module read: Rust text, or `HxString`, which knows its positions.
+pub trait HaxeText {
+    fn view(&self) -> TextView<'_>;
+}
+
+impl HaxeText for str {
+    #[inline]
+    fn view(&self) -> TextView<'_> {
+        TextView {
+            text: self,
+            marks: Marks::Unknown,
+        }
+    }
+}
+
+impl HaxeText for String {
+    #[inline]
+    fn view(&self) -> TextView<'_> {
+        self.as_str().view()
+    }
+}
+
+impl HaxeText for HxString {
+    #[inline]
+    fn view(&self) -> TextView<'_> {
+        let text = self.as_str();
+        let marks = match &self.marks {
+            Some(marks) => Marks::Found(marks.get_or_init(|| TextMarks::of(text))),
+            None if text.len() > SHORT_TEXT || text.is_ascii() => Marks::Ascii,
+            None => Marks::Unknown,
+        };
+        TextView { text, marks }
+    }
+}
+
+impl<T: HaxeText + ?Sized> HaxeText for &T {
+    #[inline]
+    fn view(&self) -> TextView<'_> {
+        (**self).view()
+    }
+}
+
+impl std::fmt::Debug for HxString {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("HxString").field(&self.text).finish()
+    }
+}
+
+impl PartialEq for HxString {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for HxString {}
+
+impl PartialOrd for HxString {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for HxString {
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.text.cmp(&other.text)
+    }
+}
+
+impl Hash for HxString {
+    #[inline]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.text.hash(state);
+    }
+}
 
 impl HxString {
     #[inline]
     pub fn new(s: String) -> Self {
-        Self(Some(Arc::from(s)))
+        Self::shared(Arc::from(s))
     }
 
     #[inline]
-    pub fn null() -> Self {
-        Self(None)
-    }
-
-    #[inline]
-    pub fn is_null(&self) -> bool {
-        self.0.is_none()
-    }
-
-    #[inline]
-    pub fn is_some(&self) -> bool {
-        self.0.is_some()
-    }
-
-    #[inline]
-    pub fn as_deref(&self) -> Option<&str> {
-        self.0.as_deref()
-    }
-
-    #[inline]
-    pub fn as_str(&self) -> &str {
-        match &self.0 {
-            Some(s) => s,
-            None => crate::exception::throw(crate::dynamic::from(String::from("Null Access"))),
+    fn shared(text: Arc<str>) -> Self {
+        let marks = if text.len() > SHORT_TEXT && !text.is_ascii() {
+            Some(Arc::default())
+        } else {
+            None
+        };
+        Self {
+            text: Some(text),
+            marks,
         }
     }
 
     #[inline]
+    pub fn null() -> Self {
+        Self::default()
+    }
+
+    #[inline]
+    pub fn is_null(&self) -> bool {
+        self.text.is_none()
+    }
+
+    #[inline]
+    pub fn is_some(&self) -> bool {
+        self.text.is_some()
+    }
+
+    #[inline]
+    pub fn as_deref(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+
+    #[inline]
+    pub fn as_str(&self) -> &str {
+        match &self.text {
+            Some(s) => s,
+            None => crate::exception::null_access(),
+        }
+    }
+
+    /// This string, for a call whose arguments must not run when it is null.
+    #[inline]
+    pub fn present(&self) -> &Self {
+        if self.text.is_none() {
+            crate::exception::null_access();
+        }
+        self
+    }
+
+    #[inline]
     pub fn to_haxe_string(&self) -> String {
-        match &self.0 {
+        match &self.text {
             Some(s) => String::from(&**s),
             None => String::from("null"),
         }
@@ -80,7 +285,7 @@ impl HxString {
 impl From<&str> for HxString {
     #[inline]
     fn from(value: &str) -> Self {
-        Self(Some(Arc::from(value)))
+        Self::shared(Arc::from(value))
     }
 }
 
@@ -94,7 +299,7 @@ impl From<String> for HxString {
 impl From<Option<String>> for HxString {
     #[inline]
     fn from(value: Option<String>) -> Self {
-        Self(value.map(Arc::from))
+        value.map_or_else(Self::null, Self::new)
     }
 }
 
@@ -318,28 +523,14 @@ pub fn parse_int(s: &str) -> Option<i32> {
 }
 
 #[inline]
-pub fn len(s: &str) -> i32 {
-    s.chars().count() as i32
-}
-
-fn byte_index_at_char(s: &str, char_index: i32) -> usize {
-    let idx = char_index.max(0) as usize;
-    if idx == 0 {
-        return 0;
-    }
-    s.char_indices()
-        .nth(idx)
-        .map(|(byte_i, _)| byte_i)
-        .unwrap_or(s.len())
+pub fn len<S: HaxeText + ?Sized>(s: &S) -> i32 {
+    s.view().count() as i32
 }
 
 #[inline]
-pub fn char_at(s: &str, index: i32) -> String {
-    if index < 0 {
-        return String::new();
-    }
-    s.chars()
-        .nth(index as usize)
+pub fn char_at<S: HaxeText + ?Sized>(s: &S, index: i32) -> String {
+    s.view()
+        .char_at(index)
         .map(|c| c.to_string())
         .unwrap_or_default()
 }
@@ -352,57 +543,44 @@ pub fn char_at(s: &str, index: i32) -> String {
 /// the rest of `hxrt::string` helpers used by upstream stdlib (ASCII-heavy paths like Base64
 /// are unaffected).
 #[inline]
-pub fn char_code_at(s: &str, index: i32) -> Option<i32> {
-    if index < 0 {
-        return None;
-    }
-    s.chars().nth(index as usize).map(|c| c as u32 as i32)
+pub fn char_code_at<S: HaxeText + ?Sized>(s: &S, index: i32) -> Option<i32> {
+    s.view().char_at(index).map(|c| c as u32 as i32)
 }
 
 /// Haxe-like `substr(pos, ?len)` on Unicode scalar indices.
-pub fn substr(s: &str, pos: i32, length: Option<i32>) -> String {
-    let total = len(s);
-    let mut start = pos;
-    if start < 0 {
-        start += total;
-    }
-    if start < 0 {
-        start = 0;
-    }
-    if start > total {
-        start = total;
-    }
-
-    let mut end = match length {
-        None => total,
-        Some(l) => {
-            // A negative length counts from the end, as Haxe's own `Base64.decode` expects.
-            if l < 0 {
-                total.saturating_add(l)
-            } else {
-                start.saturating_add(l).min(total)
-            }
-        }
+pub fn substr<S: HaxeText + ?Sized>(s: &S, pos: i32, length: Option<i32>) -> String {
+    let view = s.view();
+    let total = view.count() as i32;
+    let start = if pos < 0 {
+        pos.saturating_add(total).max(0)
+    } else {
+        pos.min(total)
     };
-    if end < start {
-        end = start;
-    }
+    let end = match length {
+        None => total,
+        // A negative length counts from the end, as Haxe's own `Base64.decode` expects.
+        Some(l) if l < 0 => total.saturating_add(l),
+        Some(l) => start.saturating_add(l).min(total),
+    };
+    piece(view, start, end).to_string()
+}
 
-    let start_b = byte_index_at_char(s, start);
-    let end_b = byte_index_at_char(s, end);
-    s.get(start_b..end_b).unwrap_or("").to_string()
+/// The text from character `start` to `end`; empty when `end` is not after `start`.
+fn piece(view: TextView<'_>, start: i32, end: i32) -> &str {
+    if end <= start {
+        return "";
+    }
+    &view.text[view.byte_at(start as usize)..view.byte_at(end as usize)]
 }
 
 /// Haxe-like `substring(start, ?end)` on Unicode scalar indices: negative positions become 0, both are
 /// clamped to the length, and they are swapped when `start > end`.
-pub fn substring(s: &str, start: i32, end: Option<i32>) -> String {
-    let total = len(s);
-    let mut from = start.max(0).min(total);
-    let mut to = end.unwrap_or(total).max(0).min(total);
-    if from > to {
-        std::mem::swap(&mut from, &mut to);
-    }
-    substr(s, from, Some(to - from))
+pub fn substring<S: HaxeText + ?Sized>(s: &S, start: i32, end: Option<i32>) -> String {
+    let view = s.view();
+    let total = view.count() as i32;
+    let from = start.clamp(0, total);
+    let to = end.unwrap_or(total).clamp(0, total);
+    piece(view, from.min(to), from.max(to)).to_string()
 }
 
 #[inline]
@@ -410,50 +588,34 @@ pub fn to_lower_case(s: &str) -> String {
     s.to_lowercase()
 }
 
-pub fn index_of(s: &str, sub: &str, from_index: Option<i32>) -> i32 {
-    let total = len(s);
-    let mut from = from_index.unwrap_or(0);
-    if from < 0 {
-        from = 0;
-    }
-    if from > total {
+pub fn index_of<S: HaxeText + ?Sized>(s: &S, sub: &str, from_index: Option<i32>) -> i32 {
+    let view = s.view();
+    let from = from_index.unwrap_or(0).max(0) as usize;
+    if from > view.count() {
         return -1;
     }
-    let start_b = byte_index_at_char(s, from);
-    let hay = &s[start_b..];
-    let Some(off_b) = hay.find(sub) else {
-        return -1;
-    };
-
-    // Convert byte offset to char index.
-    let upto = &s[..start_b + off_b];
-    len(upto)
+    let start = view.byte_at(from);
+    match view.text[start..].find(sub) {
+        Some(found) => view.index_of_byte(start + found) as i32,
+        None => -1,
+    }
 }
 
-pub fn last_index_of(s: &str, sub: &str, start_index: Option<i32>) -> i32 {
-    let total = len(s);
-
+pub fn last_index_of<S: HaxeText + ?Sized>(s: &S, sub: &str, start_index: Option<i32>) -> i32 {
+    let view = s.view();
+    let total = view.count() as i32;
     if sub.is_empty() {
         return start_index.unwrap_or(total).clamp(0, total);
     }
-
-    let mut start = start_index.unwrap_or(total);
+    let start = start_index.unwrap_or(total).min(total);
     if start < 0 {
         return -1;
     }
-    if start > total {
-        start = total;
+    let end = view.byte_at((start + len(sub)) as usize);
+    match view.text[..end].rfind(sub) {
+        Some(found) => view.index_of_byte(found) as i32,
+        None => -1,
     }
-
-    let needle_len = len(sub);
-    let end = (start + needle_len).min(total);
-    let end_b = byte_index_at_char(s, end);
-    let hay = &s[..end_b];
-    let Some(off_b) = hay.rfind(sub) else {
-        return -1;
-    };
-
-    len(&s[..off_b])
 }
 
 pub fn split(s: &str, delim: &str) -> crate::array::Array<String> {
@@ -498,10 +660,10 @@ pub fn from_char_code(code: i32) -> String {
 ///   typed backend boundaries where callers need a concrete sentinel value.
 /// - `StringTools.fastCodeAt` expects `-1` for out-of-bounds.
 /// - Different contracts can pass either owned Rust `String` (metal) or `HxString` (portable);
-///   this boundary accepts any `AsRef<str>` so both compile without callsite hacks.
+///   this boundary accepts any `HaxeText` so both compile without callsite hacks.
 #[inline]
-pub fn fast_code_at_or_eof<S: AsRef<str>>(s: S, index: i32) -> i32 {
-    char_code_at(s.as_ref(), index).unwrap_or(-1)
+pub fn fast_code_at_or_eof<S: HaxeText>(s: S, index: i32) -> i32 {
+    char_code_at(&s, index).unwrap_or(-1)
 }
 
 /// `StringTools.hex` helper.

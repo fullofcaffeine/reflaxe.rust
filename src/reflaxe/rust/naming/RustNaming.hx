@@ -101,6 +101,7 @@ class RustNaming {
 	}
 
 	/** Compiled once: every structural Rust identifier is checked here (haxe_rust-sz3l). **/
+	static final ONLY_UNDERSCORES = ~/^_+$/;
 	static final VALID_IDENT = ~/^[A-Za-z_][A-Za-z0-9_]*$/;
 
 	public static function escapeKeyword(name:String):String {
@@ -177,7 +178,10 @@ class RustNaming {
 	}
 
 	public static function snakeIdent(name:String):String {
-		return escapeKeyword(sanitizeIdent(toSnakeCase(name)));
+		// `_`, `__` and longer are names in Haxe, and only a pattern in Rust.
+		if (name == "_")
+			return "_unused";
+		return StringTools.startsWith(name, "__") && ONLY_UNDERSCORES.match(name) ? "_unused" + name.length : escapeKeyword(sanitizeIdent(toSnakeCase(name)));
 	}
 
 	/**

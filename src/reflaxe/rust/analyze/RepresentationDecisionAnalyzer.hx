@@ -636,20 +636,6 @@ class RepresentationDecisionAnalyzer {
 					current.genericNeedSeeds.push(seed);
 		}
 
-		/** Saves the record views of objects given for a parameter such as `T:{name:String}`. **/
-		function addConstraintViews(declared:Null<ClassField>, arguments:Array<TypedExpr>):Void {
-			switch (declared == null ? null : TypeTools.follow(declared.type)) {
-				case TFun(parameters, _):
-					for (index in 0...parameters.length) {
-						var parameter = index < arguments.length ? GenericNeedAnalyzer.openParameter(parameters[index].t) : null;
-						if (parameter != null)
-							for (constraint in GenericNeedAnalyzer.constraintsOf(parameter))
-								addRecordView(arguments[index], constraint);
-					}
-				case _:
-			}
-		}
-
 		function addBoxNeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
 			for (seed in GenericNeedAnalyzer.seedsOf(type, pos))
 				current.genericNeedSeeds.push(seed);
@@ -1162,7 +1148,6 @@ class RepresentationDecisionAnalyzer {
 								declaredCallField = fieldRef.get();
 							case _:
 						}
-						addConstraintViews(declaredCallField, arguments);
 						// A longer array gets nulls. `resize(0)` adds none.
 						var resized = GenericNeedAnalyzer.resizedOpenElement(current);
 						if (resized != null && !arguments[0].expr.match(TConst(TInt(0))))
@@ -1403,8 +1388,6 @@ class RepresentationDecisionAnalyzer {
 						}
 						return;
 					case TNew(classRef, typeParameters, arguments):
-						if (classRef.get().constructor != null)
-							addConstraintViews(classRef.get().constructor.get(), arguments);
 						// Each step of `items.keyValueIterator()` gives a record that stores the element.
 						if (isTraitObject(current.t) || classRef.get().module == "haxe.iterators.ArrayKeyValueIterator")
 							addSharedObjectNeeds(current.t, current.pos);
@@ -1496,7 +1479,21 @@ class RepresentationDecisionAnalyzer {
 							addConstraintNeeds(operand);
 					case TBinop(OpAssign, left, right):
 						var expected = left.t;
+						// `item.value = s` with `T:{var value:String;}` writes the field of the record that `item` is used as.
+						var target = GenericNeedAnalyzer.withConstrainedReceiver(unwrapMetaParen(left));
 						switch (unwrapMetaParen(left).expr) {
+							case TField(receiver, _) if (target != unwrapMetaParen(left)): addConstraintNeeds(receiver);
+							case _:
+						}
+						switch (target.expr) {
+							// `new haxe.ds.Vector<Shade>(3)` sets the length of a new array: its slots start as null.
+							case TField(array, FInstance(_, _, fieldRef))
+								if (fieldRef.get().name == "length" && GenericNeedAnalyzer.arrayElement(array.t) != null):
+								addEnumNull(GenericNeedAnalyzer.arrayElement(array.t));
+								// A new slot is a copy of the start value.
+								for (needs in [cast((GenericNeed.Start : Int) | GenericNeed.NullValue), GenericNeed.Clone])
+									for (seed in GenericNeedAnalyzer.needSeedsOf(GenericNeedAnalyzer.arrayElement(array.t), needs, current.pos))
+										addNeedSeed(seed);
 							case TField(receiver, FAnon(fieldRef))
 								if (RepresentationTypeAnalyzer.classify(receiver.t, nullableStringCompat, classHasSubclasses)
 									== RustSourceValueKind.SourceAnonymousObject):
@@ -1722,7 +1719,7 @@ class RepresentationDecisionAnalyzer {
 							&& typePath(classType.pack, classType.name) == forcedRejection)
 							onInferredStructCrossing([classType], classType.pos);
 						var modulePath = moduleName(classType.module, classType.pack, classType.name);
-						scanFields(modulePath, classType, TypedClassExecutableFields.collect(classType), classType.statics.get());
+						scanFields(modulePath, classType, TypedClassExecutableFields.collect(classType), TypedClassExecutableFields.statics(classType));
 						// Read as a value, a `dynamic` method is a function that keeps its object.
 						if (Lambda.exists(classType.fields.get(), field -> field.kind.match(FMethod(MethDynamic))))
 							for (parameter in classType.params)
@@ -1737,7 +1734,7 @@ class RepresentationDecisionAnalyzer {
 							&& beginUnit("class:" + implementation.module + "|" + typePath(implementation.pack, implementation.name),
 								implementation, true)) {
 							var modulePath = moduleName(abstractType.module, abstractType.pack, abstractType.name);
-							scanFields(modulePath, implementation, TypedClassExecutableFields.collect(implementation), implementation.statics.get());
+							scanFields(modulePath, implementation, TypedClassExecutableFields.collect(implementation), TypedClassExecutableFields.statics(implementation));
 						}
 					}
 				case TEnumDecl(enumRef):

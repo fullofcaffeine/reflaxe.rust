@@ -1,0 +1,2 @@
+reflaxe_rust_profile=metal
+rust_deny_warnings

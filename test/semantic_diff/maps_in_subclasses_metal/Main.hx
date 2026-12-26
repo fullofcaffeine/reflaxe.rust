@@ -1,0 +1,3 @@
+class Cache<K, V> { final m:Map<K, V>; public function new(m:Map<K, V>) { this.m = m; } public function get(k:K):Null<V> return m.get(k); public function all():Map<K, V> return m; public function put(o:Map<K, V>):Void for (k in o.keys()) m.set(k, o.get(k)); }
+class StrCache<V> extends Cache<String, V> { public function new() { super(new Map<String, V>()); } public function size():Int { var n = 0; for (k in all().keys()) n += k.length; return n; } }
+class Main { static function main() { var c = new StrCache<Int>(); c.put(["a" => 1, "b" => 2]); Sys.println(c.get("b")); Sys.println(c.size()); var b:Cache<String, Int> = c; Sys.println(b.all().get("a")); } }

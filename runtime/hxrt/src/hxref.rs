@@ -12,11 +12,11 @@ use crate::cell::{HxDynRef, HxRc, HxRef, HxShare};
 ///
 /// What
 /// - `HxRefLike`: a trait implemented for `Arc<T>` that can produce a stable pointer identity.
-/// - `ptr_id`: a small helper returning a hex string id for any `HxRefLike`.
+/// - `ptr_id`: the identity of any `HxRefLike` as a number, the key type of `haxe.ds.ObjectMap`.
 ///
 /// How
 /// - `ptr_usize()` uses `HxRc::as_ptr` to obtain a stable address for the allocation backing the `Arc`.
-/// - `ptr_id()` formats it as a hex string (no `0x` prefix) for convenient use as a map key.
+/// - `ptr_id()` gives it to generated code; a map keeps the object, so the address stays unique.
 pub trait HxRefLike {
     fn ptr_usize(&self) -> usize;
 }
@@ -137,7 +137,7 @@ where
 {
     #[cold]
     fn hx_null() -> Self {
-        crate::exception::throw(crate::dynamic::from(String::from("Null Access")))
+        crate::exception::null_access()
     }
 
     fn hx_from_other_form(value: &crate::dynamic::Dynamic) -> Option<Self> {
@@ -181,6 +181,6 @@ pub fn ptr_eq<A: HxRefLike, B: HxRefLike>(a: &A, b: &B) -> bool {
     a.ptr_usize() == b.ptr_usize()
 }
 
-pub fn ptr_id<K: HxRefLike>(key: &K) -> String {
-    format!("{:x}", key.ptr_usize())
+pub fn ptr_id<K: HxRefLike>(key: &K) -> usize {
+    key.ptr_usize()
 }

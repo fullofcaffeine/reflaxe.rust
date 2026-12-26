@@ -19,7 +19,7 @@ import rust.Ref;
 	  `HxRef`/`HxDynRef` handles in Rust output and can be identity-keyed.
 
 	How
-	- We compute an identity string from the key's underlying runtime handle pointer.
+	- The identity of a key is the address of the object that its runtime handle points to.
 	- Two internal hash maps are kept:
 	  - `keysMap`: id -> original key (so `keys()` can yield `K`)
 	  - `valuesMap`: id -> value
@@ -28,17 +28,13 @@ import rust.Ref;
 		function expects the runtime handle identity interface.
 	  - Value-returning operations clone (`K: Clone`, `V: Clone`) for Haxe-like reuse semantics.
 **/
-@:rustGeneric([
-	"K: hxrt::hxref::HxRefLike + Clone + Send + Sync + 'static",
-	"V: Clone + Send + Sync + 'static"
-])
 @:rustInferBounds
 class ObjectMap<K:{}, V> implements IMap<K, V> {
 	/** The keys by their identity. **/
-	final keysById:HashMap<String, K>;
+	final keysById:HashMap<ObjectId, K>;
 
 	/** The values by the identity of their key. **/
-	final valuesById:HashMap<String, V>;
+	final valuesById:HashMap<ObjectId, V>;
 
 	public function new():Void {
 		keysById = new HashMap();
@@ -101,9 +97,13 @@ class ObjectMap<K:{}, V> implements IMap<K, V> {
 	}
 }
 
-/** The runtime's text for the identity of an object, which no two live objects share. **/
+/** The runtime's identity of an object, which no two live objects share. **/
 @:native("hxrt::hxref")
 private extern class ObjectIdentity {
 	@:rustGeneric("K: hxrt::hxref::HxRefLike")
-	@:native("ptr_id") static function of<K>(key:Ref<K>):String;
+	@:native("ptr_id") static function of<K>(key:Ref<K>):ObjectId;
 }
+
+/** The address of an object, a Rust `usize`. Haxe code only passes it on. **/
+@:native("usize")
+private extern class ObjectId {}

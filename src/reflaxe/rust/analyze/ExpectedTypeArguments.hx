@@ -1,6 +1,7 @@
 package reflaxe.rust.analyze;
 
 #if (macro || reflaxe_runtime)
+import haxe.macro.Context;
 import haxe.macro.Type;
 import haxe.macro.TypeTools;
 import haxe.macro.TypedExprTools;
@@ -27,16 +28,45 @@ class ExpectedTypeArguments {
 	public static function applyIn(body:Null<TypedExpr>):Void {
 		switch (body == null ? null : body.expr) {
 			case TFunction(fn):
-				visit(fn.expr, null, fn.t);
+				applyInFunction(fn.expr, fn.t);
 			case _:
 		}
 	}
 
 	/** `applyIn` for the inside of a function that returns `result`. **/
 	public static function applyInFunction(body:Null<TypedExpr>, result:Null<Type>):Void {
-		if (body != null)
+		if (body != null) {
+			ArrayPairLoop.separate(body);
+			LateLocals.rewrite(body);
 			visit(body, null, result);
+		}
 	}
+
+	/**
+		`Std.downcast(view, type)` with the class in a variable becomes
+		`Std.isOfType(view, type) ? cast view : null`: Rust needs the class by name to convert an object,
+		but can compare type ids at run time.
+	**/
+	static function testBeforeDowncast(expression:TypedExpr):Void {
+		switch (expression.expr) {
+			case TCall({expr: TField(std, FStatic(stdRef, fieldRef)), pos: pos}, [value, type])
+				if (stdRef.toString() == "Std" && fieldRef.get().name == "downcast" && !type.expr.match(TTypeExpr(_))
+					&& RustStructMutation.isSideEffectFree(value) && RustStructMutation.isSideEffectFree(type)):
+				if (LateLocals.isOpenDowncast(expression))
+					expression.t = LateLocals.nullOf(expression.t);
+				for (index => field in stdRef.get().statics.get())
+					if (field.name == "isOfType") {
+						var test = {expr: TField(std, FStatic(stdRef, fieldAt(stdRef, index))), t: field.type, pos: pos};
+						var bool = Context.getType("Bool");
+						expression.expr = TIf({expr: TCall(test, [value, type]), t: bool, pos: expression.pos},
+							{expr: TCast(value, null), t: expression.t, pos: expression.pos}, {expr: TConst(TNull), t: expression.t, pos: expression.pos});
+					}
+			case _:
+		}
+	}
+
+	static function fieldAt(owner:Ref<ClassType>, index:Int):Ref<ClassField>
+		return {get: () -> owner.get().statics.get()[index], toString: () -> owner.toString()};
 
 	static function visit(expression:TypedExpr, expected:Null<Type>, result:Null<Type>):Void {
 		function inner(value:Null<TypedExpr>, wanted:Null<Type>):Void {
@@ -51,6 +81,7 @@ class ExpectedTypeArguments {
 			for (index => argument in arguments)
 				inner(argument, index < parameters.length ? parameters[index].t : null);
 		}
+		testBeforeDowncast(expression);
 		switch (expression.expr) {
 			case TReturn(value):
 				inner(value, result);
@@ -59,14 +90,27 @@ class ExpectedTypeArguments {
 			case TBinop(OpAssign, left, right):
 				inner(left, null);
 				inner(right, left.t);
+			case TBinop(OpAdd, left, right):
+				inner(left, null);
+				inner(right, null);
+				// Haxe types `first([]) + "b"` as the `Null<String>` that `first` returns, but joined text is never null.
+				var joined = GenericNeedAnalyzer.withoutNull(expression.t);
+				if (joined != expression.t && TypeTools.follow(joined).match(TInst(_.toString() => "String", _)))
+					expression.t = joined;
 			case TFunction(fn):
-				visit(fn.expr, null, fn.t);
+				applyInFunction(fn.expr, fn.t);
 			case TParenthesis(value) | TMeta(_, value):
 				inner(value, expected);
 				expression.t = value.t;
 			case TCast(value, null):
 				inner(value, expected ?? expression.t);
-			case TBlock(statements):
+			case TBlock(_):
+				// Here, because this walk already visits every body that the analysis and lowering read.
+				ArrayPairLoop.rewrite(expression);
+				var statements = switch (expression.expr) {
+					case TBlock(current): current;
+					case _: [];
+				};
 				for (index => statement in statements)
 					inner(statement, index == statements.length - 1 ? expected : null);
 				takeExpected(expression, expected);

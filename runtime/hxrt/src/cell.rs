@@ -154,9 +154,9 @@ impl<T> HxCell<T> {
         match &self.self_weak {
             Some(w) => match w.upgrade() {
                 Some(rc) => HxRef(Some(rc)),
-                None => crate::exception::throw(crate::dynamic::from(String::from("Null Access"))),
+                None => crate::exception::null_access(),
             },
-            None => crate::exception::throw(crate::dynamic::from(String::from("Null Access"))),
+            None => crate::exception::null_access(),
         }
     }
 
@@ -257,7 +257,7 @@ impl<T> HxRef<T> {
     fn unwrap_cell(&self) -> &HxCell<T> {
         match &self.0 {
             Some(rc) => rc.as_ref(),
-            None => crate::exception::throw(crate::dynamic::from(String::from("Null Access"))),
+            None => crate::exception::null_access(),
         }
     }
 
@@ -387,7 +387,7 @@ impl<T: ?Sized> HxDynRef<T> {
     fn unwrap_arc(&self) -> &HxRc<T> {
         match &self.0 {
             Some(rc) => rc,
-            None => crate::exception::throw(crate::dynamic::from(String::from("Null Access"))),
+            None => crate::exception::null_access(),
         }
     }
 }

@@ -112,8 +112,8 @@ class RustPassTools {
 				RWhile(mapExprDeep(cond, mapExpr), mapBlock(body, mapStmt, mapExpr));
 			case RLoop(body):
 				RLoop(mapBlock(body, mapStmt, mapExpr));
-			case RFor(name, iter, body):
-				RFor(name, mapExprDeep(iter, mapExpr), mapBlock(body, mapStmt, mapExpr));
+			case RFor(binding, iter, body):
+				RFor(binding, mapExprDeep(iter, mapExpr), mapBlock(body, mapStmt, mapExpr));
 			case RBreak:
 				RBreak;
 			case RContinue:

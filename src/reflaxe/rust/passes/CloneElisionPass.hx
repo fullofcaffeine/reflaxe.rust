@@ -185,8 +185,8 @@ class CloneElisionPass implements RustPass {
 				RWhile(rewriteExpr(cond, disableLastUseElision), rewriteBlock(body, true));
 			case RLoop(body):
 				RLoop(rewriteBlock(body, true));
-			case RFor(name, iter, body):
-				RFor(name, rewriteExpr(iter, disableLastUseElision), rewriteBlock(body, true));
+			case RFor(binding, iter, body):
+				RFor(binding, rewriteExpr(iter, disableLastUseElision), rewriteBlock(body, true));
 			case RBreak | RContinue:
 				stmt;
 		};
@@ -690,9 +690,9 @@ class CloneElisionPass implements RustPass {
 				countPathUsesInExpr(cond, pathName) + countPathUsesInBlock(body, pathName);
 			case RLoop(body):
 				countPathUsesInBlock(body, pathName);
-			case RFor(name, iter, body):
+			case RFor(binding, iter, body):
 				var total = countPathUsesInExpr(iter, pathName);
-				if (name != pathName)
+				if (!RustPathAnalysis.patternBindsName(binding, pathName))
 					total += countPathUsesInBlock(body, pathName);
 				total;
 			case RBreak | RContinue:

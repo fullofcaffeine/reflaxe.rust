@@ -233,7 +233,7 @@ class RustPathAnalysis {
 				expressionContainsLocalSpelling(condition, name) || blockContainsLocalSpelling(body, name);
 			case RLoop(body): blockContainsLocalSpelling(body, name);
 			case RFor(binding, iterable, body):
-				binding == name || expressionContainsLocalSpelling(iterable, name) || blockContainsLocalSpelling(body, name);
+				patternBindsName(binding, name) || expressionContainsLocalSpelling(iterable, name) || blockContainsLocalSpelling(body, name);
 			case RBreak | RContinue: false;
 		};
 	}

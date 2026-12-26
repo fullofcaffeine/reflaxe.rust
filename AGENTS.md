@@ -1059,6 +1059,15 @@ A change that makes compilation or generated programs slower needs a measured re
   clone is a reference-count increment. Build one from a `&str` directly (`HxString::from(slice)`);
   `HxString::from(slice.to_string())` copies the text twice. Converting an owned `String` copies once.
   Measure string changes with the `strings` perf case (`test/perf/strings`, per-case by name).
+- Text position gotcha (haxe_rust-u4lg): `HxString` knows where the characters of a long text are, and a
+  `&str` does not. A runtime function that reads text by character position takes `HaxeText`, and generated
+  code passes the string itself (`positionedText`), never `s.as_str()`; otherwise `while (i < s.length)
+  s.charCodeAt(i++)` takes quadratic time. Metal's Rust `String` still walks from the start.
+- Pair-loop gotcha (haxe_rust-ytik, haxe_rust-82c4): `ArrayPairLoop` turns `for (index => item in array)` into
+  a counting loop before analysis and lowering, reusing the ids of Haxe's two generated locals. Lowering
+  writes a Rust `for` only when the counter starts at 0, steps by 1, reads exactly `a[i]` and is not used
+  again. Decide every refusal before compiling any part, because the `while` form compiles the same parts
+  again. `RFor` holds a pattern, so passes ask `RustPathAnalysis.patternBindsName`, not a name.
 - Text-accumulator gotcha (haxe_rust-ynlj): a portable `var s = "literal"` or `var b = new StringBuf()`
   whose following statements only append (`s += x`, `b.add/addChar/addSub`, in statement position,
   values not mentioning the local, no closure mention) is a local Rust `String` grown with `push_str`
@@ -1122,6 +1131,42 @@ A change that makes compilation or generated programs slower needs a measured re
 - Assignment statement rule: `lower/DiscardedAssignment` removes the copy that an assignment keeps for its value when
   the assignment is only a statement. It keeps the `__tmp` name when the value may hold a read guard, because that
   guard would block the write.
+- First field values (haxe_rust-ubw7): leading `this.field = value` assignments become the struct literal, also those of
+  parent constructors, which run at their `super(...)` call. The analysis and the lowering both ask
+  `analyze/ConstructorStart`; change the rule only there. A constructor argument that a later first value still reads is
+  cloned, not moved. Compile each value once.
+- Whose `T`? In the child's copy of an inherited method, `T` of the parent means the child's type, but a constructor or
+  method that this code calls declares a `T` of its own, even when both belong to the same class (`new Pair(b, a)` inside
+  `Pair.flip`). Ask `openParameter(declared)` for the callee's signature, and `specializeCurrentMethodType` or
+  `withChildType` for values of the code that is compiled now (haxe_rust-8yii, haxe_rust-h26m, haxe_rust-zs8l).
+- Nullable values through a generic parent (haxe_rust-x10s): the trait of `Pair<A, B>` declares `A`, where a child of
+  `Pair<Null<K>, K>` has an `Option<K>`. Convert with `implementedTraitSlot` or `nullableParentSlot`, whose answer is null
+  when both sides already have the same Rust type.
+- Null in enums (`analyze/EnumNullPolicy`): in portable, an enum that receives null gets the hidden variant `__HxNull`.
+  Test for it with `matches!`, because the enum need not have equality. `enumNullValue(type)` is null for every other
+  enum and in metal.
+- Object identity in generic code (haxe_rust-vrmx): `GenericNeed.Identity` is the bound `HxRefLike` of `ObjectMap` keys.
+  It comes from the `@:rustGeneric` bound of the used function. Do not state bounds on a std class that has
+  `@:rustInferBounds`: callers with their own type parameter do not see them.
+- Start of a program (haxe_rust-1vv1): Haxe computes static variables and runs each `static function __init__()`
+  before `main`, in the order of `Context.getAllModuleTypes()`. `StaticStart.runsAtStart` decides which static cells
+  `main` fills first; every other cell stays lazy. `TypedClassExecutableFields` shows `__init__` as an ordinary static
+  method, because Haxe keeps it apart in `ClassType.init`. A new pass over methods must use its `statics` or
+  `collect`, not `classType.statics.get()`, or it misses that code.
+- Changes to typed bodies: analysis and lowering each read their own copy of a body. A rewrite that both must see
+  (`LateLocals`, `ArrayPairLoop`, casts to an expected type argument) belongs in `ExpectedTypeArguments.applyInFunction`,
+  and must find nothing to do the second time. A rewrite in lowering alone leaves saved decisions unused.
+- Expected function signatures: a call path that compiles its own arguments must use `compileExprWithExpectedFunction`
+  with the parameter's applied type. With plain `compileExpr`, `log.add(() -> 3)` for `Log<Void->Dynamic>` builds an
+  `Int` function and the saved conversion of its result stays unused (haxe_rust-8cea).
+- Maps with an open key: `Map<K, V>` is the shared `IMap` form in generic code and a map class where `K` is known.
+  Every place that passes a value between the two needs `openMapInterface` for the type and `castToKnownMap` for the
+  value, and the map class must be registered in `scanEmittedBodiesForDynamicUse` (`addObjectTarget`), or the cast throws.
+- Null access: generated code throws through `hxrt::exception::null_access()` (`nullAccess()` in the compiler). Do not
+  write the boxed text at each place.
+- Late text interpolation gotcha: Haxe 4 parses the expression in `'${...}'` from a text as long as the file up to that
+  place. In a large compiler file each one costs time and memory, so join texts with `+` there
+  (`npm run guard:late-interpolation`).
 - Array-loop gotcha: a Haxe `for (x in items)` checks the length for each element. Code that the loop calls can
   change the array, so never fix the length or copy the elements when a loop starts.
 - Snapshot-selection gotcha: `test/run-snapshots.sh --case NAME` must fail when no runnable case matches.

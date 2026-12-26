@@ -3266,6 +3266,8 @@ run_negative_case "test/negative/metal_string_null_forbidden" 'metal non-null st
 	'metal non-null contract rejects String = null assignments'
 run_negative_case "test/negative/metal_enum_null" 'Main\.hx:10: characters 21-25 : \[HXRS-ENUM-FIELD-UNASSIGNED\].*`null` is given to a value of enum type `Shade`.*`Null<Shade>`' \
 	'metal rejects null for a bare enum type at its Haxe line'
+run_negative_case "test/negative/metal_enum_vector" 'Main\.hx:10: characters 16-36 : \[HXRS-ENUM-FIELD-UNASSIGNED\].*slots of a new `Vector<Shade>`.*`Vector<Null<Shade>>`' \
+	'metal rejects the empty slots of a new Vector of a bare enum type at its Haxe line'
 run_negative_case "test/negative/metal_no_hxrt_requires_metal" '`-D rust_no_hxrt` currently requires `-D reflaxe_rust_profile=metal`\.' \
 	'rust_no_hxrt requires metal profile'
 run_negative_case "test/negative/metal_no_hxrt_dynamic_boundary" 'reasonKind `dynamic`.*typed_ast `Main`' \
@@ -3471,7 +3473,7 @@ run_negative_case "test/negative/rust_struct_use_mutable_catch" 'a `@:rustStruct
 	'^Main\.hx:21: characters 4-11 : \[HXRS-RUST-STRUCT-USE\] '
 run_negative_case "test/negative/rust_struct_use_mutable_key_value_loop" 'loop variable `c` is a copy of the array element, so changing it would change nothing' \
 	'metal @:rustStruct rejects writes to a key-value loop variable' \
-	'^Main\.hx:13: characters 4-7 : \[HXRS-RUST-STRUCT-USE\] '
+	'^Main\.hx:13: characters 4-15 : \[HXRS-RUST-STRUCT-USE\] '
 run_negative_case "test/negative/rust_struct_use_mutable_catch_read" 'a `@:rustStruct` local that this function changes cannot be read inside a `catch` block in this version' \
 	'@:rustStruct rejects reading a changed struct local inside catch' \
 	'^Main\.hx:16: characters 16-17 : \[HXRS-RUST-STRUCT-USE\] '
