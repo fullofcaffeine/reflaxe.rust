@@ -6440,6 +6440,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return typeHasHaxeText(TypeTools.follow(t, true), pos, ownParams, ofEnum);
 			case TAbstract(abstractRef, [inner]) if (abstractRef.get().pack.length == 0 && abstractRef.get().name == "Null"):
 				return typeHasHaxeText(inner, pos, ownParams, ofEnum);
+			// `abstract Maybe(Null<Int>)` prints as its `Null<Int>`.
+			case TAbstract(abstractRef, parameters) if (RepresentationTypeAnalyzer.abstractOverNull(abstractRef, parameters) != null):
+				return typeHasHaxeText(RepresentationTypeAnalyzer.abstractOverNull(abstractRef, parameters), pos, ownParams, ofEnum);
 			case TInst(classRef, params):
 				var cls = classRef.get();
 				switch (cls.kind) {
@@ -16312,13 +16315,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return readThatCanMiss(value) ?? ECall(rustSingleExpr("Some"), [value]);
 	}
 
-	/** `items.get(5)` for `items.get(5).cloned()`: a test for a missing element needs no copy of it. **/
-	function withoutCopy(option:RustExpr):RustExpr {
-		return switch (structuralTailCore(option)) {
+	/**
+		`items.get(5).is_none()` for the read `items.get(5).cloned()`: the test needs no copy of the element.
+
+		The test stays inside the block that opens the object, because the element is borrowed from it.
+	**/
+	function missingElementTest(option:RustExpr, isMissing:Bool):RustExpr {
+		var core = structuralTailCore(option);
+		var read = switch (core) {
 			case ECall(EField(read, member), [])
 				if (RustPathAnalysis.matchesPlainMember(member, "cloned") || RustPathAnalysis.matchesPlainMember(member, "copied")): read;
-			case _: option;
+			case _: core;
 		};
+		return replaceStructuralTailCore(option, ECall(rustField(read, isMissing ? "is_none" : "is_some"), []));
 	}
 
 	/** The `Option` that `value` takes its result from, when nothing there throws "Null Access"; else null. **/
@@ -21113,7 +21122,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// `shades[5] == null`: outside the array there is no value, so the read itself answers (haxe_rust-uc8r).
 		var found = readThatCanMiss(value);
 		if (found != null)
-			return ECall(rustField(withoutCopy(found), isEqual ? "is_none" : "is_some"), []);
+			return missingElementTest(found, isEqual);
 		// No value of this enum is null in this program.
 		var result = ELitBool(!isEqual);
 		return unwrapMetaParen(operand).expr.match(TLocal(_)) ? result : EBlock({stmts: [RLet("_", false, null, value)], tail: result});
@@ -24223,11 +24232,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 														t: TypeTools.applyTypeParameters(p.t, owner.params, actualParams)
 													});
 												}
-											} else if (cls2 != null && cls2.params.length > 0 && cls2.params.length == actualParams.length) {
-												// An inherited method: `params` name the child's own parameters by now, as `Array<U>`.
+											} else if (cls2 != null && cls2.params.length == actualParams.length) {
+												// An inherited method: the child says what the parent's `T` is, as in
+												// `class Leaf extends Base<Null<Int>>`, perhaps with parameters of its own.
 												effectiveParams = [
 													for (p in params)
-														{name: p.name, opt: p.opt, t: TypeTools.applyTypeParameters(p.t, cls2.params, actualParams)}
+														{name: p.name, opt: p.opt, t: TypeTools.applyTypeParameters(specializeAncestorType(cls2, owner, p.t), cls2.params, actualParams)}
 												];
 											}
 										}
@@ -26723,7 +26733,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// A String given to a parameter of type `T` is a String argument too (haxe_rust-4iy1).
 			if (!isByRef && isStringType(argExpr.t) && GenericNeedAnalyzer.openParameter(paramType) != null)
 				compiled = maybeCloneForReuseValue(compiled, argExpr);
-			if (!isByRef && reusableByValueArg && !isCloneExpr(compiled) && !isObviousTemporaryExpr(argExpr)) {
+			// The converted copy of an enum value is new, so nothing else can read it.
+			var isNewEnumValue = switch (unwrapMetaParen(argExpr).expr) {
+				case TCast(inner, _): convertsEnumValues(inner, argExpr.t);
+				case _: false;
+			};
+			if (!isByRef && reusableByValueArg && !isNewEnumValue && !isCloneExpr(compiled) && !isObviousTemporaryExpr(argExpr)) {
 				if (isLocalExpr(argExpr)) {
 					// Preserve the established conservative policy for direct source locals.
 					compiled = ECall(rustField(compiled, "clone"), []);
