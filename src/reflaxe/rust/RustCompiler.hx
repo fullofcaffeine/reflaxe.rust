@@ -17486,10 +17486,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								var compiled = compileExprWithExpectedFunction(a, applied);
 								var openNull = compileOpenNullArgument(compiled, a, p.t, applied);
 								// The parameter is `T`: a nullable `T` keeps its `Option` (haxe_rust-9cnv), and an object becomes
-								// the interface or parent class that `T` names, and an `Int` the `Float`. `null` is the null of
-								// the given type.
+								// the interface or parent class that `T` names, and an `Int` the `Float`. A value given to an
+								// untyped `T` is boxed. `null` is the null of the given type.
 								var appliedDecides = isNullConstExpr(a) || nullOptionInnerType(applied, a.pos) != null || traitObjectRustType(applied, a.pos) != null
-									|| TypeHelper.isFloat(followType(applied));
+									|| TypeHelper.isFloat(followType(applied))
+									|| mapsToRustDynamic(applied, a.pos);
 								// A function gets an adapter to the signature that this call gives it, such as `Int->String`, and
 								// an object becomes the interface or parent class that this call names, such as `Repo<Int>`.
 								var target = followType(p.t).match(TFun(_, _) | TAnonymous(_))
@@ -28566,7 +28567,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		The type that a write to `obj.field` converts its value to.
 
 		That is the declared type, except for a field declared as a bare `T` on an object whose `T` is a class
-		with subclasses or an interface, `Null<Int>` or the like, or `Float`, which also takes an `Int`. Any other `Null<T>`
+		with subclasses or an interface, `Null<Int>` or the like, untyped, or `Float`, which also takes an `Int`. Any other `Null<T>`
 		field keeps its declared type, which generic Rust code stores as `Option<T>`. A subclass stores an inherited
 		field with the types that it gives its parent.
 	**/
@@ -28583,7 +28584,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				var applied = TypeTools.applyTypeParameters(inherited, receiver.params, arguments);
 				var appliedInner = nullOptionInnerType(applied, cf.pos);
 				(nullInner == null && (appliedInner != null || isNullableTraitObject(applied)))
-				|| TypeHelper.isFloat(followType(appliedInner != null ? appliedInner : applied)) ? applied : hasFieldAccessors(obj.t) ? cf.type : inherited;
+				|| TypeHelper.isFloat(followType(appliedInner != null ? appliedInner : applied))
+				|| mapsToRustDynamic(applied, cf.pos) ? applied : hasFieldAccessors(obj.t) ? cf.type : inherited;
 			case _: cf.type;
 		}
 	}
