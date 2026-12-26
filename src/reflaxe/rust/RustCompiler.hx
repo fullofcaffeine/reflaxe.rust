@@ -22167,7 +22167,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var own = [for (index in 0...choice.length) candidate.params[index].name => choice[index]];
 						var traitArguments = [
 							for (argument in declaringArguments)
-								GenericType(RustTypeSubstitution.apply(toRustType(argument, field.pos), own))
+								GenericType(RustTypeSubstitution.apply(toRustTypeArgument(argument, field.pos), own, nullOfClosedType))
 						];
 						var traitPath = declaring.isInterface ? {
 							var segments = rustModuleSegmentsForClass(declaring);
@@ -22315,8 +22315,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						next;
 					}
 			];
-		var stored = [for (type in types) toRustType(type, pos)];
-		return [for (choice in choices) [for (type in stored) RustTypeSubstitution.apply(type, choice)]];
+		var stored = [for (type in types) toRustTypeArgument(type, pos)];
+		return [for (choice in choices) [for (type in stored) RustTypeSubstitution.apply(type, choice, nullOfClosedType)]];
+	}
+
+	/** The type of `T::Null` for `T = type`. The short names here must be what `nullableItems` declares. **/
+	function nullOfClosedType(type:RustType):RustType {
+		if (rustTypeIsOption(type) || carrierNullTest(type) != null)
+			return type;
+		return switch (type) {
+			case RI32 | RF64 | RBool | RString: rustOptionType(type);
+			case _: RNamed(RustPath.qualified(type, rustCratePath([HX_BOX_MODULE, "HxNullable"]), [RustPathSegment.plain("Null")]));
+		};
 	}
 
 	/** Generic code that gives itself an ever larger type (`f<T>` calls `f<Array<T>>`) has no end, in rustc either. **/

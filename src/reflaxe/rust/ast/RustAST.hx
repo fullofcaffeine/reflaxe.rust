@@ -940,6 +940,13 @@ class RustPath {
 		var segment = segments[0];
 		return segment.argumentStyle == PathArgumentsNone ? segment.identifier.name : null;
 	}
+	/** `T` when this is the relative path `T::member` without type arguments. **/
+	public function plainRelativeMemberOwner(member:String):Null<String> {
+		if (!isRelative() || segments.length != 2 || segments[1].identifier.name != member)
+			return null;
+		return Lambda.exists(segments, segment -> segment.argumentStyle != PathArgumentsNone) ? null : segments[0].identifier.name;
+	}
+
 
 	static function validateSegments(values:Array<RustPathSegment>):Array<RustPathSegment> {
 		if (values == null)
