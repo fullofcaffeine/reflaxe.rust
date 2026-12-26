@@ -4,6 +4,7 @@ package reflaxe.rust;
 import haxe.macro.Context;
 import haxe.macro.Type;
 import reflaxe.rust.RustDiagnostic;
+import reflaxe.rust.analyze.ExpectedTypeArguments;
 import reflaxe.rust.analyze.OpenMapValue;
 
 /**
@@ -56,6 +57,7 @@ class TypedFieldBodies {
 			return cache.get(key);
 		var body = field.expr();
 		OpenMapValue.bindIn(body);
+		ExpectedTypeArguments.applyIn(body);
 		CompilePhaseTimes.add("typed body decode", started);
 		cache.set(key, body);
 		return body;

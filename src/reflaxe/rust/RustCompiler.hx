@@ -14897,6 +14897,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function withFunctionContextFor<T>(bodyExpr:TypedExpr, argNames:Array<String>, argVars:Null<Array<Null<TVar>>>, expectedReturn:Null<Type>,
 			fn:() -> T, isAsync:Bool = false):T {
+		reflaxe.rust.analyze.ExpectedTypeArguments.applyInFunction(bodyExpr, expectedReturn);
 		bodyExpr = withConstrainedReceivers(bodyExpr);
 		var prevMutated = currentMutatedLocals;
 		var prevReadCounts = currentLocalReadCounts;

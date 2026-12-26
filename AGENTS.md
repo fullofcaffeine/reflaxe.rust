@@ -775,6 +775,10 @@ A change that makes compilation or generated programs slower needs a measured re
 - Generics: Rust rejects unused type params on structs; emit a `PhantomData` field (e.g. `__hx_phantom`) when a class has type params not referenced by any instance fields.
 - Constructors: lift leading `this.field = <arg>` assignments into the struct literal to avoid requiring `T: Default` for generic fields (and to reduce borrow-mut noise).
 - Haxe desugaring/inlining introduces `_g*` temporaries; for `Array<T>` (a shared `hxrt::array::Array<T>` handle backed by Rust `Vec<T>` storage), avoid accidental moves by cloning `_g* = <local array>` initializers/assignments.
+- Expected type arguments: Haxe types `Result.ok(n)` with `n:Null<Int>` as `Result<Null<Int>>` and accepts it as
+  `Result<Int>`. `analyze/ExpectedTypeArguments` changes such a call or `new` in place, in the analysis's body and in
+  lowering's, so both see `T = Int`. It changes a call only when each argument that mentions `T` is exactly `T`; a
+  callback that returns null keeps the `HXRS-NULLABLE-TYPE-ARGUMENT` error.
 - Use `Context.getAllModuleTypes()` (not `Context.getTypes()`) to enumerate generated module types for dependency closure / RTTI maps.
 - Dead-code elimination and emission gotcha: the framework's own std classes and enums load from an
   ordinary classpath, so Haxe's default `-dce std` would keep all of them with every field (a one-line
