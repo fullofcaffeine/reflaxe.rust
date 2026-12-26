@@ -473,6 +473,15 @@ impl Nesting {
         }
         part.__hx_to_string()
     }
+
+    /// The text of a case of Haxe's `Option` enum, which metal stores as Rust's `Option`.
+    pub fn option_text<T: HxToString>(&self, part: &Option<T>) -> String {
+        match part {
+            _ if self.0 >= Self::LIMIT => String::from("<...>"),
+            Some(held) => format!("Some({})", Nesting::enter().text(held)),
+            None => String::from("None"),
+        }
+    }
 }
 
 impl Drop for Nesting {
