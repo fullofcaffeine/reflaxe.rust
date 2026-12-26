@@ -18024,6 +18024,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// A map key of type `K:String` reaches the map through a cast that Haxe adds.
 					if (isStringType(e.t) && GenericNeedAnalyzer.constraintFor(e1.t, e.t) != null)
 						return coerceExprToExpected(compileExpr(e1), e1, e.t);
+					// `{l: names.copy()}` as a record with `l:Array<Null<String>>` (`ExpectedTypeArguments.takeNullElements`).
+					if (isArrayType(e.t) && !mapsToRustDynamic(arrayElementType(e.t), e.pos) && arrayNullElementsDiffer(e1.t, e.t, e.pos))
+						return arrayWithOtherNullElements(compileExpr(e1), e1, e.t);
 					var inner = compileExprWithExpectedFunction(e1, e.t);
 					if (rustExprAlwaysDiverges(inner))
 						return inner;
