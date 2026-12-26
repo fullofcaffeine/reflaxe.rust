@@ -6296,13 +6296,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (index in 0...opt.args.length) {
 				var name = "__hx_arg_" + index;
 				bindings.push(PBind(name));
-				texts.push(typeHasHaxeText(opt.args[index].type, opt.field.pos, ownParams)
-					? ECall(rustField(rustSingleExpr("__hx_nesting"), "text"), [rustSingleExpr(name)])
+				var writer = isTextOptionCase(opt.args[index].type, opt.field.pos, ownParams) ? "option_text" : typeHasHaxeText(opt.args[index].type,
+					opt.field.pos, ownParams) ? "text" : null;
+				texts.push(writer != null
+					? ECall(rustField(rustSingleExpr("__hx_nesting"), writer), [rustSingleExpr(name)])
 					: ECall(rustRelativeExpr(["hxrt", "dynamic", "marker_text"]), [rustSingleExpr(name)]));
 			}
 			var template = opt.field.name + "(" + [for (_ in texts) "{}"].join(",") + ")";
 			var text = EMacroCall("format", [ELitString(template)].concat(texts));
-			var nests = Lambda.exists(opt.args, argument -> typeHasHaxeText(argument.type, opt.field.pos, ownParams));
+			var nests = Lambda.exists(opt.args, argument -> typeHasHaxeText(argument.type, opt.field.pos, ownParams)
+				|| isTextOptionCase(argument.type, opt.field.pos, ownParams));
 			arms.push({
 				pat: PTupleStruct(variant, bindings),
 				expr: nests ? EBlock({
