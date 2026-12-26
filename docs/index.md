@@ -112,6 +112,7 @@ the latest immutable GitHub Release for the exact current version.
 ## Release and governance
 
 - [Release](release.md): semantic-release flow and release artifacts.
+- [Review policy](review-policy.md): which reviewers a finished unit of work needs, and how the result is recorded.
 - [CI supply-chain security](ci-supply-chain-security.md): exact action commits, downloaded-tool checksums, tests, and a reusable adoption procedure.
 - [Semver and release posture](semver-release-posture.md): current posture, graduation criteria, and packaging truth.
 - [Release and SemVer reference architecture](release-reference-architecture.md): reusable manifest, generation, lifecycle-verification, and adoption invariants for sibling repositories.
