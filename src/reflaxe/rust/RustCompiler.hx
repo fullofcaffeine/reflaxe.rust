@@ -20045,6 +20045,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function compileMatchScrutinee(e:TypedExpr):RustExpr {
 		var ft = followType(e.t);
+		// After `case null`, Haxe types the same local as `String`. Where text is a Rust `String`, it is an `Option` still.
+		var stored = switch (unwrapMetaParen(e).expr) {
+			case TLocal(local): local.t;
+			case _: e.t;
+		};
+		var inner = nullOptionInnerType(stored, e.pos);
+		if (inner != null && isStringType(followType(inner)))
+			return ECall(rustField(compileExpr(e), "as_deref"), []);
 		if (isStringType(ft)) {
 			return ECall(rustField(compileExpr(e), "as_str"), []);
 		}
