@@ -303,6 +303,47 @@ class GenericNeeds {
 		});
 	}
 
+	/** The type arguments that the program gives to each parameter, by `parameterId`. **/
+	@:allow(reflaxe.rust.analyze.GenericNeedAnalyzer)
+	var given:Map<String, Array<Type>> = [];
+
+	/** More closed types than this for one parameter come from generic code that nests its own type. **/
+	static inline final MOST_ARGUMENTS = 64;
+
+	/**
+		The types without type parameters that the program gives to `parameter`, in program order: `Leaf<Int>` and
+		`Leaf<String>` give `Int` and `String`. A type parameter given to it stands for the types given to that one.
+	**/
+	public function closedArguments(parameter:ClassType):Array<Type> {
+		var active:Map<String, Bool> = [];
+		function collect(parameter:ClassType):Array<Type> {
+			var id = GenericNeedAnalyzer.parameterId(parameter);
+			var arguments = given.get(id);
+			if (arguments == null || active.exists(id))
+				return [];
+			active.set(id, true);
+			var found:Array<Type> = [];
+			var names:Map<String, Bool> = [];
+			function add(type:Type):Void {
+				var name = TypeTools.toString(TypeTools.follow(type));
+				if (!names.exists(name) && found.length < MOST_ARGUMENTS) {
+					names.set(name, true);
+					found.push(type);
+				}
+			}
+			for (argument in arguments) {
+				var closed = [argument];
+				for (open in GenericNeedAnalyzer.openParameters(argument))
+					closed = [for (type in closed) for (given in collect(open)) GenericNeedAnalyzer.replaceParameter(type, open, given)];
+				for (type in closed)
+					add(type);
+			}
+			active.remove(id);
+			return found;
+		}
+		return collect(parameter);
+	}
+
 	/** The conversion that gave the parameter its needs (`file:line`). **/
 	public function placeOf(parameter:ClassType):String {
 		var found = places.get(GenericNeedAnalyzer.parameterId(parameter));
@@ -752,6 +793,14 @@ class GenericNeedAnalyzer {
 		var found:Map<String, ClassType> = [];
 		spread(type, GenericNeed.Own, (parameter, _) -> found.set(parameterId(parameter), parameter));
 		return [for (parameter in found) parameter];
+	}
+
+	/** `type` with `argument` for each mention of `parameter`. **/
+	public static function replaceParameter(type:Type, parameter:ClassType, argument:Type):Type {
+		var open = openParameter(type);
+		if (open != null)
+			return parameterId(open) == parameterId(parameter) ? argument : type;
+		return TypeTools.map(type, inner -> replaceParameter(inner, parameter, argument));
 	}
 
 	/** Identifies a type parameter in this compilation: its key and where it is declared. **/
@@ -1389,6 +1438,7 @@ class GenericNeedAnalyzer {
 		solved.openArrays = openArrays || hasOpenArrayField && solved.needsBoxing();
 		solved.nullValueArguments = nullValueArguments;
 		solved.startArguments = startArguments;
+		solved.given = [for (id => list in usesByParameter) id => [for (use in list) use.argument]];
 		addConstraints(solved);
 		return solved;
 	}

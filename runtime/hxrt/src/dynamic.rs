@@ -335,6 +335,15 @@ pub trait HxToString {
         None
     }
 
+    /// The object itself, for a call of a generic method through a parent class or an interface: only the
+    /// running program knows its class (haxe_rust-1adt). A value that is no object keeps this default.
+    fn __hx_any(&self) -> &dyn Any
+    where
+        Self: 'static,
+    {
+        &()
+    }
+
     /// Stores this object in `slot`, an `Option` of a reference to one of its classes or interfaces.
     /// `false` when the object does not have the type that `slot` asks for (haxe_rust-j36d).
     fn __hx_convert(&self, _slot: &mut dyn Any) -> bool
@@ -444,6 +453,14 @@ impl<T: HxObject> HxToString for HxCell<T> {
     #[inline]
     fn __hx_to_string(&self) -> String {
         T::__hx_text(self)
+    }
+
+    #[inline]
+    fn __hx_any(&self) -> &dyn Any
+    where
+        Self: 'static,
+    {
+        self
     }
 
     #[inline]

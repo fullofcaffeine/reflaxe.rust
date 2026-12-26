@@ -91,6 +91,10 @@ class FactReadLog {
 		currentUnit = null;
 	}
 
+	/** Whether reads belong to no unit now, so a nested question needs no `pause` of its own. **/
+	public static inline function isPaused():Bool
+		return paused;
+
 	public static function resume():Void {
 		currentUnit = unitBeforePause;
 		unitBeforePause = null;

@@ -3088,7 +3088,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case MetalIsland:
 				metalIslandSnapshot.modules.indexOf(key) != -1 ? "1" : "0";
 			case GenericParameterNeeds:
-				key == "*" ? (genericNeeds.needsBoxModule() ? "1" : "0") : genericNeeds.answer(key);
+				key == "*" ? (needsBoxModule() ? "1" : "0") : genericNeeds.answer(key);
 			case OverriderBounds:
 				var arity = key.lastIndexOf("/");
 				var method = arity < 0 ? -1 : key.lastIndexOf(".", arity);
@@ -3685,7 +3685,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  is known only after the representation analysis, so this check runs later than the other name checks.
 	**/
 	function reportBoxModuleConflict():Void {
-		if (!genericNeeds.needsBoxModule())
+		if (!needsBoxModule())
 			return;
 		function reject(owner:String, pos:Position):Void
 			RustDiagnostic.error(RustDiagnosticId.GeneratedModulePathConflict,
@@ -5538,7 +5538,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				addMod(f.module);
 
 			// Conversions of type-parameter values to Dynamic.
-			var hasBoxModule = genericNeeds.needsBoxModule();
+			var hasBoxModule = needsBoxModule();
 			if (FactReadLog.enabled)
 				FactReadLog.record(GenericParameterNeeds, "*", hasBoxModule ? "1" : "0");
 			if (hasBoxModule)
@@ -12429,9 +12429,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function overriderGenericContracts(traitOwner:ClassType, methodName:String, argumentCount:Int):Array<RustGenericParameters> {
 		var contracts:Array<RustGenericParameters> = [];
 		for (candidateClass in getEmittedClassesForTypeIdRegistry()) {
-			if (classKey(candidateClass) == classKey(traitOwner) || resolvedAncestorTypeArgs(candidateClass, traitOwner) == null)
+			// A class can implement an interface with a method that it inherits.
+			var implementation = traitOwner.isInterface && !candidateClass.isInterface
+				&& Lambda.exists(resolvedImplementedInterfaceTargets(candidateClass),
+					target -> classKey(target.ifaceType) == classKey(traitOwner)) ? instanceMember(candidateClass, methodName) : null;
+			if (implementation == null
+				&& (traitOwner.isInterface || classKey(candidateClass) == classKey(traitOwner) || resolvedAncestorTypeArgs(candidateClass, traitOwner) == null))
 				continue;
-			for (candidateField in candidateClass.fields.get()) {
+			for (candidateField in (implementation == null ? candidateClass.fields.get() : [implementation.field])) {
 				if (candidateField.getHaxeName() != methodName)
 					continue;
 				switch (candidateField.kind) {
@@ -12473,15 +12478,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function overriderGenericContractsDetached(traitOwner:ClassType, methodName:String, argumentCount:Int):Array<RustGenericParameters> {
 		var quietBefore = EffectLedger.warningsQuiet;
-		FactReadLog.pause();
+		// The generated conversions module asks while the log is already paused.
+		var pausedBefore = FactReadLog.isPaused();
+		if (!pausedBefore)
+			FactReadLog.pause();
 		EffectLedger.warningsQuiet = true;
 		var contracts = try overriderGenericContracts(traitOwner, methodName, argumentCount) catch (error:haxe.Exception) {
 			EffectLedger.warningsQuiet = quietBefore;
-			FactReadLog.resume();
+			if (!pausedBefore)
+				FactReadLog.resume();
 			throw error;
 		}
 		EffectLedger.warningsQuiet = quietBefore;
-		FactReadLog.resume();
+		if (!pausedBefore)
+			FactReadLog.resume();
 		return contracts;
 	}
 
@@ -21197,6 +21207,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			rejectInferred:(Array<ClassType>, haxe.macro.Expr.Position) -> Void):GenericNeeds {
 		var seeds = snapshot.genericNeedSeeds().concat(listedFieldSeeds());
 		addEnumParameterSeeds(userModules, seeds);
+		addGenericCallSeeds(seeds);
 		if (noHxrtEnabled())
 			seeds = seeds.filter(seed -> seed.needs == GenericNeed.Clone || seed.needs == GenericNeed.Eq || seed.needs == GenericNeed.Null);
 		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, [], false), typeHoldsNull,
@@ -21465,7 +21476,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- The file is written on every request and belongs to no unit, so the read log is paused.
 	**/
 	function emitHxBoxModule():Void {
-		if (!genericNeeds.needsBoxModule())
+		if (!needsBoxModule())
 			return;
 		FactReadLog.pause();
 		callTables = [];
@@ -21677,11 +21688,285 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		keys.sort(compareStrings);
 		for (key in keys)
 			items.push(implementations.get(key).item);
-		items = items.concat(nullTestItems()).concat(nullValueItems()).concat(constraintItems()).concat(numberItems()).concat(callTableItems());
+		items = items.concat(nullTestItems()).concat(nullValueItems()).concat(constraintItems()).concat(numberItems()).concat(callTableItems()).concat(genericCallItems());
 		callTables = null;
 		setExtraFile(OutputPath.fromStr("src/" + HX_BOX_MODULE + ".rs"), RustASTPrinter.printFile({items: items}));
 		FactReadLog.resume();
 	}
+
+	/** Whether the crate needs the module that `emitHxBoxModule` writes. **/
+	function needsBoxModule():Bool
+		return genericNeeds.needsBoxModule() || Lambda.exists(genericTraitOwners(), owner -> genericTraitMethods(owner).length > 0);
+
+	/** The interfaces and the classes with subclasses, whose values are Rust trait objects. **/
+	function genericTraitOwners():Array<ClassType> {
+		return noHxrtEnabled() ? [] : [
+			for (classType in program.emittedClasses)
+				if (!classType.isExtern && (classType.isInterface || classHasSubclasses(classType)))
+					classType
+		];
+	}
+
+	/** Whether a call of `field` through the trait object of `owner` needs a method of `genericCallItems`. **/
+	function hasGenericCallMethod(owner:ClassType, field:ClassField):Bool
+		return field.params.length > 0 && !owner.isExtern && !noHxrtEnabled() && !field.meta.has(":generic") && !field.meta.has(":rustGeneric");
+
+	/** The trait's own method keeps the Haxe name. Rust would see two methods if this one had the same name. **/
+	static function genericCallName(traitMethod:String):String
+		return "__hx_call_" + (StringTools.startsWith(traitMethod, "__hx_") ? traitMethod.substr(5) : traitMethod);
+
+	/** The methods of `owner`, inherited ones included, that have type parameters of their own. **/
+	function genericTraitMethods(owner:ClassType):Array<{field:ClassField, toOwner:Type->Type}> {
+		var found:Array<{field:ClassField, toOwner:Type->Type}> = [];
+		var seen:Map<String, Bool> = [];
+		function consider(field:ClassField, toOwner:Type->Type):Void {
+			if (!field.kind.match(FMethod(MethNormal | MethInline)) || seen.exists(field.name))
+				return;
+			seen.set(field.name, true);
+			if (hasGenericCallMethod(owner, field))
+				found.push({field: field, toOwner: toOwner});
+		}
+		if (owner.isInterface) {
+			for (field in owner.fields.get())
+				consider(field, type -> type);
+			for (method in interfaceInheritedMethods(owner))
+				consider(method.field, method.toChild);
+			return found;
+		}
+		var declaring:Null<ClassType> = owner;
+		while (declaring != null && !declaring.isExtern) {
+			var from = declaring;
+			for (field in from.fields.get())
+				if (field.expr() != null || isAbstractMethod(field))
+					consider(field, type -> specializeAncestorType(owner, from, type));
+			declaring = declaring.superClass == null ? null : declaring.superClass.t.get();
+		}
+		return found;
+	}
+
+	/**
+		A generic class or interface names the types that its objects were made with, which a call of a generic method
+		compares while the program runs (`genericCallItems`).
+	**/
+	function addGenericCallSeeds(seeds:Array<GenericNeedSeed>):Void {
+		for (owner in genericTraitOwners()) {
+			if (owner.params.length == 0)
+				continue;
+			for (method in genericTraitMethods(owner))
+				for (parameter in owner.params.concat(method.field.params))
+					for (seed in GenericNeedAnalyzer.needSeedsOf(parameter.t, GenericNeed.Own, method.field.pos))
+						seeds.push(seed);
+		}
+	}
+
+	/**
+		Calls of generic methods through a parent class or an interface (haxe_rust-1adt).
+
+		Why
+		- `node.accept(visitor)` with `function accept<R>(v:Visitor<R>):R` runs the method of the object's own class.
+		  Rust makes one copy of such a method for each `R`, so a trait object cannot hold it.
+
+		What
+		- For each class trait and interface trait with such methods: `impl dyn NodeTrait + Send + Sync` with
+		  `__hx_call_accept`. It matches the object's type id, borrows the object as its own class, and calls that class's
+		  method with its real types. Nothing becomes an untyped value.
+
+		How
+		- The compiler knows every class of the program, so it lists them here. This module is written on every request,
+		  so a new subclass in another file cannot leave an old list behind.
+		- `class Leaf<T> implements Node` does not show its `T` in `Node`. The object is then compared with each type
+		  that the program gives for `T` (`GenericNeeds.closedArguments`).
+		- `class Name implements Field<String>` called as a `Field<T>`: only this object's class says that `T` is
+		  `String`, and `hx_same` gives the arguments and the result that type.
+	**/
+	function genericCallItems():Array<RustItem> {
+		var items:Array<RustItem> = [];
+		var usesSame = false;
+		function cellOf(classType:ClassType, arguments:Array<Type>):RustType {
+			var names = rustModuleSegmentsForClass(classType);
+			names.push(rustTypeNameForClass(classType));
+			return rustRefCellType(RNamed(rustCratePath(names, [for (argument in arguments) GenericType(toRustType(argument, classType.pos))])));
+		}
+		function noClass(name:String):RustExpr
+			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [
+				boxCompilerGeneratedStringLiteral("generic-call", "Cannot call " + name + " on an object of this type")
+			]);
+		for (owner in genericTraitOwners()) {
+			var methods = genericTraitMethods(owner);
+			if (methods.length == 0)
+				continue;
+			var functions:Array<RustAssociatedItem> = [];
+			for (method in methods) {
+				var field = method.field;
+				var signature = switch (followType(method.toOwner(field.type))) {
+					case TFun(parameters, result): {parameters: parameters, result: result};
+					case _: continue;
+				};
+				// The class trait that declares the method can be the one of a parent class.
+				var declaring = owner;
+				var name = classTraitMethodName(owner, field);
+				if (!owner.isInterface) {
+					var parent = classTraitParent(owner);
+					while (parent != null) {
+						var slot = classTraitMethodSlot(parent, field.getHaxeName(), methodFieldArity(field));
+						if (slot == null || slot.name != name)
+							break;
+						declaring = parent;
+						parent = classTraitParent(parent);
+					}
+				}
+				var types = owner.isInterface ? interfaceMethodSignature(owner, field, method.toOwner, type -> type) : null;
+				var names:Map<String, Bool> = [];
+				var parameters = types != null ? types.parameters : [
+					for (index in 0...signature.parameters.length) {
+						var parameter = signature.parameters[index];
+						var base = parameter.name == null || parameter.name.length == 0 ? "a" + index : parameter.name;
+						RustFunctionParameter.named(RustNaming.stableUnique(RustNaming.snakeIdent(base), names), toRustType(parameter.t, field.pos));
+					}
+				];
+				var arms:Array<RustMatchArm> = [];
+				for (candidate in program.emittedClasses) {
+					if (candidate.isInterface || candidate.isExtern || candidate.isAbstract || RustStructPolicy.isRustStruct(candidate))
+						continue;
+					function argumentsFor(ancestor:ClassType):Null<Array<Type>> {
+						if (classKey(candidate) == classKey(ancestor))
+							return [for (parameter in candidate.params) parameter.t];
+						if (!ancestor.isInterface)
+							return resolvedAncestorTypeArgs(candidate, ancestor);
+						var target = Lambda.find(resolvedImplementedInterfaceTargets(candidate), target -> classKey(target.ifaceType) == classKey(ancestor));
+						return target == null ? null : target.params;
+					}
+					var ownerArguments = argumentsFor(owner);
+					var declaringArguments = argumentsFor(declaring);
+					if (ownerArguments == null || declaringArguments == null)
+						continue;
+					// The parameters of `owner` that only say what a parameter of this class is.
+					var same:Map<String, Bool> = [];
+					var choices:Array<Array<Type>> = [[]];
+					for (parameter in candidate.params) {
+						var own = GenericNeedAnalyzer.openParameter(parameter.t);
+						var shown:Null<Type> = null;
+						for (index in 0...ownerArguments.length) {
+							var given = GenericNeedAnalyzer.openParameter(ownerArguments[index]);
+							if (shown == null && given != null && GenericNeedAnalyzer.parameterId(given) == GenericNeedAnalyzer.parameterId(own)) {
+								shown = owner.params[index].t;
+								same.set(owner.params[index].name, true);
+							}
+						}
+						var possible = shown != null ? [shown] : genericNeeds.closedArguments(own).filter(isEmittedType);
+						choices = [for (choice in choices) for (type in possible) choice.concat([type])];
+					}
+					function crosses(type:Type):Bool
+						return Lambda.exists(owner.params, parameter -> !same.exists(parameter.name)
+							&& Lambda.exists(GenericNeedAnalyzer.openParameters(type),
+								open -> GenericNeedAnalyzer.parameterId(open) == GenericNeedAnalyzer.parameterId(GenericNeedAnalyzer.openParameter(parameter.t))));
+					function callAs(choice:Array<Type>, object:RustExpr):RustExpr {
+						var traitArguments = [
+							for (argument in declaringArguments)
+								GenericType(toRustType(TypeTools.applyTypeParameters(argument, candidate.params, choice), field.pos))
+						];
+						var traitPath = declaring.isInterface ? {
+							var segments = rustModuleSegmentsForClass(declaring);
+							segments.push(rustTypeNameForClass(declaring));
+							rustCratePath(segments, traitArguments);
+						} : classTraitPath(declaring, traitArguments);
+						var arguments = [object];
+						for (index in 0...parameters.length) {
+							var value = rustSingleExpr(parameters[index].name.name);
+							if (crosses(signature.parameters[index].t)) {
+								usesSame = true;
+								value = ECall(rustSingleExpr("hx_same"), [value]);
+							}
+							arguments.push(value);
+						}
+						var call = ECall(EPath(RustPath.qualified(cellOf(candidate, choice), traitPath, [RustPathSegment.plain(name)])), arguments);
+						if (!crosses(signature.result))
+							return call;
+						usesSame = true;
+						return ECall(rustSingleExpr("hx_same"), [call]);
+					}
+					var any = ECall(rustField(ESelf, "__hx_any"), []);
+					var typeId = rustModuleSegmentsForClass(candidate);
+					typeId.push("__HX_TYPE_ID");
+					var body:Null<RustExpr> = null;
+					if (choices.length == 1) {
+						body = callAs(choices[0], ECall(EPath(rustRelativePath(["hx_object"], [GenericType(cellOf(candidate, choices[0]))])), [any]));
+					} else {
+						for (choice in choices)
+							body = EMatch(ECall(EField(any, RustMember.genericIdentifier(RustIdentifier.named("downcast_ref"), [GenericType(cellOf(candidate, choice))])), []), [
+								{pat: PTupleStruct(RustPath.single("Some"), [PBind("object")]), expr: callAs(choice, rustSingleExpr("object"))},
+								{pat: PPath(RustPath.single("None")), expr: body ?? noClass(field.getHaxeName())}
+							]);
+					}
+					if (body != null)
+						arms.push({pat: PPath(rustCratePath(typeId)), expr: body});
+				}
+				arms.push({pat: PWildcard, expr: noClass(field.getHaxeName())});
+				var argumentTypes = [for (parameter in signature.parameters) parameter.t];
+				var declaredBody = field.expr();
+				functions.push(AssocFunction(RustAssociatedFunction.declaration(VPub, genericCallName(name), false,
+					owner.isInterface ? interfaceMethodGenerics(owner, field, method.toOwner) : rustGenericParamsForClassTraitMethod(declaring, field, argumentTypes,
+						signature.result, declaredBody == null ? null : unwrapFieldFunctionBody(declaredBody)),
+					ReceiverBorrowed(false, null), parameters, types != null ? types.returnType : toRustType(signature.result, field.pos),
+					RustWhereClause.empty(), {stmts: [], tail: EMatch(ECall(rustField(ESelf, "__hx_type_id"), []), arms)})));
+			}
+			var generics = rustGenericDeclsForClass(owner);
+			var segments = rustModuleSegmentsForClass(owner);
+			segments.push(rustTypeNameForClass(owner) + (owner.isInterface ? "" : "Trait"));
+			items.push(RImpl(RustImpl.inherentItems(generics, rustTraitObjectType(rustCratePath(segments, rustGenericArgumentsFromDecls(generics))),
+				RustWhereClause.empty(), functions)));
+		}
+		if (items.length == 0)
+			return items;
+		var anyType = RTraitObject(RustTraitObject.of([GenericTraitBound(rustRelativePath(["std", "any", "Any"]))]));
+		var wrongType = boxCompilerGeneratedStringLiteral("generic-call-type", "Cannot call a generic method on an object of this type");
+		var throwWrong = EClosure([], {stmts: [], tail: ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [wrongType])}, false);
+		var staticBound = GenericLifetimeBound(RustLifetime.staticLifetime());
+		items.push(RFn({
+			name: "hx_object",
+			isPub: false,
+			generics: RustGenericParameters.of([GenericTypeParam(RustIdentifier.named("C"), [staticBound], null)]),
+			args: [{name: "object", ty: RBorrow(anyType, false, null)}],
+			ret: RBorrow(rustNamedType("C"), false, null),
+			body: {
+				stmts: [],
+				tail: ECall(rustField(ECall(rustField(rustSingleExpr("object"), "downcast_ref"), []), "unwrap_or_else"), [throwWrong])
+			}
+		}));
+		if (usesSame) {
+			var slot = EUnary("&mut ", rustSingleExpr("slot"));
+			items.push(RFn({
+				name: "hx_same",
+				isPub: false,
+				generics: RustGenericParameters.of([
+					GenericTypeParam(RustIdentifier.named("A"), [staticBound], null),
+					GenericTypeParam(RustIdentifier.named("B"), [staticBound], null)
+				]),
+				args: [{name: "value", ty: rustNamedType("A")}],
+				ret: rustNamedType("B"),
+				body: {
+					stmts: [
+						RLet("slot", true, null, ECall(rustSingleExpr("Some"), [rustSingleExpr("value")])),
+						RLet("any", false, RBorrow(anyType, true, null), slot)
+					],
+					tail: ECall(rustField(ECall(rustField(ECall(EField(rustSingleExpr("any"),
+						RustMember.genericIdentifier(RustIdentifier.named("downcast_mut"), [GenericType(rustOptionType(rustNamedType("B")))])), []),
+						"and_then"), [rustRelativeExpr(["Option", "take"])]), "unwrap_or_else"), [throwWrong])
+				}
+			}));
+		}
+		return items;
+	}
+
+	/** Whether the generated crate has every class that `type` names. **/
+	function isEmittedType(type:Type):Bool
+		return switch (followType(type)) {
+			case TInst(classRef, arguments):
+				(classRef.get().isExtern || isKeptClass(classRef.get())) && !Lambda.exists(arguments, argument -> !isEmittedType(argument));
+			case TEnum(_, arguments) | TAbstract(_, arguments): !Lambda.exists(arguments, argument -> !isEmittedType(argument));
+			case TFun(parameters, result): isEmittedType(result) && !Lambda.exists(parameters, parameter -> !isEmittedType(parameter.t));
+			case _: true;
+		};
 
 	/** Whether a value of the closed type `type` can be null without another `Option` around it. **/
 	function typeHoldsNull(type:Type, pos:Position):Bool {
@@ -24340,7 +24625,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// A parameter of type `T` keeps the `Null` of the type that this call gives it.
 					var declaredTarget = effectiveParams[i].t;
 					var specializedTarget = specializeMethodParameters(declaredTarget);
-					var target = followType(declaredTarget).match(TFun(_, _))
+					// So does an interface or a parent class: `Visitor<R>` is `Visitor<Int>` in this call.
+					var target = followType(declaredTarget).match(TFun(_, _)) || (isInterfaceType(declaredTarget) || isPolymorphicClassType(declaredTarget))
+						&& typeMentionsTypeParameter(declaredTarget)
 						|| GenericNeedAnalyzer.openParameter(declaredTarget) != null
 						&& nullOptionInnerType(specializedTarget, arg.pos) != null ? specializedTarget : declaredTarget;
 					target = openMapInterface(params[i].t, target);
@@ -26042,7 +26329,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									};
 									var callArguments = compilePositionalArgsFor(paramDefs);
 									var bindsReceiver = asksReceiver && place != recv;
-									var call = ECall(rustField(bindsReceiver ? place : recv, classTraitMethodName(receiverClass, cf)), callArguments);
+									var traitName = classTraitMethodName(receiverClass, cf);
+									var callee = rustField(bindsReceiver ? place : recv,
+										!isThisExpr(obj) && hasGenericCallMethod(receiverClass, cf) ? genericCallName(traitName) : traitName);
+									var typeArguments = erasedMethodTypeArguments(cf, specializeAncestorType(receiverClass, owner, cf.type), callExpr.t, fullExpr.pos);
+									var call = ECall(typeArguments == null ? callee : withCalleeTypeArguments(callee, typeArguments), callArguments);
 									if (bindsReceiver)
 										call = EBlock({stmts: [RLet("__recv", false, null, recv)], tail: call});
 									var declared = traitMethodReturn(obj.t, owner, cf);
@@ -30339,13 +30630,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				continue;
 			var signature = interfaceMethodSignature(classType, f.field, (type:Type) -> type, (type:Type) -> type);
 			associated.push(borrowedAssociatedMethod(traitMethodIdent(rustMethodName(classType, f.field)), signature.parameters,
-				signature.returnType, null));
+				signature.returnType, null, interfaceMethodGenerics(classType, f.field, (type:Type) -> type), true));
 		}
 		// A child interface declares the methods it inherits and its conversions to its parents (haxe_rust-uqt7).
 		for (method in interfaceInheritedMethods(classType)) {
 			var signature = interfaceMethodSignature(method.owner, method.field, method.toChild, (type:Type) -> type);
 			associated.push(borrowedAssociatedMethod(traitMethodIdent(rustMethodName(method.owner, method.field)), signature.parameters,
-				signature.returnType, null));
+				signature.returnType, null, interfaceMethodGenerics(classType, method.field, method.toChild), true));
 		}
 		for (variable in interfaceVariables(classType))
 			associated = associated.concat(interfaceAccessors(variable.owner, variable.field, toRustType(variable.toChild(variable.field.type),
@@ -30878,6 +31169,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			owner = owner.superClass == null ? null : owner.superClass.t.get();
 		}
 		return null;
+	}
+
+	/** The type parameters of a generic interface method, with the bounds that every class that implements it needs. **/
+	function interfaceMethodGenerics(iface:ClassType, field:ClassField, toTarget:Type->Type):Null<RustGenericParameters> {
+		if (field.params.length == 0)
+			return null;
+		return switch (followType(toTarget(field.type))) {
+			case TFun(parameters, result): rustGenericParamsForClassTraitMethod(iface, field, [for (parameter in parameters) parameter.t], result, null);
+			case _: null;
+		};
 	}
 
 	/** The Rust parameters and return type of an interface method, after its type arguments are applied. **/
@@ -31485,7 +31786,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				ifaceField.pos);
 			var traitName = rustMethodName(entry.owner, ifaceField);
 			associated.push(borrowedAssociatedMethod(ifaceType.isExtern ? traitName : traitMethodIdent(traitName), parameters, rustReturnType,
-				body));
+				body, ifaceType.isExtern ? null : interfaceMethodGenerics(ifaceType, ifaceField, (type:Type) -> applyInterfaceParameters(entry.toChild(type)))));
 		}
 		for (variable in interfaceVariables(ifaceType)) {
 			var name = variable.field.getHaxeName();
