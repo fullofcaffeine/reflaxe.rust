@@ -9382,7 +9382,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					while (parent != null && parent.constructor == null)
 						parent = parent.superClass == null ? null : parent.superClass.t.get();
 					var fn = parent == null ? null : constructorFunction(parent);
-					return fn == null ? assigned : walk(fn.expr, parent, false, assigned);
+					return fn == null ? assigned : walk(fn.expr, parent, true, assigned);
 				case TBinop(OpBoolAnd | OpBoolOr | OpNullCoal, left, right):
 					var after = next(left, false);
 					next(right, after);
@@ -9411,7 +9411,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TFunction(fn):
 					walk(fn.expr, running, false, false);
 				case TReturn(value):
-					// A parent's constructor and a method go on in their caller, which this does not follow from here.
+					// The rest of the program sees the object after its constructor returns, and a child after its parent's.
 					if (!next(value, false) && inConstructor)
 						seen = true;
 					return inConstructor;
@@ -24194,26 +24194,23 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  probes, then compares the canonical structural Rust types. Other function parameters stay
 		  symbolic, so the check isolates exactly one parameter and introduces no runtime representation.
 	**/
-	function isFunctionTypeParameterErasedFromRustArguments(field:ClassField, parameterIndex:Int,
+	function isFunctionTypeParameterErasedFromRustArguments(parameters:Array<TypeParameter>, parameterIndex:Int,
 		arguments:Array<{name:String, t:Type, opt:Bool}>, pos:Position):Bool {
-		if (field == null
-			|| field.params == null
-			|| parameterIndex < 0
-			|| parameterIndex >= field.params.length)
+		if (parameterIndex < 0 || parameterIndex >= parameters.length)
 			return false;
 
 		var intProbe = Context.getType("Int");
 		var stringProbe = Context.getType("String");
 		var intTypes:Array<Type> = [];
 		var stringTypes:Array<Type> = [];
-		for (i in 0...field.params.length) {
-			intTypes.push(i == parameterIndex ? intProbe : field.params[i].t);
-			stringTypes.push(i == parameterIndex ? stringProbe : field.params[i].t);
+		for (i in 0...parameters.length) {
+			intTypes.push(i == parameterIndex ? intProbe : parameters[i].t);
+			stringTypes.push(i == parameterIndex ? stringProbe : parameters[i].t);
 		}
 
 		for (argument in arguments) {
-			var withInt = TypeTools.applyTypeParameters(argument.t, field.params, intTypes);
-			var withString = TypeTools.applyTypeParameters(argument.t, field.params, stringTypes);
+			var withInt = TypeTools.applyTypeParameters(argument.t, parameters, intTypes);
+			var withString = TypeTools.applyTypeParameters(argument.t, parameters, stringTypes);
 			if (!rustTypesEqual(toRustType(withInt, pos), toRustType(withString, pos)))
 				return false;
 		}
@@ -24685,19 +24682,40 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		The type arguments that a method call must name, or null when Rust finds them itself.
 
 		`panel.find(Label)`: a class value is a number in Rust, so no argument says what `T` is (haxe_rust-dk4j).
+		Neither does an argument that is null or left out.
 	**/
-	function erasedMethodTypeArguments(field:ClassField, signature:Type, called:Type, pos:Position):Null<Array<RustGenericArgument>> {
+	function erasedMethodTypeArguments(field:ClassField, signature:Type, called:Type, arguments:Array<TypedExpr>, pos:Position):Null<Array<RustGenericArgument>> {
 		if (field.params.length == 0 || field.meta.has(":rustGeneric"))
 			return null;
 		var declared = switch (followType(signature)) {
-			case TFun(parameters, _): parameters;
+			case TFun(parameters, _): givenParameters(parameters, arguments);
 			case _: return null;
 		};
 		if (!Lambda.exists([for (index in 0...field.params.length) index],
-			index -> isFunctionTypeParameterErasedFromRustArguments(field, index, declared, pos)))
+			index -> isFunctionTypeParameterErasedFromRustArguments(field.params, index, declared, pos)))
 			return null;
-		var applied = inferAppliedTypeArguments(field.params, signature, called, false, field);
+		var applied = inferAppliedTypeArguments(field.params, signature, called, false, field)
+			// A type that Haxe leaves open too, as in `tool.count()`, can be any type.
+			?? inferAppliedTypeArguments(field.params, signature, called, true, field);
 		return applied == null ? null : [for (argument in applied) GenericType(toRustType(argument, pos))];
+	}
+
+	/** The parameters that a call gives a value other than null. **/
+	function givenParameters(parameters:Array<{name:String, t:Type, opt:Bool}>, arguments:Array<TypedExpr>):Array<{name:String, t:Type, opt:Bool}>
+		return [for (index => parameter in parameters) if (index < arguments.length && !isNullConstExpr(arguments[index])) parameter];
+
+	/**
+		The type parameters of the Rust function for a static `field`: its own, and those of its abstract that its
+		signature mentions, as `rustGenericParamsForFieldSignature` declares them.
+	**/
+	function rustFunctionTypeParameters(owner:ClassType, field:ClassField):Array<TypeParameter> {
+		var own = field.params ?? [];
+		return switch (owner.kind) {
+			case KAbstractImpl(_.get() => abstractType):
+				own.concat(abstractType.params.filter(parameter -> !Lambda.exists(own, other -> other.name == parameter.name)
+					&& haxeTypeContainsClassTypeParam(field.type, [parameter.name => true])));
+			case _: own;
+		};
 	}
 
 	/** `callee::<A, B>`, or `callee` when it cannot take type arguments. **/
@@ -26585,7 +26603,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									var bindsReceiver = asksReceiver && place != recv;
 									var callee = rustField(bindsReceiver ? place : recv,
 										isThisExpr(obj) ? classTraitMethodName(receiverClass, cf) : traitObjectMethodName(receiverClass, cf));
-									var typeArguments = erasedMethodTypeArguments(cf, specializeAncestorType(receiverClass, owner, cf.type), callExpr.t, fullExpr.pos);
+									var typeArguments = erasedMethodTypeArguments(cf, specializeAncestorType(receiverClass, owner, cf.type), callExpr.t, args, fullExpr.pos);
 									var call = ECall(typeArguments == null ? callee : withCalleeTypeArguments(callee, typeArguments), callArguments);
 									if (bindsReceiver)
 										call = EBlock({stmts: [RLet("__recv", false, null, recv)], tail: call});
@@ -26662,7 +26680,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									}
 								}
 								var rustName = rustMethodName(objCls, cf);
-								var typeArguments = erasedMethodTypeArguments(cf, methodType, callExpr.t, fullExpr.pos);
+								var typeArguments = erasedMethodTypeArguments(cf, methodType, callExpr.t, args, fullExpr.pos);
 								var method = rustGeneratedClassMemberExpr(objCls, rustName);
 								var call = ECall(typeArguments == null ? method : withCalleeTypeArguments(method, typeArguments), callArgs);
 								if (structCallPrelude.length > 0)
@@ -26745,15 +26763,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TField(_, FStatic(classRef, fieldRef)):
 				var owner = classRef.get();
 				var field = fieldRef.get();
-				if (owner != null && field != null && !owner.isExtern && field.params != null && field.params.length > 0) {
+				if (owner != null && field != null && !owner.isExtern) {
 					var declaredArgs:Null<Array<{name:String, t:Type, opt:Bool}>> = switch (followType(field.type)) {
 						case TFun(params, _): params;
 						case _: null;
 					}
+					// The abstract's own parameters matter when an argument is null or left out: `new Counter<String>()`.
+					var parameters = declaredArgs != null
+						&& givenParameters(declaredArgs, args).length < declaredArgs.length ? rustFunctionTypeParameters(owner, field) : field.params ?? [];
 					var needsExplicit = false;
 					if (declaredArgs != null) {
-						for (i in 0...field.params.length) {
-							if (isFunctionTypeParameterErasedFromRustArguments(field, i, declaredArgs, fullExpr.pos)) {
+						for (i in 0...parameters.length) {
+							if (isFunctionTypeParameterErasedFromRustArguments(parameters, i, givenParameters(declaredArgs, args), fullExpr.pos)) {
 								needsExplicit = true;
 								break;
 							}
@@ -26761,15 +26782,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					// Nor can Rust infer a parameter that the arguments leave open, as in `show(None)`. The `None` of a null
 					// argument says nothing about its type either.
-					if (Lambda.exists(args, isNullConstExpr))
+					if (parameters.length > 0 && Lambda.exists(args, isNullConstExpr))
 						needsExplicit = true;
-					var applied = inferAppliedFunctionTypeArguments(field, callExpr.t);
+					var applied = inferAppliedTypeArguments(parameters, field.type, callExpr.t, false, field);
 					if (applied == null && !field.meta.has(":rustGeneric")) {
 						needsExplicit = true;
-						applied = inferAppliedTypeArguments(field.params, field.type, callExpr.t, true, field);
+						applied = inferAppliedTypeArguments(parameters, field.type, callExpr.t, true, field);
 					}
-					if (needsExplicit) {
-						if (applied != null && applied.length == field.params.length) {
+					if (needsExplicit && parameters.length > 0) {
+						if (applied != null && applied.length == parameters.length) {
 							f = withCalleeTypeArguments(f, [for (typeArg in applied) GenericType(toRustType(typeArg, fullExpr.pos))]);
 						}
 					}
