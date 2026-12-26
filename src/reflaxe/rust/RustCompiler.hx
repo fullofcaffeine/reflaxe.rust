@@ -22406,12 +22406,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			{pat: PTupleStruct(RustPath.single("Some"), [PBind("value")]), expr: ECall(rustField(rustSingleExpr("value"), "hx_is_null"), [])},
 			{pat: PPath(RustPath.single("None")), expr: ELitBool(true)}
 		]));
+		// One implementation for every class with subclasses. Those of `Slot<T>` and `Slot<String>` would overlap.
+		function addClassPointer(carrier:RustType):Void
+			add(rustDynRefType(rustNamedType("T")), [GenericTypeParam(RustIdentifier.named("T"), [GenericRelaxedSized], null)], carrierNullTest(carrier));
 		function addArgument(type:Type, pos:Position):Void {
 			var inner = nullOptionInnerType(type, pos);
 			// In metal, a nullable value of a class with subclasses is not an `Option` (`HxDynRef`).
 			var nullable = isNullType(type) ? toRustType(type, pos) : null;
 			if (nullable != null && rustTypeIsDynRefCarrier(nullable))
-				add(nullable, [], carrierNullTest(nullable));
+				addClassPointer(nullable);
 			if (inner != null) {
 				if (GenericNeedAnalyzer.openParameter(inner) == null)
 					addArgument(inner, pos);
@@ -22444,6 +22447,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					whole;
 			};
 			var stored = toRustType(target, pos);
+			if (rustTypeIsDynRefCarrier(stored)) {
+				addClassPointer(stored);
+				return;
+			}
 			var own = carrierNullTest(stored);
 			add(stored, generics, own == null ? ELitBool(false) : own);
 		}
@@ -22818,12 +22825,20 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var id = GenericNeedAnalyzer.parameterId(own);
 		function isOwn(found:Null<ClassType>):Bool
 			return found != null && GenericNeedAnalyzer.parameterId(found) == id;
+		var opened:Map<String, Bool> = [];
 		function shows(type:Type):Bool {
 			if (isOwn(GenericNeedAnalyzer.openParameter(nullInnerType(type) ?? type)))
 				return true;
 			function argument(inner:Type):Bool
 				return !isOwn(nestedNullParameter(inner)) && shows(inner);
 			return switch (TypeTools.follow(type)) {
+				// Rust sees the type below an ordinary abstract. One over a type that names it again would never end.
+				case TAbstract(_.get() => declared, inner) if (!declared.meta.has(":coreType") && nullInnerType(type) == null):
+					var key = TypeTools.toString(type);
+					!opened.exists(key) && {
+						opened.set(key, true);
+						shows(TypeTools.applyTypeParameters(declared.type, declared.params, inner));
+					};
 				case TInst(_, inner) | TEnum(_, inner) | TAbstract(_, inner): Lambda.exists(inner, argument);
 				case TFun(given, result): Lambda.exists(given, one -> argument(one.t)) || argument(result);
 				case _: false;
@@ -27278,9 +27293,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case TFun(params, _): params;
 						case _: null;
 					}
-					// The abstract's own parameters matter when an argument is null or left out: `new Counter<String>()`.
-					var parameters = declaredArgs != null
-						&& givenParameters(declaredArgs, args).length < declaredArgs.length ? rustFunctionTypeParameters(owner, field) : field.params ?? [];
+					// The abstract's own parameters matter when an argument is null or left out (`new Counter<String>()`), and
+					// when an abstract over `Array<Null<T>>` hides them (haxe_rust-0qdi).
+					var parameters = field.params ?? [];
+					if (declaredArgs != null) {
+						var given = givenParameters(declaredArgs, args);
+						var all = rustFunctionTypeParameters(owner, field);
+						if (all.length > parameters.length
+							&& (given.length < declaredArgs.length || Lambda.exists(all, parameter -> hiddenByNullable(parameter, [for (one in given) one.t]))))
+							parameters = all;
+					}
 					var needsExplicit = false;
 					if (declaredArgs != null) {
 						for (i in 0...parameters.length) {

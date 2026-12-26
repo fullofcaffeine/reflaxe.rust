@@ -1676,8 +1676,13 @@ class RepresentationDecisionAnalyzer {
 						// visited both directly and through its abstract.
 						if (method && owner != null && !owner.isExtern && !ownedArrayBodiesCollected.exists(fieldKey(field))) {
 							ownedArrayBodiesCollected.set(fieldKey(field), true);
-							if (field.params.length > 0 && !field.meta.has(":generic"))
-								for (seed in GenericReuseAnalyzer.seedsOf(field.params, expression))
+							// The code of an abstract uses the parameters of the abstract itself.
+							var parameters = switch (owner.kind) {
+								case KAbstractImpl(abstractRef): field.params.concat(abstractRef.get().params);
+								case _: field.params;
+							};
+							if (parameters.length > 0 && !field.meta.has(":generic"))
+								for (seed in GenericReuseAnalyzer.seedsOf(parameters, expression))
 									current.genericNeedSeeds.push(seed);
 							collectOwnedLocalArrays(modulePath, fieldKey(field), expression);
 						}
