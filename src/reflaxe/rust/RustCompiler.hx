@@ -14471,11 +14471,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								case TVar(v, init) if (init != null && localFromExpr(init)?.id == idxVar.id): v;
 								case _: null;
 							};
-							if (indexVar != null) {
-								if (isChangedLocal(indexVar) || isChangedLocal(loopVar))
-									return null;
+							if (indexVar != null)
 								userBodyExprs = userBodyExprs.slice(1);
-							}
 							// A hand-written loop can advance in another way, or still use its counter (haxe_rust-ytik).
 							if (userBodyExprs.length == 0 || !isIndexAdvanceExpr(userBodyExprs[0], idxVar.id))
 								return null;
@@ -14510,7 +14507,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								iterExpr = ECall(rustField(ERange(ELitInt(0), rustRelativeExpr(["i32", "MAX"])), "zip"), [iterExpr]);
 							}
 							var bodyBlock = compileRepeatedBlock(userBodyExprs, false);
-							var loweredFor = RFor(binding, iterExpr, bodyBlock);
+							var loweredFor = RFor(binding, iterExpr, ownLoopLocals(indexVar == null ? [loopVar] : [indexVar, loopVar], bodyBlock));
 							return if (preludeStmt == null) {
 								loweredFor;
 							} else {
@@ -16866,9 +16863,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	static function loopBinding(name:String):RustPattern
 		return name == "_" ? PWildcard : PBind(name);
 
-	/** Whether the function changes this local, or shares it with a closure. Such a local needs its own `let`. **/
-	function isChangedLocal(variable:TVar):Bool
-		return isCapturedCellLocal(variable) || currentMutatedLocals == null || currentMutatedLocals.exists(variable.id);
+	/**
+		The body of a `for` loop in which the function can change `variables`, the names that the loop binds.
+
+		Rust binds them without `mut`, and a closure that changes one needs a shared cell. Such a variable gets a `let`
+		of the same name at the start of the body: `for word in words { let mut word = word; ... }`.
+	**/
+	function ownLoopLocals(variables:Array<TVar>, body:RustBlock):RustBlock {
+		var statements = [
+			for (variable in variables)
+				if (isCapturedCellLocal(variable)) {
+					var name = rustLocalDeclIdent(variable);
+					RLet(name, false, null, ECall(rustCrateExpr(["HxRef", "new"]), [rustSingleExpr(name)]));
+				} else if (currentMutatedLocals != null && currentMutatedLocals.exists(variable.id)) {
+					var name = rustLocalDeclIdent(variable);
+					RLet(name, true, null, rustSingleExpr(name));
+				}
+		];
+		return statements.length == 0 ? body : {stmts: statements.concat(body.stmts), tail: body.tail};
+	}
 
 	/**
 		`for (key => value in map)` over an `IntMap` or a `StringMap`: `for (key, value) in entries` (haxe_rust-82c4).
@@ -16878,8 +16891,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		What / How
 		- Copies the entries first, as `keyValueIterator()` does, so the body can change the map.
-		- Gives null, and the loop keeps the records, when the body needs one, changes the key or the value, or uses
-		  another type than the map does. A class that extends the map has its own fields and can override the iterator.
+		- Gives null, and the loop keeps the records, when the body needs one, or uses another type than the map
+		  does. A class that extends the map has its own fields and can override the iterator.
 	**/
 	function compileMapEntryLoop(source:TypedExpr, entry:TVar, body:Array<TypedExpr>):Null<RustStmt> {
 		function part(statement:TypedExpr, name:String):Null<TVar>
@@ -16892,8 +16905,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var key = part(body[0], "key");
 		var value = part(body[1], "value");
 		var rest = body.slice(2);
-		if (key == null || value == null || isChangedLocal(key) || isChangedLocal(value)
-			|| !Lambda.foreach(rest, expression -> neverMentions(expression, entry)))
+		if (key == null || value == null || !Lambda.foreach(rest, expression -> neverMentions(expression, entry)))
 			return null;
 		// `for (key => value in this.map)` can read the map first: `{ var _this = this.map; _this.keyValueIterator(); }`.
 		var read:Null<{local:TVar, map:TypedExpr}> = null;
@@ -16932,7 +16944,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return RExpr(EBlock({
 					stmts: [
 						RLet(entries, false, null, stored),
-						RFor(binding, rustSingleExpr(entries), compileRepeatedBlock(rest, false))
+						RFor(binding, rustSingleExpr(entries), ownLoopLocals([key, value], compileRepeatedBlock(rest, false)))
 					],
 					tail: null
 				}), false);
@@ -16956,6 +16968,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var name = rustLocalDeclIdent(item);
 		var actual = calledIteratorType(source);
 		var element = iteratorElementType(actual);
+		body = ownLoopLocals([item], body);
 		if (element == null)
 			return RFor(loopBinding(name), iterator, body);
 		switch (followType(actual)) {

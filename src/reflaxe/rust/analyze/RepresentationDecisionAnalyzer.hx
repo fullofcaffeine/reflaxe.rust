@@ -1497,6 +1497,10 @@ class RepresentationDecisionAnalyzer {
 					case TBinop(OpAssign, left, right):
 						var expected = left.t;
 						switch (unwrapMetaParen(left).expr) {
+							// `new haxe.ds.Vector<Shade>(3)` sets the length of a new array: its slots start as null.
+							case TField(array, FInstance(_, _, fieldRef))
+								if (fieldRef.get().name == "length" && GenericNeedAnalyzer.arrayElement(array.t) != null):
+								addEnumNull(GenericNeedAnalyzer.arrayElement(array.t));
 							case TField(receiver, FAnon(fieldRef))
 								if (RepresentationTypeAnalyzer.classify(receiver.t, nullableStringCompat, classHasSubclasses)
 									== RustSourceValueKind.SourceAnonymousObject):
