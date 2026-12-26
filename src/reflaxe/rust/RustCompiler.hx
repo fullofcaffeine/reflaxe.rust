@@ -6763,7 +6763,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		@:privateAccess reflaxe.ReflectCompiler.rebuiltClasses = null;
 		#end
 		// `keptInCompileOrder` also applies the test-only `-D reflaxe_rust_reverse_module_order`.
-		program = new ProgramModules(ProgramModules.all());
+		var kept = ProgramModules.all();
+		program = new ProgramModules(kept.concat(DceLiveness.namedInEnums(kept, moduleTypes)));
 		compileOrderTypes = DceLiveness.keptInCompileOrder(moduleTypes, program.kept);
 		return compileOrderTypes;
 	}
@@ -24757,14 +24758,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var openNull = i < params.length ? compileOpenNullArgument(compiled, arg, params[i].t,
 						specializeMethodParameters(effectiveParams[i].t)) : null;
 					// A function argument may need an adapter, which must not name the method's own `U`.
-					// A parameter of type `T` keeps the `Null` of the type that this call gives it.
+					// A parameter of type `T` keeps the `Null` of the type that this call gives it, and an object given to it
+					// has the type of the result: `greet(new Animal())` with `R = Animal` returns any kind of `Animal`.
 					var declaredTarget = effectiveParams[i].t;
 					var specializedTarget = specializeMethodParameters(declaredTarget);
 					// So does an interface or a parent class: `Visitor<R>` is `Visitor<Int>` in this call.
 					var target = followType(declaredTarget).match(TFun(_, _)) || (isInterfaceType(declaredTarget) || isPolymorphicClassType(declaredTarget))
 						&& typeMentionsTypeParameter(declaredTarget)
 						|| GenericNeedAnalyzer.openParameter(declaredTarget) != null
-						&& nullOptionInnerType(specializedTarget, arg.pos) != null ? specializedTarget : declaredTarget;
+						&& (nullOptionInnerType(specializedTarget, arg.pos) != null || isInterfaceType(specializedTarget)
+							|| isPolymorphicClassType(specializedTarget)) ? specializedTarget : declaredTarget;
 					target = openMapInterface(params[i].t, target);
 					var defaulted = effectiveParams[i].opt
 						&& slotDefaults.exprs != null ? nullableArgumentOrDefault(compiled, arg, target, slotDefaults.exprs[i],

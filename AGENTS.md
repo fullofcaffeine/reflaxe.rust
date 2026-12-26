@@ -705,6 +705,8 @@ A change that makes compilation or generated programs slower needs a measured re
   A class parameter that the interface does not show, or of which the class asks more than the interface does, is
   matched with the objects that the program makes (`closedCreations`). Lower the open type first and then put in
   the Rust types (`RustTypeSubstitution`): `Null<H>` with `H = String` is `Option<HxString>` there, not `HxString`.
+- A kept enum can name a class that Haxe's dead-code elimination removed. `DceLiveness.namedInEnums` puts that class
+  back as an empty struct, because the Rust enum needs the type (haxe_rust-ygkp).
 - A field of type `T` without a value (haxe_rust-7okb): only `new Slot<Int>()` starts the fields of `Slot`, so the
   `Start` need of a class's own fields travels along `new` and not along `extends` or a type mention
   (`GenericNeedAnalyzer`, `startsInside`). A child has the fields of its parents and asks for itself.

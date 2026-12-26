@@ -3,6 +3,7 @@ package reflaxe.rust.analyze;
 #if (macro || reflaxe_runtime)
 import haxe.macro.Context;
 import haxe.macro.Type;
+import haxe.macro.TypeTools;
 import reflaxe.rust.facts.ProgramModules;
 
 using reflaxe.helpers.ModuleTypeHelper;
@@ -86,6 +87,72 @@ class DceLiveness {
 			Sys.stderr().writeString('reflaxe_rust_reverse_module_order: lowering ${ordered.length} module types in reverse order\n');
 		}
 		return ordered;
+	}
+
+	/**
+		The declarations that Haxe removed although a kept enum still names them.
+
+		`enum Shape { Points(list:List<Int>); Empty; }` keeps its first case when the program makes no `List`. Haxe
+		removes `List`, whose code nobody runs, but the Rust enum needs that type to exist. What Haxe leaves of a
+		removed class has no members, so it becomes an empty struct.
+	**/
+	public static function namedInEnums(survivors:Array<ModuleType>, typed:Array<ModuleType>):Array<ModuleType> {
+		var kept = keptModuleTypes(survivors);
+		var removed:Map<String, ModuleType> = [for (moduleType in typed) if (!kept.exists(moduleType.getUniqueId())) moduleType.getUniqueId() => moduleType];
+		var added:Array<ModuleType> = [];
+		var constructors:EnumType->Void = null;
+		function visit(type:Type):Void {
+			function declaration(moduleType:ModuleType, arguments:Array<Type>):Void {
+				for (argument in arguments)
+					visit(argument);
+				var id = moduleType.getUniqueId();
+				if (!removed.exists(id))
+					return;
+				moduleType = removed.get(id);
+				removed.remove(id);
+				added.push(moduleType);
+				switch (moduleType) {
+					case TClassDecl(_.get() => classType):
+						if (classType.superClass != null)
+							visit(TInst(classType.superClass.t, classType.superClass.params));
+						for (parent in classType.interfaces)
+							visit(TInst(parent.t, parent.params));
+					case TEnumDecl(enumRef):
+						constructors(enumRef.get());
+					case _:
+				}
+			}
+			switch (TypeTools.follow(type)) {
+				case TInst(_.get().kind => KTypeParameter(_), _):
+				case TInst(classRef, arguments):
+					declaration(TClassDecl(classRef), arguments);
+				case TEnum(enumRef, arguments):
+					declaration(TEnumDecl(enumRef), arguments);
+				case TAbstract(abstractRef, arguments):
+					for (argument in arguments)
+						visit(argument);
+					if (!abstractRef.get().meta.has(":coreType")) {
+						var stored = Context.followWithAbstracts(type);
+						if (!stored.match(TAbstract(_, _)))
+							visit(stored);
+					}
+				case TFun(arguments, result):
+					for (argument in arguments)
+						visit(argument.t);
+					visit(result);
+				case _:
+			}
+		}
+		constructors = enumType ->
+			for (constructor in enumType.constructs)
+				visit(constructor.type);
+		for (moduleType in survivors)
+			switch (moduleType) {
+				case TEnumDecl(enumRef) if (!enumRef.get().isExtern):
+					constructors(enumRef.get());
+				case _:
+			}
+		return added;
 	}
 
 	/** Returns whether `owner`'s Rust helper files and Cargo dependencies belong in the generated crate. **/
