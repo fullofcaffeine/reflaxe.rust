@@ -15,7 +15,7 @@
 //   Haxe typed in this request) and `-D reflaxe_rust_facts_log` (`facts_read_log.txt`, whose
 //   `output-file` rows map a generated file to its unit).
 // - Each step edits the copy and requests a rebuild. For every file under `src/` whose bytes changed,
-//   except `src/main.rs` (the crate root, which is always regenerated), its unit must be in the re-typed
+//   except `src/main.rs` (the crate root) and `src/hx_box.rs`, which are always regenerated, its unit must be in the re-typed
 //   list (typed again, or `not tracked` by the hook), or one of the unit's previous read-log answers must
 //   be different now. That is the rule step 10's reuse check applies: it asks the old questions again.
 //   A row that only appears is not enough, because no old answer changed.
@@ -72,6 +72,8 @@ const modes = {
 };
 let mode = "check";
 const crateRoot = "src/main.rs";
+// The conversions of the whole program. Like the crate root, every request writes them again, so they cannot be stale.
+const alwaysWritten = new Set([crateRoot, "src/hx_box.rs"]);
 
 // Files that change without an explanation today, by step. Each entry is a known gap; fixing one makes this
 // test fail until the entry is removed. Three earlier gaps are closed by read-log questions: `shape` (dead-code
@@ -471,7 +473,7 @@ function unexplained(before, after) {
   const changed = [];
   const missing = [];
   for (const file of Object.keys(after).sort()) {
-    if (!file.startsWith("src/") || file === crateRoot) continue;
+    if (!file.startsWith("src/") || alwaysWritten.has(file)) continue;
     if (before[file] === undefined || before[file] === after[file]) continue;
     changed.push(file);
     const unit = now.fileUnit.get(file);
