@@ -20778,7 +20778,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var own = Lambda.find(owner.fields.get(), candidate -> candidate.name == field.name);
 						if (own != null) {
 							var held = TypeTools.applyTypeParameters(own.type, owner.params, arguments);
-							if (!rustTypesEqual(toRustType(held, pos), toRustType(field.type, pos)))
+							// The type of an open parameter is known only where the function is used.
+							if (!typeMentionsTypeParameter(held) && !typeMentionsTypeParameter(field.type)
+								&& !rustTypesEqual(toRustType(held, pos), toRustType(field.type, pos)))
 								RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue, "`" + field.name + "` of `" + TypeTools.toString(object)
 									+ "` is a variable that holds `" + TypeTools.toString(held) + "`, but the record asks for the method `"
 									+ TypeTools.toString(field.type) + "`, which Rust stores differently. Give both the same type, or make `" + field.name
@@ -23327,7 +23329,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			switch [followType(argument.type), followType(argument.constraint)] {
 				case [TInst(classRef, _), TAnonymous(record)]:
 					var key = classKey(classRef.get());
-					if (Lambda.exists(record.get().fields, field -> givesMethod(argument.type, field)))
+					if (Lambda.exists(record.get().fields, field -> field.kind.match(FMethod(_)) || givesMethod(argument.type, field)))
 						givesMethods.set(key, true);
 					if (typeMentionsTypeParameter(argument.type))
 						givenOpen.set(key, true);

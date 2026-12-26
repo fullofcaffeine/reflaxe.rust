@@ -339,6 +339,9 @@ class GenericNeeds {
 		return seeds.length > 0 && !Lambda.exists(seeds, seed -> {
 			var found = needs.get(seed.parameter);
 			var asked = seed.needs & ~(GenericNeed.Element : Int);
+			// Without untyped calls no parameter has this need, and a function is stored as it is.
+			if (!untypedCalls)
+				asked &= ~(GenericNeed.Call : Int);
 			return found == null || found & asked != asked;
 		});
 	}
