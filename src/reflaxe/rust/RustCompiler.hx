@@ -19543,6 +19543,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
+		var onFloat = TypeHelper.isFloat(followType(nullInnerType(switchExpr.t) ?? switchExpr.t));
+
 		function compileSwitchAsIfElse():RustExpr {
 			var scrutinee = compileMatchScrutinee(switchExpr);
 			var stmts:Array<RustStmt> = [];
@@ -19558,7 +19560,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 				var cond:Null<RustExpr> = null;
 				for (v in c.values) {
-					var eq = EBinary("==", rustSingleExpr("__s"), compileMatchScrutinee(v));
+					// `case 1` on a `Float` compares with `1.0`, and on a `Null<Float>` with `Some(1.0)`.
+					var wanted = switch (unwrapMetaParen(v).expr) {
+						case TConst(TInt(number)) if (onFloat):
+							var literal = ELitFloat(number);
+							isNullOptionType(switchExpr.t, v.pos) ? ECall(rustSingleExpr("Some"), [literal]) : literal;
+						case _: onFloat ? coerceExprToExpected(compileExpr(v), v, switchExpr.t) : compileMatchScrutinee(v);
+					};
+					var eq = EBinary("==", rustSingleExpr("__s"), wanted);
 					cond = cond == null ? eq : EBinary("||", cond, eq);
 				}
 				if (cond == null)
@@ -19570,6 +19579,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 			return EBlock({stmts: stmts, tail: elseExpr});
 		}
+
+		if (onFloat)
+			return compileSwitchAsIfElse();
 
 		var scrutinee = compileMatchScrutinee(switchExpr);
 		function switchScrutineeUsesRustOption():Bool {
