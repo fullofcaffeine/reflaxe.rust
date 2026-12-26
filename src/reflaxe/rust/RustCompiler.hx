@@ -11622,6 +11622,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 																		if (wantsOptionWrap) {
 																			if (isNullConstExpr(source))
 																				return rustSingleExpr("None");
+																			// A null given for an object that the constructor must have stays null, as in an
+																			// ordinary assignment; reading the field then throws.
+																			if (isNullType(specializeCurrentMethodType(source.t))
+																				&& (isInterfaceType(haxeFieldType) || isPolymorphicClassType(haxeFieldType)))
+																				return nullableValueAsOptionStorage(compiled, source, haxeFieldType);
 																			var inner = shouldCoerceLiftedFieldRhs(source) ? coerceExprToExpected(compiled,
 																				source, haxeFieldType) : functionItemValue(compiled, source);
 																			return ECall(rustSingleExpr("Some"), [inner]);

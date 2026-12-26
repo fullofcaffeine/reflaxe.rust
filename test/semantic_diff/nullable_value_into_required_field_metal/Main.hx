@@ -79,6 +79,11 @@ class Main {
 		sub.fill(maybeNamed(true), maybeSquare(true));
 		Sys.println(sub.describe());
 
+		var late = new Holder(maybeNamed(false), maybeSquare(false));
+		late.named = someNamed;
+		late.shape = someShape;
+		Sys.println(late.describe());
+
 		var viaBase:Holder = new SubHolder();
 		viaBase.named = someNamed;
 		viaBase.shape = maybeSquare(true);
