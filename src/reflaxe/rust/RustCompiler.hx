@@ -599,7 +599,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return [
 			for (diagnostic in found) {
 				var info = Context.getPosInfos(diagnostic.pos);
-				'${info.file}:${info.min}-${info.max}: ${diagnostic.message}';
+				info.file + ":" + info.min + "-" + info.max + ": " + diagnostic.message;
 			}
 		].join("\n");
 	}
@@ -3932,7 +3932,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (EffectLedger.has(OwnedArray, key))
 				continue;
 			var pos = RustSourcePosition.haxePosition(owned.origin.sourceFile, owned.origin.startByte, owned.origin.endByte);
-			Context.error('Internal Rust representation error: saved owned local array `${owned.localName}` was never declared during lowering',
+			Context.error("Internal Rust representation error: saved owned local array `" + owned.localName + "` was never declared during lowering",
 				pos == null ? Context.currentPos() : pos);
 		}
 		var tally = savedCrossingTracker.tally(EffectLedger.total(CrossingUse));
@@ -3944,17 +3944,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var pos = RustSourcePosition.haxePosition(crossing.origin.sourceFile, crossing.origin.startByte, crossing.origin.endByte);
 			if (pos == null)
 				pos = Context.currentPos();
-			var state = problem.count == 0 ? "was never consumed" : 'was consumed ${problem.count} times';
-			Context.error('Internal Rust representation error: saved Dynamic crossing action ${crossing.ordinal} ' // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
-				+ '(${crossing.materialization}, ${crossing.decision.subjectId}) $state during lowering', pos);
+			var state = problem.count == 0 ? "was never consumed" : "was consumed " + problem.count + " times";
+			Context.error("Internal Rust representation error: saved Dynamic crossing action " + crossing.ordinal + " " // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
+				+ "(" + crossing.materialization + ", " + crossing.decision.subjectId + ') $state during lowering', pos);
 		}
 		// A reused unit does not lower, so the live counters miss its uses; the ledger tally above has them.
 		for (difference in (UnitCache.reusedAny ? [] : savedCrossingTracker.tallyDifferences(tally))) {
 			var crossing = difference.crossing;
 			var pos = RustSourcePosition.haxePosition(crossing.origin.sourceFile, crossing.origin.startByte, crossing.origin.endByte);
-			Context.error('internal compiler error: the recorded uses of saved Dynamic crossing action ${crossing.ordinal} ' // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
-				+ '(${crossing.decision.subjectId}) count ${difference.tallyConsumed} consumed and ${difference.tallyReplayed} replayed, '
-				+ 'but lowering counted ${difference.liveConsumed} and ${difference.liveReplayed}; please report this',
+			Context.error("internal compiler error: the recorded uses of saved Dynamic crossing action " + crossing.ordinal + " " // dynamic-usage-guard: allow diagnostic names the saved Dynamic crossing contract
+				+ "(" + crossing.decision.subjectId + ") count " + difference.tallyConsumed + " consumed and " + difference.tallyReplayed + " replayed, "
+				+ "but lowering counted " + difference.liveConsumed + " and " + difference.liveReplayed + "; please report this",
 				pos == null ? Context.currentPos() : pos);
 		}
 		for (problem in savedCrossingTracker.crossUnitUses(EffectLedger.countsByUnit(CrossingUse)))
@@ -12215,7 +12215,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Positional names: the body never reads them, and a Haxe name could collide with `_self_`.
 		for (index in 0...f.args.length)
 			args.push({name: "_arg" + index, ty: toRustType(f.args[index].type, f.field.pos)});
-		var message = 'Abstract method ${classType.name}.${f.field.name} has no implementation';
+		var message = "Abstract method " + classType.name + "." + f.field.name + " has no implementation";
 		var isPub = f.field.isPublic || isAccessorForPublicPropertyInstance(classType, f.field);
 		return {
 			name: rustMethodName(classType, f.field),
@@ -23152,7 +23152,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				for (index => type in given) {
 					if (nullableDiffers(type, wanted[index], value.pos))
 						RustDiagnostic.error(RustDiagnosticId.NullableTypeArgument,
-							'This `${TypeTools.toString(followType(value.t))}` is used as `${TypeTools.toString(followType(expected))}`, but in Rust these are different types and an object cannot be converted. State the type where the object is made, for example `new ${TypeTools.toString(followType(expected))}(...)`, or use the same type in both places.',
+							"This `" + TypeTools.toString(followType(value.t)) + "` is used as `" + TypeTools.toString(followType(expected)) + "`, but in Rust these are different types and an object cannot be converted. State the type where the object is made, for example `new " + TypeTools.toString(followType(expected)) + "(...)`, or use the same type in both places.",
 							value.pos);
 				}
 			case _:
@@ -23182,7 +23182,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function rejectSharedArrayElements(actual:Type, expected:Type, pos:haxe.macro.Expr.Position):Void {
 		#if eval
 		RustDiagnostic.error(RustDiagnosticId.SharedArrayElements,
-			'This `${TypeTools.toString(actual)}` is used as `${TypeTools.toString(expected)}`, but Rust stores their elements differently and other code may still use the array. Pass a copy with `.copy()`, or give both the same element type.',
+			"This `" + TypeTools.toString(actual) + "` is used as `" + TypeTools.toString(expected) + "`, but Rust stores their elements differently and other code may still use the array. Pass a copy with `.copy()`, or give both the same element type.",
 			pos);
 		#end
 	}
@@ -23198,7 +23198,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (isArrayType(value.t) && isArrayType(expected) && isDynamicType(arrayElementType(value.t))
 			&& !mapsToRustDynamic(arrayElementType(expected), value.pos) && !unwrapMetaParen(value).expr.match(TArrayDecl(_)))
 			RustDiagnostic.error(RustDiagnosticId.SharedArrayElements,
-				'This `${TypeTools.toString(value.t)}` is used as `${TypeTools.toString(expected)}`, but its elements have no type and other code may still use the array. Pass a new array with typed elements, as in `[for (item in items) (item : Int)]`.',
+				"This `" + TypeTools.toString(value.t) + "` is used as `" + TypeTools.toString(expected) + "`, but its elements have no type and other code may still use the array. Pass a new array with typed elements, as in `[for (item in items) (item : Int)]`.",
 				value.pos);
 		#end
 	}
@@ -23724,7 +23724,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				+ missingOrigin.startByte + "-" + missingOrigin.endByte;
 			var replayContext = currentSavedCrossingReplay == null ? "ordinary emission" : "repeated definition `" + currentSavedCrossingReplay.family.id + "`";
 			Context.error('Internal Rust representation error: Dynamic boxing at $location has no saved early decision ' // dynamic-usage-guard: allow diagnostic identifies a missing saved Dynamic boxing decision
-				+ '(actual `${TypeTools.toString(valueExpr.t)}`, expected `${TypeTools.toString(expected)}`, $replayContext)', valueExpr.pos);
+				+ "(actual `" + TypeTools.toString(valueExpr.t) + "`, expected `" + TypeTools.toString(expected) + '`, $replayContext)', valueExpr.pos);
 			#end
 			return compiled;
 		}
@@ -28108,16 +28108,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				// Haxe has already turned a property read `b.items` into its getter call `b.get_items()`.
 				var getterProperty = propertyOfGetterCall(callee);
 				if (getterProperty != null)
-					rejectFieldMutatingCall(cf, '`${getterProperty}`', "it is read through a getter, which returns a copy", place.pos);
+					rejectFieldMutatingCall(cf, "`" + getterProperty + "`", "it is read through a getter, which returns a copy", place.pos);
 				return null;
 			case TArray(_, _):
 				rejectFieldMutatingCall(cf, "an array element", "it is read out of the array as a copy", place.pos);
 				return null;
 			case TField(_, FAnon(fieldRef)):
-				rejectFieldMutatingCall(cf, '`${fieldRef.get().name}`', "it is a field of an anonymous structure, read out as a copy", place.pos);
+				rejectFieldMutatingCall(cf, "`" + fieldRef.get().name + "`", "it is a field of an anonymous structure, read out as a copy", place.pos);
 				return null;
 			case TField(_, FDynamic(name)):
-				rejectFieldMutatingCall(cf, '`${name}`', "it is a Dynamic field, read out as a copy", place.pos); // dynamic-usage-guard: allow diagnostic names the Haxe Dynamic type the user wrote
+				rejectFieldMutatingCall(cf, "`" + name + "`", "it is a Dynamic field, read out as a copy", place.pos); // dynamic-usage-guard: allow diagnostic names the Haxe Dynamic type the user wrote
 				return null;
 			case _:
 				return null;
@@ -28284,13 +28284,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		};
 		if (reason == null)
 			return;
-		rejectFieldMutatingCall(method, '`${field.name}`', reason, place.pos);
+		rejectFieldMutatingCall(method, "`" + field.name + "`", reason, place.pos);
 	}
 
 	function rejectFieldMutatingCall(method:ClassField, placeName:String, reason:String, pos:haxe.macro.Expr.Position):Void {
 		#if eval
 		RustDiagnostic.error(RustDiagnosticId.FieldMutatingCall,
-			'Cannot call the mutating method `${method.name}` on ${placeName}: ${reason}, so the change would be lost. Copy it to a local, call the method on the local, and assign the local back.',
+			"Cannot call the mutating method `" + method.name + "` on " + placeName + ": " + reason + ", so the change would be lost. Copy it to a local, call the method on the local, and assign the local back.",
 			pos);
 		#end
 	}
@@ -28323,7 +28323,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TLocal(v) if (isCapturedCellLocal(v) || isCapturedCellLocalName(rustLocalRefIdent(v))):
 				#if eval
 				RustDiagnostic.error(RustDiagnosticId.CapturedCellMutableBorrow,
-					'Cannot take a mutable Rust borrow of `${v.name}`: a closure captures it and it is reassigned, so it lives in a shared cell. Copy it to a plain local, borrow that, and write the result back.',
+					"Cannot take a mutable Rust borrow of `" + v.name + "`: a closure captures it and it is reassigned, so it lives in a shared cell. Copy it to a plain local, borrow that, and write the result back.",
 					valueExpr.pos);
 				#end
 			case _:
@@ -28351,7 +28351,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return;
 		#if eval
 		RustDiagnostic.error(RustDiagnosticId.FieldMutableBorrow,
-			'Cannot take a mutable Rust borrow of the field `${fieldName}`: reading a field gives a copy, so the change would be lost. Copy it to a local, borrow that, and write the result back.',
+			"Cannot take a mutable Rust borrow of the field `" + fieldName + "`: reading a field gives a copy, so the change would be lost. Copy it to a local, borrow that, and write the result back.",
 			valueExpr.pos);
 		#end
 	}

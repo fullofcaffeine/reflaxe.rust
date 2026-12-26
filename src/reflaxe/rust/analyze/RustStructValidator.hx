@@ -716,23 +716,23 @@ class RustStructValidator {
 			inference.reject(classType, rule, message, pos);
 		}
 		if (classType.superClass != null)
-			return reject(InferenceSuperclass, 'class `$name` extends `${classType.superClass.t.get().name}`', classType.pos);
+			return reject(InferenceSuperclass, 'class `$name` extends `' + classType.superClass.t.get().name + "`", classType.pos);
 		if (hasSubclass)
 			return reject(InferenceSubclass, 'another class extends `$name`', classType.pos);
 		if (classType.interfaces.length > 0)
-			return reject(InferenceInterface, 'class `$name` implements `${classType.interfaces[0].t.get().name}`', classType.pos);
+			return reject(InferenceInterface, 'class `$name` implements `' + classType.interfaces[0].t.get().name + "`", classType.pos);
 		for (entry in classType.meta.get())
 			if (inferenceBlockingMeta.indexOf(entry.name) >= 0 || StringTools.startsWith(entry.name, ":rust")
 				|| StringTools.startsWith(entry.name, ":haxeMetal") || unsupportedClassMeta.indexOf(entry.name) >= 0)
-				return reject(InferenceMetadata, '`@${entry.name}` on `$name` asks for an ordinary class', entry.pos);
+				return reject(InferenceMetadata, "`@" + entry.name + '` on `$name` asks for an ordinary class', entry.pos);
 		for (field in classType.fields.get())
 			switch (field.kind) {
 				case FMethod(kind):
 					if (kind.match(MethDynamic))
-						return reject(InferenceShape, 'method `${field.name}` of `$name` is dynamic', field.pos);
+						return reject(InferenceShape, "method `" + field.name + '` of `$name` is dynamic', field.pos);
 					for (entry in field.meta.get())
 						if (unsupportedMethodMeta.indexOf(entry.name) >= 0 || mutatingMeta.indexOf(entry.name) >= 0)
-							return reject(InferenceMetadata, '`@${entry.name}` on method `${field.name}` of `$name`', entry.pos);
+							return reject(InferenceMetadata, "`@" + entry.name + "` on method `" + field.name + '` of `$name`', entry.pos);
 				case FVar(_, _):
 			}
 		// Shared String text (`HxString`, the portable default) copies with a reference-count increment. A
@@ -741,7 +741,7 @@ class RustStructValidator {
 			for (field in storedFields(classType))
 				if (holdsString(field.type, []))
 					return reject(InferenceFieldType,
-						'field `${field.name}` of `$name` holds a String: Strings here are Rust `String`s, and each copy allocates, so a struct copy would cost more than sharing one object',
+						"field `" + field.name + '` of `$name` holds a String: Strings here are Rust `String`s, and each copy allocates, so a struct copy would cost more than sharing one object',
 						field.pos);
 		var shapeError = constructorShapeError(classType, classType.constructor.get());
 		if (shapeError != null)
@@ -812,10 +812,10 @@ class RustStructValidator {
 					if (fieldError != null) {
 						switch (TypeTools.follow(field.type)) {
 							case TInst(fieldClassRef, _) if (inference.isCandidate(fieldClassRef.get()) && !inference.isOpen(fieldClassRef.get())):
-								fieldError = 'holds `${fieldClassRef.get().name}`, which stays a shared class';
+								fieldError = "holds `" + fieldClassRef.get().name + "`, which stays a shared class";
 							case _:
 						}
-						inference.reject(classType, InferenceFieldType, 'field `${field.name}` of `${classType.name}` $fieldError', field.pos);
+						inference.reject(classType, InferenceFieldType, "field `" + field.name + "` of `" + classType.name + '` $fieldError', field.pos);
 						changed = true;
 						break;
 					}
@@ -850,14 +850,14 @@ class RustStructValidator {
 			types.push(TInst(iface.t, iface.params));
 		for (type in types)
 			for (candidate in openCandidatesIn([type], null))
-				inference.reject(candidate, InferenceLibraryReference, '`${classType.pack.concat([classType.name]).join(".")}` (library code) names `${candidate.name}`',
+				inference.reject(candidate, InferenceLibraryReference, "`" + classType.pack.concat([classType.name]).join(".") + "` (library code) names `" + candidate.name + "`",
 					classType.pos);
 	}
 
 	/** Rejects a candidate that is the underlying type of an abstract: abstract casts are not supported for struct values. **/
 	function checkAbstractUnderlying(abstractType:AbstractType):Void {
 		for (candidate in openCandidatesIn([abstractType.type], null))
-			inference.reject(candidate, InferenceUse, 'abstract `${abstractType.name}` wraps `${candidate.name}`; an abstract over a struct is not supported',
+			inference.reject(candidate, InferenceUse, "abstract `" + abstractType.name + "` wraps `" + candidate.name + "`; an abstract over a struct is not supported",
 				abstractType.pos);
 	}
 
@@ -882,7 +882,7 @@ class RustStructValidator {
 			return shape('`@:rustStruct` class `$name` cannot have type parameters in this version', classType.pos);
 		for (entry in classType.meta.get())
 			if (unsupportedClassMeta.indexOf(entry.name) >= 0)
-				return shape('`@${entry.name}` is not supported on a `@:rustStruct` class in this version', entry.pos);
+				return shape("`@" + entry.name + "` is not supported on a `@:rustStruct` class in this version", entry.pos);
 
 		for (field in classType.fields.get()) {
 			switch (field.kind) {
@@ -890,33 +890,33 @@ class RustStructValidator {
 					if (isComputedProperty(field, read, write)) {
 						var computedError = typeError(field.type, false, []);
 						if (computedError != null)
-							return shape('property `${field.name}` $computedError', field.pos);
+							return shape("property `" + field.name + '` $computedError', field.pos);
 						continue;
 					}
 					if (!field.isFinal && !metal)
-						return shape('field `${field.name}` of `@:rustStruct` class `$name` is mutable: a mutable struct field follows Rust value semantics (each copy changes on its own), so it needs the metal profile',
+						return shape("field `" + field.name + '` of `@:rustStruct` class `$name` is mutable: a mutable struct field follows Rust value semantics (each copy changes on its own), so it needs the metal profile',
 							field.pos);
 					var plainField = read.match(AccNormal) && (field.isFinal ? write.match(AccCtor) : write.match(AccNormal));
 					if (!plainField)
-						return shape(metal ? 'field `${field.name}` of `@:rustStruct` class `$name` must be a plain `final` or `var` field (or a `(get, never)` property)' : 'field `${field.name}` of `@:rustStruct` class `$name` must be a plain `final` field (or a `(get, never)` property): struct values are immutable',
+						return shape(metal ? "field `" + field.name + '` of `@:rustStruct` class `$name` must be a plain `final` or `var` field (or a `(get, never)` property)' : "field `" + field.name + '` of `@:rustStruct` class `$name` must be a plain `final` field (or a `(get, never)` property): struct values are immutable',
 							field.pos);
 					var fieldError = structFieldTypeError(field.type, [classTypeKey(classType) => true]);
 					if (fieldError != null)
-						return shape('field `${field.name}` of `@:rustStruct` class `$name` $fieldError', field.pos);
+						return shape("field `" + field.name + '` of `@:rustStruct` class `$name` $fieldError', field.pos);
 				case FMethod(kind):
 					if (kind.match(MethDynamic))
 						return shape('`@:rustStruct` class `$name` cannot have dynamic methods', field.pos);
 					for (entry in field.meta.get())
 						if (unsupportedMethodMeta.indexOf(entry.name) >= 0 || !metal && mutatingMeta.indexOf(entry.name) >= 0)
-							return shape('`@${entry.name}` is not supported on a `@:rustStruct` method in this version', entry.pos);
+							return shape("`@" + entry.name + "` is not supported on a `@:rustStruct` method in this version", entry.pos);
 					if (metal) {
 						var mutating = mutation.isMutating(classType, field.name);
 						for (entry in field.meta.get())
 							if (mutatingMeta.indexOf(entry.name) >= 0 && !mutating)
-								return shape('method `${field.name}` of `@:rustStruct` class `$name` is marked `@${entry.name}` but never changes a field of `this`',
+								return shape("method `" + field.name + '` of `@:rustStruct` class `$name` is marked `@' + entry.name + "` but never changes a field of `this`",
 									entry.pos);
 						if (mutating && kind.match(MethInline))
-							return shape('mutating method `${field.name}` of `@:rustStruct` class `$name` cannot be `inline`: Haxe would inline it on a copy of the receiver, so the change would be lost',
+							return shape("mutating method `" + field.name + '` of `@:rustStruct` class `$name` cannot be `inline`: Haxe would inline it on a copy of the receiver, so the change would be lost',
 								field.pos);
 						if (mutating && field.name == "toString")
 							return shape('method `toString` of `@:rustStruct` class `$name` cannot change a field: string conversion works on a copy',
@@ -947,7 +947,7 @@ class RustStructValidator {
 		var hasFloat = Lambda.exists(storedFields(classType), field -> containsFloat(field.type));
 		for (derive in derived) {
 			if (allowedDerives.indexOf(derive) < 0)
-				return shape('`@:rustDerive("$derive")` is not supported on a `@:rustStruct` class; allowed: ${allowedDerives.join(", ")}', pos);
+				return shape('`@:rustDerive("$derive")` is not supported on a `@:rustStruct` class; allowed: ' + allowedDerives.join(", "), pos);
 			if (hasFloat && floatIncompatibleDerives.indexOf(derive) >= 0)
 				return shape('`@:rustDerive("$derive")` is impossible for `$name`: a Float field cannot implement `$derive`', pos);
 			var prerequisites = derivePrerequisites.get(derive);
@@ -959,7 +959,7 @@ class RustStructValidator {
 				for (field in storedFields(classType)) {
 					var nested = structClass(field.type);
 					if (nested != null && deriveNames(nested).indexOf(derive) < 0)
-						return shape('`@:rustDerive("$derive")` on `$name` needs the same derive on `${nested.name}` (field `${field.name}`)', pos);
+						return shape('`@:rustDerive("$derive")` on `$name` needs the same derive on `' + nested.name + "` (field `" + field.name + "`)", pos);
 				}
 		}
 	}
@@ -990,7 +990,7 @@ class RustStructValidator {
 			var assignment = thisFieldAssignment(statement);
 			if (assignment != null) {
 				if (assigned.exists(assignment.field))
-					return {message: 'the `@:rustStruct` constructor assigns field `${assignment.field}` more than once', pos: statement.pos};
+					return {message: "the `@:rustStruct` constructor assigns field `" + assignment.field + "` more than once", pos: statement.pos};
 				assigned.set(assignment.field, true);
 				if (mentionsThis(assignment.value))
 					return {message: 'a `@:rustStruct` constructor cannot read `this` before the value exists', pos: assignment.value.pos};
@@ -1005,7 +1005,7 @@ class RustStructValidator {
 		}
 		for (field in storedFields(classType))
 			if (!assigned.exists(field.name))
-				return {message: 'the `@:rustStruct` constructor must assign field `${field.name}`', pos: ctor.pos};
+				return {message: "the `@:rustStruct` constructor must assign field `" + field.name + "`", pos: ctor.pos};
 		return null;
 	}
 
@@ -1017,7 +1017,7 @@ class RustStructValidator {
 				case TFun(args, _):
 					for (arg in args)
 						if (mentions(arg.t))
-							if (use('enum constructor `${enumType.name}.$name` cannot carry a `@:rustStruct` value in this version', construct.pos,
+							if (use("enum constructor `" + enumType.name + '.$name` cannot carry a `@:rustStruct` value in this version', construct.pos,
 								[arg.t]))
 								return;
 				case _:
@@ -1038,18 +1038,18 @@ class RustStructValidator {
 			switch (field.kind) {
 				case FVar(_, _):
 					var fieldError = typeError(field.type, false, []);
-					if (fieldError != null && use('field `${field.name}` $fieldError', field.pos, [field.type]))
+					if (fieldError != null && use("field `" + field.name + '` $fieldError', field.pos, [field.type]))
 						return;
 				case FMethod(_):
 					switch (TypeTools.follow(field.type)) {
 						case TFun(args, ret):
 							for (arg in args) {
 								var argError = typeError(arg.t, false, []);
-								if (argError != null && use('parameter `${arg.name}` of `${field.name}` $argError', field.pos, [arg.t]))
+								if (argError != null && use("parameter `" + arg.name + "` of `" + field.name + '` $argError', field.pos, [arg.t]))
 									return;
 							}
 							var returnError = typeError(ret, false, []);
-							if (returnError != null && use('the return type of `${field.name}` $returnError', field.pos, [ret]))
+							if (returnError != null && use("the return type of `" + field.name + '` $returnError', field.pos, [ret]))
 								return;
 						case _:
 					}
@@ -1069,19 +1069,19 @@ class RustStructValidator {
 		for (member in classType.statics.get())
 			if (member.kind.match(FVar(_, _)) && RustStructPolicy.isRustStructType(member.type)
 				&& TypedFieldBodies.read(classType, member) == null)
-				if (use('static field `${member.name}` of a `@:rustStruct` type needs an initializer: it would otherwise be null', member.pos,
+				if (use("static field `" + member.name + "` of a `@:rustStruct` type needs an initializer: it would otherwise be null", member.pos,
 					[member.type]))
 					return;
 		if (structFields.length == 0)
 			return;
 		var structFieldTypes = [for (field in structFields) field.type];
 		if (classType.superClass != null) {
-			use('class `${classType.name}` cannot store a `@:rustStruct` field while it extends another class in this version: the base constructor could observe the field before it is assigned',
+			use("class `" + classType.name + "` cannot store a `@:rustStruct` field while it extends another class in this version: the base constructor could observe the field before it is assigned",
 				structFields[0].pos, structFieldTypes);
 			return;
 		}
 		if (classType.constructor == null) {
-			use('field `${structFields[0].name}` holds a `@:rustStruct` value, so `${classType.name}` needs a constructor that assigns it (a struct has no null value)',
+			use("field `" + structFields[0].name + "` holds a `@:rustStruct` value, so `" + classType.name + "` needs a constructor that assigns it (a struct has no null value)",
 				structFields[0].pos, structFieldTypes);
 			return;
 		}
@@ -1100,14 +1100,14 @@ class RustStructValidator {
 			if (mentionsThis(statement))
 				break;
 			if (containsReturn(statement)) {
-				use('`${classType.name}`\'s constructor can return before it assigns its `@:rustStruct` field(s); assign them before any early return (a struct has no null value)',
+				use("`" + classType.name + "`'s constructor can return before it assigns its `@:rustStruct` field(s); assign them before any early return (a struct has no null value)",
 					statement.pos, structFieldTypes);
 				return;
 			}
 		}
 		for (field in structFields)
 			if (!assigned.exists(field.name))
-				if (use('field `${field.name}` holds a `@:rustStruct` value, so `${classType.name}`\'s constructor must assign it before any other use of `this` (a struct has no null value)',
+				if (use("field `" + field.name + "` holds a `@:rustStruct` value, so `" + classType.name + "`'s constructor must assign it before any other use of `this` (a struct has no null value)",
 					field.pos, [field.type]))
 					return;
 	}
@@ -1242,11 +1242,11 @@ class RustStructValidator {
 			var info = haxe.macro.Context.getPosInfos(pos);
 			return info.file + ":" + info.min + "-" + info.max;
 		}
-		var lines = [for (rejection in saved.rejections) 'reject ${rejection.key} ${rejection.rule} at ${at(rejection.pos)}: ${rejection.message}'];
+		var lines = [for (rejection in saved.rejections) "reject " + rejection.key + " " + rejection.rule + " at " + at(rejection.pos) + ": " + rejection.message];
 		for (write in saved.guardedWrites)
-			lines.push('guarded write ${write.keys.join(",")} at ${at(write.pos)}');
+			lines.push("guarded write " + write.keys.join(",") + " at " + at(write.pos));
 		for (site in saved.shrinkSites)
-			lines.push('shrink ${site.key} at ${at(site.pos)}');
+			lines.push("shrink " + site.key + " at " + at(site.pos));
 		return lines.join("\n");
 	}
 
@@ -1334,7 +1334,7 @@ class RustStructValidator {
 		var length = a.length > b.length ? a.length : b.length;
 		for (index in 0...length)
 			if (a[index] != b[index])
-				haxe.macro.Context.error('internal compiler error: value-struct inference walked class by class differs from the whole walk at rejection ${index + 1}: `'
+				haxe.macro.Context.error("internal compiler error: value-struct inference walked class by class differs from the whole walk at rejection " + (index + 1) + ": `"
 					+ (a[index] == null ? "(none)" : a[index]) + '` instead of `' + (b[index] == null ? "(none)" : b[index]) + '`; please report this',
 					haxe.macro.Context.currentPos());
 	}
@@ -1365,7 +1365,7 @@ class RustStructValidator {
 					if (metal && RustStructPolicy.isRustStruct(classType) && mutation.isMutating(classType, field.name)) {
 						var closureRead = closureReadingThis(expr);
 						if (closureRead != null
-							&& use('a closure in mutating method `${field.name}` of a `@:rustStruct` value cannot read `this`: it holds a copy that later changes do not reach; copy the fields it needs into locals first',
+							&& use("a closure in mutating method `" + field.name + "` of a `@:rustStruct` value cannot read `this`: it holds a copy that later changes do not reach; copy the fields it needs into locals first",
 								closureRead, null, [classType]))
 							return;
 					}
@@ -1643,7 +1643,7 @@ class RustStructValidator {
 					}
 				case TField(_, FClosure(owner, fieldRef)) if (owner != null && RustStructPolicy.isRustStructRef(owner.c)
 					&& mutation.isMutating(owner.c.get(), fieldRef.get().name)):
-					if (use('mutating method `${fieldRef.get().name}` of a `@:rustStruct` value cannot be used as a function value: calling it later would change a copy',
+					if (use("mutating method `" + fieldRef.get().name + "` of a `@:rustStruct` value cannot be used as a function value: calling it later would change a copy",
 						e.pos, null, [owner.c.get()]))
 						return;
 				case TBinop(OpAdd, left, right) if (isStringType(e.t)):
@@ -1654,7 +1654,7 @@ class RustStructValidator {
 							return;
 				case TVar(v, init):
 					var localError = mentions(v.t) ? typeError(v.t, false, []) : null;
-					if (localError != null && use('local `${v.name}` $localError', e.pos, [v.t]))
+					if (localError != null && use("local `" + v.name + '` $localError', e.pos, [v.t]))
 						return;
 					if (init != null)
 						checkFlow(init, v.t);
@@ -1828,7 +1828,7 @@ class RustStructValidator {
 				}
 				if (ownerPath == "Std" && (field.name == "isOfType" || field.name == "is" || field.name == "downcast") && args.length > 0
 					&& RustStructPolicy.isRustStructType(args[0].t)
-					&& use('`Std.${field.name}` tests the runtime class of a value, which a `@:rustStruct` value does not carry; its static type is already known',
+					&& use("`Std." + field.name + "` tests the runtime class of a value, which a `@:rustStruct` value does not carry; its static type is already known",
 						call.pos, [args[0].t]))
 					return;
 				if (ownerPath == "haxe.Log" && field.name == "trace" && args.length > 0 && RustStructPolicy.isRustStructType(args[0].t)
@@ -1839,19 +1839,19 @@ class RustStructValidator {
 					&& use('converting an `Array` of `@:rustStruct` values to String is not supported in this version', call.pos, [args[0].t]))
 					return;
 				if (field.params.length > 0 && anyArgumentMentionsStruct(args)
-					&& use('a `@:rustStruct` value cannot be passed to the generic function `${ownerRef.get().name}.${field.name}` in this version (generic code may compare or box it)',
+					&& use("a `@:rustStruct` value cannot be passed to the generic function `" + ownerRef.get().name + "." + field.name + "` in this version (generic code may compare or box it)",
 						call.pos, [for (arg in args) arg.t]))
 					return;
 				if (genericResult && field.params.length > 0
-					&& use('the generic function `${ownerRef.get().name}.${field.name}` returns a value of a struct type here; generic code may produce it from a boxed or null value',
+					&& use("the generic function `" + ownerRef.get().name + "." + field.name + "` returns a value of a struct type here; generic code may produce it from a boxed or null value",
 						call.pos, [call.t]))
 					return;
 			case TField(_, FInstance(_, _, fieldRef)) if (anyArgumentMentionsStruct(args) && fieldRef.get().params.length > 0):
-				if (use('a `@:rustStruct` value cannot be passed to the generic method `${fieldRef.get().name}` in this version', call.pos,
+				if (use("a `@:rustStruct` value cannot be passed to the generic method `" + fieldRef.get().name + "` in this version", call.pos,
 					[for (arg in args) arg.t]))
 					return;
 			case TField(_, FInstance(_, _, fieldRef)) if (inference != null && mentions(call.t) && fieldRef.get().params.length > 0):
-				if (use('the generic method `${fieldRef.get().name}` returns a value of a struct type here; generic code may produce it from a boxed or null value',
+				if (use("the generic method `" + fieldRef.get().name + "` returns a value of a struct type here; generic code may produce it from a boxed or null value",
 					call.pos, [call.t]))
 					return;
 			case TField(receiver, FInstance(ownerRef, _, fieldRef)) if (metal && RustStructPolicy.isRustStructRef(ownerRef)
@@ -1860,7 +1860,7 @@ class RustStructValidator {
 				if (violation != null)
 					return;
 			case TField(_, FEnum(enumRef, _)) if (anyArgumentMentionsStruct(args)):
-				if (use('enum `${enumRef.get().name}` cannot carry a `@:rustStruct` value in this version', call.pos, [for (arg in args) arg.t]))
+				if (use("enum `" + enumRef.get().name + "` cannot carry a `@:rustStruct` value in this version", call.pos, [for (arg in args) arg.t]))
 					return;
 			case _:
 		}
@@ -1878,7 +1878,7 @@ class RustStructValidator {
 			return rejectComputedReflection('`Type.resolveClass` with a name computed at run time can find any class', pos);
 		for (candidate in inference.remaining())
 			if (candidate.pack.concat([candidate.name]).join(".") == name)
-				inference.reject(candidate, InferenceReflectionName, '`Type.resolveClass("$name")` looks up `${candidate.name}` by name', pos);
+				inference.reject(candidate, InferenceReflectionName, '`Type.resolveClass("$name")` looks up `' + candidate.name + "` by name", pos);
 	}
 
 	/**
@@ -2029,7 +2029,7 @@ class RustStructValidator {
 					continue;
 				var line = haxe.macro.PositionTools.toLocation(shrink).range.start.line;
 				inference.reject(classType, InferenceUse,
-					'a write by index is safe only while no array of `${classType.name}` can shrink, but one is shortened on line $line (`pop`, `shift`, or `splice`)',
+					"a write by index is safe only while no array of `" + classType.name + '` can shrink, but one is shortened on line $line (`pop`, `shift`, or `splice`)',
 					write.pos);
 			}
 	}
@@ -2178,10 +2178,10 @@ class RustStructValidator {
 			case TConst(TThis):
 			case TLocal(v):
 				if (parameterIds.exists(v.id))
-					use('`@:rustStruct` parameter `${v.name}` cannot be changed: the caller passed a copy, so the change would be lost; copy it into a local first (`var copy = ${v.name};`)',
+					use("`@:rustStruct` parameter `" + v.name + "` cannot be changed: the caller passed a copy, so the change would be lost; copy it into a local first (`var copy = " + v.name + ";`)",
 						pos, about);
 				else if (loopVariableIds.exists(v.id))
-					use('loop variable `${v.name}` is a copy of the array element, so changing it would change nothing; index the array instead (`items[i]`)',
+					use("loop variable `" + v.name + "` is a copy of the array element, so changing it would change nothing; index the array instead (`items[i]`)",
 						pos, about);
 			case TArray(array, _):
 				switch (unwrap(array).expr) {
@@ -2369,7 +2369,7 @@ class RustStructValidator {
 		var expectedDisplay = TypeTools.toString(TypeTools.follow(expected));
 		if (actualStruct != null) {
 			if (isNullOfStruct(expected)) {
-				use('a `@:rustStruct` value cannot be stored as `Null<${actualStruct.name}>`: it has no null value', value.pos, [value.t]);
+				use("a `@:rustStruct` value cannot be stored as `Null<" + actualStruct.name + ">`: it has no null value", value.pos, [value.t]);
 				return;
 			}
 			if (expectedStruct != null && classTypeKey(expectedStruct) == classTypeKey(actualStruct))
@@ -2379,7 +2379,7 @@ class RustStructValidator {
 			return;
 		}
 		if (expectedStruct != null && isErasedSlot(value.t)) {
-			use('a `${TypeTools.toString(TypeTools.follow(value.t))}` value cannot become a `@:rustStruct` value: the struct type must be known statically',
+			use("a `" + TypeTools.toString(TypeTools.follow(value.t)) + "` value cannot become a `@:rustStruct` value: the struct type must be known statically",
 				value.pos, [expected]);
 			return;
 		}
@@ -2390,7 +2390,7 @@ class RustStructValidator {
 		switch ([TypeTools.follow(value.t), TypeTools.follow(expected)]) {
 			case [TFun(_, actualReturn), TFun(_, expectedReturn)] if (mentions(actualReturn)
 				&& isErasedSlot(expectedReturn)):
-				use('a function returning a `@:rustStruct` value cannot be stored as one returning `${TypeTools.toString(TypeTools.follow(expectedReturn))}`',
+				use("a function returning a `@:rustStruct` value cannot be stored as one returning `" + TypeTools.toString(TypeTools.follow(expectedReturn)) + "`",
 					value.pos, [actualReturn]);
 			case _:
 		}
@@ -2497,7 +2497,7 @@ class RustStructValidator {
 		switch (type) {
 			case TAbstract(abstractRef, [inner]) if (isNullAbstract(abstractRef.get())):
 				if (RustStructPolicy.isRustStructType(inner))
-					return 'cannot have type `Null<${structClass(inner).name}>`: a `@:rustStruct` value has no null value';
+					return "cannot have type `Null<" + structClass(inner).name + ">`: a `@:rustStruct` value has no null value";
 				return typeError(inner, inTypeArgument, visitedTypedefs);
 			case TMono(ref):
 				var resolved = ref.get();
@@ -2515,8 +2515,8 @@ class RustStructValidator {
 			case TInst(classRef, params):
 				var classType = classRef.get();
 				if (RustStructPolicy.isRustStruct(classType))
-					return inTypeArgument ? 'cannot use `${classType.name}` as a type argument: only `Array<${classType.name}>`'
-						+ (metal ? ', `rust.Vec<${classType.name}>`,' : '') + ' and function types can hold a `@:rustStruct` value in this version' : null;
+					return inTypeArgument ? "cannot use `" + classType.name + "` as a type argument: only `Array<" + classType.name + ">`"
+						+ (metal ? ", `rust.Vec<" + classType.name + ">`," : '') + ' and function types can hold a `@:rustStruct` value in this version' : null;
 				var allowsStructElements = isArrayClass(classType) || isArrayIteratorClass(classType) || (metal && isRustVecClass(classType));
 				for (param in params) {
 					if (allowsStructElements && RustStructPolicy.isRustStructType(param) && !isNullWrapped(param))
@@ -2582,7 +2582,7 @@ class RustStructValidator {
 				return null;
 			case _:
 		}
-		return 'must be Int, Float, Bool, or another `@:rustStruct` class (got `${TypeTools.toString(type)}`)';
+		return "must be Int, Float, Bool, or another `@:rustStruct` class (got `" + TypeTools.toString(type) + "`)";
 	}
 
 	function containsFloat(type:Type):Bool {
