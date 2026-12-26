@@ -5627,63 +5627,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			if (childModuleDecls.length > 0)
 				items = items.concat(childModuleDecls);
 
-			// If this class has a base class, bring base traits into scope. This matters when we inline
-			// constructor `super(...)` bodies: base-typed method calls can compile to trait methods that
-			// need the trait to be in scope for method-call syntax on concrete receivers.
-			function baseCtorCallsThisMethods(base:ClassType):Bool {
-				if (base == null)
-					return false;
-				if (base.constructor == null)
-					return false;
-				var ctorField = base.constructor.get();
-				if (ctorField == null)
-					return false;
-				var ex = ctorField.expr();
-				if (ex == null)
-					return false;
-				var body = switch (ex.expr) {
-					case TFunction(fn): fn.expr;
-					case _: ex;
-				};
-
-				var found = false;
-				function scan(e:TypedExpr):Void {
-					if (found)
-						return;
-					switch (e.expr) {
-						case TCall(callExpr, _):
-							switch (unwrapMetaParen(callExpr).expr) {
-								case TField(obj, FInstance(_, _, _)):
-									if (isThisExpr(obj)) {
-										found = true;
-									}
-								case _:
-							}
-						case _:
-					}
-				}
-
-				scan(body);
-				TypedExprTools.iter(body, scan);
-				return found;
-			}
-
-			var seenBaseUses:Map<String, Bool> = [];
-			var base = classType.superClass != null ? classType.superClass.t.get() : null;
-			while (base != null) {
-				if (shouldEmitClass(base, false)) {
-					var baseMod = rustModulePathForClass(base);
-					var baseTrait = rustTypeNameForClass(base) + "Trait";
-					var key = baseMod + "::" + baseTrait;
-					if (!seenBaseUses.exists(key) && baseCtorCallsThisMethods(base)) {
-						seenBaseUses.set(key, true);
-						items.push(RUse(RustUseDeclaration.exact(VPrivate,
-							rustCratePath(rustModuleSegmentsForClass(base).concat([baseTrait])))));
-					}
-				}
-				base = base.superClass != null ? base.superClass.t.get() : null;
-			}
-
 			// The main class's static members are items of the crate root, written below.
 			if (!isMain)
 				emitStaticStorageItems();
