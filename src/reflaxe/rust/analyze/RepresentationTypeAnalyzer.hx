@@ -1022,6 +1022,28 @@ class RepresentationTypeAnalyzer {
 	/** Starts an entry of the saved object targets that names a field which a record type reads in an object. **/
 	public static inline final VIEWED_FIELD = "field:";
 
+	/**
+		Whether a record reads `field` from a variable of the object, not from a method.
+
+		A class with `var run:() -> Int` can stand for `{function run():Int;}`. The record must then see a function
+		that the object gets later (haxe_rust-o4nz).
+	**/
+	public static function readsVariable(object:Type, field:ClassField):Bool {
+		if (field.kind.match(FVar(_, _)))
+			return true;
+		var owner = switch (OpenMapValue.follow(object)) {
+			case TInst(classRef, _): classRef.get();
+			case _: null;
+		};
+		while (owner != null) {
+			var own = Lambda.find(owner.fields.get(), candidate -> candidate.name == field.name);
+			if (own != null)
+				return own.kind.match(FVar(_, _));
+			owner = owner.superClass == null ? null : owner.superClass.t.get();
+		}
+		return false;
+	}
+
 	/** The prefix of a saved class whose objects become untyped values, so untyped code can read their fields. **/
 	public static inline final UNTYPED_OBJECT = "untyped:";
 

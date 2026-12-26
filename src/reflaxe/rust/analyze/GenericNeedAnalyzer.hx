@@ -1670,7 +1670,7 @@ class GenericNeedAnalyzer {
 			return [];
 		return [
 			for (wanted in record.fields)
-				if (wanted.kind.match(FVar(_, _))) {
+				if (RepresentationTypeAnalyzer.readsVariable(given, wanted)) {
 					var type = wanted.type;
 					switch (given) {
 						case TInst(classRef, arguments):

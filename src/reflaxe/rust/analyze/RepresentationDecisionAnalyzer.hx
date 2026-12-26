@@ -470,7 +470,7 @@ class RepresentationDecisionAnalyzer {
 				case TAnonymous(anonymous): anonymous.get();
 				case _: return;
 			};
-			var fields = [for (field in record.fields) if (field.kind.match(FVar(_, _))) field.name];
+			var fields = [for (field in record.fields) if (RepresentationTypeAnalyzer.readsVariable(actual.t, field)) field.name];
 			if (fields.length == 0)
 				return;
 			// A viewed field is read as an untyped value, which must not hold a copied value struct.

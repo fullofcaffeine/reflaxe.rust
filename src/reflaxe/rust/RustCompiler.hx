@@ -20785,7 +20785,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// A structure that Haxe worked out from `pen.text(x)` calls `text` a variable, also where the class has a method.
 		function isMethod(field:ClassField):Bool {
 			if (field.kind.match(FMethod(_)))
-				return true;
+				return !RepresentationTypeAnalyzer.readsVariable(valueExpr.t, field);
 			var own = findInstanceMethodInChain(actualCls, field.getHaxeName());
 			return own != null && !isDynamicMethodField(own);
 		}
