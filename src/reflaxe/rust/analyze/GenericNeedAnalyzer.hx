@@ -1457,6 +1457,9 @@ class GenericNeedAnalyzer {
 				if (found != null)
 					for (use in found) {
 						var given = use.creates || startsInside.exists(id) ? passed : passed & ~(GenericNeed.Start : Int);
+						// `HxNullable` for `Array<K>` asks that `K` can be stored anywhere.
+						if (given & GenericNeed.Nested != 0 && openParameter(use.argument) == null)
+							given |= GenericNeed.Own;
 						spread(use.argument, given, (parameter, needed) -> {
 							var target = parameterId(parameter);
 							add(target, needed, places.get(id));
