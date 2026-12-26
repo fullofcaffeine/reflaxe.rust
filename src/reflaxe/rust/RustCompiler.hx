@@ -674,6 +674,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	var cachedReflectionRegistryPlan:Null<ReflectionRegistryPlanData> = null;
 	var cachedNeedsReflectionSupport:Null<Bool> = null;
 	var cachedDynamicFieldNames:Null<Map<String, Bool>> = null;
+
+	/** A class with `__rust__` code that the application wrote (`applicationRust`). **/
+	var applicationRawRust:Null<String> = null;
+
+	/** Marks such a class in the result of `scanEmittedBodiesForDynamicUse`. **/
+	static inline final RAW_RUST = "@rawRust";
 	// The upcasts that `compileObjectCast` converts itself although their value can be null (`isDeferredUpcast`).
 	final convertedUpcasts:haxe.ds.ObjectMap<TypedExpr, Bool> = new haxe.ds.ObjectMap();
 	var cachedCaughtClasses:Null<Map<String, Bool>> = null;
@@ -1898,6 +1904,68 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			Context.defined("rust_hxrt_no_feature_infer"), ThreadModel.isSingle());
 	}
 
+	/**
+		Picks the form of the runtime for `-D rust_thread_model=auto` (haxe_rust-ku0w).
+
+		Why
+		- The form changes most declarations, so it must be known before any Rust is generated. The modules that
+		  the generated code uses are known only afterwards.
+
+		How
+		- Asks about every declaration that dead-code elimination kept, and about every binding that these use
+		  (`enforceThreadModel` checks the result at the end).
+		- Rust that the application wrote or bound could start a thread without the compiler seeing it, so it keeps
+		  the shared form. A program that asks for `single` has made that promise itself.
+	**/
+	function chooseThreadModel():Void {
+		if (ThreadModel.automatic) {
+			var userRust = Lambda.find(extraRustSrcFiles, file -> isApplicationSourceFile(file.fullPath));
+			function obstacle(modules:Array<String>):Null<String>
+				return ThreadModel.obstacle(HxrtFeatureAnalyzer.inferWithReasons(modules).reasons, modules, Context.definedValue("rust_hxrt_features"),
+					userRust == null ? null : userRust.fileName, false);
+			var compiled = program.kept.filter(moduleType -> switch (moduleType) {
+				case TClassDecl(_) | TEnumDecl(_): !moduleType.getCommonData().isExtern;
+				case _: false;
+			});
+			var found = applicationRust() ?? obstacle([for (moduleType in compiled) moduleType.getPath()]);
+			// Haxe keeps every binding that it loaded: `haxe.Timer.stamp()` loads the one for threads. Look for uses.
+			if (found == null && obstacle([for (moduleType in program.kept) moduleType.getPath()]) != null) {
+				var used:Map<String, Bool> = [];
+				for (moduleType in compiled)
+					TypeUsageAnalyzer.collectInto(TypeUsageTracker.trackTypesInModuleType(moduleType), used);
+				found = obstacle([for (path in used.keys()) path]);
+			}
+			ThreadModel.choose(found);
+		}
+		UnitCache.useForm(ThreadModel.isSingle() ? "single" : "shared");
+	}
+
+	/** Rust that the application wrote or bound, as an obstacle for the automatic choice, or null. **/
+	function applicationRust():Null<String> {
+		for (define in ["rust_cargo_toml", "rust_cargo_deps", "rust_cargo_deps_file"])
+			if (Context.defined(define))
+				return '`-D $define` adds Rust code';
+		dynamicFieldAccessNames();
+		if (applicationRawRust != null)
+			return '`$applicationRawRust` contains Rust code';
+		for (entry in program.application) {
+			var base = entry.type.getCommonData();
+			if (base.isExtern && !base.meta.has(":coreType"))
+				return '`${base.name}` is Rust code';
+			for (name in [":rustCargo", ":rustImpl", ":rustExtraSrc", ":rustExtraSrcDir"])
+				if (base.meta.has(name))
+					return '`@$name` on `${base.name}` adds Rust code';
+			switch (entry.type) {
+				case TClassDecl(classRef):
+					for (field in classRef.get().statics.get())
+						if (field.meta.has(":rustTest"))
+							return "Cargo runs each `@:rustTest` on its own thread";
+				case _:
+			}
+		}
+		return null;
+	}
+
 	/** Stops a program that asks for the single-thread form and cannot have it, and names what prevents it. **/
 	function enforceThreadModel():Void {
 		if (!ThreadModel.isSingle())
@@ -1911,7 +1979,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			rustTestSpecs.length > 0);
 		if (obstacle != null)
 			RustDiagnostic.error(RustDiagnosticId.ProfileContractError,
-				'`-D ${ThreadModel.DEFINE}=single` is not possible for this program: $obstacle.',
+				ThreadModel.automatic ? 'The compiler chose a runtime without locks, but $obstacle. Use `-D ${ThreadModel.DEFINE}=shared`.' : '`-D ${ThreadModel.DEFINE}=single` is not possible for this program: $obstacle.',
 				profileContractDiagnosticPos(obstacle, profileContractModulePosIndex()));
 	}
 
@@ -3458,6 +3526,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// Collect typed Cargo names before the native support-source boundary. The compiler can reject
 		// a malformed dependency namespace without locating or executing the admission helper.
 		CargoMetaRegistry.collectKept(program.kept);
+		chooseThreadModel();
 		validateCargoDependencyNamespaces(parsedSupportCrates);
 		reportGeneratedModulePathConflict();
 		var outputFiles = plannedOutputFiles();
@@ -8995,6 +9064,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		`units`, each class is a read-log unit whose result is kept between requests (step 9b).
 	**/
 	function scanEmittedBodiesForDynamicUse(units:Bool = true):Void {
+		applicationRawRust = null;
 		var dynamicFieldNames = new Map<String, Bool>();
 		var caughtClasses = new Map<String, Bool>();
 
@@ -9077,6 +9147,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						case TField(_, FInstance(declaring, _, _)): called(declaring);
 						case _:
 					}
+				case TIdent("__rust__") if (isApplicationSourceFile(Context.getPosInfos(expr.pos).file)):
+					classNames.set(RAW_RUST, true);
 				case TField(_, FDynamic(name)):
 					classNames.set(name, true);
 					if (name == "length")
@@ -9211,7 +9283,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				FactReadLog.endUnit();
 			}
 			for (name in use.names)
-				dynamicFieldNames.set(name, true);
+				if (name == RAW_RUST)
+					applicationRawRust = classType.name;
+				else
+					dynamicFieldNames.set(name, true);
 			for (target in use.targets)
 				caughtClasses.set(target, true);
 			if (use.registry)

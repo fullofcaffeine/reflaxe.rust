@@ -20,6 +20,7 @@ blanket `Send + Sync` promise; see [HxRef Lifecycle and Payload Contract](hxref-
 A program that never starts a second thread can leave this protection out with
 `-D rust_thread_model=single`. Objects then use `Rc` and `RefCell` instead of `Arc` and locks. In a benchmark
 that keeps a binary heap in an object, this made the program about five times faster.
+`-D rust_thread_model=auto` leaves the choice to the compiler.
 
 - Rust checks the choice. Nothing in this form can be sent to another thread, and the generated code has no
   `unsafe`, so the crate does not compile if an object could reach one.
@@ -27,7 +28,7 @@ that keeps a binary heap in an object, this made the program about five times fa
   refuses programs that could run Haxe code on another thread without a Haxe thread: those with their own Rust
   files and those with `@:rustTest` methods, because Cargo runs each test on its own thread.
 - Rust text in the application, in `__rust__` code or in a `@:rustImpl` body, is not inspected. Do not start
-  threads there.
+  threads there. With `auto`, a program with such code keeps the shared form.
 - `haxe.Timer.delay`, `haxe.MainLoop`, `haxe.Http` and `sys.net` need the shared form, because they use threads
   or sockets inside.
 - Where the shared form would wait forever for a lock that the same thread already holds, this form stops with

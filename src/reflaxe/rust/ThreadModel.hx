@@ -11,6 +11,9 @@ enum abstract ThreadModelName(String) to String {
 
 	/** Objects have plain counters and borrow flags, and stay on one thread. **/
 	var Single = "single";
+
+	/** `Single` when nothing in the program could need `Shared`, else `Shared`. **/
+	var Auto = "auto";
 }
 
 /**
@@ -21,7 +24,8 @@ enum abstract ThreadModelName(String) to String {
 	  thread does not need it (haxe_rust-ku0w).
 
 	What
-	- `Shared` is the default. `-D rust_thread_model=single` asks for the form without locks.
+	- `Shared` is the default. `-D rust_thread_model=single` asks for the form without locks, and `auto` takes it
+	  when the program can have it.
 	- `obstacle(...)` tells why a program cannot have the single form.
 
 	How
@@ -38,18 +42,30 @@ class ThreadModel {
 
 	static var current:ThreadModelName = Shared;
 
+	/** The program did not name a form, so `choose` picks one. **/
+	public static var automatic(default, null):Bool = false;
+
 	/** Reads the define for this request. Returns what is wrong with it, or null. **/
 	public static function configure(value:Null<String>, noHxrt:Bool):Null<String> {
 		current = Shared;
+		automatic = value == Auto && !noHxrt;
 		return switch (value) {
-			case null | "shared": null;
+			case null | "shared" | "auto": null;
 			case "single" if (noHxrt): '`-D $DEFINE=single` selects a form of the hxrt runtime, so it cannot be combined with `-D rust_no_hxrt`.';
 			case "single":
 				current = Single;
 				null;
-			case other: '`-D $DEFINE` must be `shared` or `single`, not `$other`.';
+			case other: '`-D $DEFINE` must be `shared`, `single` or `auto`, not `$other`.';
 		}
 	}
+
+	/**
+		Picks the form of a program that leaves the choice to the compiler. Runs before any Rust is generated,
+		because the form changes most declarations.
+	**/
+	public static function choose(obstacle:Null<String>):Void
+		if (automatic)
+			current = obstacle == null ? Single : Shared;
 
 	public static function isSingle():Bool
 		return current == Single;

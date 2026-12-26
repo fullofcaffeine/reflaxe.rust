@@ -103,6 +103,9 @@ class UnitCache {
 	@:persistent static var entries:Map<String, CachedUnit> = [];
 	@:persistent static var buildKey:String = "";
 
+	/** The form of the runtime that the saved text was written for (`ThreadModel`). **/
+	@:persistent static var savedForm:String = "";
+
 	/** The metadata the build hook puts on every class and enum it builds (`markTyped`). **/
 	static inline final mark = ":reflaxeRustTyping";
 
@@ -174,6 +177,16 @@ class UnitCache {
 			return;
 		meta.remove(mark);
 		meta.add(mark, [{expr: EConst(CString(request + "/" + (typings++))), pos: Context.currentPos()}], Context.currentPos());
+	}
+
+	/**
+		Drops the saved text when this request has another form of the runtime. An edit can change the form
+		without changing the build key: the program starts to use a thread.
+	**/
+	public static function useForm(form:String):Void {
+		if (savedForm != form)
+			entries = [];
+		savedForm = form;
 	}
 
 	/**

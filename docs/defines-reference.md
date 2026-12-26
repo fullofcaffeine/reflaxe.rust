@@ -303,7 +303,7 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   - Turns off value-struct inference: every class without `@:rustStruct` stays a shared class
     (`HxRef<T>`), as before inference existed. Use it to compare output or performance, or to rule out
     inference while you investigate a problem. Explicit `@:rustStruct` classes are not affected.
-- `rust_thread_model=shared|single`
+- `rust_thread_model=shared|single|auto`
   - `shared` (default): every object and array can be shared between threads. It has an atomic counter and a
     lock.
   - `single`: objects have plain counters and no locks, so programs that work with many small objects run
@@ -311,7 +311,10 @@ control live in the [public compatibility manifest](public-compatibility-manifes
   - The compiler refuses `single` for a program that uses `sys.thread`, `rust.concurrent`, `rust.async`,
     `sys.net` or `sys.ssl`, that adds its own Rust files, or that has `@:rustTest` methods. See
     [Threading](threading.md).
-  - Cannot be combined with `rust_no_hxrt`, which has no runtime to choose a form for.
+  - `auto`: the compiler uses `single` for a program that can have it, and `shared` for every other program. It
+    also uses `shared` when the application has its own Rust code: `__rust__`, `@:rustImpl`, `extern` types or
+    Cargo dependencies.
+  - `single` cannot be combined with `rust_no_hxrt`, which has no runtime to choose a form for.
 - `rust_no_hxrt`
   - Metal-only minimal-runtime mode.
   - Omits bundled `hxrt` emission and `Cargo.toml` dependency.
