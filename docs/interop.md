@@ -238,6 +238,8 @@ Current important example:
     its untyped array, and storing a value of another type through the untyped record afterwards.
   - An untyped array that gets a type directly (`var names:Array<String> = data`) becomes a new array, so a
     later `push` through the untyped value is not seen in `names`.
+    The same holds the other way: `var items:Array<Dynamic> = data` (or `var items = data.list; items[0]`, which
+    Haxe types so) is the array itself only when it was made as an untyped array. An `Array<Int>` is copied.
   - `haxe.Json.parseValue(text):haxe.json.Value` is the checked path. Prefer it for input that you do not
     control, and in compiler/runtime/example code.
 

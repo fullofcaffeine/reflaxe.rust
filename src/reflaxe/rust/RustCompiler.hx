@@ -19210,6 +19210,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var reader = source == null ? null : functionReader(source, pos) ?? untypedDataReader(source, pos);
 		if (reader != null)
 			return ECall(reader, [EUnary("&", rustSingleExpr(dynamicVarName))]);
+		// `var items = d.list; items[1]` types `items` as an untyped array, and `list` can be an `Array<Int>`. The
+		// value is that array when its elements are untyped too, else a new one (haxe_rust-kfb5).
+		if (source != null && isArrayType(source) && !noHxrtEnabled() && mapsToRustDynamic(arrayElementType(source), pos ?? Context.currentPos()))
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", "to_array"]), [
+				EUnary("&", rustSingleExpr(dynamicVarName)),
+				rustRelativeExpr(["std", "convert", "identity"])
+			]);
 		// Generic code reads an `Array<T>`: the runtime converts what untyped data can hold.
 		var openElement = source != null && isArrayType(source) && !noHxrtEnabled()
 			&& typeMentionsTypeParameter(source) ? rustTypeSingleGenericArgument(type) : null;
