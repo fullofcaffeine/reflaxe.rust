@@ -21998,9 +21998,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			add(target, RustGenericParameters.empty(), box, box, () -> ECall(rustRelativeExpr(["hxrt", "untyped_array", "misfit"]), [rustSingleExpr("value")]), type, pos);
 		}
 
-		function addArgument(type:Type, pos:Position, asElement:Bool):Void {
+		function boxDecision(type:Type, pos:Position) {
+			var origin = representationOriginAt(pos);
+			return origin == null ? null : RepresentationTypeAnalyzer.tryDecideCrossing(origin.modulePath + ":hx-box:" + TypeTools.toString(type), type,
+				haxeDynamicBoundaryType(), pos, origin, useNullableStringRepresentation(), classHasSubclasses);
+		}
+
+		// Function types wait until all are known: see `addFunctions`.
+		var functions:Array<{type:Type, pos:Position, asElement:Bool}> = [];
+		function addArgument(type:Type, pos:Position, asElement:Bool, functionsReady:Bool = false):Void {
 			if (GenericNeedAnalyzer.openParameter(type) != null)
 				return;
+			if (!functionsReady && nullOptionInnerType(type, pos) == null && followType(type).match(TFun(_, _))) {
+				functions.push({type: type, pos: pos, asElement: asElement});
+				return;
+			}
 			function reject(reason:String):Void
 				asElement ? addPlain(type, pos) : rejectBoxArgument(type, reason, pos);
 			if (mapsToRustDynamic(type, pos)) {
@@ -22092,9 +22104,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					case TAbstract(nullRef, _): TAbstract(nullRef, [concrete]);
 					case _: concrete;
 				};
-			var origin = representationOriginAt(pos);
-			var decision = origin == null ? null : RepresentationTypeAnalyzer.tryDecideCrossing(origin.modulePath + ":hx-box:"
-				+ TypeTools.toString(concrete), concrete, haxeDynamicBoundaryType(), pos, origin, useNullableStringRepresentation(), classHasSubclasses);
+			var decision = boxDecision(concrete, pos);
 			if (decision == null) {
 				reject("the compiler has no conversion to Dynamic for it"); // dynamic-usage-guard: allow Diagnostic text that names the Dynamic boundary
 				return;
@@ -22111,6 +22121,83 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			add(toRustType(concrete, pos), RustGenericParameters.of(generics), body(false), body(true),
 				() -> convertGenerated("unboxed", rustSingleExpr("value"), haxeDynamicBoundaryType(), concrete, pos), type, pos);
 		}
+		/**
+			The implementations of the function types.
+
+			Why
+			- `Map<String, Array<T->Void>>` in a class `Signal<T>` needs one for `dyn Fn(T)`. Rust refuses a second one
+			  for `dyn Fn(i32)` beside it, because `T` can be `i32`.
+
+			What / How
+			- Function types with equally many parameters, of which one mentions a type parameter, share one
+			  implementation for all types. It first looks for the types that have a conversion of their own.
+			- Each other function type has its own implementation.
+		**/
+		function addFunctions():Void {
+			function shape(type:Type):{count:Int, isVoid:Bool}
+				return switch (followType(type)) {
+					case TFun(parameters, result): {count: functionValueParameters(parameters, Context.currentPos()).length, isVoid: TypeHelper.isVoid(result)};
+					case _: {count: 0, isVoid: false};
+				};
+			var shared:Map<String, Bool> = [];
+			function key(type:Type):String {
+				var of = shape(type);
+				return of.count + (of.isVoid ? "" : " result");
+			}
+			for (entry in functions)
+				if (RepresentationTypeAnalyzer.containsTypeParameter(entry.type))
+					shared.set(key(entry.type), true);
+			for (entry in functions)
+				if (!shared.exists(key(entry.type)))
+					addArgument(entry.type, entry.pos, entry.asElement, true);
+			for (entry in functions) {
+				var name = key(entry.type);
+				if (shared.get(name) != true)
+					continue;
+				shared.set(name, false);
+				var of = shape(entry.type);
+				var names = [for (index in 0...of.count) "A" + index];
+				var target = rustDynRefType(rustFunctionTraitObjectType([for (name in names) rustNamedType(name)], of.isVoid ? null : rustNamedType("R")));
+				var generics = RustGenericParameters.of([
+					for (name in names.concat(of.isVoid ? [] : ["R"]))
+						GenericTypeParam(RustIdentifier.named(name), [GenericLifetimeBound(RustLifetime.staticLifetime())], null)
+				]);
+				function body(preserve:Bool):RustExpr {
+					var plain = ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref"]), [ESelf]);
+					var statements:Array<RustStmt> = [];
+					var seen:Map<String, Bool> = [];
+					for (other in functions) {
+						if (key(other.type) != name || RepresentationTypeAnalyzer.containsTypeParameter(other.type))
+							continue;
+						var rustType = toRustType(other.type, other.pos);
+						var printed = RustASTPrinter.printTypeSyntax(rustType);
+						var decision = seen.exists(printed) ? null : boxDecision(other.type, other.pos);
+						seen.set(printed, true);
+						if (decision == null)
+							continue;
+						var known = boxDynamicBoundaryValue(ECall(rustField(rustSingleExpr("known"), "clone"), []), other.type, {
+							pos: other.pos,
+							boundary: decision,
+							preserveCarrier: preserve,
+							neverNullString: false,
+							constructed: null,
+							textParameters: []
+						});
+						if (printedExpr(known) == printedExpr(ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref"]),
+							[ECall(rustField(rustSingleExpr("known"), "clone"), [])])))
+							continue;
+						var any = RBorrow(RTraitObject(RustTraitObject.of([GenericTraitBound(rustRelativePath(["std", "any", "Any"]))])), false, null);
+						statements.push(RExpr(EMatch(ECall(rustGenericField(ECast(EUnary("&", ESelf), any), "downcast_ref", [GenericType(rustType)]), []), [
+							{pat: PTupleStruct(RustPath.single("Some"), [PBind("known")]), expr: EBlock({stmts: [RReturn(known)], tail: null})},
+							{pat: PPath(RustPath.single("None")), expr: EBlock({stmts: [], tail: null})}
+						]), false));
+					}
+					return statements.length == 0 ? plain : EBlock({stmts: statements, tail: plain});
+				}
+				add(target, generics, body(false), body(true),
+					() -> ECall(rustRelativeExpr(["hxrt", "dynamic", "to_ref"]), [EUnary("&", rustSingleExpr("value"))]), entry.type, entry.pos);
+			}
+		}
 		for (argument in genericNeeds.boxArguments)
 			if (!argument.asElement)
 				addArgument(argument.type, argument.pos, false);
@@ -22124,6 +22211,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TInst(arrayRef, _): addArgument(TInst(arrayRef, [haxeDynamicBoundaryType()]), openPlace, true);
 				case _:
 			}
+		addFunctions();
 
 		var supertraits = ownedPayloadBounds();
 		var arrayItems:Array<RustAssociatedItem> = !genericNeeds.openArrays ? [] : {
