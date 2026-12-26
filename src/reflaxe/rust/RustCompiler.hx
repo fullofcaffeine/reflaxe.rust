@@ -6296,8 +6296,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			for (index in 0...opt.args.length) {
 				var name = "__hx_arg_" + index;
 				bindings.push(PBind(name));
-				var writer = isTextOptionCase(opt.args[index].type, opt.field.pos, ownParams) ? "option_text" : typeHasHaxeText(opt.args[index].type,
-					opt.field.pos, ownParams) ? "text" : null;
+				var type = opt.args[index].type;
+				var optionWriter = isNullType(type) ? "nullable_option_text" : "option_text";
+				var writer = isTextOptionCase(type, opt.field.pos, ownParams) ? optionWriter : typeHasHaxeText(type, opt.field.pos,
+					ownParams) ? "text" : null;
 				texts.push(writer != null
 					? ECall(rustField(rustSingleExpr("__hx_nesting"), writer), [rustSingleExpr(name)])
 					: ECall(rustRelativeExpr(["hxrt", "dynamic", "marker_text"]), [rustSingleExpr(name)]));

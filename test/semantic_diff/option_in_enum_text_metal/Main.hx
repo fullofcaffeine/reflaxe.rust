@@ -8,6 +8,7 @@ enum Shape {
 	C(o:Option<Array<Int>>);
 	D(o:Option<haxe.ds.StringMap<Int>>, n:Int);
 	E(o:Null<Int>, s:Option<Shape>);
+	F(o:Null<Option<Point>>, n:Null<Option<Int>>);
 }
 
 enum Tagged<T> { Tag(o:Option<T>, v:T); }
@@ -22,7 +23,8 @@ class Main {
 		var deep = E(null, None);
 		for (i in 0...6)
 			deep = E(i, Some(deep));
-		for (shape in [A(ints), B(Some(new Point())), B(None), C(Some([4])), D(Some(names), 3), D(None, 4), E(5, Some(E(null, None))), deep])
+		for (shape in [A(ints), B(Some(new Point())), B(None), C(Some([4])), D(Some(names), 3), D(None, 4), E(5, Some(E(null, None))), deep, F(null, null),
+			F(None, None), F(Some(new Point()), Some(1))])
 			Sys.println(Std.string(shape));
 		Sys.println(Tag(Some("t"), "u"));
 		Sys.println([Tag(None, 1.5), Tag(Some(2.5), 0)]);

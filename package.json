@@ -144,7 +144,7 @@
     "guard:stdlib-candidate-gap": "node scripts/ci/check-portable-stdlib-candidate-gap.js",
     "guard:local-paths": "bash scripts/lint/local_path_guard_repo.sh",
     "guard:deprecated-defines": "bash scripts/lint/deprecated_define_guard.sh",
-    "guard:late-interpolation": "node scripts/lint/late_interpolation_guard.js",
+    "guard:late-interpolation": "node test/scripts/late-interpolation-guard.test.js && node scripts/lint/late_interpolation_guard.js",
     "guard:defines-doc": "bash scripts/lint/defines_doc_guard.sh",
     "guard:security-wiring": "bash scripts/lint/security_wiring_guard.sh",
     "guard:ci-supply-chain": "npm run guard:ci-triggers && node scripts/ci/ci-supply-chain-policy.js",

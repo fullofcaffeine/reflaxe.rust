@@ -482,6 +482,15 @@ impl Nesting {
             None => String::from("None"),
         }
     }
+
+    /// `option_text` for a `Null<Option<T>>`, whose outer `Option` is Haxe's null.
+    pub fn nullable_option_text<T: HxToString>(&self, part: &Option<Option<T>>) -> String {
+        match part {
+            None if self.0 < Self::LIMIT => String::from("null"),
+            None => String::from("<...>"),
+            Some(case) => self.option_text(case),
+        }
+    }
 }
 
 impl Drop for Nesting {

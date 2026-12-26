@@ -17,31 +17,64 @@ const root = path.resolve(__dirname, '..', '..')
 
 /** The offsets of `${` in single-quoted texts of Haxe source, without comments and double-quoted texts. */
 function interpolations(source) {
-  const tokens = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|~\/(?:\\.|[^\/\\\n])+\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g
   const found = []
-  for (const token of source.matchAll(tokens))
-    if (token[0].startsWith("'"))
-      for (const part of token[0].matchAll(/\$\$|\$\{/g))
-        if (part[0] === '${') found.push(token.index + part.index)
+  let at = 0
+  const skipPast = (end) => {
+    const index = source.indexOf(end, at)
+    at = index < 0 ? source.length : index + end.length
+  }
+  const skipQuoted = (end) => {
+    while (at < source.length && source[at] !== end) at += source[at] === '\\' ? 2 : 1
+    at++
+  }
+  // Reads code up to the `}` that closes a `${`, or to the end. That code can hold braces and texts of its own.
+  const readCode = (nested) => {
+    let depth = 0
+    while (at < source.length) {
+      const two = source.slice(at, at + 2)
+      const one = source[at]
+      at += two === '//' || two === '/*' || two === '~/' ? 2 : 1
+      if (two === '//') skipPast('\n')
+      else if (two === '/*') skipPast('*/')
+      else if (two === '~/') skipQuoted('/')
+      else if (one === '"') skipQuoted('"')
+      else if (one === "'") readText()
+      else if (one === '{') depth++
+      else if (one === '}' && depth-- === 0 && nested) return
+    }
+  }
+  const readText = () => {
+    while (at < source.length && source[at] !== "'") {
+      const two = source.slice(at, at + 2)
+      if (two === '${') found.push(at)
+      at += two === '${' || two === '$$' || source[at] === '\\' ? 2 : 1
+      if (two === '${') readCode(true)
+    }
+    at++
+  }
+  readCode(false)
   return found
+}
+
+/** The cost of a source file that is over the budget, with the line of its last `${`; null for other files. */
+function tooLate(source) {
+  const found = interpolations(source)
+  const cost = found.reduce((sum, offset) => sum + offset, 0)
+  return cost > BUDGET ? { cost, line: source.slice(0, found[found.length - 1]).split('\n').length } : null
 }
 
 function check(directory) {
   const problems = []
   for (const name of fs.readdirSync(directory, { recursive: true })) {
     if (!name.endsWith('.hx')) continue
-    const source = fs.readFileSync(path.join(directory, name), 'utf8')
-    const found = interpolations(source)
-    const cost = found.reduce((sum, offset) => sum + offset, 0)
-    if (cost > BUDGET) {
-      const line = source.slice(0, found[found.length - 1]).split('\n').length
-      problems.push(`${name}:${line}: \${...} makes every compile slower here (cost ${cost}, budget ${BUDGET}). Join the texts with + or use a local and '$name'.`)
-    }
+    const late = tooLate(fs.readFileSync(path.join(directory, name), 'utf8'))
+    if (late)
+      problems.push(`${name}:${late.line}: \${...} makes every compile slower here (cost ${late.cost}, budget ${BUDGET}). Join the texts with + or use a local and '$name'.`)
   }
   return problems
 }
 
-module.exports = { check, interpolations }
+module.exports = { interpolations, tooLate }
 
 if (require.main === module) {
   const problems = ['src', 'vendor/reflaxe/src'].flatMap((name) => check(path.join(root, name)).map((problem) => `${name}/${problem}`))
