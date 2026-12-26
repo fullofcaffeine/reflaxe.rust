@@ -2888,7 +2888,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				valueStructInference.accepted, rejectInferred, isKeptClass, classType -> !isFrameworkStdClass(classType));
 			var holdersChanged = installEnumNullHolders(snapshot.enumNullSeeds().concat(startEnums), allModules);
 			if (late.length == 0 && !holdersChanged) {
-				genericNeeds = collectGenericNeeds(snapshot, userModules, otherLibraryModules(allModules, userModules), rejectInferred);
+				genericNeeds = collectGenericNeeds(snapshot, userModules.concat(genericLibraryEnums(allModules, userModules)), otherLibraryModules(allModules, userModules), rejectInferred);
 				var added = [
 					for (argument in genericNeeds.startArguments)
 						switch (followType(argument.type)) {
@@ -2912,6 +2912,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			RepresentationTypeAnalyzer.resetCaches();
 			RepresentationDecisionAnalyzer.resetCaches();
 		}
+	}
+
+	/** The library enums with type parameters, such as `haxe.ds.Option`, that `analyzed` leaves out. **/
+	function genericLibraryEnums(all:Array<ModuleType>, analyzed:Array<ModuleType>):Array<ModuleType> {
+		var known = [for (moduleType in analyzed) moduleType.getUniqueId() => true];
+		return all.filter(moduleType -> switch (moduleType) {
+			case TEnumDecl(ref): ref.get().params.length > 0 && !ref.get().isExtern && !isBuiltinEnum(ref.get()) && !known.exists(moduleType.getUniqueId());
+			case _: false;
+		});
 	}
 
 	/** The library classes in the program that `analyzed` leaves out because they state their own Rust bounds. **/
@@ -6381,8 +6390,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		The answers of one enum to the `Type` functions in `ENUM_VALUE_METHODS`, for those the program uses.
 
-		An argument whose type is a type parameter of the enum has no known way into an untyped array, so reading
-		the parameters of such a constructor throws.
+		`addEnumParameterSeeds` gives the enum's type parameters their conversion. A function that mentions one, and a
+		parameter whose own Rust bounds leave the conversion out, have none, so reading the arguments of such a
+		constructor throws.
 	**/
 	function enumValueMethods(enumType:EnumType, options:Array<EnumOptionData>, enumTypeName:String):Array<RustAssociatedItem> {
 		var used = dynamicFieldAccessNames();
@@ -6410,7 +6420,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		add("enumConstructor", RBorrow(rustNamedType("str"), false, RustLifetime.staticLifetime()), (option, _) -> ELitString(option.field.name));
 		add("enumIndex", RI32, (option, _) -> ELitInt(option.field.index));
 		add("enumParameters", rustRelativeType(["Vec"], [rustDynamicType()]), (option, names) -> {
-			if (Lambda.exists(option.args, argument -> typeMentionsTypeParameter(argument.type)))
+			if (Lambda.exists(option.args, argument -> typeMentionsTypeParameter(argument.type) && !genericNeeds.canBox(argument.type, option.field.pos)))
 				return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [
 					boxCompilerGeneratedStringLiteral("enum-parameters", "Type.enumParameters is not supported for " + enumType.name + "." + option.field.name)
 				]);
@@ -9349,6 +9359,58 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var parameter = GenericNeedAnalyzer.openParameter(type);
 		return parameter != null
 			&& genericNeedsOf(parameter) & GenericNeed.Start != 0 ? ECall(rustCrateExpr([HX_BOX_MODULE, "HxNullValue", "hx_start"]), []) : null;
+	}
+
+	/**
+		`Type.enumParameters(Some(1))`, and a map with such keys, gives the arguments of an enum value as untyped
+		values, so a type parameter of the enum needs that conversion.
+	**/
+	function addEnumParameterSeeds(moduleTypes:Array<ModuleType>, seeds:Array<GenericNeedSeed>):Void {
+		if (!readsEnumParameters())
+			return;
+		for (moduleType in moduleTypes)
+			switch (moduleType) {
+				case TEnumDecl(_.get() => enumType) if (enumType.params.length > 0 && !isBuiltinEnum(enumType)):
+					for (constructor in enumType.constructs)
+						switch (followType(constructor.type)) {
+							case TFun(arguments, _):
+								for (argument in arguments)
+									if (!followType(argument.t).match(TFun(_, _)))
+										for (seed in GenericNeedAnalyzer.needSeedsOf(argument.t, GenericNeed.Element, constructor.pos))
+											seeds.push(seed);
+							case _:
+						}
+				case _:
+			}
+	}
+
+	/** Whether the program reads the arguments of enum values (`addEnumParameterSeeds`). **/
+	function readsEnumParameters():Bool {
+		var used = !noHxrtEnabled() && dynamicFieldAccessNames().exists("@enumParameters");
+		FactReadLog.record(DynamicFieldName, "@enumParameters", used ? "1" : "0");
+		return used;
+	}
+
+	/**
+		`enum Tree<T> { Node(v:T, kids:Array<Tree<T>>); }`: the untyped form of `kids` reads its elements with the
+		conversion of `Tree<T>`. A program that reads enum arguments therefore has that conversion for each of its
+		generic enums (`convertsAsElement`).
+	**/
+	function addEnumConversions(found:GenericNeeds):Void {
+		if (!readsEnumParameters())
+			return;
+		for (moduleType in program.kept)
+			switch (moduleType) {
+				case TEnumDecl(enumRef) if (enumRef.get().params.length > 0 && !enumRef.get().isExtern && !isBuiltinEnum(enumRef.get())):
+					var enumType = enumRef.get();
+					found.boxArguments.push({
+						type: TEnum(enumRef, [for (parameter in enumType.params) parameter.t]),
+						pos: enumType.pos,
+						place: "",
+						asElement: true
+					});
+				case _:
+			}
 	}
 
 	/** `class Box<T> { var value:T; }` written as JSON converts `value` to an untyped value. **/
@@ -20615,14 +20677,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return ECall(rustDynamicBoxFunctionExpr(byRef, false), [value]);
 	}
 
-	/** Whether `element` is a type parameter with the `HxBox` bound, or a `Null` or an array of one. **/
+	/**
+		Whether `element` is a type parameter with the `HxBox` bound or a generic enum that implements `HxBox`, or a
+		`Null` or an array of one.
+	**/
 	function convertsAsElement(element:Type):Bool {
 		if (noHxrtEnabled())
 			return false;
 		var inner = GenericNeedAnalyzer.withoutNull(element);
 		if (isArrayType(inner))
 			return convertsAsElement(arrayElementType(inner));
-		return boxedOpenTypeParameter(inner) != null;
+		return switch (followType(inner)) {
+			case TEnum(enumRef, params) if (params.length > 0 && typeMentionsTypeParameter(inner)):
+				!isBuiltinEnum(enumRef.get()) && readsEnumParameters();
+			case _: boxedOpenTypeParameter(inner) != null;
+		};
 	}
 
 	/**
@@ -21184,6 +21253,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function collectGenericNeeds(snapshot:RustRepresentationAnalysisSnapshot, userModules:Array<ModuleType>, libraryModules:Array<ModuleType>,
 			rejectInferred:(Array<ClassType>, haxe.macro.Expr.Position) -> Void):GenericNeeds {
 		var seeds = snapshot.genericNeedSeeds().concat(listedFieldSeeds());
+		addEnumParameterSeeds(userModules, seeds);
 		if (noHxrtEnabled())
 			seeds = seeds.filter(seed -> seed.needs == GenericNeed.Clone || seed.needs == GenericNeed.Eq || seed.needs == GenericNeed.Null);
 		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, [], false), typeHoldsNull,
@@ -21194,6 +21264,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				rejectInferred(use.classes, use.pos);
 			return GenericNeeds.none();
 		}
+		addEnumConversions(found);
 		for (failure in found.failures)
 			RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue, failure.message, failure.pos);
 		for (owner in found.owners) {
@@ -21590,7 +21661,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var names = [for (parameter in enumType.params) parameter.name];
 					if (names.length > 0 && typeHasHaxeText(concrete, pos, names, true))
 						text = names;
-					openWith(enumType.params, null, (GenericNeed.Own : Int) | (text.length > 0 ? (GenericNeed.Text : Int) | GenericNeed.Eq : 0));
+					openWith(enumType.params, rustGenericParametersForEnum(enumType), (GenericNeed.Own : Int) | (text.length > 0 ? (GenericNeed.Text : Int) | GenericNeed.Eq : 0));
 				case _:
 					if (RepresentationTypeAnalyzer.containsTypeParameter(whole)) {
 						reject("a function or structural type that mentions a type parameter cannot be converted there");

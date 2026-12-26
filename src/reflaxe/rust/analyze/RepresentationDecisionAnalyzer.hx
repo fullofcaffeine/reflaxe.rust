@@ -566,6 +566,12 @@ class RepresentationDecisionAnalyzer {
 				current.genericNeedSeeds.push(seed);
 		}
 
+		/** Saves that `items.iterator()` copies the elements that it gives. **/
+		function addCopyNeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
+			for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Clone, pos))
+				current.genericNeedSeeds.push(seed);
+		}
+
 		/**
 			Saves what a function value asks of the open types of the values that it keeps.
 
@@ -1364,6 +1370,8 @@ class RepresentationDecisionAnalyzer {
 						// Each step of `items.keyValueIterator()` gives a record that stores the element.
 						if (isTraitObject(current.t) || classRef.get().module == "haxe.iterators.ArrayKeyValueIterator")
 							addSharedObjectNeeds(current.t, current.pos);
+						else if (classRef.get().module == "haxe.iterators.ArrayIterator")
+							addCopyNeeds(current.t, current.pos);
 						var expectedArguments = constructorArgumentTypes(classRef, typeParameters);
 						var defaultExpressions:Array<Null<TypedExpr>> = [];
 						var constructedClass = classRef == null ? null : classRef.get();

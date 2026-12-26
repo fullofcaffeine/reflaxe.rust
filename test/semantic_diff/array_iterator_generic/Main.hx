@@ -1,0 +1,2 @@
+abstract Bag<T>(Array<T>) { public function pairs() return this.keyValueIterator(); public function new() this = []; public function add(v:T) this.push(v); public function iterator() return this.iterator(); }
+class Main { static function all<T>(a:Array<T>) return a.iterator(); static function main() { var b = new Bag<String>(); b.add("q"); for (x in b) Sys.println(x); for (i => x in b.pairs()) Sys.println(i + x); Sys.println(all([1, 2]).next()); var n = 0; for (v in all(["a", "b"])) n++; Sys.println(n); } }
