@@ -87,6 +87,8 @@ pub struct Dynamic(
 ///   pointer without it, so the other tables answer `false`.
 pub struct PayloadOps {
     to_string: fn(&dyn Any) -> String,
+    /// Whether `to_string` gives the Haxe text of the value, so no other check of its type is needed.
+    has_text: bool,
     field_get: fn(&dyn Any, &str) -> Option<Dynamic>,
     field_set: fn(&dyn Any, &str, &Dynamic) -> Result<bool, String>,
     convert: fn(&dyn Any, &mut dyn Any) -> bool,
@@ -110,6 +112,7 @@ impl PayloadOps {
     pub const fn function(call: CallFn, arity: usize) -> PayloadOps {
         PayloadOps {
             to_string: function_text,
+            has_text: true,
             field_get: no_field_get,
             field_set: no_field_set,
             convert: no_convert,
@@ -126,6 +129,7 @@ impl PayloadOps {
     pub const fn array(elements: &'static dyn UntypedArray) -> PayloadOps {
         PayloadOps {
             to_string: null_to_string,
+            has_text: false,
             field_get: no_field_get,
             field_set: no_field_set,
             convert: no_convert,
@@ -224,6 +228,7 @@ fn typed_field_set<T: HxToString + 'static>(
 
 static NULL_OPS: PayloadOps = PayloadOps {
     to_string: null_to_string,
+    has_text: false,
     field_get: no_field_get,
     field_set: no_field_set,
     convert: no_convert,
@@ -239,6 +244,7 @@ struct MarkerOps<T>(std::marker::PhantomData<T>);
 impl<T: 'static> MarkerOps<T> {
     const OPS: &'static PayloadOps = &PayloadOps {
         to_string: marker_to_string::<T>,
+        has_text: false,
         field_get: no_field_get,
         field_set: no_field_set,
         convert: no_convert,
@@ -255,6 +261,7 @@ struct TypedOps<T>(std::marker::PhantomData<T>);
 impl<T: HxToString + 'static> TypedOps<T> {
     const OPS: &'static PayloadOps = &PayloadOps {
         to_string: typed_to_string::<T>,
+        has_text: true,
         field_get: typed_field_get::<T>,
         field_set: typed_field_set::<T>,
         convert: typed_convert::<T>,
@@ -271,6 +278,7 @@ struct ValueOps<T>(std::marker::PhantomData<T>);
 impl<T: HxToString + PartialEq + 'static> ValueOps<T> {
     const OPS: &'static PayloadOps = &PayloadOps {
         to_string: typed_to_string::<T>,
+        has_text: true,
         field_get: typed_field_get::<T>,
         field_set: typed_field_set::<T>,
         convert: typed_convert::<T>,
@@ -287,6 +295,7 @@ struct OptionCaseOps<T>(std::marker::PhantomData<T>);
 impl<T: HxToString + PartialEq + 'static> OptionCaseOps<T> {
     const OPS: &'static PayloadOps = &PayloadOps {
         to_string: option_case_to_string::<T>,
+        has_text: true,
         field_get: no_field_get,
         field_set: no_field_set,
         convert: no_convert,
@@ -844,7 +853,7 @@ impl Dynamic {
 
         // A class instance or an enum value prints itself. `Some(1)` of Haxe's `Option` has the Rust type of a
         // `Null<Int>`, so the checks below would take it for one.
-        if self.3.is_some() {
+        if self.1.has_text {
             return (self.1.to_string)(payload.as_ref().as_any());
         }
 

@@ -18025,7 +18025,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (isStringType(e.t) && GenericNeedAnalyzer.constraintFor(e1.t, e.t) != null)
 						return coerceExprToExpected(compileExpr(e1), e1, e.t);
 					// `{l: names.copy()}` as a record with `l:Array<Null<String>>` (`ExpectedTypeArguments.takeNullElements`).
-					if (isArrayType(e.t) && !mapsToRustDynamic(arrayElementType(e.t), e.pos) && arrayNullElementsDiffer(e1.t, e.t, e.pos))
+					if (isArrayType(e.t) && arrayNullElementsDiffer(e1.t, e.t, e.pos))
 						return arrayWithOtherNullElements(compileExpr(e1), e1, e.t);
 					var inner = compileExprWithExpectedFunction(e1, e.t);
 					if (rustExprAlwaysDiverges(inner))
@@ -22871,7 +22871,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			needs & GenericNeed.Nested != 0 && needs & ((GenericNeed.Own : Int) | GenericNeed.Box) != 0;
 		}) || profile != Metal;
 		var held = rustNamedType("T");
-		var heldBounds = owned ? ownedPayloadBounds() : [GenericTraitBound(RustPath.single("Clone"))];
+		// A class's trait asks `Send + Sync` of every field, so an `Array<Null<T>>` field needs both of `T::Null`.
+		var ofClass = Lambda.exists(genericNeeds.owners, owner -> owner.ofClass && genericNeeds.needsOf(owner.parameter) & GenericNeed.Nested != 0);
+		var heldBounds = owned ? ownedPayloadBounds() : ofClass ? [
+			GenericTraitBound(RustPath.single("Clone")),
+			GenericTraitBound(RustPath.single("Send")),
+			GenericTraitBound(RustPath.single("Sync"))
+		] : [GenericTraitBound(RustPath.single("Clone"))];
 		function function_(name:String, from:RustType, to:RustType, body:Null<RustExpr>):RustAssociatedItem
 			return AssocFunction(RustAssociatedFunction.declaration(VPrivate, name, false, RustGenericParameters.empty(), null,
 				[RustFunctionParameter.named("value", from)], to, RustWhereClause.empty(), body == null ? null : {stmts: [], tail: body}));
@@ -22905,7 +22911,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			add(target, generics, self, EIf(test ?? isNull, rustSingleExpr("None"), ECall(rustSingleExpr("Some"), [value])),
 				ECall(rustField(value, "unwrap_or_else"), [EClosure([], {stmts: [], tail: nullValue}, false)]), ownEnum);
 		function shared(target:RustType, nullValue:RustExpr, unsized:Bool = false):Void {
-			var bounds = owned ? heldBounds.slice(1) : [];
+			var bounds = heldBounds.slice(1);
 			own(target, [GenericTypeParam(RustIdentifier.named("T"), unsized ? [GenericRelaxedSized].concat(bounds) : bounds, null)], nullValue);
 		}
 		function dynRefs():Void
@@ -23043,7 +23049,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		because a copy would stop following changes made through the other holder.
 	**/
 	function arrayWithOtherNullElements(compiled:RustExpr, valueExpr:TypedExpr, expected:Type):Null<RustExpr> {
-		if (isNullConstExpr(valueExpr) || !arrayNullElementsDiffer(valueExpr.t, expected, valueExpr.pos))
+		if (isNullConstExpr(valueExpr))
+			return null;
+		rejectUntypedElements(valueExpr, expected);
+		if (!arrayNullElementsDiffer(valueExpr.t, expected, valueExpr.pos))
 			return null;
 		if (!UnsharedArray.isUnshared(valueExpr, currentFunctionBody))
 			rejectSharedArrayElements(valueExpr.t, expected, valueExpr.pos);
@@ -23075,10 +23084,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case [TInst(actualRef, given), TInst(expectedRef, wanted)]
 				if (given.length > 0 && !isArrayType(value.t) && classKey(actualRef.get()) == classKey(expectedRef.get()) && !isNullConstExpr(value)):
 				for (index => type in given) {
-					var from = nullOptionInnerType(type, value.pos);
-					var to = nullOptionInnerType(wanted[index], value.pos);
-					if ((from == null) != (to == null)
-						&& rustTypesEqual(toRustType(from ?? type, value.pos), toRustType(to ?? wanted[index], value.pos)))
+					if (nullableDiffers(type, wanted[index], value.pos))
 						RustDiagnostic.error(RustDiagnosticId.NullableTypeArgument,
 							'This `${TypeTools.toString(followType(value.t))}` is used as `${TypeTools.toString(followType(expected))}`, but in Rust these are different types and an object cannot be converted. State the type where the object is made, for example `new ${TypeTools.toString(followType(expected))}(...)`, or use the same type in both places.',
 							value.pos);
@@ -23086,6 +23092,25 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _:
 		}
 		#end
+	}
+
+	/** Whether two types are one in Haxe, but one of them, or a type argument in it, is `Null<T>` in Rust where the other is `T`. **/
+	function nullableDiffers(actual:Type, expected:Type, pos:Position):Bool {
+		var from = nullOptionInnerType(actual, pos);
+		var to = nullOptionInnerType(expected, pos);
+		if ((from == null) != (to == null))
+			return rustTypesEqual(toRustType(from ?? actual, pos), toRustType(to ?? expected, pos));
+		function inside(given:Array<Type>, wanted:Array<Type>):Bool {
+			for (index => type in given)
+				if (index < wanted.length && nullableDiffers(type, wanted[index], pos))
+					return true;
+			return false;
+		}
+		return switch [followType(actual), followType(expected)] {
+			case [TInst(actualRef, given), TInst(expectedRef, wanted)] if (classKey(actualRef.get()) == classKey(expectedRef.get())): inside(given, wanted);
+			case [TEnum(actualRef, given), TEnum(expectedRef, wanted)] if (enumKey(actualRef.get()) == enumKey(expectedRef.get())): inside(given, wanted);
+			case _: false;
+		};
 	}
 
 	function rejectSharedArrayElements(actual:Type, expected:Type, pos:haxe.macro.Expr.Position):Void {
@@ -23096,6 +23121,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		#end
 	}
 
+	/**
+		Stops at an untyped array given where typed elements are expected.
+
+		Haxe refuses `var numbers:Array<Int> = untyped_`. It accepts `size(untyped_, 2)` for `size<T>(a:Array<T>, x:T)`,
+		because it learns that `T` is `Int` from the second argument only.
+	**/
+	function rejectUntypedElements(value:TypedExpr, expected:Type):Void {
+		#if eval
+		if (isArrayType(value.t) && isArrayType(expected) && isDynamicType(arrayElementType(value.t))
+			&& !mapsToRustDynamic(arrayElementType(expected), value.pos) && !unwrapMetaParen(value).expr.match(TArrayDecl(_)))
+			RustDiagnostic.error(RustDiagnosticId.SharedArrayElements,
+				'This `${TypeTools.toString(value.t)}` is used as `${TypeTools.toString(expected)}`, but its elements have no type and other code may still use the array. Pass a new array with typed elements, as in `[for (item in items) (item : Int)]`.',
+				value.pos);
+		#end
+	}
 
 	/** The new array for `arrayWithOtherNullElements`. The caller has checked that nothing else holds the old one. **/
 	function convertArrayNullElements(array:RustExpr, actual:Type, expected:Type, pos:haxe.macro.Expr.Position):RustExpr {

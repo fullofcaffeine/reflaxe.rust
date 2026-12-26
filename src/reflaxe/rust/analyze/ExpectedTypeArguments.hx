@@ -188,7 +188,7 @@ class ExpectedTypeArguments {
 			if (now == null)
 				return;
 			var other = wanted[index];
-			if (other != null && loses(now, other)) {
+			if (other != null && losesInside(now, other)) {
 				if (!isGivenDirectly(field.type, parameter, arguments.length))
 					return;
 				changed = true;
@@ -239,6 +239,10 @@ class ExpectedTypeArguments {
 		return isNull(from) && !isNull(to) && TypeTools.toString(TypeTools.follow(inner)) == TypeTools.toString(TypeTools.follow(to));
 	}
 
+	/** `loses`, also for a type argument at any depth: `Cell<Null<Int>>` and `Cell<Int>` in `new Cell(Cell.of(n))`. **/
+	static function losesInside(from:Type, to:Type):Bool
+		return loses(from, to) || changedArguments(from, to) != null;
+
 	static function isNull(type:Type):Bool
 		return switch (type) {
 			case TMono(ref): ref.get() != null && isNull(ref.get());
@@ -257,7 +261,7 @@ class ExpectedTypeArguments {
 			var changed = false;
 			var next = [
 				for (index => type in given)
-					if (loses(type, wanted[index])) {
+					if (losesInside(type, wanted[index])) {
 						changed = true;
 						wanted[index];
 					} else type
