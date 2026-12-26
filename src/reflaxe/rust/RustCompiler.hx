@@ -141,6 +141,7 @@ import reflaxe.rust.analyze.RepresentationAnalysisSnapshot.RustRepresentationAna
 import reflaxe.rust.analyze.LocalArrayOwnershipAnalyzer;
 import reflaxe.rust.analyze.PrintedStdTypes;
 import reflaxe.rust.analyze.TypedCallableTarget;
+import reflaxe.rust.analyze.TypedClassExecutableFields;
 import reflaxe.rust.analyze.NativeSurfaceUsageAnalyzer;
 import reflaxe.rust.analyze.NativeSurfaceUsageAnalyzer.TypedNativeImportHit;
 import reflaxe.rust.analyze.SurfaceContractRegistry;
@@ -3317,6 +3318,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		abstractKeyPrefixByPath.clear();
 		// Haxe's filters have finished rewriting typed bodies, so read-only passes can share them.
 		reflaxe.rust.analyze.LateLocals.needsNull = lacksPlaceholder;
+		TypedClassExecutableFields.startsItself = classType -> !classType.isExtern
+			&& isApplicationSourceFile(sourceFileForPosition(classType.pos));
 		TypedFieldBodies.start();
 		// Saved start-up results are checked by asking their reads again (`StartupCache`, steps 9b and 9c).
 		reflaxe.rust.incremental.StartupCache.StartupCaches.answer = answerFact;
@@ -5357,6 +5360,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		currentNeededSuperThunks = [];
 		var rustSelfType = rustTypeNameForClass(classType);
 		var classGenericDecls = rustGenericDeclsForClass(classType);
+
+		var startMethod = TypedClassExecutableFields.startMethod(classType);
+		if (startMethod != null)
+			funcFields = funcFields.concat([startMethod.findFuncData(classType, true)]);
 
 		// Inheritance: methods are not physically inherited in Rust, so we synthesize instance methods
 		// on subclasses for any base methods that have bodies but are not overridden.
@@ -7846,7 +7853,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return rustCrateExpr(names);
 	}
 
-	/** Fills the cells of static variables that Haxe computes before `main`; see `StaticStart`. **/
+	/**
+		Fills the cells of static variables that Haxe computes before `main` (`StaticStart`), and runs each class's
+		`__init__` after its static variables.
+	**/
 	function staticStartStatements():Array<RustStmt> {
 		var emitted = [for (type in program.emittedClasses) classKey(type) => true];
 		var out:Array<RustStmt> = [];
@@ -7865,6 +7875,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									out.push(RSemi(ECall(staticVarHelperExpr(type, rustStaticVarHelperName("__hx_static_cell", rustMethodName(type, field))), [])));
 							case _:
 						}
+					var start = TypedClassExecutableFields.startMethod(type);
+					if (start != null)
+						out.push(RSemi(ECall(isMainClass(type) ? rustCrateExpr([rustMethodName(type, start)]) :
+							rustCrateExpr(rustModuleSegmentsForClass(type).concat([rustTypeNameForClass(type), rustMethodName(type, start)])), [])));
 				case _:
 			}
 		return out;
