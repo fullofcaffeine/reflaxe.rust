@@ -1238,6 +1238,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
+		Whether a type holds a trait object that Rust cannot print. `HxDynRef` prints any object, and a generated
+		trait has a `Debug` of its own (`traitObjectIdentityImpls`). A plain `HxRc<dyn Fn()>` has none.
+	**/
+	function holdsUnprintableObject(type:RustType):Bool {
+		return switch (type) {
+			case RTraitObject(object):
+				!Lambda.exists({iterator: () -> object.iterator()}, bound -> switch (bound) {
+					case GenericTraitBound(path): path.root == PathCrate;
+					case _: false;
+				});
+			case _ if (rustTypeIsDynRefCarrier(type)): false;
+			case RNamed(path):
+				Lambda.exists([for (segment in path) for (index in 0...segment.genericArgumentCount) segment.genericArgumentAt(index)], argument -> switch (argument) {
+					case GenericType(inner): holdsUnprintableObject(inner);
+					case _: false;
+				});
+			case RBorrow(inner, _, _): holdsUnprintableObject(inner);
+			case RTuple(elements): Lambda.exists(elements, holdsUnprintableObject);
+			case RSlice(element) | RArray(element, _): holdsUnprintableObject(element);
+			case RUnit | RBool | RI32 | RF64 | RString: false;
+		};
+	}
+
+	/**
 		Reports whether a Rust type retains a generic type argument from its Haxe source type.
 
 		Why / What / How
@@ -21603,6 +21627,43 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return rustSingleExpr(table.name);
 	}
 
+	/** `type` once for each choice of the types that the program gives its type parameters, or nothing for too many. **/
+	function givenForms(type:Type):Array<Type> {
+		function givenFor(parameter:ClassType, seen:Array<String>):Array<Type> {
+			var id = GenericNeedAnalyzer.parameterId(parameter);
+			if (seen.contains(id))
+				return [];
+			var found:Map<String, Type> = [];
+			for (argument in genericNeeds.given.get(id) ?? []) {
+				var open = GenericNeedAnalyzer.openParameter(argument);
+				var closed = open != null ? givenFor(open, seen.concat([id])) : typeMentionsTypeParameter(argument) || !isEmittedType(argument) ? [] : [argument];
+				for (given in closed)
+					found.set(TypeTools.toString(given), given);
+			}
+			// The order of Haxe's modules changes between requests of a compile server.
+			var names = [for (name in found.keys()) name];
+			names.sort(compareStrings);
+			return [for (name in names) found.get(name)];
+		}
+		var forms = [type];
+		for (parameter in GenericNeedAnalyzer.openParameters(type)) {
+			var given = givenFor(parameter, []);
+			if (given.length * forms.length > MOST_GIVEN_FORMS)
+				return [];
+			var id = GenericNeedAnalyzer.parameterId(parameter);
+			function replace(part:Type, by:Type):Type {
+				var open = GenericNeedAnalyzer.openParameter(part);
+				if (open != null)
+					return GenericNeedAnalyzer.parameterId(open) == id ? by : part;
+				return part.match(TDynamic(_)) ? part : TypeTools.map(part, inner -> replace(inner, by));
+			}
+			forms = [for (form in forms) for (closed in given) replace(form, closed)];
+		}
+		return forms;
+	}
+
+	static inline final MOST_GIVEN_FORMS = 64;
+
 	/** Whether an untyped value can hold a value of `type`: a borrowed value or a native Rust type cannot be there. **/
 	function fitsUntypedValue(type:Type):Bool {
 		var inner = nullInnerType(type);
@@ -21610,6 +21671,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return fitsUntypedValue(inner);
 		return switch (followType(type)) {
 			case TDynamic(_) | TFun(_, _) | TAnonymous(_): true;
+			// A type that the program leaves open is an untyped value itself.
+			case TMono(_): mapsToRustDynamic(type, Context.currentPos());
 			case TEnum(enumRef, _):
 				(shouldEmitEnum(enumRef.get()) || isTextOptionCase(type, Context.currentPos(), [])) && !typeMentionsTypeParameter(type);
 			case TInst(classRef, _):
@@ -22258,6 +22321,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					shared.set(key(entry.type), true);
 			for (entry in open)
 				shared.set(key(entry.type), true);
+			// `box(() -> value)` in `lazy<T>` gives a `() -> Int` for `lazy(1)`: untyped code calls it with that type.
+			if (hasUntypedCalls())
+				for (entry in open)
+					for (type in givenForms(entry.type))
+						functions.push({type: type, pos: entry.pos, asElement: entry.asElement});
 			for (entry in functions)
 				if (!shared.exists(key(entry.type)))
 					addArgument(entry.type, entry.pos, entry.asElement, true);
@@ -31163,7 +31231,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		What
 		- Follows generated class fields and generic carriers until every stored generated dependency is
 		  eligible.
-		- Retains the direct checks for option-wrapped polymorphic fields and Rust trait objects.
+		- An object behind a generated trait or `HxDynRef` can be printed, so a class that holds one is eligible.
+		  An enum whose constructor holds an object of the class needs that.
 
 		How
 		- Applied Haxe type arguments form the visit identity, so typedef and ordinary abstract wrappers
@@ -31230,7 +31299,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function fieldTypeCanAutomaticallyDeriveDebug(fieldType:Type, pos:haxe.macro.Expr.Position, typeIdentity:Type->String,
 			activeDefinitions:Map<String, String>, resolvedInstances:Map<String, Bool>):Bool {
 		var rustType = toRustType(fieldType, pos);
-		if (shouldOptionWrapStructFieldType(fieldType) || rustTypeContainsTraitObject(rustType))
+		if (holdsUnprintableObject(rustType))
 			return false;
 
 		var followed = followType(fieldType);

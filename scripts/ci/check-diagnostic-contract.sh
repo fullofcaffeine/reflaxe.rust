@@ -130,7 +130,6 @@ run_error_case test/negative/generic_dynamic_borrowed_argument compile.hxml HXRS
 run_error_case test/negative/generic_dynamic_enum_without_text compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:16: .*type parameter `T` of `Main\.through`.*Main\.hx:8: .*has no Haxe text' generic-dynamic-enum-without-text
 run_error_case test/negative/generic_dynamic_explicit_bounds compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:[34]: .*bounds of `Main\.box` must include `<T: crate::hx_box::HxBox>`' generic-dynamic-explicit-bounds
 run_error_case test/negative/generic_equality_explicit_bounds compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:[34]: .*bounds of `Main\.same` must include `<T: PartialEq>`, because two values of `T` are compared at Main\.hx:5' generic-dynamic
-run_error_case test/negative/generic_dynamic_open_function compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:8: .*mentions a type parameter cannot be converted' generic-dynamic-open-function
 run_error_case test/negative/generic_dynamic_builtin_option compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:10: .*no single conversion' generic-dynamic-builtin-option
 run_error_case test/negative/generic_dynamic_module_name compile.hxml HXRS-GENERATED-MODULE-PATH-CONFLICT 'HxBox\.hx:2: .*class `HxBox` and the compiler.*both need Rust module `hx_box`' generic-dynamic-module-name
 run_error_case test/negative/generic_dynamic_struct_argument compile.hxml HXRS-RUST-STRUCT-USE 'Main\.hx:21: .*generic function `Main\.box`' generic-dynamic-struct-argument
