@@ -6427,7 +6427,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (cls.pack.length == 0 && cls.name == "Array")
 					return rustTypeIsArrayCarrier(rust) && params.length == 1 && typeHasHaxeText(params[0], pos, ownParams);
 				if (cls.isExtern)
-					return false;
+					return isBytesClass(cls);
 				// A generic class's `HxObject` impl needs bounds on its arguments. A function or an enum with a value of type
 				// `Box<T>` states the same bounds on its own `T`, or that type could not exist (haxe_rust-mtcq).
 				if (rustTypeIsHxRef(rust)) {
@@ -6456,6 +6456,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					var object = Context.followWithAbstracts(t);
 					return object.match(TInst(_, _)) && typeHasHaxeText(object, pos, ownParams);
 				}
+				// A map with a type parameter as its key can be any kind of map.
+				if (t.match(TAbstract(_, _)) && (rustTypeIsDynRefCarrier(rust) || rustTypeIsCratePath(rust, ["HxRc"])) && Context.followWithAbstracts(t).match(TInst(_, _)))
+					return true;
 				return switch (rust) {
 					case RBool | RI32 | RF64 | RString: true;
 					case _: rustTypeIsRelativePath(rust, ["i64"]) || rustTypeIsNullableStringCarrier(rust) || rustTypeIsDynamicCarrier(rust);
@@ -20759,6 +20762,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var elementTable = byRef && isArrayType(valueType) ? arrayElementTable(valueType, context.pos) : null;
 		if (elementTable != null)
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_array"]), [value, EUnary("&", elementTable)]);
+		// `Bytes` lives in hxrt, which prints it as its text.
+		if (byRef && isBytesType(valueType))
+			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref_with_text"]), [value]);
 		if (byRef && isArrayType(valueType) && !runtimeKnowsArrayText(valueType, context.pos)
 			&& typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context)))
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref_with_text"]), [value]);

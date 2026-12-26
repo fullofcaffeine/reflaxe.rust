@@ -33,6 +33,13 @@ impl fmt::Display for Bytes {
     }
 }
 
+/// `Std.string(bytes)` is `bytes.toString()`, also inside an array or an enum value (haxe_rust-l9qo).
+impl crate::dynamic::HxObject for Bytes {
+    fn __hx_to_string(this: &crate::cell::HxCell<Bytes>) -> String {
+        this.borrow().to_string()
+    }
+}
+
 impl Bytes {
     pub fn alloc(size: usize) -> Bytes {
         Bytes {

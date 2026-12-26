@@ -184,7 +184,10 @@ class GenericNeeds {
 	/** Every type argument that reaches a parameter with the `Null` need, in program order. **/
 	public final nullArguments:Array<GenericBoxArgument>;
 
-	/** Whether an array of a type parameter becomes an untyped value somewhere. **/
+	/**
+		Whether an array becomes an untyped value somewhere in generic code, as an array of a type parameter or as the
+		value of one. Its elements then keep their Haxe text.
+	**/
 	@:allow(reflaxe.rust.analyze.GenericNeedAnalyzer)
 	public var openArrays(default, null):Bool = false;
 
@@ -1261,6 +1264,18 @@ class GenericNeedAnalyzer {
 		expr.iter(collectExpr);
 	}
 
+	/** Whether `type` is an array whose elements hxrt cannot print by itself: it knows only plain values and strings. **/
+	static function needsElementText(type:Type):Bool {
+		return switch (TypeTools.follow(withoutNull(type))) {
+			case TInst(_.get() => {name: "Array", pack: []}, [element]):
+				switch (TypeTools.follow(element)) {
+					case TAbstract(abstractRef, _) if (isNullAbstract(abstractRef.get())): true;
+					case _: !Context.followWithAbstracts(element).match(TDynamic(_) | TAbstract(_, []) | TInst(_.get() => {name: "String", pack: []}, _));
+				}
+			case _: false;
+		};
+	}
+
 	function solve(seeds:Array<GenericNeedSeed>):GenericNeeds {
 		var pending:Array<String> = [];
 		// The parameters whose own values are converted, not only as elements of an array.
@@ -1433,7 +1448,8 @@ class GenericNeedAnalyzer {
 		propagate();
 		var solved = new GenericNeeds(needs, places, [for (id in ownerOrder) if (needs.exists(id)) owners.get(id)], boxArguments, nullArguments, failures, structs);
 		solved.untypedCalls = untypedCalls;
-		solved.openArrays = openArrays || hasOpenArrayField && solved.needsBoxing();
+		solved.openArrays = openArrays || hasOpenArrayField && solved.needsBoxing()
+			|| Lambda.exists(boxArguments, argument -> needsElementText(argument.type));
 		solved.nullValueArguments = nullValueArguments;
 		solved.startArguments = startArguments;
 		solved.given = [for (id => list in usesByParameter) id => [for (use in list) use.argument]];
