@@ -396,6 +396,7 @@ class GenericNeedAnalyzer {
 
 	final hasHaxeText:(Type, Position) -> Bool;
 	final hasNull:(Type, Position) -> Bool;
+	final ownNullable:(Type, Position) -> Bool;
 	final typeProblem:Type->Null<String>;
 	final isKept:ClassType->Bool;
 	final declaredNeeds:GenericParameterOwner->Null<Int>;
@@ -407,11 +408,13 @@ class GenericNeedAnalyzer {
 	final needs:Map<String, Int> = [];
 	final places:Map<String, String> = [];
 
-	function new(hasHaxeText:(Type, Position) -> Bool, hasNull:(Type, Position) -> Bool, typeProblem:Type->Null<String>, isKept:ClassType->Bool,
+	function new(hasHaxeText:(Type, Position) -> Bool, hasNull:(Type, Position) -> Bool, ownNullable:(Type, Position) -> Bool,
+			typeProblem:Type->Null<String>, isKept:ClassType->Bool,
 			declaredNeeds:GenericParameterOwner->Null<Int>) {
 		this.declaredNeeds = declaredNeeds;
 		this.hasHaxeText = hasHaxeText;
 		this.hasNull = hasNull;
+		this.ownNullable = ownNullable;
 		this.typeProblem = typeProblem;
 		this.isKept = isKept;
 	}
@@ -421,17 +424,18 @@ class GenericNeedAnalyzer {
 
 		- `hasHaxeText` says whether a closed type prints its Haxe text through hxrt.
 		- `hasNull` says whether a closed type holds null in its own Rust form.
+		- `ownNullable` says whether `Null` of a closed type is not simply an `Option` of it, as for a parent class in metal.
 		- `typeProblem` says why a closed type cannot be stored as a payload, or null when it can.
 		- `isKept` says whether dead-code elimination kept a class.
 		- `declaredNeeds` says which needs an owner's explicit `@:rustGeneric` bounds satisfy, or null when it
 		  has none.
 	**/
 	public static function analyze(seeds:Array<GenericNeedSeed>, moduleTypes:Array<ModuleType>, hasHaxeText:(Type, Position) -> Bool,
-			hasNull:(Type, Position) -> Bool, typeProblem:Type->Null<String>, isKept:ClassType->Bool, declaredNeeds:GenericParameterOwner->Null<Int>,
+			hasNull:(Type, Position) -> Bool, ownNullable:(Type, Position) -> Bool, typeProblem:Type->Null<String>, isKept:ClassType->Bool, declaredNeeds:GenericParameterOwner->Null<Int>,
 			otherModules:Array<ModuleType>):GenericNeeds {
 		if (seeds.length == 0 && !Lambda.exists(moduleTypes, declaresParameters))
 			return GenericNeeds.none();
-		var analyzer = new GenericNeedAnalyzer(hasHaxeText, hasNull, typeProblem, isKept, declaredNeeds);
+		var analyzer = new GenericNeedAnalyzer(hasHaxeText, hasNull, ownNullable, typeProblem, isKept, declaredNeeds);
 		for (moduleType in moduleTypes)
 			analyzer.collectModuleType(moduleType);
 		// `sys.db.ResultSet` uses `List<Dynamic>`, so `List` has to work for that type too. // dynamic-usage-guard: allow doc text names a library type
@@ -1401,10 +1405,11 @@ class GenericNeedAnalyzer {
 			if (isNumberParameter(owners.get(id).parameter))
 				add(id, GenericNeed.Number, "");
 		}
-		var holdsNull:Map<String, Bool> = Lambda.exists(seeds, seed -> seed.needs == GenericNeed.Null || seed.needs == GenericNeed.NullValue) || nested.iterator().hasNext() ? parametersWithNull() : [];
+		var holdsNull:Map<String, Bool> = Lambda.exists(seeds, seed -> seed.needs == GenericNeed.Null || seed.needs == GenericNeed.NullValue) ? parametersGiven(hasNull) : [];
+		var otherNull:Map<String, Bool> = nested.iterator().hasNext() ? parametersGiven((type, pos) -> hasNull(type, pos) || ownNullable(type, pos)) : [];
 		for (id => place in nested) {
 			var owner = owners.get(id);
-			if (owner != null && holdsNull.exists(id) && declaredNeeds(owner) == null)
+			if (owner != null && otherNull.exists(id) && declaredNeeds(owner) == null)
 				add(id, GenericNeed.Nested, place);
 		}
 		var untypedCalls = Lambda.exists(seeds, seed -> seed.parameter == UNTYPED_CALL);
@@ -1609,10 +1614,12 @@ class GenericNeedAnalyzer {
 	}
 
 	/**
-		The type parameters that some use gives a type with a null of its own. Without such a use, a `Null<T>` is
-		null only when it holds no value, and plain `is_none()` answers a null test.
+		The type parameters that some use gives a type that `matches`, directly or through another parameter.
+
+		With `hasNull`, these are the ones that can get a null of their own. Any other `Null<T>` is null only when it
+		holds no value, and plain `is_none()` answers a null test.
 	**/
-	function parametersWithNull():Map<String, Bool> {
+	function parametersGiven(matches:(Type, Position) -> Bool):Map<String, Bool> {
 		var found:Map<String, Bool> = [];
 		var changed = true;
 		while (changed) {
@@ -1621,7 +1628,7 @@ class GenericNeedAnalyzer {
 				if (found.exists(use.parameter))
 					continue;
 				var open = openParameter(use.argument);
-				if (open == null ? hasNull(closed(use.argument), use.pos) : found.exists(parameterId(open))) {
+				if (open == null ? matches(closed(use.argument), use.pos) : found.exists(parameterId(open))) {
 					found.set(use.parameter, true);
 					changed = true;
 				}

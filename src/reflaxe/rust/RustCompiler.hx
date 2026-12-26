@@ -21424,6 +21424,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (noHxrtEnabled())
 			seeds = seeds.filter(seed -> seed.needs == GenericNeed.Clone || seed.needs == GenericNeed.Eq || seed.needs == GenericNeed.Null);
 		var found = GenericNeedAnalyzer.analyze(seeds, userModules, (type, pos) -> typeHasHaxeText(type, pos, []), typeHoldsNull,
+			(type, pos) -> traitObjectRustType(type, pos) != null,
 			type -> RepresentationTypeAnalyzer.payloadStorageProblem(type, useNullableStringRepresentation(), classHasSubclasses), isKeptClass, declaredGenericNeeds,
 			libraryModules);
 		if (found.structs.length > 0) {
@@ -28497,10 +28498,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (readsRecordFieldAsTypeParameter(cf.type))
 			return EBlock({
 				stmts: [
-					RLet("__hx_value", false, fieldType,
+					RLet("__hx_value", false, toRustTypeArgument(cf.type, pos),
 						ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", "hx_read"]), [EUnary("&", borrowed), ELitString(fieldName)]))
 				],
-				tail: rustSingleExpr("__hx_value")
+				tail: fromTypeArgument(rustSingleExpr("__hx_value"), cf.type)
 			});
 		var dynamicField = mapsToRustDynamic(cf.type, pos);
 		if (!dynamicField && nullOptionInnerType(cf.type, pos) != null) {
