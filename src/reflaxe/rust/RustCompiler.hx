@@ -20519,7 +20519,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return switch (source.expr) {
 			case TNew(clsRef, _, _): clsRef.get();
 			case _:
-				switch (followType(source.t)) {
+				// The parent's `T` can be the child's record, which is no object to view (haxe_rust-wjku).
+				switch (followType(specializeCurrentMethodType(source.t))) {
 					case TInst(clsRef, _): clsRef.get();
 					case _: null;
 				}
@@ -22815,6 +22816,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				shared(rustDynRefType(held), ECall(rustDynRefMemberExpr("null"), []), true);
 			else if (rustTypeIsArrayCarrier(stored))
 				shared(rustRelativeType(["hxrt", "array", "Array"], [held]), ECall(rustRelativeExpr(["hxrt", "array", "Array", "null"]), []));
+			else if (traitObjectRustType(argument.type, argument.pos) != null)
+				// Metal's shared trait objects have no null. The type can mention parameters of the code that uses it.
+				shared(rustRcType(held), nullAccess(), true);
 			else {
 				var generics:Array<RustGenericParameter> = [];
 				var closed = switch (followType(argument.type)) {
