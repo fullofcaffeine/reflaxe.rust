@@ -9110,6 +9110,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							switch (unwrapMetaParen(args[1]).expr) {
 								case TConst(TString(name)):
 									classNames.set(name, true);
+									if (field.name == "setProperty")
+										classNames.set(WRITTEN_FIELD + name, true);
 									classNames.set((field.name == "getProperty" ? "get_" : "set_") + name, true);
 								case _:
 							}
@@ -9128,6 +9130,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					switch (unwrapMetaParen(args[1]).expr) {
 						case TConst(TString(name)):
 							classNames.set(name, true);
+							if (field.name == "setField")
+								classNames.set(WRITTEN_FIELD + name, true);
 						case _:
 					}
 				case _:
@@ -9140,6 +9144,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				found = true;
 			recordDynamicFieldName(expr);
 			switch (expr.expr) {
+				case TBinop(OpAssign | OpAssignOp(_), {expr: TField(_, FDynamic(name) | FAnon(_.get() => {name: name}))}, _):
+					classNames.set(WRITTEN_FIELD + name, true);
 				case TTry(_, catches):
 					for (entry in catches) {
 						addObjectTarget(entry.v.t);
@@ -9225,6 +9231,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** `LISTED_FIELDS + classKey`: the class says which fields it has, for `haxe.Json.stringify`. **/
 	static inline final LISTED_FIELDS = "@fields ";
+
+	/** `WRITTEN_FIELD + name`: untyped code writes a field of this name, as in `untypedBox.value = 1`. **/
+	static inline final WRITTEN_FIELD = "@write ";
 
 	/** A type that is written as JSON mentions `Map<String, V>`, so `V` needs the conversion to an untyped value. **/
 	static inline final LISTED_MAP = "@entries";
@@ -9520,20 +9529,37 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 	}
 
-	/** `class Box<T> { var value:T; }` written as JSON converts `value` to an untyped value. **/
-	function listedFieldSeeds():Array<GenericNeedSeed> {
+	/**
+		The needs of fields such as `value` of `class Box<T> { var value:T; }` that untyped code reads.
+
+		JSON reads every field. `untypedBox.value` reads one by its name, and only an object of a class that the
+		program converts to an untyped value (`UNTYPED_OBJECT`), or of a subclass, can be there.
+	**/
+	function untypedFieldSeeds(objectTargets:Array<String>):Array<GenericNeedSeed> {
 		var seeds:Array<GenericNeedSeed> = [];
 		var names = dynamicFieldAccessNames();
+		var untypedClasses = [
+			for (target in objectTargets)
+				if (StringTools.startsWith(target, RepresentationTypeAnalyzer.UNTYPED_OBJECT)) target.substr(RepresentationTypeAnalyzer.UNTYPED_OBJECT.length) => true
+		];
+		function becomesUntyped(classType:ClassType):Bool
+			return untypedClasses.exists(RustStructPolicy.classKey(classType))
+				|| classType.superClass != null && becomesUntyped(classType.superClass.t.get())
+				|| Lambda.exists(classType.interfaces, parent -> becomesUntyped(parent.t.get()));
 		for (classType in getEmittedClassesForTypeIdRegistry()) {
 			addStartValueSeeds(classType, seeds);
 			if (classType.module == "haxe.ds.StringMap" && names.exists(LISTED_MAP))
 				for (seed in GenericNeedAnalyzer.needSeedsOf(classType.params[0].t, GenericNeed.Box, classType.pos))
 					seeds.push(seed);
-			if (canListFields(classType) && names.exists(LISTED_FIELDS + RustStructPolicy.classKey(classType)))
+			var listed = canListFields(classType) && names.exists(LISTED_FIELDS + RustStructPolicy.classKey(classType));
+			if (listed || classType.params.length > 0 && becomesUntyped(classType))
 				for (spec in dynamicFieldSpecs(classType)) {
+					if (!listed && !names.exists(spec.field.name))
+						continue;
 					var type = specializeAncestorType(classType, spec.owner, spec.field.type);
+					var writes = names.exists(WRITTEN_FIELD + spec.field.name) && GenericNeedAnalyzer.openParameter(nullInnerType(type) ?? type) != null;
 					if (typeMentionsTypeParameter(type) && !followType(type).match(TFun(_, _)))
-						for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Box, spec.field.pos))
+						for (seed in GenericNeedAnalyzer.needSeedsOf(type, writes ? GenericNeed.Write : GenericNeed.Box, spec.field.pos))
 							seeds.push(seed);
 				}
 		}
@@ -21443,7 +21469,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function collectGenericNeeds(snapshot:RustRepresentationAnalysisSnapshot, userModules:Array<ModuleType>, libraryModules:Array<ModuleType>,
 			rejectInferred:(Array<ClassType>, haxe.macro.Expr.Position) -> Void):GenericNeeds {
-		var seeds = snapshot.genericNeedSeeds().concat(listedFieldSeeds());
+		var seeds = snapshot.genericNeedSeeds().concat(untypedFieldSeeds(snapshot.objectTargets()));
 		addEnumParameterSeeds(userModules, seeds);
 		addGenericCallSeeds(seeds);
 		if (noHxrtEnabled())
@@ -21648,6 +21674,17 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return false;
 	}
 
+	/**
+		Whether `parameter` belongs to a class other than the one being written, as the `T` of `Reflect.field(new Cell("r"), "v")`.
+
+		Rust knows the real type there, so the trait of the method has to be named. A method's own parameter has only the method's
+		name before it.
+	**/
+	function isOtherClassParameter(parameter:ClassType):Bool {
+		var owner = parameter.pack.length == 0 ? "" : parameter.pack[parameter.pack.length - 1];
+		return currentClassType != null && owner != currentClassType.name && owner != "" && owner.charAt(0) != owner.charAt(0).toLowerCase();
+	}
+
 	/** Whether a value whose type mentions type parameters can be boxed under their Rust bounds. **/
 	function canBoxOpenType(type:Type, pos:Position):Bool {
 		var parameters = GenericNeedAnalyzer.openParameters(type);
@@ -21680,7 +21717,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return null;
 		var method = context.preserveCarrier ? "hx_store" : "hx_box";
 		return GenericNeedAnalyzer.openParameter(specializeCurrentMethodType(valueType)) != null
-			&& !isAncestorTypeParameter(parameter) ? ECall(rustField(value, method), []) : ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", method]), [value]);
+			&& !isAncestorTypeParameter(parameter) && !isOtherClassParameter(parameter) ? ECall(rustField(value, method), []) : ECall(rustCrateExpr([HX_BOX_MODULE, "HxBox", method]), [value]);
 	}
 
 	/** The type parameters inside `type` whose values print Haxe text, by name. **/

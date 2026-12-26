@@ -385,6 +385,11 @@ class RepresentationDecisionAnalyzer {
 			return true;
 		}
 
+		function isOrdinaryClass(classRef:Ref<ClassType>):Bool {
+			var classType = classRef.get();
+			return !classType.isExtern && !classType.kind.match(KTypeParameter(_));
+		}
+
 		/**
 			Saves what a value of an open type needs from its type parameters when it becomes Dynamic.
 
@@ -393,8 +398,11 @@ class RepresentationDecisionAnalyzer {
 		function addGenericNeeds(label:String, actualType:Type, expected:Type, pos:haxe.macro.Expr.Position):Void {
 			if (StringTools.startsWith(label, "string-")
 				|| RepresentationTypeAnalyzer.classify(expected, nullableStringCompat, classHasSubclasses) != RustSourceValueKind.SourceDynamic
-				|| RepresentationTypeAnalyzer.classify(actualType, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic
-				|| !RepresentationTypeAnalyzer.containsTypeParameter(actualType))
+				|| RepresentationTypeAnalyzer.classify(actualType, nullableStringCompat, classHasSubclasses) == RustSourceValueKind.SourceDynamic)
+				return;
+			for (classType in RustStructPolicy.mentionedClasses(actualType, isOrdinaryClass))
+				current.addObjectTarget(RepresentationTypeAnalyzer.UNTYPED_OBJECT + RustStructPolicy.classKey(classType));
+			if (!RepresentationTypeAnalyzer.containsTypeParameter(actualType))
 				return;
 			var seeds = GenericNeedAnalyzer.seedsOf(actualType, pos);
 			if (seeds.length == 0)
