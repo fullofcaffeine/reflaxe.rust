@@ -166,6 +166,12 @@
       "notes": "Cross-target override aligned to upstream stdlib API surface."
     },
     {
+      "path": "std/rust/_std/haxe/ds/Vector.hx",
+      "provenanceKind": "upstream_std_sync",
+      "upstreamOraclePath": "vendor/haxe/std/haxe/ds/Vector.hx",
+      "notes": "Same API; new storage copies or maps the array directly, as upstream does for JavaScript, Python and C++. copy and join take the element type of the vector."
+    },
+    {
       "path": "std/rust/_std/haxe/http/HttpBase.hx",
       "provenanceKind": "upstream_std_sync",
       "upstreamOraclePath": "vendor/haxe/std/haxe/http/HttpBase.hx",
