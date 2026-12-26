@@ -84,25 +84,18 @@ class List<T> {
 	}
 
 	public function remove(v:T):Bool {
-		var index = front.length - 1;
-		while (index >= 0) {
-			if (front[index] == v) {
-				front.splice(index, 1);
-				length = length - 1;
-				return true;
-			}
-			index = index - 1;
+		// `front` holds the first elements from its end to its start, so the first match there is the last one.
+		var index = front.lastIndexOf(v);
+		if (index >= 0) {
+			front.splice(index, 1);
+		} else {
+			index = back.indexOf(v, start);
+			if (index < 0)
+				return false;
+			back.splice(index, 1);
 		}
-		index = start;
-		while (index < back.length) {
-			if (back[index] == v) {
-				back.splice(index, 1);
-				length = length - 1;
-				return true;
-			}
-			index = index + 1;
-		}
-		return false;
+		length--;
+		return true;
 	}
 
 	public function iterator():Iterator<T> {
