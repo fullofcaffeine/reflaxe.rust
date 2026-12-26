@@ -22514,7 +22514,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						rejectBoxArgument(type, "Rust's own `" + enumRef.get().name + "` type cannot be told from a nullable value", pos);
 						return;
 					}
-					TEnum(enumRef, open(enumRef.get().params, null));
+					TEnum(enumRef, open(enumRef.get().params, rustGenericParametersForEnum(enumRef.get())));
 				case TInst(classRef, arguments) if (arguments.length > 0 && !classRef.get().isExtern):
 					TInst(classRef, open(classRef.get().params, rustGenericDeclsForClass(classRef.get())));
 				case TInst(classRef, [_]) if (isArrayType(whole)):
