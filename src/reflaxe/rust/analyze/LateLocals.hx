@@ -117,11 +117,16 @@ class LateLocals {
 		expression.expr = TCast({expr: held, t: nullOf(expression.t), pos: expression.pos}, null);
 
 	/** The same local, declared as `Null<T>`. Only the id says which local it is. **/
-	static function nullable(local:TVar):TVar {
-		var held = Reflect.copy(local);
-		Reflect.setField(held, "t", nullOf(local.t));
-		return held;
-	}
+	static function nullable(local:TVar):TVar
+		return {
+			id: local.id,
+			name: local.name,
+			t: nullOf(local.t),
+			capture: local.capture,
+			extra: local.extra,
+			meta: local.meta,
+			isStatic: local.isStatic
+		};
 
 	static function nullOf(type:Type):Type
 		return switch (Context.getType("Null")) {
