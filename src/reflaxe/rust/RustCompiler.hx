@@ -36166,7 +36166,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var source = unwrapMetaParen(valueExpr);
 		while (true) {
 			switch (source.expr) {
-				case TCast(inner, null):
+				case TCast(inner, null) if (!isPresentCast(inner, source)):
 					source = unwrapMetaParen(inner);
 					continue;
 				case _:
