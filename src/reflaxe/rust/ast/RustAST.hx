@@ -903,6 +903,10 @@ class RustPath {
 		return segments.iterator();
 	}
 
+	/** The same path root with `segments`, for a copy with other type arguments. **/
+	public function withSegments(segments:Array<RustPathSegment>):RustPath
+		return new RustPath(root, segments);
+
 	public function append(segment:RustPathSegment):RustPath {
 		if (segment == null)
 			throw "Appended Rust path segment cannot be null";

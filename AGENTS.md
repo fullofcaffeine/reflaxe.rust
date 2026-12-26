@@ -702,6 +702,9 @@ A change that makes compilation or generated programs slower needs a measured re
   new subclass in another file would not rebuild that. An argument typed as an interface or a parent class
   takes the call's own types (`Visitor<Int>`, not the method's `Visitor<R>`).
   Only methods that the program calls on a value of that type get an entry (`GENERIC_CALL` in the scan of bodies).
+  A class parameter that the interface does not show, or of which the class asks more than the interface does, is
+  matched with the objects that the program makes (`closedCreations`). Lower the open type first and then put in
+  the Rust types (`RustTypeSubstitution`): `Null<H>` with `H = String` is `Option<HxString>` there, not `HxString`.
 - A field of type `T` without a value (haxe_rust-7okb): only `new Slot<Int>()` starts the fields of `Slot`, so the
   `Start` need of a class's own fields travels along `new` and not along `extends` or a type mention
   (`GenericNeedAnalyzer`, `startsInside`). A child has the fields of its parents and asks for itself.

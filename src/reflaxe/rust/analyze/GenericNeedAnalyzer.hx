@@ -311,45 +311,10 @@ class GenericNeeds {
 	}
 
 	/** The type arguments that the program gives to each parameter, by `parameterId`. **/
-	@:allow(reflaxe.rust.analyze.GenericNeedAnalyzer)
-	var given:Map<String, Array<Type>> = [];
+	public var given:Map<String, Array<Type>> = [];
 
-	/** More closed types than this for one parameter come from generic code that nests its own type. **/
-	static inline final MOST_ARGUMENTS = 64;
-
-	/**
-		The types without type parameters that the program gives to `parameter`, in program order: `Leaf<Int>` and
-		`Leaf<String>` give `Int` and `String`. A type parameter given to it stands for the types given to that one.
-	**/
-	public function closedArguments(parameter:ClassType):Array<Type> {
-		var active:Map<String, Bool> = [];
-		function collect(parameter:ClassType):Array<Type> {
-			var id = GenericNeedAnalyzer.parameterId(parameter);
-			var arguments = given.get(id);
-			if (arguments == null || active.exists(id))
-				return [];
-			active.set(id, true);
-			var found:Array<Type> = [];
-			var names:Map<String, Bool> = [];
-			function add(type:Type):Void {
-				var name = TypeTools.toString(TypeTools.follow(type));
-				if (!names.exists(name) && found.length < MOST_ARGUMENTS) {
-					names.set(name, true);
-					found.push(type);
-				}
-			}
-			for (argument in arguments) {
-				var closed = [argument];
-				for (open in GenericNeedAnalyzer.openParameters(argument))
-					closed = [for (type in closed) for (given in collect(open)) GenericNeedAnalyzer.replaceParameter(type, open, given)];
-				for (type in closed)
-					add(type);
-			}
-			active.remove(id);
-			return found;
-		}
-		return collect(parameter);
-	}
+	/** The type arguments of every `new Leaf<Int>()`, by the class's `RustStructPolicy.classKey`. **/
+	public var created:Map<String, Array<Array<Type>>> = [];
 
 	/** The conversion that gave the parameter its needs (`file:line`). **/
 	public function placeOf(parameter:ClassType):String {
@@ -802,14 +767,6 @@ class GenericNeedAnalyzer {
 		return [for (parameter in found) parameter];
 	}
 
-	/** `type` with `argument` for each mention of `parameter`. **/
-	public static function replaceParameter(type:Type, parameter:ClassType, argument:Type):Type {
-		var open = openParameter(type);
-		if (open != null)
-			return parameterId(open) == parameterId(parameter) ? argument : type;
-		return TypeTools.map(type, inner -> replaceParameter(inner, parameter, argument));
-	}
-
 	/** Identifies a type parameter in this compilation: its key and where it is declared. **/
 	public static function parameterId(parameter:ClassType):String
 		return parameterKey(parameter) + "@" + Context.getPosInfos(parameter.pos).min;
@@ -986,6 +943,9 @@ class GenericNeedAnalyzer {
 			case _: false;
 		};
 	}
+
+	/** The type arguments of every created object (`GenericNeeds.created`). **/
+	final created:Map<String, Array<Array<Type>>> = [];
 
 	/** Whether the class being read only shows which types it gives to other classes (`analyze`). **/
 	var usesOnly = false;
@@ -1282,6 +1242,12 @@ class GenericNeedAnalyzer {
 			case TNew(classRef, params, _):
 				addStated(classRef.get().params, classRef.get().meta, expr.pos);
 				addUses(classRef.get().params, params, expr.pos, true);
+				if (params.length > 0) {
+					var key = RustStructPolicy.classKey(classRef.get());
+					if (!created.exists(key))
+						created.set(key, []);
+					created.get(key).push(params);
+				}
 				for (param in params)
 					collectType(param, expr.pos);
 			case TVar(variable, _):
@@ -1471,6 +1437,7 @@ class GenericNeedAnalyzer {
 		solved.nullValueArguments = nullValueArguments;
 		solved.startArguments = startArguments;
 		solved.given = [for (id => list in usesByParameter) id => [for (use in list) use.argument]];
+		solved.created = created;
 		addConstraints(solved);
 		return solved;
 	}

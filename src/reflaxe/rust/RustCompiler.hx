@@ -31,6 +31,7 @@ import reflaxe.output.OutputPath;
 import reflaxe.output.StringOrBytes;
 import reflaxe.rust.ast.RustAST;
 import reflaxe.rust.ast.RustASTPrinter;
+import reflaxe.rust.ast.RustTypeSubstitution;
 import reflaxe.rust.ast.RustAST.RustBlock;
 import reflaxe.rust.ast.RustAST.RustAttribute;
 import reflaxe.rust.ast.RustAST.RustAttributedItem;
@@ -21807,18 +21808,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- The compiler knows every class of the program, so it lists them here. This module is written on every request,
 		  so a new subclass in another file cannot leave an old list behind.
-		- `class Leaf<T> implements Node` does not show its `T` in `Node`. The object is then compared with each type
-		  that the program gives for `T` (`GenericNeeds.closedArguments`).
+		- `class Leaf<T> implements Node` does not show its `T` in `Node`. The object is then compared with each `Leaf`
+		  that the program makes (`closedCreations`).
 		- `class Name implements Field<String>` called as a `Field<T>`: only this object's class says that `T` is
 		  `String`, and `hx_same` gives the arguments and the result that type.
 	**/
 	function genericCallItems():Array<RustItem> {
 		var items:Array<RustItem> = [];
 		var usesSame = false;
-		function cellOf(classType:ClassType, arguments:Array<Type>):RustType {
+		var closedTypes:Map<String, Array<RustType>> = [];
+		function cellOf(classType:ClassType, arguments:Array<RustType>):RustType {
 			var names = rustModuleSegmentsForClass(classType);
 			names.push(rustTypeNameForClass(classType));
-			return rustRefCellType(RNamed(rustCratePath(names, [for (argument in arguments) GenericType(toRustType(argument, classType.pos))])));
+			return rustRefCellType(RNamed(rustCratePath(names, [for (argument in arguments) GenericType(argument)])));
 		}
 		function noClass(name:String):RustExpr
 			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [
@@ -21875,28 +21877,33 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						continue;
 					// The parameters of `owner` that only say what a parameter of this class is.
 					var same:Map<String, Bool> = [];
-					var choices:Array<Array<Type>> = [[]];
+					var shownTypes:Array<Null<RustType>> = [];
 					for (parameter in candidate.params) {
 						var own = GenericNeedAnalyzer.openParameter(parameter.t);
-						var shown:Null<Type> = null;
+						var shown:Null<RustType> = null;
+						var needs = genericNeeds.needsOf(own);
 						for (index in 0...ownerArguments.length) {
 							var given = GenericNeedAnalyzer.openParameter(ownerArguments[index]);
-							if (shown == null && given != null && GenericNeedAnalyzer.parameterId(given) == GenericNeedAnalyzer.parameterId(own)) {
-								shown = owner.params[index].t;
+							// The class can ask more of its `T` than the interface does. Then only its own types are known to do that.
+							if (shown == null && given != null && GenericNeedAnalyzer.parameterId(given) == GenericNeedAnalyzer.parameterId(own)
+								&& !candidate.meta.has(":rustGeneric")
+								&& needs & ~genericNeeds.needsOf(GenericNeedAnalyzer.openParameter(owner.params[index].t)) == 0) {
+								shown = toRustType(owner.params[index].t, field.pos);
 								same.set(owner.params[index].name, true);
 							}
 						}
-						var possible = shown != null ? [shown] : genericNeeds.closedArguments(own).filter(isEmittedType);
-						choices = [for (choice in choices) for (type in possible) choice.concat([type])];
+						shownTypes.push(shown);
 					}
+					var choices = closedCreations(candidate, shownTypes, closedTypes);
 					function crosses(type:Type):Bool
 						return Lambda.exists(owner.params, parameter -> !same.exists(parameter.name)
 							&& Lambda.exists(GenericNeedAnalyzer.openParameters(type),
 								open -> GenericNeedAnalyzer.parameterId(open) == GenericNeedAnalyzer.parameterId(GenericNeedAnalyzer.openParameter(parameter.t))));
-					function callAs(choice:Array<Type>, object:RustExpr):RustExpr {
+					function callAs(choice:Array<RustType>, object:RustExpr):RustExpr {
+						var own = [for (index in 0...choice.length) candidate.params[index].name => choice[index]];
 						var traitArguments = [
 							for (argument in declaringArguments)
-								GenericType(toRustType(TypeTools.applyTypeParameters(argument, candidate.params, choice), field.pos))
+								GenericType(RustTypeSubstitution.apply(toRustType(argument, field.pos), own))
 						];
 						var traitPath = declaring.isInterface ? {
 							var segments = rustModuleSegmentsForClass(declaring);
@@ -21934,6 +21941,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (body != null)
 						arms.push({pat: PPath(rustCratePath(typeId)), expr: body});
 				}
+				// The program makes no object that this method can be called on, so nothing reads the arguments.
+				if (arms.length == 0)
+					parameters = [for (parameter in parameters) RustFunctionParameter.named("_" + parameter.name.name, parameter.type)];
 				arms.push({pat: PWildcard, expr: noClass(field.getHaxeName())});
 				var argumentTypes = [for (parameter in signature.parameters) parameter.t];
 				var declaredBody = field.expr();
@@ -21991,11 +22001,99 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return items;
 	}
 
+	/**
+		The type arguments of the objects of `classType` that the program makes, as Rust types without parameters.
+
+		`shown` has the Rust type for each parameter that the caller knows, and null for the others. An object made in
+		generic code, as in `class Holder<H> { ... new Leaf<Array<H>>(...) }`, gives one entry for each type that `H`
+		stands for. `closed` keeps those types by parameter.
+	**/
+	function closedCreations(classType:ClassType, shown:Array<Null<RustType>>, closed:Map<String, Array<RustType>>):Array<Array<RustType>> {
+		if (!shown.contains(null))
+			return [[for (type in shown) type]];
+		var found:Array<{name:String, types:Array<RustType>}> = [];
+		var names:Map<String, Bool> = [];
+		for (arguments in genericNeeds.created.get(RustStructPolicy.classKey(classType)) ?? []) {
+			var hidden = [for (index in 0...arguments.length) if (shown[index] == null) arguments[index]];
+			if (Lambda.exists(hidden, type -> !isEmittedType(type)))
+				continue;
+			for (type in hidden)
+				closeParameters(type, closed);
+			for (types in closedForms(hidden, classType.pos, closed)) {
+				var rest = types.copy();
+				var all = [for (type in shown) type ?? rest.shift()];
+				var name = [for (type in all) RustASTPrinter.printTypeSyntax(type)].join(", ");
+				if (!names.exists(name)) {
+					names.set(name, true);
+					found.push({name: name, types: all});
+				}
+			}
+		}
+		// The order of Haxe's modules changes between requests of a compile server.
+		found.sort((left, right) -> compareStrings(left.name, right.name));
+		return [for (entry in found) entry.types];
+	}
+
+	/** `types` in Rust, once for each choice of the types in `closed` for their type parameters. **/
+	function closedForms(types:Array<Type>, pos:Position, closed:Map<String, Array<RustType>>):Array<Array<RustType>> {
+		var open:Map<String, Array<RustType>> = [];
+		for (type in types)
+			for (parameter in GenericNeedAnalyzer.openParameters(type))
+				open.set(parameter.name, closed.get(GenericNeedAnalyzer.parameterId(parameter)) ?? []);
+		var choices:Array<Map<String, RustType>> = [new Map()];
+		for (name => possible in open)
+			choices = [
+				for (choice in choices)
+					for (type in possible) {
+						var next = choice.copy();
+						next.set(name, type);
+						next;
+					}
+			];
+		var stored = [for (type in types) toRustType(type, pos)];
+		return [for (choice in choices) [for (type in stored) RustTypeSubstitution.apply(type, choice)]];
+	}
+
+	/** Generic code that gives itself an ever larger type (`f<T>` calls `f<Array<T>>`) has no end, in rustc either. **/
+	static inline final LONGEST_CLOSED_TYPE = 4000;
+
+	/** Finds the Rust types that the program gives to the type parameters in `type` and adds them to `closed`. **/
+	function closeParameters(type:Type, closed:Map<String, Array<RustType>>):Void {
+		var reached:Array<String> = [];
+		var names:Map<String, Bool> = [];
+		function reach(type:Type):Void
+			for (parameter in GenericNeedAnalyzer.openParameters(type)) {
+				var id = GenericNeedAnalyzer.parameterId(parameter);
+				if (closed.exists(id))
+					continue;
+				closed.set(id, []);
+				reached.push(id);
+				for (argument in genericNeeds.given.get(id) ?? [])
+					reach(argument);
+			}
+		reach(type);
+		var grows = reached.length > 0;
+		while (grows) {
+			grows = false;
+			for (id in reached)
+				for (argument in genericNeeds.given.get(id) ?? [])
+					if (isEmittedType(argument))
+						for (form in closedForms([argument], Context.currentPos(), closed)) {
+							var name = RustASTPrinter.printTypeSyntax(form[0]);
+							if (names.exists(id + " " + name) || name.length > LONGEST_CLOSED_TYPE)
+								continue;
+							names.set(id + " " + name, true);
+							closed.get(id).push(form[0]);
+							grows = true;
+						}
+		}
+	}
+
 	/** Whether the generated crate has every class that `type` names. **/
 	function isEmittedType(type:Type):Bool
 		return switch (followType(type)) {
 			case TInst(classRef, arguments):
-				(classRef.get().isExtern || isKeptClass(classRef.get())) && !Lambda.exists(arguments, argument -> !isEmittedType(argument));
+				(classRef.get().isExtern || classRef.get().kind.match(KTypeParameter(_)) || isKeptClass(classRef.get())) && !Lambda.exists(arguments, argument -> !isEmittedType(argument));
 			case TEnum(_, arguments) | TAbstract(_, arguments): !Lambda.exists(arguments, argument -> !isEmittedType(argument));
 			case TFun(parameters, result): isEmittedType(result) && !Lambda.exists(parameters, parameter -> !isEmittedType(parameter.t));
 			case _: true;
@@ -26373,10 +26471,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									if (bindsReceiver)
 										call = EBlock({stmts: [RLet("__recv", false, null, recv)], tail: call});
 									var declared = traitMethodReturn(obj.t, owner, cf);
-									if (declared == null || !isOpenNullParameter(declared))
+									if (declared == null)
 										return call;
-									var slot = openNullTraitSlot(declared, TypeTools.applyTypeParameters(declared, owner.params, ownerArguments), fullExpr.pos);
-									return slot == null ? call : slot.toOwn(call);
+									var slot = isOpenNullParameter(declared) ? openNullTraitSlot(declared,
+										TypeTools.applyTypeParameters(declared, owner.params, ownerArguments), fullExpr.pos) : null;
+									if (slot != null)
+										return slot.toOwn(call);
+									// `function first<U>(list:Array<U>):Null<U>`: the caller knows `U`, as in a direct call.
+									return cf.params.length == 0 ? call : coerceGenericNullReturnToExplicitNull(coerceOptionDynamicReturn(call, declared, owner,
+										obj.t), declared, owner, obj.t);
 								}
 
 								var objCls:Null<ClassType> = switch (followType(obj.t)) {
