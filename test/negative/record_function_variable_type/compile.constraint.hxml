@@ -1,0 +1,6 @@
+-D constraint
+-cp .
+-lib reflaxe.rust
+-D rust_codegen_only
+-D rust_output=out
+-main Main

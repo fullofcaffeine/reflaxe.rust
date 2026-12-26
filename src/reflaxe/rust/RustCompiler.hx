@@ -20762,6 +20762,39 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return before.length == 0 ? view : EBlock({stmts: before, tail: view});
 	}
 
+	/**
+		Stops with an error when a record's method is a function variable of another Rust type in the object.
+
+		The record reads the function that the object holds at that moment, so nothing can convert it once.
+	**/
+	function checkFunctionVariables(object:Type, fields:Array<ClassField>, pos:Position):Void {
+		for (field in fields) {
+			if (!field.kind.match(FMethod(_)) || !RepresentationTypeAnalyzer.readsVariable(object, field))
+				continue;
+			switch (followType(object)) {
+				case TInst(classRef, arguments):
+					var owner = classRef.get();
+					while (owner != null) {
+						var own = Lambda.find(owner.fields.get(), candidate -> candidate.name == field.name);
+						if (own != null) {
+							var held = TypeTools.applyTypeParameters(own.type, owner.params, arguments);
+							if (!rustTypesEqual(toRustType(held, pos), toRustType(field.type, pos)))
+								RustDiagnostic.error(RustDiagnosticId.GenericDynamicValue, "`" + field.name + "` of `" + TypeTools.toString(object)
+									+ "` is a variable that holds `" + TypeTools.toString(held) + "`, but the record asks for the method `"
+									+ TypeTools.toString(field.type) + "`, which Rust stores differently. Give both the same type, or make `" + field.name
+									+ "` a method of the class.", pos);
+							break;
+						}
+						var parent = owner.superClass;
+						if (parent != null)
+							arguments = [for (type in parent.params) TypeTools.applyTypeParameters(type, owner.params, arguments)];
+						owner = parent == null ? null : parent.t.get();
+					}
+				case _:
+			}
+		}
+	}
+
 	/** Whether a method gives an object or a function whose Rust type is not the one that the record names. **/
 	function returnsOtherObject(actual:Type, wanted:Type, pos:Position):Bool {
 		return switch [followType(actual), followType(wanted)] {
@@ -20779,6 +20812,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		A record with variables is a view of the object. A record with only methods holds one closure for each method.
 	**/
 	function objectRecord(compiled:RustExpr, valueExpr:TypedExpr, actualCls:ClassType, fields:Array<ClassField>):RustExpr {
+		checkFunctionVariables(valueExpr.t, fields, valueExpr.pos);
 		var stmts:Array<RustStmt> = [];
 		stmts.push(RLet("__hx_src", false, null, maybeCloneForReuseValue(compiled, valueExpr)));
 		// A record with variables is a view of the object: reads and writes go to the object (haxe_rust-xd1s).
@@ -23335,6 +23369,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var joined:Null<Array<ClassField>> = null;
 			switch (followType(constraint)) {
 				case TAnonymous(record) if (!followType(type).match(TAnonymous(_))):
+					checkFunctionVariables(argument.type, record.get().fields, argument.pos);
 					var fields = records.get(key);
 					if (fields == null)
 						records.set(key, fields = []);

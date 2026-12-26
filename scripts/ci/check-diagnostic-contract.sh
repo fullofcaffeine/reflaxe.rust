@@ -121,6 +121,8 @@ run_error_case test/negative/shared_array_cast_to_untyped compile.hxml HXRS-SHAR
 run_error_case test/negative/shared_array_left_loop compile.hxml HXRS-SHARED-ARRAY-ELEMENTS 'Main\.hx:8: .*`Array<Null<Int>>` is used as `Array<Int>`' shared_array_left_loop
 run_error_case test/negative/shared_array_loop_condition compile.hxml HXRS-SHARED-ARRAY-ELEMENTS 'Main\.hx:7: .*`Array<Null<Int>>` is used as `Array<Int>`' shared_array_loop_condition
 run_error_case test/negative/record_constraints_disagree compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:25: .*declare its method `pick` as `\(\) -> Animal` and as `\(\) -> Dog`' record_constraints_disagree
+run_error_case test/negative/record_function_variable_type compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:15: .*`size` of `Holder` is a variable that holds `\(\) -> Int`' record_function_variable_type
+run_error_case test/negative/record_function_variable_type compile.constraint.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:18: .*`size` of `Holder` is a variable that holds `\(\) -> Int`' record_function_variable_constraint
 run_error_case test/negative/untyped_array_as_typed compile.hxml HXRS-SHARED-ARRAY-ELEMENTS 'Main\.hx:8: .*`Array<Dynamic>` is used as `Array<Int>`.*Pass a new array with typed elements' untyped_array_as_typed
 run_error_case test/negative/nullable_type_argument compile.hxml HXRS-NULLABLE-TYPE-ARGUMENT 'Main\.hx:15: .*`Cell<Null<Int>>` is used as `Cell<Int>`.*new Cell<Int>' nullable_type_argument
 run_error_case test/negative/nullable_type_argument_nested compile.hxml HXRS-NULLABLE-TYPE-ARGUMENT 'Main\.hx:4: .*`Cell<Null<Int>>` is used as `Cell<Int>`' nullable_type_argument_nested
