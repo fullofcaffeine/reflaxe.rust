@@ -941,6 +941,10 @@ class GenericNeedAnalyzer {
 					asBound = wasBound;
 				// A function value and a record are shared handles, so copying or comparing one needs nothing from `T`.
 				case TFun(_, _) | TAnonymous(_) if (need & ~COPY_OR_COMPARE == 0):
+				case TFun(args, ret) if (asBound):
+					// The conversion of a function type (`HxBox`) asks nothing of the types in its signature.
+					for (part in [for (arg in args) arg.t].concat([ret]))
+						visit(part, GenericNeed.Own);
 				case TFun(args, ret):
 					// An untyped call converts the arguments and the result.
 					for (part in [for (arg in args) arg.t].concat([ret]))

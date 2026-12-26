@@ -19,8 +19,9 @@ import haxe.macro.TypedExprTools;
 	  from `Null<T>`. Rust then stores an `Option`.
 	- `var button = Std.downcast(view, type)` with `type:Class<T>` has the type `T` in Haxe, but is null for any other
 	  view. It becomes a `Null<T>`, and so does each use of it.
-	- Only locals that a `try` body or a nested function assigns change, and only types that `needsNull` names. Every
-	  other local keeps its plain Rust declaration.
+	- Only locals change that a `try` body or a nested function assigns, or that a nested function mentions before they
+	  have a value (`var dog:Named; var name = () -> dog.name(); dog = new Dog();`), and only types that `needsNull`
+	  names. Every other local keeps its plain Rust declaration.
 
 	How
 	- `ExpectedTypeArguments.applyInFunction` calls it, so the analysis and lowering see the same change. The second
@@ -31,34 +32,49 @@ class LateLocals {
 	public static var needsNull:Type->Bool = _ -> false;
 
 	public static function rewrite(body:TypedExpr):Void {
-		var declared:Map<Int, Bool> = [];
+		// How many functions are around each declaration.
+		var declared:Map<Int, Int> = [];
+		var assigned = new AssignedLocals();
 		// Whether every read of the local finds a value.
 		var late:Map<Int, Bool> = [];
 		var found = false;
-		function collect(expression:TypedExpr, inClosure:Bool):Void {
+		function collect(expression:TypedExpr, inClosure:Bool, functions:Int):Void {
 			switch (expression.expr) {
 				case TVar(local, null):
-					declared.set(local.id, inClosure);
+					declared.set(local.id, functions);
 				case TVar(local, start) if (isOpenDowncast(start)):
 					late.set(local.id, false);
 					found = true;
-				case TBinop(OpAssign, _.expr => TLocal(local), _)
-					if (inClosure && declared.exists(local.id) && !late.exists(local.id) && needsNull(local.t)):
+				case TBinop(OpAssign, _.expr => TLocal(local), value) if (declared.exists(local.id)):
+					collect(value, inClosure, functions);
+					if (inClosure && !late.exists(local.id) && needsNull(local.t)) {
+						late.set(local.id, true);
+						found = true;
+					}
+					assigned.add(local.id);
+					return;
+				case TLocal(local)
+					if (declared.exists(local.id) && functions > declared.get(local.id) && !assigned.has(local.id) && !late.exists(local.id)
+						&& needsNull(local.t)):
 					late.set(local.id, true);
 					found = true;
 				case TTry(value, catches):
-					collect(value, true);
-					for (entry in catches)
-						collect(entry.expr, inClosure);
+					assigned.branches([value], false, inner -> collect(inner, true, functions));
+					assigned.branches([for (entry in catches) entry.expr], false, inner -> collect(inner, inClosure, functions));
 					return;
 				case TFunction(fn):
-					collect(fn.expr, true);
+					assigned.branches([fn.expr], false, inner -> collect(inner, true, functions + 1));
+					return;
+				case TWhile(condition, repeated, _) | TFor(_, condition, repeated):
+					collect(condition, inClosure, functions);
+					assigned.branches([repeated], false, inner -> collect(inner, inClosure, functions));
 					return;
 				case _:
 			}
-			TypedExprTools.iter(expression, inner -> collect(inner, inClosure));
+			if (!assigned.branch(expression, inner -> collect(inner, inClosure, functions)))
+				TypedExprTools.iter(expression, inner -> collect(inner, inClosure, functions));
 		}
-		collect(body, false);
+		collect(body, false, 0);
 		if (found)
 			change(body, late, true);
 	}

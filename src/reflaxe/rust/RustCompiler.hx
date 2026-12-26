@@ -78,6 +78,7 @@ import reflaxe.rust.ast.RustAST.RustWhereClause;
 import reflaxe.rust.ast.RustAST.RustWherePredicate;
 import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
+import reflaxe.rust.analyze.AssignedLocals;
 import reflaxe.rust.analyze.InlinedMapReceiver;
 import reflaxe.rust.analyze.OpenMapValue;
 import reflaxe.rust.analyze.ConstructorStart;
@@ -9181,6 +9182,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		function visit(expr:TypedExpr):Void {
 			if (!found && isRegistryCall(expr))
 				found = true;
+			convertedMaps(expr, addObjectTarget);
 			recordDynamicFieldName(expr);
 			switch (expr.expr) {
 				case TBinop(OpAssign | OpAssignOp(_), {expr: TField(_, FDynamic(name) | FAnon(_.get() => {name: name}))}, _):
@@ -15749,7 +15751,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 
 		// The variables declared without a value that the code before the current expression assigns.
-		var assignedSoFar:Map<Int, Bool> = [];
+		var assignedSoFar = new AssignedLocals();
 
 		function scan(e:TypedExpr, loopDepth:Int):Void {
 			switch (e.expr) {
@@ -15759,18 +15761,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						// an initializer. Rust only allows the "single assignment without mut" pattern
 						// (`let x; x = v;`) when the assignment happens exactly once.
 						scan(cond, loopDepth);
-						scan(body, loopDepth + 1);
+						assignedSoFar.branches([body], false, part -> scan(part, loopDepth + 1));
 						return;
 					}
 
 				case TFor(_, it, body):
 					{
 						scan(it, loopDepth);
-						scan(body, loopDepth + 1);
+						assignedSoFar.branches([body], false, part -> scan(part, loopDepth + 1));
 						return;
 					}
 
-				case TTry(body, _):
+				case TTry(body, catches):
 					// The body is a Rust closure, which can only write a variable that already has a value.
 					function markWrites(inner:TypedExpr):Void {
 						switch (inner.expr) {
@@ -15783,6 +15785,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						TypedExprTools.iter(inner, markWrites);
 					}
 					markWrites(body);
+					assignedSoFar.branches([body], false, part -> scan(part, loopDepth));
+					assignedSoFar.branches([for (entry in catches) entry.expr], false, part -> scan(part, loopDepth));
+					return;
 
 				case TFunction(inner):
 					// `var found; var search = () -> found = 1;`: the function writes a variable of the code around it.
@@ -15793,13 +15798,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							case TVar(declared, _): own.set(declared.id, true);
 							case TBinop(OpAssign, _.expr => TLocal(v), _) if (declaredWithoutInit.exists(v.id) && !own.exists(v.id)):
 								mutated.set(v.id, true);
-							case TLocal(v) if (declaredWithoutInit.exists(v.id) && !own.exists(v.id) && !assignedSoFar.exists(v.id)):
+							case TLocal(v) if (declaredWithoutInit.exists(v.id) && !own.exists(v.id) && !assignedSoFar.has(v.id)):
 								mutated.set(v.id, true);
 							case _:
 						}
 						TypedExprTools.iter(part, markOuterWrites);
 					}
 					markOuterWrites(inner.expr);
+					assignedSoFar.branches([inner.expr], false, part -> scan(part, loopDepth));
+					return;
 
 				case TBlock(statements) if (programHasStructsForOutput()):
 					{
@@ -15820,7 +15827,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 				case TBinop(OpAssign, _.expr => TLocal(v), value) if (declaredWithoutInit.exists(v.id)):
 					scan(value, loopDepth);
-					assignedSoFar.set(v.id, true);
+					assignedSoFar.add(v.id);
 					if (loopDepth > 0)
 						mutated.set(v.id, true);
 					return;
@@ -15881,7 +15888,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case _:
 			}
 
-			TypedExprTools.iter(e, (c) -> scan(c, loopDepth));
+			if (!assignedSoFar.branch(e, part -> scan(part, loopDepth)))
+				TypedExprTools.iter(e, (c) -> scan(c, loopDepth));
 		}
 
 		scan(root, 0);
@@ -22195,11 +22203,16 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			var shared:Map<String, Bool> = [];
 			function key(type:Type):String {
 				var of = shape(type);
-				return of.count + (of.isVoid ? "" : " result");
+				var result = of.count + " result";
+				// `R` can be Rust's `()`, so the implementation for functions with a result also serves those without one.
+				return of.isVoid && !shared.exists(result) ? Std.string(of.count) : result;
 			}
-			for (entry in functions)
-				if (RepresentationTypeAnalyzer.containsTypeParameter(entry.type))
+			var open = [for (entry in functions) if (RepresentationTypeAnalyzer.containsTypeParameter(entry.type)) entry];
+			for (entry in open)
+				if (!shape(entry.type).isVoid)
 					shared.set(key(entry.type), true);
+			for (entry in open)
+				shared.set(key(entry.type), true);
 			for (entry in functions)
 				if (!shared.exists(key(entry.type)))
 					addArgument(entry.type, entry.pos, entry.asElement, true);
@@ -22208,7 +22221,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				if (shared.get(name) != true)
 					continue;
 				shared.set(name, false);
-				var of = shape(entry.type);
+				var of = {count: shape(entry.type).count, isVoid: !StringTools.endsWith(name, " result")};
 				var names = [for (index in 0...of.count) "A" + index];
 				var target = rustDynRefType(rustFunctionTraitObjectType([for (name in names) rustNamedType(name)], of.isVoid ? null : rustNamedType("R")));
 				var generics = RustGenericParameters.of([
@@ -27996,6 +28009,45 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		declared = GenericNeedAnalyzer.withoutNull(declared);
 		var applied = GenericNeedAnalyzer.withoutNull(expression.t);
 		return isInterfaceType(applied) || openMapInterface(declared, applied) == applied ? null : declared;
+	}
+
+	/**
+		The maps in the signatures of the function values that `expression` gives to a generic function or object.
+
+		`functionWithSignature` can convert them from `IMap<K, V>` to their own class, which must then answer to that.
+	**/
+	function convertedMaps(expression:TypedExpr, found:Type->Void):Void {
+		var arguments:Array<TypedExpr>;
+		var declared:Type;
+		switch (expression.expr) {
+			case TCall(callee, given):
+				arguments = given;
+				declared = switch (unwrapMetaParen(callee).expr) {
+					case TField(_, FStatic(_, field) | FInstance(_, _, field)): field.get().type;
+					case _: return;
+				};
+			case TNew(classRef, _, given) if (given.length > 0 && classRef.get().constructor != null):
+				arguments = given;
+				declared = classRef.get().constructor.get().type;
+			case _:
+				return;
+		}
+		if (!Lambda.exists(arguments, argument -> TypeTools.follow(argument.t).match(TFun(_, _))))
+			return;
+		switch (followType(declared)) {
+			case TFun(parameters, _):
+				for (i in 0...arguments.length)
+					switch (TypeTools.follow(arguments[i].t)) {
+						case TFun(given, result) if (i < parameters.length && typeMentionsTypeParameter(parameters[i].t)):
+							for (part in [for (parameter in given) parameter.t].concat([result])) {
+								var held = GenericNeedAnalyzer.withoutNull(part);
+								if (TypeTools.follow(held).match(TAbstract(_.toString() => "haxe.ds.Map", _)) && !isInterfaceType(held))
+									found(held);
+							}
+						case _:
+					}
+			case _:
+		}
 	}
 
 	/** A map that a generic function or object gives back as `IMap<K, V>`, as the map class that this place knows (haxe_rust-nkpx). **/
@@ -33883,7 +33935,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** The Rust text (`&str`) of an argument that is a `String`; an untyped value is read as one. **/
 	function compileTextArgument(value:TypedExpr):RustExpr
-		return mapsToRustDynamic(value.t, value.pos) ? ECall(rustField(coerceExprToExpected(compileExpr(value), value, Context.getType("String")), "as_str"),
+		return mapsToRustDynamic(value.t, value.pos) ? ECall(rustField(coerceExprToExpected(maybeCloneForReuseValue(compileExpr(value), value), value, Context.getType("String")), "as_str"),
 			[]) : textOf(value, compileExpr(value));
 
 	/** An operand of a `Float`-typed arithmetic operator: a Dynamic value is read as a number. **/
@@ -34179,7 +34231,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 				if (writesNullOption) {
 					var stmts:Array<RustStmt> = [];
-					stmts.push(RLet("__tmp", false, null, compileExpr(rightOperand)));
+					stmts.push(RLet("__tmp", false, null, maybeCloneForReuseValue(compileExpr(rightOperand), rightOperand)));
 					var rhsVal:RustExpr = isCopyType(rightOperand.t) ? rustSingleExpr("__tmp") : ECall(rustField(rustSingleExpr("__tmp"), "clone"), []);
 					var innerType = nullOptionInnerType(leftOperand.t, rightOperand.pos);
 					// A Dynamic right-hand side converts straight to `Option<T>`: null becomes `None`.
