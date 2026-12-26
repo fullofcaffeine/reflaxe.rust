@@ -9292,40 +9292,140 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/**
 		`class Slot<T> { var at:T; function new() {} }` makes an object before `at` has a value, so `T` must have
-		one to start with. A constructor that gives the field its value first, or that can use an argument of type
-		`T` until then, asks for nothing. An object holds the fields of its parents too, and only the constructor of
+		one to start with. A constructor that can make the object with the field's own value, or with an argument of
+		type `T` that nobody sees there, asks for nothing. An object holds the fields of its parents too, and only the constructor of
 		its own class starts them, so an abstract class asks for nothing.
 	**/
 	function addStartValueSeeds(classType:ClassType, seeds:Array<GenericNeedSeed>):Void {
 		if (classType.params.length == 0 || classType.isExtern || classType.isInterface || classType.isAbstract || isFrameworkStdClass(classType))
 			return;
-		// The constructors that run, the object's own first. A class without one uses its parent's.
-		var bodies:Array<TypedExpr> = [];
-		var arguments:Null<Array<Type>> = null;
-		var owner:Null<ClassType> = classType;
-		while (owner != null) {
-			switch (owner.constructor == null ? null : owner.constructor.get().expr()) {
-				case {expr: TFunction(fn)}:
-					bodies.push(fn.expr);
-					if (arguments == null)
-						arguments = [for (argument in fn.args) specializeAncestorType(classType, owner, argument.v.t)];
-				case _:
-			}
-			owner = owner.superClass == null ? null : owner.superClass.t.get();
-		}
+		// A class without a constructor uses its parent's.
+		var owner = classType;
+		while (owner.constructor == null && owner.superClass != null)
+			owner = owner.superClass.t.get();
+		var constructor = constructorFunction(owner);
+		var arguments = constructor == null ? [] : [for (argument in constructor.args) specializeAncestorType(classType, owner, argument.v.t)];
 		for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
 			var field = spec.field;
 			var type = specializeAncestorType(classType, spec.owner, field.type);
 			var parameter = GenericNeedAnalyzer.openParameter(type);
-			if (parameter == null || Lambda.exists(bodies, body -> TypedExprControlFlow.firstAssignsThisField(body, field.name)))
+			if (parameter == null)
 				continue;
-			var argument = arguments == null ? null : Lambda.find(arguments,
-				type -> !isNullType(type) && GenericNeedAnalyzer.openParameter(type) == parameter);
-			if (argument != null && Lambda.exists(bodies, body -> TypedExprControlFlow.alwaysAssignsThisField(body, field.name)))
+			// Rust can make the object with a value that the constructor has anyway, if nobody can see it too early.
+			var id = GenericNeedAnalyzer.parameterId(parameter);
+			var hasValue = constructor != null && TypedExprControlFlow.firstAssignsThisField(constructor.expr, field.name)
+				|| Lambda.exists(arguments, type -> {
+					var given = isNullType(type) ? null : GenericNeedAnalyzer.openParameter(type);
+					given != null && GenericNeedAnalyzer.parameterId(given) == id;
+				});
+			if (hasValue && !fieldSeenBeforeValue(classType, field.name))
 				continue;
 			for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Start, field.pos))
 				seeds.push(seed);
 		}
+	}
+
+	static function constructorFunction(classType:ClassType):Null<TFunc> {
+		return switch (classType.constructor == null ? null : classType.constructor.get().expr()) {
+			case {expr: TFunction(fn)}: fn;
+			case _: null;
+		};
+	}
+
+	/**
+		Whether making an object of exactly `classType` can show `field` to the program before the field has a value.
+
+		It follows the constructor, its parents' constructors and the methods that they call on `this`, in the order in
+		which they run. `this` used as a value counts, because other code can then read the field. So does an end of the
+		constructor that leaves the field without a value.
+	**/
+	function fieldSeenBeforeValue(classType:ClassType, field:String):Bool {
+		var seen = false;
+		var called:Map<String, Bool> = [];
+		var isSelf = expression -> unwrapMetaParen(expression).expr.match(TConst(TThis | TSuper));
+		// Answers whether the field has a value after `expression`, which `running` contains.
+		function walk(expression:Null<TypedExpr>, running:ClassType, inConstructor:Bool, assigned:Bool):Bool {
+			if (expression == null || seen || assigned)
+				return assigned;
+			var next = (part, before) -> walk(part, running, inConstructor, before);
+			function method(owner:Null<{owner:ClassType, field:ClassField}>):Void {
+				switch (owner == null || owner.field.kind.match(FMethod(MethDynamic)) ? null : owner.field.expr()) {
+					case {expr: TFunction(fn)}:
+						var key = owner.owner.module + "." + owner.owner.name + "." + owner.field.name;
+						if (!called.exists(key)) {
+							called.set(key, true);
+							walk(fn.expr, owner.owner, false, false);
+						}
+					case _: seen = true;
+				}
+			}
+			var current = unwrapMetaParen(expression);
+			switch (current.expr) {
+				case TConst(TThis):
+					seen = true;
+				case TBinop(OpAssign, {expr: TField(receiver, FInstance(_, _, _.get() => target))}, value) if (isSelf(receiver)):
+					return next(value, false) || !seen && target.name == field && !isNullConstExpr(value);
+				case TField(receiver, FInstance(_, _, _.get() => target)) if (isSelf(receiver)):
+					if (target.kind.match(FVar(_, _)))
+						seen = target.name == field;
+					else if (receiver.expr.match(TConst(TSuper)))
+						method(running.superClass == null ? null : instanceMember(running.superClass.t.get(), target.getHaxeName()));
+					else
+						method(instanceMember(classType, target.getHaxeName()));
+				case TCall({expr: TConst(TSuper)}, arguments):
+					for (argument in arguments)
+						assigned = next(argument, assigned);
+					var parent = running.superClass == null ? null : running.superClass.t.get();
+					while (parent != null && parent.constructor == null)
+						parent = parent.superClass == null ? null : parent.superClass.t.get();
+					var fn = parent == null ? null : constructorFunction(parent);
+					return fn == null ? assigned : walk(fn.expr, parent, false, assigned);
+				case TBinop(OpBoolAnd | OpBoolOr | OpNullCoal, left, right):
+					var after = next(left, false);
+					next(right, after);
+					return after;
+				case TIf(condition, thenExpression, elseExpression):
+					var before = next(condition, false);
+					var afterThen = next(thenExpression, before);
+					return next(elseExpression, before) && afterThen;
+				case TSwitch(subject, cases, defaultExpression):
+					var before = next(subject, false);
+					var every = true;
+					for (entry in cases)
+						every = next(entry.expr, before) && every;
+					if (defaultExpression != null)
+						every = next(defaultExpression, before) && every;
+					return before || every && TypedExprControlFlow.switchIsExhaustive(subject, cases, defaultExpression);
+				case TWhile(first, second, _) | TFor(_, first, second):
+					var after = next(first, false);
+					next(second, after);
+					return after;
+				case TTry(body, catches):
+					var every = next(body, false);
+					for (handler in catches)
+						every = next(handler.expr, false) && every;
+					return every;
+				case TFunction(fn):
+					walk(fn.expr, running, false, false);
+				case TReturn(value):
+					// A parent's constructor and a method go on in their caller, which this does not follow from here.
+					if (!next(value, false) && inConstructor)
+						seen = true;
+					return inConstructor;
+				case TThrow(value):
+					next(value, false);
+					return true;
+				case _:
+					TypedExprTools.iter(current, child -> assigned = next(child, assigned));
+					return assigned;
+			}
+			return false;
+		}
+		var start = classType;
+		while (start.constructor == null && start.superClass != null)
+			start = start.superClass.t.get();
+		var fn = constructorFunction(start);
+		return fn == null || !walk(fn.expr, start, true, false) || seen;
 	}
 
 	/** The value that a field of type `T` has until the program gives it one, or null when `T` needs none. **/

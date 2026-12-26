@@ -120,8 +120,8 @@ class TypedExprControlFlow {
 		Whether a constructor gives `this.field` its value before anything else can use the object, so that the
 		object can be made with that value (haxe_rust-7okb).
 
-		That is an assignment of a value other than `null` among the first statements. Code that does not use `this`,
-		assignments of other fields and a `super(...)` call can come before it.
+		That is an assignment of a value other than `null` among the first statements. Code that does not use `this`
+		and assignments of other fields can come before it. A `super(...)` call cannot: it needs the object.
 	**/
 	public static function firstAssignsThisField(body:TypedExpr, field:String):Bool {
 		function mentionsThis(expression:TypedExpr):Bool {
@@ -149,7 +149,6 @@ class TypedExprControlFlow {
 							if (mentionsThis(statement))
 								return false;
 					}
-				case TCall({expr: TConst(TSuper)}, _):
 				case _:
 					if (mentionsThis(statement) || returnsFromItself(statement))
 						return false;
