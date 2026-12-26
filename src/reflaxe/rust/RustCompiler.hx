@@ -21648,6 +21648,21 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return rustSingleExpr(table.name);
 	}
 
+	/** Whether `type` names an enum that is Rust's own `Option` or `Result`. **/
+	function mentionsRustOption(type:Type):Bool {
+		var found = false;
+		function look(part:Type):Type {
+			switch (TypeTools.follow(part)) {
+				case TEnum(enumRef, _) if (isBuiltinEnum(enumRef.get())): found = true;
+				case TDynamic(_):
+				case inner: TypeTools.map(inner, look);
+			}
+			return part;
+		}
+		look(type);
+		return found;
+	}
+
 	/** `type` once for each choice of the types that the program gives its type parameters, or nothing for too many. **/
 	function givenForms(type:Type):Array<Type> {
 		function givenFor(parameter:ClassType, seen:Array<String>):Array<Type> {
@@ -22365,14 +22380,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				function body(preserve:Bool):RustExpr {
 					var plain = ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref"]), [ESelf]);
 					var statements:Array<RustStmt> = [];
-					var seen:Map<String, Bool> = [];
+					var seen:Map<String, Type> = [];
 					for (other in functions) {
 						if (key(other.type) != name || RepresentationTypeAnalyzer.containsTypeParameter(other.type))
 							continue;
 						var rustType = toRustType(other.type, other.pos);
 						var printed = RustASTPrinter.printTypeSyntax(rustType);
-						var decision = seen.exists(printed) ? null : boxDecision(other.type, other.pos);
-						seen.set(printed, true);
+						var first = seen.get(printed);
+						// In metal, `() -> Option<Int>` and `() -> Null<Int>` are one Rust type, but `None` is not null.
+						if (first != null && mentionsRustOption(first) != mentionsRustOption(other.type))
+							rejectBoxArgument(other.type, "in Rust it is the same type as `" + TypeTools.toString(first) + "`, and `None` is not null.", other.pos);
+						var decision = first != null ? null : boxDecision(other.type, other.pos);
+						if (first == null)
+							seen.set(printed, other.type);
 						if (decision == null)
 							continue;
 						var known = boxDynamicBoundaryValue(ECall(rustField(rustSingleExpr("known"), "clone"), []), other.type, {
@@ -31271,28 +31291,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- Applied Haxe type arguments form the visit identity, so typedef and ordinary abstract wrappers
 		  are normalized while generic instances remain distinct.
-		- An exact recursive type instance is safe to revisit through Rust's indirection. A
-		  parameter-changing recursion is rejected conservatively instead of walking forever.
+		- An exact recursive type instance is safe to revisit through Rust's indirection. `Holder<Holder<Int>>` is
+		  followed too, but only to a fixed depth: a class that holds itself with ever larger parameters never ends.
 	**/
 	function canAutomaticallyDeriveDebugForClass(classType:ClassType):Bool {
 		var typeIdentity = RepresentationTypeAnalyzer.traversalIdentityFactory();
-		var activeDefinitions:Map<String, String> = [];
+		var activeDefinitions:Map<String, Array<String>> = [];
 		var resolvedInstances:Map<String, Bool> = [];
 		var parameters = classType.params == null ? [] : [for (parameter in classType.params) parameter.t];
 		return classInstanceCanAutomaticallyDeriveDebug(classType, parameters, typeIdentity, activeDefinitions, resolvedInstances);
 	}
 
 	function classInstanceCanAutomaticallyDeriveDebug(classType:ClassType, parameters:Array<Type>, typeIdentity:Type->String,
-			activeDefinitions:Map<String, String>, resolvedInstances:Map<String, Bool>):Bool {
+			activeDefinitions:Map<String, Array<String>>, resolvedInstances:Map<String, Bool>):Bool {
 		var definitionKey = "class:" + classKey(classType);
 		var instanceKey = appliedDebugDeriveInstanceKey(definitionKey, parameters, typeIdentity);
 		if (resolvedInstances.exists(instanceKey))
 			return resolvedInstances.get(instanceKey);
 
-		var activeInstance = activeDefinitions.get(definitionKey);
-		if (activeInstance != null)
-			return activeInstance == instanceKey;
-		activeDefinitions.set(definitionKey, instanceKey);
+		var activeInstances = activeDefinitions.get(definitionKey) ?? [];
+		if (activeInstances.contains(instanceKey))
+			return true;
+		if (activeInstances.length >= MOST_NESTED_INSTANCES)
+			return false;
+		activeDefinitions.set(definitionKey, activeInstances.concat([instanceKey]));
 		// A field's class can lose a field to dead-code elimination elsewhere, which changes the derive.
 		ClassShape.record(classType);
 
@@ -31314,10 +31336,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
-		activeDefinitions.remove(definitionKey);
+		activeDefinitions.set(definitionKey, activeInstances);
 		resolvedInstances.set(instanceKey, eligible);
 		return eligible;
 	}
+
+	static inline final MOST_NESTED_INSTANCES = 8;
 
 	function appliedDebugDeriveInstanceKey(definitionKey:String, parameters:Array<Type>, typeIdentity:Type->String):String {
 		return definitionKey + "\u0000" + [for (parameter in parameters) typeIdentity(parameter)].join("\u0000");
@@ -31331,7 +31355,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function fieldTypeCanAutomaticallyDeriveDebug(fieldType:Type, pos:haxe.macro.Expr.Position, typeIdentity:Type->String,
-			activeDefinitions:Map<String, String>, resolvedInstances:Map<String, Bool>):Bool {
+			activeDefinitions:Map<String, Array<String>>, resolvedInstances:Map<String, Bool>):Bool {
 		var rustType = toRustType(fieldType, pos);
 		if (holdsUnprintableObject(rustType))
 			return false;
@@ -31365,7 +31389,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	function fieldTypeParametersCanAutomaticallyDeriveDebug(parameters:Array<Type>, pos:haxe.macro.Expr.Position, typeIdentity:Type->String,
-			activeDefinitions:Map<String, String>, resolvedInstances:Map<String, Bool>):Bool {
+			activeDefinitions:Map<String, Array<String>>, resolvedInstances:Map<String, Bool>):Bool {
 		for (parameter in parameters) {
 			if (!fieldTypeCanAutomaticallyDeriveDebug(parameter, pos, typeIdentity, activeDefinitions, resolvedInstances))
 				return false;

@@ -104,6 +104,9 @@ class UnsharedArray {
 		var everShared = false;
 		var everRead = false;
 		var isReached = false;
+		// Whether the innermost loop can end, or start its next round, after `read`.
+		var brokenRead = false;
+		var continuedRead = false;
 		// The loops around the current expression since the declaration.
 		var loops = 0;
 
@@ -162,7 +165,7 @@ class UnsharedArray {
 				case TVar(declared, initial) if (declared.id == variable.id):
 					startsFresh = initial != null && isUnshared(initial, body);
 					loops = 0;
-					shared = isRead = everShared = everRead = false;
+					shared = isRead = everShared = everRead = brokenRead = continuedRead = false;
 					if (initial != null)
 						scan(initial);
 				case TLocal(other) if (other.id == variable.id):
@@ -214,17 +217,28 @@ class UnsharedArray {
 					if (passesOn(expression, false))
 						share();
 					var outside = loops++;
-					var readBefore = isRead;
+					var sharedBefore = shared, readBefore = isRead;
+					var outerBroken = brokenRead, outerContinued = continuedRead;
+					brokenRead = continuedRead = false;
 					TypedExprTools.iter(expression, scan);
 					if (loops == 0) {
 						// The loop declares the local, so nothing after the loop can name it.
 						shared = isRead = false;
-					} else if (left)
-						isRead = readBefore;
-					else if (isRead && !readBefore)
-						wrong = true;
+					} else {
+						if (continuedRead && !readBefore || !left && isRead && !readBefore)
+							wrong = true;
+						// A round that returns says nothing about what follows: the loop ended before it or through a `break`.
+						shared = shared || sharedBefore;
+						isRead = left ? readBefore || brokenRead : isRead || readBefore || brokenRead;
+					}
+					brokenRead = outerBroken;
+					continuedRead = outerContinued;
 					loops = outside;
 					left = false;
+				case TBreak:
+					brokenRead = brokenRead || isRead;
+				case TContinue:
+					continuedRead = continuedRead || isRead;
 				// Only a null in the array can stop this, and then nothing has the new array. A `catch` can use the old one.
 				case TReturn(value) if (value != null && isVariable(value)):
 					if (isRead || shared && isInside(read, value))

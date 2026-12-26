@@ -118,6 +118,7 @@ run_error_case test/negative/field_mutating_call_anon compile.hxml HXRS-FIELD-MU
 run_error_case test/negative/shared_nullable_array compile.hxml HXRS-SHARED-ARRAY-ELEMENTS 'Main\.hx:8: .*`Array<Null<Int>>` is used as `Array<Int>`.*Pass a copy with' shared_nullable_array
 run_error_case test/negative/shared_nullable_array_in_record compile.hxml HXRS-SHARED-ARRAY-ELEMENTS 'Main\.hx:5: .*`Array<Int>` is used as `Array<Null<Int>>`.*Pass a copy with' shared_nullable_array_in_record
 run_error_case test/negative/shared_array_cast_to_untyped compile.hxml HXRS-SHARED-ARRAY-ELEMENTS 'Main\.hx:5: .*`Array<Int>` is used as `Array<Dynamic>`.*Pass a copy with' shared_array_cast_to_untyped
+run_error_case test/negative/shared_array_left_loop compile.hxml HXRS-SHARED-ARRAY-ELEMENTS 'Main\.hx:8: .*`Array<Null<Int>>` is used as `Array<Int>`' shared_array_left_loop
 run_error_case test/negative/untyped_array_as_typed compile.hxml HXRS-SHARED-ARRAY-ELEMENTS 'Main\.hx:8: .*`Array<Dynamic>` is used as `Array<Int>`.*Pass a new array with typed elements' untyped_array_as_typed
 run_error_case test/negative/nullable_type_argument compile.hxml HXRS-NULLABLE-TYPE-ARGUMENT 'Main\.hx:15: .*`Cell<Null<Int>>` is used as `Cell<Int>`.*new Cell<Int>' nullable_type_argument
 run_error_case test/negative/nullable_type_argument_nested compile.hxml HXRS-NULLABLE-TYPE-ARGUMENT 'Main\.hx:4: .*`Cell<Null<Int>>` is used as `Cell<Int>`' nullable_type_argument_nested
@@ -131,6 +132,7 @@ run_error_case test/negative/generic_dynamic_enum_without_text compile.hxml HXRS
 run_error_case test/negative/generic_dynamic_explicit_bounds compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:[34]: .*bounds of `Main\.box` must include `<T: crate::hx_box::HxBox>`' generic-dynamic-explicit-bounds
 run_error_case test/negative/generic_equality_explicit_bounds compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:[34]: .*bounds of `Main\.same` must include `<T: PartialEq>`, because two values of `T` are compared at Main\.hx:5' generic-dynamic
 run_error_case test/negative/generic_dynamic_builtin_option compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:10: .*no single conversion' generic-dynamic-builtin-option
+run_error_case test/negative/generic_function_option_and_null compile.hxml HXRS-GENERIC-DYNAMIC-VALUE 'Main\.hx:9: .*it is the same type as .*`None` is not null' generic-function-option-and-null
 run_error_case test/negative/generic_dynamic_module_name compile.hxml HXRS-GENERATED-MODULE-PATH-CONFLICT 'HxBox\.hx:2: .*class `HxBox` and the compiler.*both need Rust module `hx_box`' generic-dynamic-module-name
 run_error_case test/negative/generic_dynamic_struct_argument compile.hxml HXRS-RUST-STRUCT-USE 'Main\.hx:21: .*generic function `Main\.box`' generic-dynamic-struct-argument
 run_error_case test/negative/enum_field_unassigned compile.hxml HXRS-ENUM-FIELD-UNASSIGNED 'Main\.hx:10: .*Enum field `later` would have no value: the constructor can finish without assigning it' enum-field-unassigned
