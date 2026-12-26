@@ -22782,18 +22782,22 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var askedBounds = missingGenericNeedBounds(asked, heldBounds);
 		var implementations:Map<String, RustItem> = [];
 		// `HxRef<T>` meets the bounds of `Null` for some `T` only, so an implementation for every `T` states them.
-		function add(target:RustType, generics:Array<RustGenericParameter>, nullType:RustType, present:RustExpr, nullable:RustExpr):Void
+		// The program's own generic enum does not say on its `T` what makes the enum itself storable.
+		function add(target:RustType, generics:Array<RustGenericParameter>, nullType:RustType, present:RustExpr, nullable:RustExpr,
+				ownEnum:Bool = false):Void {
+			var stated = ownEnum ? heldBounds.concat(askedBounds) : askedBounds;
 			implementations.set(RustASTPrinter.printTypeSyntax(target),
 				RImpl(RustImpl.traitImplementation(RustGenericParameters.of(generics), trait, target,
-					generics.length == 0 || askedBounds.length == 0 ? RustWhereClause.empty() : RustWhereClause.of([RustWherePredicate.typeBounds(nullType, askedBounds)]), [
+					generics.length == 0 || stated.length == 0 ? RustWhereClause.empty() : RustWhereClause.of([RustWherePredicate.typeBounds(nullType, stated)]), [
 					AssocType(RustAssociatedTypeDeclaration.named("Null", RustGenericParameters.empty(), [], RustWhereClause.empty(), nullType)),
 					function_("hx_present", nullType, rustOptionType(self), present),
 					function_("hx_nullable", rustOptionType(self), nullType, nullable)
 				])));
+		}
 		var isNull = ECall(rustField(value, "is_null"), []);
-		function own(target:RustType, generics:Array<RustGenericParameter>, nullValue:RustExpr, ?test:RustExpr):Void
+		function own(target:RustType, generics:Array<RustGenericParameter>, nullValue:RustExpr, ?test:RustExpr, ownEnum:Bool = false):Void
 			add(target, generics, self, EIf(test ?? isNull, rustSingleExpr("None"), ECall(rustSingleExpr("Some"), [value])),
-				ECall(rustField(value, "unwrap_or_else"), [EClosure([], {stmts: [], tail: nullValue}, false)]));
+				ECall(rustField(value, "unwrap_or_else"), [EClosure([], {stmts: [], tail: nullValue}, false)]), ownEnum);
 		function shared(target:RustType, nullValue:RustExpr, unsized:Bool = false):Void {
 			var bounds = owned ? heldBounds.slice(1) : [];
 			own(target, [GenericTypeParam(RustIdentifier.named("T"), unsized ? [GenericRelaxedSized].concat(bounds) : bounds, null)], nullValue);
@@ -22834,10 +22838,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					]));
 			} else if (rustTypeIsOption(nullType)) {
 				options();
-				add(stored, generics, nullType, value, value);
-			} else
+				add(stored, generics, nullType, value, value, generics.length > 0);
+			} else {
+				var enumNull = enumNullValue(type);
 				own(stored, generics, explicitNullExprForExpected(nullable, argument.pos),
-					rustTypeIsRelativePath(stored, ["u32"]) ? EBinary("==", value, ELitInt(0)) : null);
+					enumNull != null ? EMacroCall("matches", [value, enumNull]) : rustTypeIsRelativePath(stored, ["u32"]) ? EBinary("==", value,
+						ELitInt(0)) : null, generics.length > 0);
+			}
 		}
 		var keys = [for (key in implementations.keys()) key];
 		keys.sort(compareStrings);
@@ -24824,7 +24831,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** `Some(value)`, or `None` when `value`, whose type holds its own null, is null. **/
 	function someUnlessNull(value:RustExpr, type:Type):RustExpr {
 		var held = rustSingleExpr("__v");
-		var notNull = isClassHandleValueType(type) ? EBinary("!=", EUnary("*", held), ELitInt(0)) : EUnary("!", ECall(rustField(held, "is_null"), []));
+		var enumNull = enumNullValue(type);
+		var notNull = if (enumNull != null) EUnary("!", EMacroCall("matches", [held, enumNull])) else if (isClassHandleValueType(type)) EBinary("!=",
+			EUnary("*", held), ELitInt(0)); else EUnary("!", ECall(rustField(held, "is_null"), []));
 		var filter = EClosure([RustClosureParameter.pattern(PBind("__v"))], {stmts: [], tail: notNull}, false);
 		return ECall(rustField(ECall(rustSingleExpr("Some"), [value]), "filter"), [filter]);
 	}

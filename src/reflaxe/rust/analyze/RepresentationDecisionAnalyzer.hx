@@ -679,14 +679,23 @@ class RepresentationDecisionAnalyzer {
 		/** The locals that some earlier statement sets to `null`, by id. **/
 		var nullLocals:Map<Int, Bool> = [];
 
-		/** Whether `value` is `null`, or a local that the program sets to `null` (`var found = null; ...; return found;`). **/
-		function holdsNull(value:TypedExpr):Bool {
-			return isNullConstant(value) || switch (unwrapMetaParen(value).expr) {
+		/**
+			Whether `value` can be `null`: a branch of it is the constant, or a local that the program sets to `null`
+			(`var found = null; ...; return found;`).
+		**/
+		function holdsNull(value:TypedExpr):Bool
+			return Lambda.exists(EnumCaseValues.results(value), result -> switch (result.expr) {
+				case TConst(TNull): true;
 				case TLocal(local): nullLocals.exists(local.id);
-				case TCast(inner, null): holdsNull(inner);
 				case _: false;
-			};
-		}
+			});
+
+		/** Records `local = value` for `holdsNull`, which is asked only for values that go to an enum type. **/
+		function noteNullLocal(local:TVar, value:TypedExpr):Void
+			switch (TypeTools.follow(local.t)) {
+				case TEnum(_, _) | TDynamic(_) | TMono(_) if (holdsNull(value)): nullLocals.set(local.id, true);
+				case _:
+			}
 
 		/** Saves that a value of `type` holds null, when `type` is a bare enum (`EnumNullPolicy`). **/
 		function addEnumNull(type:Type):Void {
@@ -719,7 +728,7 @@ class RepresentationDecisionAnalyzer {
 			addObjectTarget(actual.t, expected);
 			addRecordView(actual, expected);
 			addProtocolNeeds(actual, expected);
-			if (holdsNull(actual))
+			if (openAliases(expected).match(TEnum(_, _)) && holdsNull(actual))
 				addEnumNull(expected);
 			if (GenericNeedAnalyzer.constraintFor(actual.t, expected) != null)
 				addConstraintNeeds(actual);
@@ -1429,10 +1438,10 @@ class RepresentationDecisionAnalyzer {
 						if (variable != null) {
 							rejectLocalGenericFunction(variable, current.pos);
 							addType(modulePath, "local-" + variable.id, variable.t, current.pos);
-							if (initializer != null && isNullConstant(initializer))
-								nullLocals.set(variable.id, true);
-							if (initializer != null)
+							if (initializer != null) {
+								noteNullLocal(variable, initializer);
 								addCrossing(modulePath, "local-initializer-boundary", initializer, variable.t);
+							}
 						}
 					case TField(_, FStatic(ownerRef, fieldRef)):
 						var owner = ownerRef.get();
@@ -1490,7 +1499,7 @@ class RepresentationDecisionAnalyzer {
 						}
 						addCrossing(modulePath, "assignment-boundary", right, expected);
 						switch (unwrapMetaParen(left).expr) {
-							case TLocal(local) if (isNullConstant(right)): nullLocals.set(local.id, true);
+							case TLocal(local): noteNullLocal(local, right);
 							case _:
 						}
 						var writeTarget = unwrapMetaParen(left);
