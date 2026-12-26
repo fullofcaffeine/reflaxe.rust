@@ -18295,8 +18295,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return untypedEnum;
 
 					// Metal: `Null<Shape>` is a nullable handle, and `Shape` an `HxRc<dyn Shape>` that is never null.
-					if (isNullType(e1.t) && !isNullType(e.t) && rustTypeIsDynRefCarrier(toRustType(e1.t, e1.pos))
-						&& !toIsDyn && !rustTypeIsDynRefCarrier(toRustType(e.t, e.pos)))
+					if (isNullType(e1.t) && !isNullType(e.t) && !toIsDyn && TypeTools.toString(fromT) == TypeTools.toString(toT)
+						&& rustTypeIsDynRefCarrier(toRustType(e1.t, e1.pos)) && !rustTypeIsDynRefCarrier(toRustType(e.t, e.pos)))
 						return coerceExprToExpected(inner, e1, e.t);
 
 					var objectCast = compileObjectCast(inner, e1, e);
