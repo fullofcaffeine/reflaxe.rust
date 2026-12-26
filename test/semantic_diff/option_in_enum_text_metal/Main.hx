@@ -11,6 +11,8 @@ enum Shape {
 	F(o:Null<Option<Point>>, n:Null<Option<Int>>);
 }
 
+enum Chain { End; Link(?next:Option<Chain>); }
+
 enum Tagged<T> { Tag(o:Option<T>, v:T); }
 
 // A case of `Option` inside an enum: metal stores it as Rust's `Option`, which also stands for `Null<T>`.
@@ -26,6 +28,12 @@ class Main {
 		for (shape in [A(ints), B(Some(new Point())), B(None), C(Some([4])), D(Some(names), 3), D(None, 4), E(5, Some(E(null, None))), deep, F(null, null),
 			F(None, None), F(Some(new Point()), Some(1))])
 			Sys.println(Std.string(shape));
+		var chain = Link(null);
+		for (i in 0...6) {
+			Sys.println(Std.string(chain));
+			chain = Link(Some(chain));
+		}
+		Sys.println([Link(None), Link(Some(End)), Link()]);
 		Sys.println(Tag(Some("t"), "u"));
 		Sys.println([Tag(None, 1.5), Tag(Some(2.5), 0)]);
 	}

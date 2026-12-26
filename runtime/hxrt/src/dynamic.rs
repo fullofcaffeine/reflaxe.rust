@@ -484,11 +484,17 @@ impl Nesting {
     }
 
     /// `option_text` for a `Null<Option<T>>`, whose outer `Option` is Haxe's null.
-    pub fn nullable_option_text<T: HxToString>(&self, part: &Option<Option<T>>) -> String {
+    ///
+    /// An enum that holds itself this way keeps the inner `Option` behind a shared pointer, so `C` is either.
+    pub fn nullable_option_text<T, C>(&self, part: &Option<C>) -> String
+    where
+        T: HxToString,
+        C: std::borrow::Borrow<Option<T>>,
+    {
         match part {
             None if self.0 < Self::LIMIT => String::from("null"),
             None => String::from("<...>"),
-            Some(case) => self.option_text(case),
+            Some(case) => self.option_text(case.borrow()),
         }
     }
 }
