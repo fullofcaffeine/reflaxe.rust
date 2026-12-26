@@ -12692,7 +12692,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  type parameter (`T`) and merges duplicate trait fragments deterministically.
 	**/
 	function rustGenericParamsForFieldSignature(field:ClassField, argTypes:Array<Type>, ret:Type, ?body:TypedExpr):RustGenericParameters {
-		var fallback = [for (p in field.params) p.name];
+		var fallback = [for (p in field.params) declaredParameterName(p)];
 		var boundParameters = field.params.copy();
 		var explicit = rustGenericParamsFromFieldMetaExplicit(field.meta);
 		if (explicit != null)
@@ -12745,8 +12745,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		inferFunctionGenericBoundsFromBody(body, paramSet, bounds);
 
 		for (parameter in boundParameters)
-			for (bound in rustGenericNeedBounds(parameter, bounds.exists(parameter.name) ? bounds.get(parameter.name) : []))
-				addRustGenericBound(bounds, parameter.name, bound);
+			for (bound in rustGenericNeedBounds(parameter, bounds.get(declaredParameterName(parameter)) ?? []))
+				addRustGenericBound(bounds, declaredParameterName(parameter), bound);
 
 		return RustGenericParameters.of([
 			for (name in fallback)
@@ -12966,7 +12966,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (cls != null) {
 						switch (cls.kind) {
 							case KTypeParameter(_):
-								if (methodParams.exists(cls.name)) out.set(cls.name, true);
+								if (methodParams.exists(parameterName(cls))) out.set(parameterName(cls), true);
 							case _:
 						}
 					}
@@ -13267,7 +13267,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (cls != null) {
 						switch (cls.kind) {
 							case KTypeParameter(_):
-								return typeParamNames.exists(cls.name);
+								return typeParamNames.exists(parameterName(cls));
 							case _:
 						}
 					}
@@ -20942,7 +20942,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var key = TypeTools.toString(followType(type)) + " " + RustASTPrinter.printTypeSyntax(functionType);
 		var open = GenericNeedAnalyzer.openParameters(type);
 		function tableOf(name:String):RustExpr
-			return open.length == 0 ? EUnary("&", rustSingleExpr(name)) : rustRelativeMemberExpr([name], [for (parameter in open) GenericType(rustNamedType(parameter.name))], "OPS");
+			return open.length == 0 ? EUnary("&", rustSingleExpr(name)) : rustRelativeMemberExpr([name], [for (parameter in open) GenericType(rustNamedType(parameterName(parameter)))], "OPS");
 		var known = Lambda.find(callTables, table -> table.signature == key);
 		if (known != null)
 			return tableOf(known.name);
@@ -20980,19 +20980,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// A `static` cannot be generic, so the table is a constant of a generic type.
 			var generics = RustGenericParameters.of([
 				for (parameter in open)
-					GenericTypeParam(RustIdentifier.named(parameter.name), missingGenericNeedBounds(genericNeedsOf(parameter), []), null)
+					GenericTypeParam(RustIdentifier.named(parameterName(parameter)), missingGenericNeedBounds(genericNeedsOf(parameter), []), null)
 			]);
-			var names = [for (parameter in open) GenericType(rustNamedType(parameter.name))];
+			var names = [for (parameter in open) GenericType(rustNamedType(parameterName(parameter)))];
 			table.items = [
 				RStruct({
 					name: table.name,
 					isPub: false,
-					generics: RustGenericParameters.of([for (parameter in open) GenericTypeParam(RustIdentifier.named(parameter.name), [], null)]),
+					generics: RustGenericParameters.of([for (parameter in open) GenericTypeParam(RustIdentifier.named(parameterName(parameter)), [], null)]),
 					fields: [
 						{
 							name: "__hx_phantom",
 							isPub: false,
-							ty: rustRelativeType(["std", "marker", "PhantomData"], [RTuple([for (parameter in open) rustNamedType(parameter.name)])])
+							ty: rustRelativeType(["std", "marker", "PhantomData"], [RTuple([for (parameter in open) rustNamedType(parameterName(parameter))])])
 						}
 					]
 				}),
@@ -21557,12 +21557,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/** An untyped value as the type parameter, or as a `Null` of it, which Rust stores as an `Option`. **/
 	function readBoxedParameter(parameter:ClassType, value:RustExpr, nullable:Bool):RustExpr {
 		if (!nullable)
-			return ECall(rustRelativeExpr([parameter.name, "hx_unbox"]), [value]);
+			return ECall(rustRelativeExpr([parameterName(parameter), "hx_unbox"]), [value]);
 		return EBlock({
 			stmts: [RLet("__hx_dyn", false, null, value)],
 			tail: EIf(ECall(rustField(rustSingleExpr("__hx_dyn"), "is_null"), []), rustSingleExpr("None"),
 				ECall(rustSingleExpr("Some"), [
-					ECall(rustRelativeExpr([parameter.name, "hx_unbox"]), [rustSingleExpr("__hx_dyn")])
+					ECall(rustRelativeExpr([parameterName(parameter), "hx_unbox"]), [rustSingleExpr("__hx_dyn")])
 				]))
 		});
 	}
@@ -21664,7 +21664,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return context.textParameters;
 		if (genericNeeds.isEmpty())
 			return [];
-		return [for (parameter in GenericNeedAnalyzer.openParameters(type)) if (genericNeedsOf(parameter) & GenericNeed.Text != 0) parameter.name];
+		return [for (parameter in GenericNeedAnalyzer.openParameters(type)) if (genericNeedsOf(parameter) & GenericNeed.Text != 0) parameterName(parameter)];
 	}
 
 	/**
@@ -22019,11 +22019,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return ECall(rustRelativeExpr(["hxrt", "exception", "throw"]), [
 				boxCompilerGeneratedStringLiteral("generic-call", "Cannot call " + name + " on an object of this type")
 			]);
+		var outerClass = currentClassType;
 		for (owner in genericTraitOwners()) {
 			var methods = genericTraitMethods(owner);
 			if (methods.length == 0)
 				continue;
 			var functions:Array<RustAssociatedItem> = [];
+			// The functions stand in `impl<T> dyn Trait<T>`, so they name their own `T` as the methods of the owner do.
+			currentClassType = owner;
 			for (method in methods) {
 				var field = method.field;
 				var signature = switch (followType(method.toOwner(field.type))) {
@@ -22169,6 +22172,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				tail: ECall(rustField(ECall(rustField(rustSingleExpr("object"), "downcast_ref"), []), "unwrap_or_else"), [throwWrong])
 			}
 		}));
+		currentClassType = outerClass;
 		if (usesSame) {
 			var slot = EUnary("&mut ", rustSingleExpr("slot"));
 			items.push(RFn({
@@ -22232,7 +22236,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var open:Map<String, Array<RustType>> = [];
 		for (type in types)
 			for (parameter in GenericNeedAnalyzer.openParameters(type))
-				open.set(parameter.name, closed.get(GenericNeedAnalyzer.parameterId(parameter)) ?? []);
+				open.set(parameterName(parameter), closed.get(GenericNeedAnalyzer.parameterId(parameter)) ?? []);
 		var choices:Array<Map<String, RustType>> = [new Map()];
 		for (name => possible in open)
 			choices = [
@@ -22691,9 +22695,55 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return parameter == null ? toRustType(type, pos) : RNamed(nullableMember(parameter, "Null"));
 	}
 
+	/**
+		The Rust name of a type parameter: its Haxe name, or `T1` for the `T` of a method in a class that has a `T` too.
+
+		Why
+		- In Haxe, the `T` of `class A<T> { function same<T>(x:T):T }` hides the one of the class. Rust rejects the
+		  second `T`, because a method stands inside `impl<T> A<T>`. A static method stands outside it and keeps its name.
+		- A child class that inherits the method can have the `T` instead, so the class that is written now decides.
+	**/
+	function parameterName(parameter:ClassType):String {
+		var name = parameter.name;
+		// A method's own parameter has only the method's name as its owner; a class name starts with a capital letter.
+		if (currentClassType == null || currentClassType.params.length == 0 || parameter.pack.length != 1 || !startsLowerCase(parameter.pack[0]))
+			return name;
+		function isTaken(name:String):Bool
+			return Lambda.exists(currentClassType.params, other -> other.name == name);
+		if (!isTaken(name) || !hasInstanceField(currentClassType, parameter.pack[0]))
+			return name;
+		var number = 1;
+		while (isTaken(name + number))
+			number++;
+		return name + number;
+	}
+
+	/** `parameterName` for a parameter in the list of a method. **/
+	function declaredParameterName(parameter:TypeParameter):String {
+		var own = GenericNeedAnalyzer.openParameter(parameter.t);
+		return own == null ? parameter.name : parameterName(own);
+	}
+
+	static function startsLowerCase(name:String):Bool {
+		var first = StringTools.fastCodeAt(name, 0);
+		return first == "_".code || first >= "a".code && first <= "z".code;
+	}
+
+	/** Whether `classType` has an instance field `name`, its own or an inherited one. **/
+	static function hasInstanceField(classType:ClassType, name:String):Bool {
+		var current = classType;
+		while (true) {
+			if (Lambda.exists(current.fields.get(), field -> field.name == name))
+				return true;
+			if (current.superClass == null)
+				return false;
+			current = current.superClass.t.get();
+		}
+	}
+
 	/** `T::Null` or a function of `HxNullable`. A derived `Debug` or `Clone` finds its bounds in the short form only. **/
 	function nullableMember(parameter:ClassType, name:String):RustPath
-		return rustRelativePath([parameter.name, name]);
+		return rustRelativePath([parameterName(parameter), name]);
 
 	/**
 		Whether `types` mention `parameter` only as `<T as HxNullable>::Null`, as `a:Array<Null<T>>` does. Rust cannot
@@ -35535,7 +35585,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					if (prefix == null) {
 						var classType = classRef.get();
 						var isTypeParameter = classType.kind.match(KTypeParameter(_));
-						prefix = (isTypeParameter ? "P" : "I") + classType.module + "#" + classType.pack.join(".") + "." + classType.name;
+						prefix = (isTypeParameter ? "P" + parameterName(classType) + ":" : "I") + classType.module + "#" + classType.pack.join(".") + "." + classType.name;
 						if (!isTypeParameter && DeclarationPaths.canRemember("C", path))
 							classKeyPrefixByPath.set(path, prefix);
 					}
@@ -35979,7 +36029,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 					switch (cls.kind) {
 						case KTypeParameter(_):
-							return rustNamedType(cls.name);
+							return rustNamedType(parameterName(cls));
 						case _:
 					}
 					if (representationDecision != null
