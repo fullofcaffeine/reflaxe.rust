@@ -566,6 +566,19 @@ class RepresentationDecisionAnalyzer {
 				current.genericNeedSeeds.push(seed);
 		}
 
+		/**
+			Saves that `var s:Slot<U> = new Slot();` in a generic function needs of `U` what `class Slot<T>` needs of
+			`T`. A signature that names `Slot<U>` states it too, but a body can use one that no signature shows.
+		**/
+		function addHeldObjectNeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
+			switch (TypeTools.follow(type)) {
+				case TInst(_.get() => classType, arguments) if (arguments.length > 0 && !classType.isExtern && !classType.meta.has(":rustGeneric")
+					&& !classType.kind.match(KTypeParameter(_)) && RepresentationTypeAnalyzer.containsTypeParameter(type)):
+					addSharedObjectNeeds(type, pos);
+				case _:
+			}
+		}
+
 		/** Saves that `items.iterator()` copies the elements that it gives. **/
 		function addCopyNeeds(type:Type, pos:haxe.macro.Expr.Position):Void {
 			for (seed in GenericNeedAnalyzer.needSeedsOf(type, GenericNeed.Clone, pos))
@@ -1058,6 +1071,8 @@ class RepresentationDecisionAnalyzer {
 				if (!suppressCurrent && (valueBearing || forceValuePosition) && !(rootFunction && functionNode))
 					addType(modulePath, "expr", current.t, current.pos);
 
+				if (current.expr.match(TNew(_, _, _) | TCall(_, _)))
+					addHeldObjectNeeds(current.t, current.pos);
 				switch (current.expr) {
 					case TCall(callee, arguments) if (isSourceDynamic(callee.t) || TypedCallableTarget.untypedMember(callee) != null):
 						addUntypedCallNeed();
