@@ -779,6 +779,14 @@ A change that makes compilation or generated programs slower needs a measured re
   `Result<Int>`. `analyze/ExpectedTypeArguments` changes such a call or `new` in place, in the analysis's body and in
   lowering's, so both see `T = Int`. It changes a call only when each argument that mentions `T` is exactly `T`; a
   callback that returns null keeps the `HXRS-NULLABLE-TYPE-ARGUMENT` error.
+- Nullable type arguments (haxe_rust-hu81): a compiled expression of type `Null<T>` is always `Option<T>`. Only as a
+  type argument or in a function signature (`Array<Null<T>>`, `Map<K, Null<T>>`, `Null<T>->Bool`) is it `T::Null`
+  (`hx_box::HxNullable`), so generic code and a caller with `Array<Null<String>>` share one Rust type. The need
+  `GenericNeed.Nested` turns this on, and only for a parameter that some caller gives a type with its own null.
+  Use `toRustTypeArgument` (not `toRustType`) wherever a Haxe type becomes a Rust type argument, `fromTypeArgument`
+  where a value leaves a container, and `toTypeArgument` where one enters. Build function values with
+  `functionValueTrait` and `functionValueClosure`. Write `T::Null`, not `<T as HxNullable>::Null`: Rust's derives add
+  the right bound for the short form only.
 - Use `Context.getAllModuleTypes()` (not `Context.getTypes()`) to enumerate generated module types for dependency closure / RTTI maps.
 - Dead-code elimination and emission gotcha: the framework's own std classes and enums load from an
   ordinary classpath, so Haxe's default `-dce std` would keep all of them with every field (a one-line

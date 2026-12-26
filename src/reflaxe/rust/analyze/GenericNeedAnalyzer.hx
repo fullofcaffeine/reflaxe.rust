@@ -91,8 +91,19 @@ enum abstract GenericNeed(Int) to Int {
 	**/
 	var Start = 16384;
 
+	/**
+		`crate::hx_box::HxNullable`: code of the parameter's owner has a `Null<T>` inside a type argument, such as
+		`Array<Null<T>>` (haxe_rust-hu81).
+
+		A plain `Null<T>` is an `Option<T>` that the compiler converts where needed. The elements of a shared array
+		cannot be converted, so there `Null<T>` is `<T as HxNullable>::Null`, the Rust type of `Null<T>` in code that
+		knows `T`: `HxString` for String and `Option<i32>` for Int. Only parameters that receive a type with a null
+		of its own have this need; for the others both are `Option<T>`.
+	**/
+	var Nested = 32768;
+
 	/** The needs that say something about the value itself, not about what it holds. **/
-	var ValueOnly = 64 | 512 | 1024 | 2048 | 16384;
+	var ValueOnly = 64 | 512 | 1024 | 2048 | 16384 | 32768;
 
 	public static inline var None = 0;
 }
@@ -194,6 +205,9 @@ class GenericNeeds {
 	/** The closed types given for parameters with the `NullValue` need. **/
 	public var nullValueArguments:Array<GenericBoxArgument> = [];
 
+	/** The closed types given for parameters with the `Nested` need. **/
+	public var nestedArguments:Array<GenericBoxArgument> = [];
+
 	/** The closed types given for parameters with the `Start` need. **/
 	public var startArguments:Array<GenericBoxArgument> = [];
 
@@ -253,7 +267,11 @@ class GenericNeeds {
 
 	/** Whether any parameter needs a trait of the crate's `hx_box` module. **/
 	public function needsBoxModule():Bool
-		return needsBoxing() || needsNullTests() || needsNullValues() || needsConstraints() || needsNumbers();
+		return needsBoxing() || needsNullTests() || needsNullValues() || needsConstraints() || needsNumbers() || needsNested();
+
+	/** Whether any parameter needs `HxNullable`. **/
+	public function needsNested():Bool
+		return Lambda.exists(owners, owner -> needsOf(owner.parameter) & GenericNeed.Nested != 0);
 
 	/** Whether any parameter needs `HxNumber`. **/
 	public function needsNumbers():Bool
@@ -466,6 +484,16 @@ class GenericNeedAnalyzer {
 	/** The seed of testing a value of `type` for null at `pos`: only for `Null<T>` of a type parameter. **/
 	public static function nullTestSeedsOf(type:Type, pos:Position):Array<GenericNeedSeed>
 		return nullableParameter(type) == null ? [] : needSeedsOf(type, GenericNeed.Null, pos);
+
+	/** Whether `type` is a `Null<X>`, also behind a typedef. **/
+	static function isWrittenNull(type:Null<Type>):Bool
+		return switch (type) {
+			case TLazy(force): isWrittenNull(force());
+			case TMono(ref): isWrittenNull(ref.get());
+			case TType(_, _): isWrittenNull(TypeTools.follow(type, true));
+			case TAbstract(abstractRef, _): isNullAbstract(abstractRef.get());
+			case _: false;
+		};
 
 	/** The type parameter `T` when `type` is `Null<T>`, else null. **/
 	public static function nullableParameter(type:Null<Type>):Null<ClassType> {
@@ -831,6 +859,12 @@ class GenericNeedAnalyzer {
 	/** The needs with which a value itself becomes an untyped value. **/
 	static inline final CONVERTED = (GenericNeed.Box : Int) | GenericNeed.Element;
 
+	static function nullOf(type:Type):Type
+		return switch (haxe.macro.Context.getType("Null")) {
+			case TAbstract(nullRef, _): TAbstract(nullRef, [type]);
+			case _: type;
+		};
+
 	static function isNullAbstract(abstractType:AbstractType):Bool
 		return abstractType.pack.length == 0 && abstractType.name == "Null";
 
@@ -1115,6 +1149,31 @@ class GenericNeedAnalyzer {
 		}
 	}
 
+	/** The parameters `T` with a `Null<T>` inside a type argument, with the place that shows it. **/
+	final nested:Map<String, String> = [];
+
+	/** Records `T` for each `Null<T>` in `arguments`, the type arguments of a class or an enum. **/
+	function addNested(arguments:Array<Type>, pos:Position):Void {
+		for (argument in arguments) {
+			var parameter = nullableParameter(argument);
+			if (parameter != null && !nested.exists(parameterId(parameter)))
+				nested.set(parameterId(parameter), haxe.macro.PositionTools.toLocation(pos).file.toString());
+		}
+	}
+
+	/** Records `T` for each `Null<T>` in the function type `type`, or in the functions of a record. **/
+	function addNestedSignature(type:Type, pos:Position):Void
+		switch (type) {
+			case TFun(args, ret): addNested([for (arg in args) arg.t].concat([ret]), pos);
+			case TAnonymous(anonymous):
+				for (field in anonymous.get().fields)
+					switch (TypeTools.follow(field.type)) {
+						case signature = TFun(_, _): addNestedSignature(signature, pos);
+						case _:
+					}
+			case _:
+		}
+
 	/** Records the type arguments of every generic class mentioned in `type`. **/
 	function collectType(type:Null<Type>, pos:Position):Void {
 		switch (type) {
@@ -1130,22 +1189,28 @@ class GenericNeedAnalyzer {
 				var target = TypeTools.follow(type, true);
 				if (target.match(TInst(_, _)))
 					collectType(target, pos);
+				addNested(params, pos);
+				addNestedSignature(target, pos);
 				collectMap(target, pos);
 			case TInst(classRef, params):
 				if (params.length > 0) {
 					addStated(classRef.get().params, classRef.get().meta, pos);
 					addUses(classRef.get().params, params, pos);
+					addNested(params, pos);
 					for (param in params)
 						collectType(param, pos);
 				}
 			case TEnum(enumRef, params):
 				// `Tree<T>` needs of `T` what the objects inside its constructor arguments need.
 				addUses(enumRef.get().params, params, pos);
+				addNested(params, pos);
 				for (param in params)
 					collectType(param, pos);
 			case TAbstract(abstractRef, params):
 				if (params.length > 0) {
 					addUses(abstractRef.get().params, params, pos);
+					if (!isNullAbstract(abstractRef.get()))
+						addNested(params, pos);
 					for (param in params)
 						collectType(param, pos);
 					collectMap(type, pos);
@@ -1154,6 +1219,7 @@ class GenericNeedAnalyzer {
 				for (arg in args)
 					collectType(arg.t, pos);
 				collectType(ret, pos);
+				addNestedSignature(type, pos);
 			case TAnonymous(anonymous):
 				for (field in anonymous.get().fields)
 					collectType(field.type, pos);
@@ -1238,6 +1304,10 @@ class GenericNeedAnalyzer {
 	}
 
 	function collectExpr(expr:TypedExpr):Void {
+		switch (TypeTools.follow(expr.t)) {
+			case TInst(_, params): addNested(params, expr.pos);
+			case _:
+		}
 		switch (expr.expr) {
 			case TField(_, FStatic(_, fieldRef)):
 				addStated(fieldRef.get().params, fieldRef.get().meta, expr.pos);
@@ -1285,10 +1355,9 @@ class GenericNeedAnalyzer {
 	static function needsElementText(type:Type):Bool {
 		return switch (TypeTools.follow(withoutNull(type))) {
 			case TInst(_.get() => {name: "Array", pack: []}, [element]):
-				switch (TypeTools.follow(element)) {
-					case TAbstract(abstractRef, _) if (isNullAbstract(abstractRef.get())): true;
-					case _: !Context.followWithAbstracts(element).match(TDynamic(_) | TAbstract(_, []) | TInst(_.get() => {name: "String", pack: []}, _));
-				}
+				// `follow` would remove the `Null`, and hxrt does not know an `Array<Option<i32>>`.
+				isWrittenNull(element)
+				|| !Context.followWithAbstracts(element).match(TDynamic(_) | TAbstract(_, []) | TInst(_.get() => {name: "String", pack: []}, _));
 			case _: false;
 		};
 	}
@@ -1326,7 +1395,12 @@ class GenericNeedAnalyzer {
 			if (isNumberParameter(owners.get(id).parameter))
 				add(id, GenericNeed.Number, "");
 		}
-		var holdsNull:Map<String, Bool> = Lambda.exists(seeds, seed -> seed.needs == GenericNeed.Null || seed.needs == GenericNeed.NullValue) ? parametersWithNull() : [];
+		var holdsNull:Map<String, Bool> = Lambda.exists(seeds, seed -> seed.needs == GenericNeed.Null || seed.needs == GenericNeed.NullValue) || nested.iterator().hasNext() ? parametersWithNull() : [];
+		for (id => place in nested) {
+			var owner = owners.get(id);
+			if (owner != null && holdsNull.exists(id) && declaredNeeds(owner) == null)
+				add(id, GenericNeed.Nested, place);
+		}
 		var untypedCalls = Lambda.exists(seeds, seed -> seed.parameter == UNTYPED_CALL);
 		for (seed in seeds) {
 			var needed = seed.needs;
@@ -1400,8 +1474,11 @@ class GenericNeedAnalyzer {
 		var nullArguments:Array<GenericBoxArgument> = [];
 		var nullValueArguments:Array<GenericBoxArgument> = [];
 		var startArguments:Array<GenericBoxArgument> = [];
+		var nestedArguments:Array<GenericBoxArgument> = [];
 		var failures:Array<GenericNeedFailure> = [];
 		var structs:Array<{classes:Array<ClassType>, pos:Position}> = [];
+		var nestedBoxes = Lambda.exists(needs, need -> need & GenericNeed.Nested != 0
+			&& need & ((GenericNeed.Box : Int) | GenericNeed.Read | GenericNeed.Call) != 0);
 		for (use in uses) {
 			if (!needs.exists(use.parameter) || openParameter(use.argument) != null)
 				continue;
@@ -1409,6 +1486,17 @@ class GenericNeedAnalyzer {
 				nullArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
 			if (needs.get(use.parameter) & GenericNeed.NullValue != 0)
 				nullValueArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
+			if (needs.get(use.parameter) & GenericNeed.Nested != 0) {
+				nestedArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
+				// `HxNullable::Null` has the bounds of every parameter with the need, so each of its types needs them.
+				for (type in [use.argument, nullOf(use.argument)]) {
+					var entry:GenericBoxArgument = {type: type, pos: use.pos, place: places.get(use.parameter)};
+					nullArguments.push(entry);
+					nullValueArguments.push(entry);
+					if (nestedBoxes)
+						boxArguments.push(entry);
+				}
+			}
 			if (needs.get(use.parameter) & GenericNeed.Start != 0 && (use.creates || startsInside.exists(use.parameter))) {
 				startArguments.push({type: use.argument, pos: use.pos, place: places.get(use.parameter)});
 				// A plain struct has no null to start with, so its class stays a shared one.
@@ -1469,6 +1557,7 @@ class GenericNeedAnalyzer {
 			|| Lambda.exists(boxArguments, argument -> needsElementText(argument.type));
 		solved.nullValueArguments = nullValueArguments;
 		solved.startArguments = startArguments;
+		solved.nestedArguments = nestedArguments;
 		solved.given = [for (id => list in usesByParameter) id => [for (use in list) use.argument]];
 		solved.created = created;
 		addConstraints(solved);
