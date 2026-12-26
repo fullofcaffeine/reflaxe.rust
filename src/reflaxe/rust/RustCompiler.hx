@@ -17939,6 +17939,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								// an object becomes the interface or parent class that this call names, such as `Repo<Int>`.
 								var target = followType(p.t).match(TFun(_, _) | TAnonymous(_))
 									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides
+									|| openOrNullableParameter(p.t) != null && TypeHelper.isFloat(followType(nullInnerType(applied) ?? applied))
 									|| namesInheritedParameter(p.t) ? applied : slotType;
 								outArgs.push(openNull ?? givenToParameter(nullableArgumentOrDefault(compiled, a, target, explicitDefault) ?? coerceArgForParam(compiled, a, target),
 									p.t, applied, a.pos));
@@ -22980,7 +22981,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case EPath(path): RustPathAnalysis.matchesPlainRelative(path, ["None"]);
 			case _: false;
 		};
-		return isNone || held == null || nestedNullParameter(held) == null ? value : openNullTraitSlot(declared, applied, pos).toTrait(value);
+		if (isNone || held == null || nestedNullParameter(held) == null)
+			return value;
+		var slot = openNullTraitSlot(declared, applied, pos);
+		return slot == null ? value : slot.toTrait(value);
 	}
 
 	/**
@@ -23097,7 +23101,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				shared(rustRelativeType(["hxrt", "array", "Array"], [held]), ECall(rustRelativeExpr(["hxrt", "array", "Array", "null"]), []));
 			else if (rustTypeIsDynRefCarrier(nullType)) {
 				dynRefs();
-				add(stored, generics, nullType, ECall(rustField(ECall(rustField(value, "as_arc_opt"), []), "cloned"), []),
+				// One implementation for all of them: the type can mention parameters of the code that uses it.
+				add(rustRcType(held), [GenericTypeParam(RustIdentifier.named("T"), [GenericRelaxedSized].concat(heldBounds.slice(1)), null)],
+					rustDynRefType(held), ECall(rustField(ECall(rustField(value, "as_arc_opt"), []), "cloned"), []),
 					EMatch(value, [
 						{pat: PTupleStruct(RustPath.single("Some"), [PBind("value")]), expr: ECall(rustDynRefMemberExpr("new"), [value])},
 						{pat: PPath(RustPath.single("None")), expr: ECall(rustDynRefMemberExpr("null"), [])}
@@ -23326,6 +23332,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return compiled;
 		if (rustExprAlwaysDiverges(compiled))
 			return compiled;
+		if (!mapsToRustDynamic(expected, valueExpr.pos) && !namesInheritedParameter(expected))
+			valueExpr = withChildType(valueExpr);
 		var castValue = unwrapMetaParen(valueExpr);
 		// `try { return e(); } catch (error) { throw text; }` ends a function without giving it a value.
 		if (castValue.expr.match(TTry(_, _) | TIf(_, _, _) | TSwitch(_, _, _)) && TypeHelper.isVoid(followType(castValue.t)))
@@ -24343,6 +24351,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function namesInheritedParameter(type:Type):Bool
 		return typeMentionsTypeParameter(type) && TypeTools.toString(specializeCurrentMethodType(type)) != TypeTools.toString(type);
 
+	/** `value` with the child's type for a type parameter of the parent, in the child's copy of an inherited method. **/
+	function withChildType(value:TypedExpr):TypedExpr
+		return namesInheritedParameter(value.t) ? {expr: value.expr, pos: value.pos, t: specializeCurrentMethodType(value.t)} : value;
+
 	/**
 		`show(None)` with `show<T>(o:Opt<T>)`: names the enum's type arguments (`Opt::None::<i32>`).
 
@@ -25057,9 +25069,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return ECall(rustField(call, "map_or"), [ECall(rustDynRefMemberExpr("null"), []), rustDynRefMemberExpr("new")]);
 	}
 
-	/** `Null<T>` of an open type parameter, which generic Rust code always holds as `Option<T>`. **/
+	/**
+		`Null<T>` of an open type parameter, which generic Rust code always holds as `Option<T>`.
+
+		A plain `T` is none, also where the method compiled now inherits a `T` that is the child's `Null<K>`: the `T`
+		that a called constructor declares is another one (haxe_rust-h26m).
+	**/
 	function isOpenNullParameter(declared:Type):Bool {
-		return GenericNeedAnalyzer.openParameter(nullInnerType(declared)) != null;
+		return GenericNeedAnalyzer.openParameter(declared) == null && GenericNeedAnalyzer.openParameter(nullInnerType(declared)) != null;
 	}
 
 	/** Whether `type` is a type parameter of the code around it, with any number of `Null` around it: one `Option<T>`. **/
@@ -25096,6 +25113,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		specialized = specializeCurrentMethodType(specialized);
 		if (holdsOpenParameter(specialized))
 			return null;
+		// So does the argument: `a:A` already is the child's record, not a value to convert to it (haxe_rust-zs8l).
+		arg = withChildType(arg);
 		if (isNullConstExpr(arg))
 			return rustSingleExpr("None");
 		if (!isNullableTraitObject(specialized) && traitObjectRustType(specialized, arg.pos) != null) {
@@ -25132,7 +25151,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			pos:Position):Null<{type:RustType, toTrait:RustExpr->RustExpr, toOwn:RustExpr->RustExpr}> {
 		if (!isOpenNullParameter(declared))
 			return null;
-		var held = nullInnerType(applied) ?? applied;
+		// In the child's copy of an inherited method the parent's `T` can be the child's `Null<K>` (haxe_rust-h26m).
+		var held = specializeCurrentMethodType(nullInnerType(applied) ?? applied);
 		if (GenericNeedAnalyzer.openParameter(held) != null)
 			return null;
 		var type = rustOptionType(toRustType(held, pos));
@@ -29583,7 +29603,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 		// Some struct fields are stored as `Option<Rc<dyn Trait>>` for allocation/defaultability
 		// reasons. Unwrap them on read to preserve the non-Option surface type.
-		if (shouldOptionWrapStructFieldType(cf.type)) {
+		if (shouldOptionWrapStructFieldType(writtenFieldType(obj, owner, cf))) {
 			var asRef = ECall(rustField(access, "as_ref"), []);
 			var unwrapped = ECall(rustField(asRef, "unwrap"), []);
 			var tail = ECall(rustField(unwrapped, "clone"), []);
@@ -29960,6 +29980,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 		}
 
+		// Metal: a `Hold<Shape>` stores its `T` as the shared trait object, so an object of a class becomes one first.
+		var valueType = GenericNeedAnalyzer.openParameter(fieldType) != null && traitObjectRustType(applied, rhs.pos) != null ? applied : fieldType;
 		// A function literal takes the types of this object: `T->T` is `String->String` for a `Holder<String>`.
 		var literalType = isThisExpr(obj) ? specializeAncestorType(currentClassType, owner, fieldType) : applied;
 		if (!isThisExpr(obj) && hasFieldAccessors(obj.t)) {
@@ -29978,7 +30000,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				return afterStatements(stmts, accessorWrite(target ?? compileExpr(obj), obj.t, owner, cf, applied, given, rustSingleExpr("__tmp")));
 			}
 			if (!rhsIsNullish) {
-				var coerceExpected:Type = fieldType;
+				var coerceExpected:Type = valueType;
 				if (fieldIsNullOpt && !rhsDynamicToNullable) {
 					var inner = nullOptionInnerType(fieldType, rhs.pos);
 					if (inner != null)
@@ -30020,7 +30042,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return EBlock({stmts: stmts, tail: rustSingleExpr("__tmp")});
 		}
 		if (!rhsIsNullish) {
-			var coerceExpected:Type = fieldType;
+			var coerceExpected:Type = valueType;
 			if (fieldIsNullOpt && !rhsDynamicToNullable) {
 				var inner = nullOptionInnerType(fieldType, rhs.pos);
 				if (inner != null)
@@ -30114,10 +30136,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- The `null` literal stays `None`. Any other value converts to the field's nullable carrier
 		  (`HxDynRef<dyn ...>`, through `coerceExprToExpected` with `Null<field type>`), and
 		  `as_arc_opt().cloned()` gives `Some` for a value and `None` for a real null.
+		- An enum field without a placeholder is stored as an `Option` too. An enum that holds its own null keeps it
+		  inside `Some`, so reading the field gives null; in metal the value already is the `Option` (haxe_rust-oqxs).
 		- A field that holds `None` still crashes when it is read, because reads of a required field
 		  unwrap; how such a field should hold null is a separate design question.
 	**/
 	function nullableValueAsOptionStorage(rhsVal:RustExpr, rhs:TypedExpr, fieldType:Type):RustExpr {
+		if (followType(fieldType).match(TEnum(_, _))) {
+			var ownNull = enumNullValue(fieldType);
+			if (ownNull != null)
+				return ECall(rustSingleExpr("Some"), [isNullConstExpr(rhs) ? ownNull : rhsVal]);
+			if (!isNullConstExpr(rhs))
+				return rustTypeIsOption(toRustType(rhs.t, rhs.pos)) ? rhsVal : ECall(rustSingleExpr("Some"), [rhsVal]);
+		}
 		if (isNullConstExpr(rhs))
 			return rustSingleExpr("None");
 		var nullableField = nullTypeAround(rhs.t, fieldType);
