@@ -89,6 +89,19 @@ class ExpectedTypeArguments {
 				for (entry in catches)
 					inner(entry.expr, expected);
 				takeExpected(expression, expected);
+			case TObjectDecl(fields):
+				var wanted = switch (TypeTools.follow(expected ?? expression.t)) {
+					case TAnonymous(record): record.get().fields;
+					case _: [];
+				};
+				for (field in fields) {
+					var declared = Lambda.find(wanted, other -> other.name == field.name);
+					inner(field.expr, declared == null ? null : declared.type);
+				}
+			case TArrayDecl(items):
+				var element = GenericNeedAnalyzer.arrayElement(expected ?? expression.t);
+				for (item in items)
+					inner(item, element);
 			case TCall(callee, arguments):
 				if (expected != null)
 					retypeCall(expression, callee, arguments, expected);
@@ -218,22 +231,28 @@ class ExpectedTypeArguments {
 
 	/**
 		The type arguments of `actual` as `expected` wants them, or null when nothing changes. Both must be the same
-		class, no array, and differ only in arguments that lose their `Null`.
+		enum or class, no array, and differ only in arguments that lose their `Null`.
 	**/
 	static function changedArguments(actual:Type, expected:Type):Null<Array<Type>> {
+		function change(given:Array<Type>, wanted:Array<Type>):Null<Array<Type>> {
+			var changed = false;
+			var next = [
+				for (index => type in given)
+					if (loses(type, wanted[index])) {
+						changed = true;
+						wanted[index];
+					} else type
+			];
+			return changed ? next : null;
+		}
 		return switch [TypeTools.follow(actual), TypeTools.follow(expected)] {
+			case [TEnum(actualRef, given), TEnum(expectedRef, wanted)]
+				if (given.length == wanted.length && actualRef.toString() == expectedRef.toString()):
+				change(given, wanted);
 			case [TInst(actualRef, given), TInst(expectedRef, wanted)]
 				if (given.length > 0 && RustStructPolicy.classKey(actualRef.get()) == RustStructPolicy.classKey(expectedRef.get())
 					&& !(actualRef.get().pack.length == 0 && actualRef.get().name == "Array")):
-				var changed = false;
-				var next = [
-					for (index => type in given)
-						if (loses(type, wanted[index])) {
-							changed = true;
-							wanted[index];
-						} else type
-				];
-				changed ? next : null;
+				change(given, wanted);
 			case _: null;
 		};
 	}
