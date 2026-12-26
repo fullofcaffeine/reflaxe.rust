@@ -80,6 +80,7 @@ import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.InlinedMapReceiver;
 import reflaxe.rust.analyze.OpenMapValue;
+import reflaxe.rust.analyze.ConstructorStart;
 import reflaxe.rust.analyze.PrivateArrayFieldAnalyzer;
 import reflaxe.rust.analyze.DceLiveness;
 import reflaxe.rust.analyze.EnumCaseValues;
@@ -9360,7 +9361,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				continue;
 			// Rust can make the object with a value that the constructor has anyway, if nobody can see it too early.
 			var id = GenericNeedAnalyzer.parameterId(parameter);
-			var hasValue = constructor != null && TypedExprControlFlow.firstAssignsThisField(constructor.expr, field.name)
+			var hasValue = constructor != null && (TypedExprControlFlow.firstAssignsThisField(constructor.expr, field.name)
+				|| ConstructorStart.givesFirstValue(owner, field.name))
 				|| Lambda.exists(arguments, type -> {
 					var given = isNullType(type) ? null : GenericNeedAnalyzer.openParameter(type);
 					given != null && GenericNeedAnalyzer.parameterId(given) == id;
@@ -11208,366 +11210,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					stmts.push(stmt);
 				currentCapturedCellArgsCreated = true;
 
-				// Best-effort: if the constructor starts with `this.field = <arg>` assignments, move those
-				// into the Rust struct literal so we don't require `Default` for generic fields.
-				//
-				// This keeps the rest of the constructor body intact (side effects, control flow), and is
-				// conservative: we only lift the *leading* assignments.
-				var liftedFieldInit:Map<String, RustExpr> = new Map();
-				var liftedOrder:Array<String> = [];
+				// Moves leading assignments of a constructor into the new object and gives the statements that are left.
+				var liftLeading:(owner:ClassType, exprs:Array<TypedExpr>, callSuper:Array<TypedExpr>->Void) -> Array<TypedExpr> = null;
+				// `super(n++)` changes an argument, which must be a mutable local before that.
+				function declareChangedArguments():Void {
+					for (stmt in mutableArgumentLocals())
+						stmts.push(stmt);
+					currentMutatedArgs = null;
+				}
+				// What is left of the parents' constructors, to run once the object exists.
+				var afterObject:Array<() -> Void> = [];
+				// The locals that hold the arguments given to a parent, by the id of the parent's parameter.
+				var givenToParent:Map<Int, RustExpr> = [];
 				var liftedHasEffects = false;
-				var remainingExprs:Null<Array<TypedExpr>> = null;
-
-				var exprU = unwrapMetaParen(f.expr);
-				switch (exprU.expr) {
-					case TBlock(exprs): {
-							var ctorArgNames:Map<String, Bool> = new Map();
-							for (a in f.args) {
-								var n = a.getName();
-								if (n != null && n.length > 0)
-									ctorArgNames.set(n, true);
-							}
-
-							function isCtorArgLocal(v:TVar):Bool {
-								return v != null && v.name != null && ctorArgNames.exists(v.name);
-							}
-
-							function tryLift(e:TypedExpr):Null<{field:String, rhs:RustExpr}> {
-								var u = unwrapMetaParen(e);
-								return switch (u.expr) {
-									case TBinop(OpAssign, lhs, rhs): {
-											var l = unwrapMetaParen(lhs);
-											switch (l.expr) {
-												case TField(obj, fa): {
-														switch (unwrapMetaParen(obj).expr) {
-															case TConst(TThis): {
-																	// Resolve the Haxe field name.
-																	var haxeFieldName:Null<String> = null;
-																	var haxeFieldType:Null<Type> = null;
-																	switch (fa) {
-																		case FInstance(_, _, cfRef): {
-																				var cf = cfRef.get();
-																				if (cf != null) {
-																					haxeFieldName = cf.getHaxeName();
-																					haxeFieldType = cf.type;
-																				}
-																			}
-																		case FAnon(cfRef): {
-																				var cf = cfRef.get();
-																				if (cf != null) {
-																					haxeFieldName = cf.getHaxeName();
-																					haxeFieldType = cf.type;
-																				}
-																			}
-																		case FDynamic(name): {
-																				haxeFieldName = name;
-																				haxeFieldType = null;
-																			}
-																		case _:
-																	}
-																	if (haxeFieldName == null)
-																		return null;
-
-																	var r = unwrapMetaParen(rhs);
-																	switch (fa) {
-																		case FInstance(ownerRef, _, cfRef) if (isDirectArrayField(ownerRef.get(), cfRef.get())):
-																			return PrivateArrayFieldAnalyzer.isNewArray(rhs) ? {
-																				field: haxeFieldName,
-																				rhs: compileOwnedArrayInitializer(rhs, haxeFieldType, rhs.pos)
-																			} : null;
-																		case _:
-																	}
-																	var wantsOptionWrap = haxeFieldType != null
-																		&& shouldOptionWrapStructFieldType(haxeFieldType);
-																	function shouldCoerceLiftedFieldRhs(source:TypedExpr):Bool {
-																		if (haxeFieldType == null)
-																			return false;
-																		if (isNullConstExpr(source))
-																			return true;
-																		if (nullOptionInnerType(haxeFieldType, source.pos) != null)
-																			return true;
-																		if (nullOptionInnerType(source.t, source.pos) != null)
-																			return true;
-																		// `new C()` is a concrete `HxRef<C>` even when `C` has subclasses, while a
-																		// field of type `C` holds the trait object.
-																		if (isNewExpr(unwrapStructuralSourceExpr(source))
-																			&& (isPolymorphicClassType(haxeFieldType) || isInterfaceType(haxeFieldType)))
-																			return true;
-																				var expectedRust = toRustType(haxeFieldType, source.pos);
-																				// Haxe wraps an initializer in a cast to the field's type; the value inside keeps its own.
-																				var actualRust = toRustType(unwrapStructuralSourceExpr(source).t, source.pos);
-																				return !rustTypesEqual(expectedRust, actualRust);
-																	}
-																	function coerceLiftedFieldRhs(source:TypedExpr, compiled:RustExpr):RustExpr {
-																		if (wantsOptionWrap) {
-																			if (isNullConstExpr(source))
-																				return rustSingleExpr("None");
-																			var inner = shouldCoerceLiftedFieldRhs(source) ? coerceExprToExpected(compiled,
-																				source, haxeFieldType) : functionItemValue(compiled, source);
-																			return ECall(rustSingleExpr("Some"), [inner]);
-																		}
-																		return shouldCoerceLiftedFieldRhs(source) ? coerceExprToExpected(compiled, source,
-																			haxeFieldType) : functionItemValue(compiled, source);
-																	}
-																	function rhsUsesOnlyCtorArgsAndConsts(e:TypedExpr, allowNonArgLocal:Bool = false):Bool {
-																		var u = unwrapMetaParen(e);
-																		return switch (u.expr) {
-																			case TConst(c): switch (c) {
-																					case TThis | TSuper:
-																						false;
-																					case _:
-																						true;
-																				}
-																			case TLocal(v):
-																				true;
-																			case TNew(_, _, args):
-																				args == null ? true : Lambda.fold(args,
-																					(x, acc) -> acc && rhsUsesOnlyCtorArgsAndConsts(x, false), true);
-																			case TArrayDecl(values):
-																				values == null ? true : Lambda.fold(values,
-																					(x, acc) -> acc
-																						&& rhsUsesOnlyCtorArgsAndConsts(x, allowNonArgLocal), true);
-																			case TObjectDecl(fields):
-																				fields == null ? true : Lambda.fold(fields,
-																					(f, acc) -> acc
-																						&& rhsUsesOnlyCtorArgsAndConsts(f.expr, allowNonArgLocal),
-																					true);
-																			case TBinop(_, a, b): rhsUsesOnlyCtorArgsAndConsts(a,
-																					allowNonArgLocal) && rhsUsesOnlyCtorArgsAndConsts(b, allowNonArgLocal);
-																			case TUnop(_, _, a):
-																				rhsUsesOnlyCtorArgsAndConsts(a, allowNonArgLocal);
-																			case TCall(f2,
-																				a2): // Allow the callee itself to be a non-arg local (e.g. builtins like `__rust__`),
-																				// but keep argument expressions restricted to ctor args/constants.
-																				rhsUsesOnlyCtorArgsAndConsts(f2, true)
-																				&& (a2 == null ? true : Lambda.fold(a2,
-																					(x, acc) -> acc && rhsUsesOnlyCtorArgsAndConsts(x, false), true));
-																			case TArray(a, i): rhsUsesOnlyCtorArgsAndConsts(a,
-																					allowNonArgLocal) && rhsUsesOnlyCtorArgsAndConsts(i, allowNonArgLocal);
-																			case TField(o2, _):
-																				rhsUsesOnlyCtorArgsAndConsts(o2, allowNonArgLocal);
-																			case TCast(inner, _):
-																				rhsUsesOnlyCtorArgsAndConsts(inner, allowNonArgLocal);
-																			case TParenthesis(inner):
-																				rhsUsesOnlyCtorArgsAndConsts(inner, allowNonArgLocal);
-																			case TMeta(_, inner):
-																				rhsUsesOnlyCtorArgsAndConsts(inner, allowNonArgLocal);
-																			case TTypeExpr(_):
-																				true;
-																			case _:
-																				false;
-																		}
-																	}
-																	switch (r.expr) {
-																		case TLocal(v) if (isCtorArgLocal(v)):
-																			{
-																				var baseExpr = compileExpr(r);
-
-																				// Prefer moving constructor args into the struct init when safe:
-																				// - Copy types never need `.clone()`
-																				// - For non-Copy types, only clone when the arg is used again later in the constructor body
-																				//   (based on local read counts collected for the function context).
-																				var needsClone = !isCopyType(v.t);
-																				if (needsClone && currentLocalReadCounts != null
-																					&& currentLocalReadCounts.exists(v.id)) {
-																					var reads = currentLocalReadCounts.get(v.id);
-																					if (reads <= 1)
-																						needsClone = false;
-																				}
-
-																				{
-																					field: haxeFieldName,
-																					rhs: {
-																						var base = needsClone ? ECall(rustField(baseExpr, "clone"), []) : baseExpr;
-																						coerceLiftedFieldRhs(r, base);
-																					},
-																				}
-																			}
-																		// A field of type `T` has no placeholder, so any value that does not need the object comes first.
-																		case _ if (rhsUsesOnlyCtorArgsAndConsts(r)
-																			|| haxeFieldType != null && GenericNeedAnalyzer.openParameter(haxeFieldType) != null
-																			&& !mentionsThis(r) && !TypedExprControlFlow.returnsFromItself(r)): {
-																				// Compile with substitutions that clone non-Copy ctor args to avoid moving them.
-																				var prevSubst = inlineLocalSubstitutions;
-																				var subst:Map<String, RustExpr> = new Map();
-																				for (a in f.args) {
-																					var n = a.getName();
-																					if (n == null || n.length == 0)
-																						continue;
-																					if (!isCopyType(a.type)) {
-																						var rustName = rustArgIdent(n);
-																						subst.set(n, ECall(rustField(rustSingleExpr(rustName), "clone"), []));
-																					}
-																				}
-																				inlineLocalSubstitutions = subst;
-																				var prevSubstIds = inlineLocalSubstitutionIds;
-																				inlineLocalSubstitutionIds = null;
-																				var compiledRhs = compileExpr(r);
-																				if (r.expr.match(TLocal(_)))
-																					compiledRhs = maybeCloneForReuseValue(compiledRhs, r);
-																				inlineLocalSubstitutions = prevSubst;
-																				inlineLocalSubstitutionIds = prevSubstIds;
-
-																				var rhsExpr = coerceLiftedFieldRhs(r, compiledRhs);
-																				{field: haxeFieldName, rhs: rhsExpr};
-																			}
-																		case _:
-																			null;
-																	}
-																}
-															case _:
-																null;
-														}
-													}
-												case _:
-													null;
-											}
-										}
-									case _:
-										null;
-								}
-							}
-
-							// A field of type `T` has no placeholder, so its value must exist before the object does. The code
-							// that comes first and does not use `this` can then run before the object is made:
-							// `var data = Json.parse(text); value = data.value;` (haxe_rust-sbsl).
-							var needsValueFirst = Lambda.exists(getAllInstanceVarFieldSpecsForStruct(classType), spec -> {
-								var type = specializeAncestorType(classType, spec.owner, spec.field.type);
-								!shouldOptionWrapStructFieldType(type) && rustExprAlwaysDiverges(defaultValueExprForType(type, spec.field.pos));
-							});
-							if (needsValueFirst) {
-								var start = 0;
-								while (start < exprs.length && setsFieldToLiteral(exprs[start]))
-									start++;
-								var end = start;
-								while (end < exprs.length && !mentionsThis(exprs[end]) && !TypedExprControlFlow.returnsFromItself(exprs[end]))
-									end++;
-								if (end > start && end < exprs.length && assignsThisField(exprs[end])) {
-									// These statements can assign an argument, so it becomes a mutable local before them.
-									for (stmt in mutableArgumentLocals())
-										stmts.push(stmt);
-									currentMutatedArgs = null;
-									for (stmt in compileBlock(exprs.slice(start, end), false).stmts)
-										stmts.push(stmt);
-									exprs = exprs.slice(0, start).concat(exprs.slice(end));
-								}
-							}
-							function startsWithNull(e:TypedExpr):Bool
-								return assignsThisField(e) && switch (unwrapMetaParen(e).expr) {
-									case TBinop(_, {expr: TField(_, FInstance(_, _, _.get() => field))}, value):
-										isNullConstExpr(value) && !liftedFieldInit.exists(field.getHaxeName()) && openStartValue(field.type) != null;
-									case _: false;
-								};
-							var out:Array<TypedExpr> = [];
-							var lifting = true;
-							for (e in exprs) {
-								var u = unwrapMetaParen(e);
-								switch (u.expr) {
-									case TConst(TNull):
-										// Ignore.
-										continue;
-									case _:
-								}
-
-								if (lifting) {
-									// `var top:T = null;`: the field starts with that value anyway.
-									if (startsWithNull(e))
-										continue;
-									var lifted = tryLift(e);
-									// A second value for the same field must not hide what the first one does.
-									if (lifted != null && !liftedFieldInit.exists(lifted.field)) {
-										liftedFieldInit.set(lifted.field, lifted.rhs);
-										liftedOrder.push(lifted.field);
-										switch (u.expr) {
-											case TBinop(_, _, value) if (!RustStructMutation.isSideEffectFree(value)): liftedHasEffects = true;
-											case _:
-										}
-										continue;
-									}
-									lifting = false;
-								}
-
-								out.push(e);
-							}
-
-							remainingExprs = out;
-						}
-					case _:
-				}
-
-				var fieldInits:Array<RustStructLitField> = [];
-				var liftedRustNames:Map<String, String> = [];
-				var ctorAssignedFields:Map<String, Bool> = collectThisAssignedFields(f.expr);
-				var superSeeds:Null<Map<String, TypedExpr>> = null;
-				for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
-					var cf = spec.field;
-					var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
-					var haxeName = cf.getHaxeName();
-					if (liftedFieldInit.exists(haxeName)) {
-						liftedRustNames.set(haxeName, rustFieldName(classType, cf));
-						fieldInits.push({
-							name: rustFieldName(classType, cf),
-							expr: liftedFieldInit.get(haxeName)
-						});
-					} else {
-						var defExpr = if (isDirectArrayField(spec.owner, cf)) {
-							ECall(rustRelativeMemberExpr(["Vec"], [GenericType(toRustTypeArgument(arrayElementType(fieldType), cf.pos))], "new"), []);
-						} else if (shouldOptionWrapStructFieldType(fieldType)) {
-							rustSingleExpr("None");
-						} else if (ctorAssignedFields.exists(haxeName) && canUseNullClassReferenceDefault(fieldType)) {
-							nullFillExprForType(fieldType, cf.pos);
-						} else {
-							// Only a child creates an abstract class, and the child's own constructor is checked.
-							if (!classType.isAbstract && !chainAlwaysAssignsField(classType, spec.owner, f.expr, cf.name))
-								rejectUnassignedEnumField(cf, fieldType, false);
-							defaultValueExprForType(fieldType, cf.pos);
-						}
-						// A field with no placeholder value (a bare type parameter) takes the argument that a
-						// parent constructor assigns to it (haxe_rust-krd8).
-						var start = rustExprAlwaysDiverges(defExpr) ? openStartValue(fieldType) : null;
-						if (start != null)
-							defExpr = start;
-						if (rustExprAlwaysDiverges(defExpr)) {
-							if (superSeeds == null)
-								superSeeds = superChainFieldSeeds(classType, f);
-							var seed = superSeeds.get(haxeName);
-							if (seed == null && chainAlwaysAssignsField(classType, spec.owner, f.expr, haxeName))
-								seed = sameTypeArgument(f, fieldType);
-							if (seed != null) {
-								// The seed is an extra read the Haxe code does not have: keep the arguments' remaining
-								// read counts, so their real reads still clone before the last one moves.
-								var savedRemainingReads = currentLocalRemainingReads == null ? null : copyIntMap(currentLocalRemainingReads);
-								var compiledSeed = compileExpr(seed);
-								currentLocalRemainingReads = savedRemainingReads;
-								if (!isCopyType(seed.t))
-									compiledSeed = ECall(rustField(compiledSeed, "clone"), []);
-								defExpr = coerceExprToExpected(compiledSeed, seed, fieldType);
-							}
-						}
-						fieldInits.push({
-							name: rustFieldName(classType, cf),
-							expr: defExpr
-						});
-					}
-				}
-				for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType))
-					fieldInits.push({name: rustDynamicMethodFieldName(classType, spec.field), expr: rustSingleExpr("None")});
-				if (classNeedsPhantomForUnusedTypeParams(classType)) {
-					fieldInits.push({
-						name: "__hx_phantom",
-						expr: rustRelativeExpr(["std", "marker", "PhantomData"])
-					});
-				}
-				// Rust evaluates the fields in the order written here, which must be the order of the constructor's
-				// statements when one of them does more than give a value (haxe_rust-im96).
-				if (liftedHasEffects && liftedOrder.length > 1) {
-					var rank = [for (index => name in liftedOrder) liftedRustNames.get(name) => index];
-					var ordered = fieldInits.filter(init -> rank.exists(init.name));
-					ordered.sort((a, b) -> rank.get(a.name) - rank.get(b.name));
-					fieldInits = fieldInits.filter(init -> !rank.exists(init.name)).concat(ordered);
-				}
-				var structInitExpr = EStructLit(RustPath.single(rustSelfType), fieldInits);
-				stmts.push(RLet("self_", false, selfRefTy, ECall(rustCrateExpr(["HxRef", "new"]), [structInitExpr])));
 				function unwrapLeadingSuperCall(e:TypedExpr):Null<Array<TypedExpr>> {
 					var cur = unwrapMetaParen(e);
 					return switch (cur.expr) {
@@ -11695,8 +11350,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 				// `argsOwner` is the parent whose constructor contains this `super(...)` call, or null when the
 				// arguments belong to the constructor body that is being compiled now. The decisions saved for
-				// that parent's body also cover the arguments (haxe_rust-hhes).
-				function emitCtorChainInit(cls:ClassType, callArgs:Array<TypedExpr>, depth:Int, site:String, ?argsOwner:ClassType):Void {
+				// that parent's body also cover the arguments (haxe_rust-hhes). With `beforeObject`, the object does not
+				// exist yet: leading assignments become its first values, and the rest waits in `afterObject`.
+				function emitCtorChainInit(cls:ClassType, callArgs:Array<TypedExpr>, depth:Int, site:String, ?argsOwner:ClassType, beforeObject:Bool = false):Void {
 					if (cls == null)
 						return;
 					var ctorExpr = ctorBodyFor(cls);
@@ -11736,10 +11392,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								stmts.push(RLet(tmp, true, rustType, rust));
 							}
 							changedNames.set(paramVar.id, tmp);
+							liftedHasEffects = true;
 							continue;
 						}
-						if (paramVar != null)
+						if (paramVar != null) {
 							substIds.set(paramVar.id, true);
+							givenToParent.set(paramVar.id, rustSingleExpr(tmp));
+						}
 						stmts.push(RLet(tmp, false, toRustType(p.t, f.field.pos), rust));
 
 						var byValue = rustSingleExpr(tmp);
@@ -11762,18 +11421,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						return out;
 					}
 
-					withSubst(subst, () -> {
+					function emitBody(exprs:Null<Array<TypedExpr>>):Void {
 						// If this ctor starts with a `super(...)` call, inline the super-ctor first.
-						var exprU = unwrapMetaParen(ctorExpr);
-						var remaining:Array<TypedExpr> = null;
-						var superArgs:Null<Array<TypedExpr>> = null;
-						switch (exprU.expr) {
-							case TBlock(exprs) if (exprs.length > 0): {
-									superArgs = unwrapLeadingSuperCall(exprs[0]);
-									remaining = superArgs != null ? exprs.slice(1) : exprs;
-								}
-							case _:
-						}
+						var superArgs = exprs == null || exprs.length == 0 ? null : unwrapLeadingSuperCall(exprs[0]);
+						var remaining = superArgs != null ? exprs.slice(1) : exprs;
 
 						if (superArgs != null) {
 							var base = cls.superClass != null ? cls.superClass.t.get() : null;
@@ -11814,10 +11465,382 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 								stmts.push(RSemi(block.tail));
 						}
 						constructorSuperCallLowering = outerSuperLowering;
+					}
+					var exprs = switch (unwrapMetaParen(ctorExpr).expr) {
+						case TBlock(exprs) if (exprs.length > 0): exprs;
+						case _: null;
+					}
+					withSubst(subst, () -> {
+						if (beforeObject && exprs != null) {
+							var parent = cls.superClass != null ? cls.superClass.t.get() : null;
+							var rest = withSavedCrossingReplay(TypedExprReplayFamily.constructorBody(cls), "constructor-output:" + classKey(classType) + site,
+								() -> liftLeading(cls, exprs, superArgs -> emitCtorChainInit(parent, superArgs, depth + 1, site, cls, true)));
+							if (rest.length > 0)
+								afterObject.push(() -> {
+									var previousOwner = currentMethodOwnerType;
+									currentMethodOwnerType = cls;
+									withSubst(subst, () -> {
+										emitBody(rest);
+										null;
+									});
+									currentMethodOwnerType = previousOwner;
+								});
+						} else if (beforeObject) {
+							afterObject.push(() -> emitBody(null));
+						} else {
+							emitBody(exprs);
+						}
 						return null;
 					});
 					currentMethodOwnerType = previousMethodOwner;
 				}
+
+				// Best-effort: if the constructor starts with `this.field = <arg>` assignments, move those
+				// into the Rust struct literal so we don't require `Default` for generic fields.
+				//
+				// This keeps the rest of the constructor body intact (side effects, control flow), and is
+				// conservative: we only lift the *leading* assignments.
+				var liftedFieldInit:Map<String, RustExpr> = new Map();
+				var liftedOrder:Array<String> = [];
+				var remainingExprs:Null<Array<TypedExpr>> = null;
+
+				var exprU = unwrapMetaParen(f.expr);
+				switch (exprU.expr) {
+					case TBlock(exprs): {
+							var ctorArgNames:Map<String, Bool> = new Map();
+							for (a in f.args) {
+								var n = a.getName();
+								if (n != null && n.length > 0)
+									ctorArgNames.set(n, true);
+							}
+
+							function isCtorArgLocal(v:TVar):Bool {
+								return v != null && v.name != null && ctorArgNames.exists(v.name);
+							}
+
+							function isOwn(owner:ClassType):Bool
+								return classKey(owner) == classKey(classType);
+
+							function fieldOf(access:FieldAccess):Null<ClassField>
+								return switch (access) {
+									case FInstance(_, _, field) | FAnon(field): field.get();
+									case _: null;
+								};
+
+							function tryLift(owner:ClassType, e:TypedExpr):Null<{field:String, rhs:RustExpr}> {
+								var u = unwrapMetaParen(e);
+								return switch (u.expr) {
+									case TBinop(OpAssign, lhs, rhs): {
+											var l = unwrapMetaParen(lhs);
+											switch (l.expr) {
+												case TField(obj, fa): {
+														switch (unwrapMetaParen(obj).expr) {
+															case TConst(TThis): {
+																	// Resolve the Haxe field name.
+																	var haxeFieldName:Null<String> = null;
+																	var haxeFieldType:Null<Type> = null;
+																	switch (fa) {
+																		case FInstance(_, _, cfRef): {
+																				var cf = cfRef.get();
+																				if (cf != null) {
+																					haxeFieldName = cf.getHaxeName();
+																					haxeFieldType = isOwn(owner) ? cf.type : specializeAncestorType(classType, owner, cf.type);
+																				}
+																			}
+																		case FAnon(cfRef): {
+																				var cf = cfRef.get();
+																				if (cf != null) {
+																					haxeFieldName = cf.getHaxeName();
+																					haxeFieldType = cf.type;
+																				}
+																			}
+																		case FDynamic(name): {
+																				haxeFieldName = name;
+																				haxeFieldType = null;
+																			}
+																		case _:
+																	}
+																	if (haxeFieldName == null)
+																		return null;
+
+																	var r = unwrapMetaParen(rhs);
+																	switch (fa) {
+																		case FInstance(ownerRef, _, cfRef) if (isDirectArrayField(ownerRef.get(), cfRef.get())):
+																			return PrivateArrayFieldAnalyzer.isNewArray(rhs) ? {
+																				field: haxeFieldName,
+																				rhs: compileOwnedArrayInitializer(rhs, haxeFieldType, rhs.pos)
+																			} : null;
+																		case _:
+																	}
+																	var wantsOptionWrap = haxeFieldType != null
+																		&& shouldOptionWrapStructFieldType(haxeFieldType);
+																	function shouldCoerceLiftedFieldRhs(source:TypedExpr):Bool {
+																		if (haxeFieldType == null)
+																			return false;
+																		if (isNullConstExpr(source))
+																			return true;
+																		if (nullOptionInnerType(haxeFieldType, source.pos) != null)
+																			return true;
+																		if (nullOptionInnerType(source.t, source.pos) != null)
+																			return true;
+																		// `new C()` is a concrete `HxRef<C>` even when `C` has subclasses, while a
+																		// field of type `C` holds the trait object.
+																		if (isNewExpr(unwrapStructuralSourceExpr(source))
+																			&& (isPolymorphicClassType(haxeFieldType) || isInterfaceType(haxeFieldType)))
+																			return true;
+																				var expectedRust = toRustType(haxeFieldType, source.pos);
+																				// Haxe wraps an initializer in a cast to the field's type; the value inside keeps its own.
+																				var actualRust = toRustType(unwrapStructuralSourceExpr(source).t, source.pos);
+																				return !rustTypesEqual(expectedRust, actualRust);
+																	}
+																	function coerceLiftedFieldRhs(source:TypedExpr, compiled:RustExpr):RustExpr {
+																		if (wantsOptionWrap) {
+																			if (isNullConstExpr(source))
+																				return rustSingleExpr("None");
+																			var inner = shouldCoerceLiftedFieldRhs(source) ? coerceExprToExpected(compiled,
+																				source, haxeFieldType) : functionItemValue(compiled, source);
+																			return ECall(rustSingleExpr("Some"), [inner]);
+																		}
+																		return shouldCoerceLiftedFieldRhs(source) ? coerceExprToExpected(compiled, source,
+																			haxeFieldType) : functionItemValue(compiled, source);
+																	}
+																	switch (r.expr) {
+																		case TLocal(v) if (isOwn(owner) && isCtorArgLocal(v)):
+																			{
+																				var baseExpr = compileExpr(r);
+
+																				// Prefer moving constructor args into the struct init when safe:
+																				// - Copy types never need `.clone()`
+																				// - For non-Copy types, only clone when the arg is used again later in the constructor body
+																				//   (based on local read counts collected for the function context).
+																				var needsClone = !isCopyType(v.t);
+																				if (needsClone && currentLocalReadCounts != null
+																					&& currentLocalReadCounts.exists(v.id)) {
+																					var reads = currentLocalReadCounts.get(v.id);
+																					if (reads <= 1)
+																						needsClone = false;
+																				}
+
+																				{
+																					field: haxeFieldName,
+																					rhs: {
+																						var base = needsClone ? ECall(rustField(baseExpr, "clone"), []) : baseExpr;
+																						coerceLiftedFieldRhs(r, base);
+																					},
+																				}
+																			}
+																		// The parent reads its parameter only here, so the value moves into the object.
+																		case TLocal(v) if (!isOwn(owner) && currentLocalReadCounts != null
+																			&& currentLocalReadCounts.get(v.id) == 1 && givenToParent.exists(v.id)):
+																			{field: haxeFieldName, rhs: coerceLiftedFieldRhs(r, givenToParent.get(v.id))};
+																		case _ if (!isOwn(owner) && ConstructorStart.canBeFirstValue(fieldOf(fa), rhs)):
+																			{
+																				field: haxeFieldName,
+																				rhs: coerceLiftedFieldRhs(r, maybeCloneForReuseValue(compileExpr(r), r))
+																			};
+																		case _ if (isOwn(owner) && ConstructorStart.canBeFirstValue(fieldOf(fa), rhs)): {
+																				// Compile with substitutions that clone non-Copy ctor args to avoid moving them.
+																				var prevSubst = inlineLocalSubstitutions;
+																				var subst:Map<String, RustExpr> = new Map();
+																				for (a in f.args) {
+																					var n = a.getName();
+																					if (n == null || n.length == 0)
+																						continue;
+																					if (!isCopyType(a.type)) {
+																						var rustName = rustArgIdent(n);
+																						subst.set(n, ECall(rustField(rustSingleExpr(rustName), "clone"), []));
+																					}
+																				}
+																				inlineLocalSubstitutions = subst;
+																				var prevSubstIds = inlineLocalSubstitutionIds;
+																				inlineLocalSubstitutionIds = null;
+																				var compiledRhs = compileExpr(r);
+																				if (r.expr.match(TLocal(_)))
+																					compiledRhs = maybeCloneForReuseValue(compiledRhs, r);
+																				inlineLocalSubstitutions = prevSubst;
+																				inlineLocalSubstitutionIds = prevSubstIds;
+
+																				var rhsExpr = coerceLiftedFieldRhs(r, compiledRhs);
+																				{field: haxeFieldName, rhs: rhsExpr};
+																			}
+																		case _:
+																			null;
+																	}
+																}
+															case _:
+																null;
+														}
+													}
+												case _:
+													null;
+											}
+										}
+									case _:
+										null;
+								}
+							}
+
+							// A field of type `T` has no placeholder, so its value must exist before the object does. The code
+							// that comes first and does not use `this` can then run before the object is made:
+							// `var data = Json.parse(text); value = data.value;` (haxe_rust-sbsl).
+							var needsValueFirst = Lambda.exists(getAllInstanceVarFieldSpecsForStruct(classType), spec -> {
+								var type = specializeAncestorType(classType, spec.owner, spec.field.type);
+								!shouldOptionWrapStructFieldType(type) && rustExprAlwaysDiverges(defaultValueExprForType(type, spec.field.pos));
+							});
+							if (needsValueFirst) {
+								var start = 0;
+								while (start < exprs.length && setsFieldToLiteral(exprs[start]))
+									start++;
+								var end = start;
+								while (end < exprs.length && !mentionsThis(exprs[end]) && !TypedExprControlFlow.returnsFromItself(exprs[end]))
+									end++;
+								if (end > start && end < exprs.length && assignsThisField(exprs[end])) {
+									// These statements can assign an argument, so it becomes a mutable local before them.
+									declareChangedArguments();
+									for (stmt in compileBlock(exprs.slice(start, end), false).stmts)
+										stmts.push(stmt);
+									exprs = exprs.slice(0, start).concat(exprs.slice(end));
+								}
+							}
+							function startsWithNull(e:TypedExpr):Bool
+								return assignsThisField(e) && switch (unwrapMetaParen(e).expr) {
+									case TBinop(_, {expr: TField(_, FInstance(_, _, _.get() => field))}, value):
+										isNullConstExpr(value) && !liftedFieldInit.exists(field.getHaxeName()) && openStartValue(field.type) != null;
+									case _: false;
+								};
+							var lifting = true;
+							var valuesBeforeSuper:Map<String, Bool> = [];
+							liftLeading = (owner, exprs, callSuper) -> {
+								var out:Array<TypedExpr> = [];
+								for (e in exprs) {
+									var u = unwrapMetaParen(e);
+									if (u.expr.match(TConst(TNull)))
+										continue;
+									if (lifting) {
+										// `var top:T = null;`: the field starts with that value anyway.
+										if (startsWithNull(e))
+											continue;
+										var superArgs = unwrapLeadingSuperCall(e);
+										if (superArgs != null && !Lambda.exists(superArgs, mentionsThis)) {
+											// The arguments are evaluated now, so the values before them must be too.
+											for (name in liftedOrder)
+												if (!valuesBeforeSuper.exists(name)) {
+													valuesBeforeSuper.set(name, true);
+													switch (RustOriginTools.withoutExpressionOrigin(liftedFieldInit.get(name))) {
+														case ELitInt(_) | ELitFloat(_) | ELitBool(_):
+														case _:
+															var early = allocTemp("__hx_first_" + name);
+															stmts.push(RLet(early, false, null, liftedFieldInit.get(name)));
+															liftedFieldInit.set(name, rustSingleExpr(early));
+													}
+												}
+											callSuper(superArgs);
+											lifting = afterObject.length == 0;
+											continue;
+										}
+										var lifted = tryLift(owner, e);
+										// A second value for the same field must not hide what the first one does.
+										if (lifted != null && !liftedFieldInit.exists(lifted.field)) {
+											liftedFieldInit.set(lifted.field, lifted.rhs);
+											liftedOrder.push(lifted.field);
+											switch (u.expr) {
+												case TBinop(_, _, value) if (!RustStructMutation.isSideEffectFree(value)): liftedHasEffects = true;
+												case _:
+											}
+											continue;
+										}
+										lifting = false;
+									}
+									out.push(e);
+								}
+								return out;
+							};
+							var parentClass = classType.superClass != null ? classType.superClass.t.get() : null;
+							var out = liftLeading(classType, exprs, superArgs -> {
+								declareChangedArguments();
+								emitCtorChainInit(parentClass, superArgs, 0, "", null, true);
+							});
+
+							remainingExprs = out;
+						}
+					case _:
+				}
+
+				var fieldInits:Array<RustStructLitField> = [];
+				var liftedRustNames:Map<String, String> = [];
+				var ctorAssignedFields:Map<String, Bool> = collectThisAssignedFields(f.expr);
+				var superSeeds:Null<Map<String, TypedExpr>> = null;
+				for (spec in getAllInstanceVarFieldSpecsForStruct(classType)) {
+					var cf = spec.field;
+					var fieldType = specializeAncestorType(classType, spec.owner, cf.type);
+					var haxeName = cf.getHaxeName();
+					if (liftedFieldInit.exists(haxeName)) {
+						liftedRustNames.set(haxeName, rustFieldName(classType, cf));
+						fieldInits.push({
+							name: rustFieldName(classType, cf),
+							expr: liftedFieldInit.get(haxeName)
+						});
+					} else {
+						var defExpr = if (isDirectArrayField(spec.owner, cf)) {
+							ECall(rustRelativeMemberExpr(["Vec"], [GenericType(toRustTypeArgument(arrayElementType(fieldType), cf.pos))], "new"), []);
+						} else if (shouldOptionWrapStructFieldType(fieldType)) {
+							rustSingleExpr("None");
+						} else if (ctorAssignedFields.exists(haxeName) && canUseNullClassReferenceDefault(fieldType)) {
+							nullFillExprForType(fieldType, cf.pos);
+						} else {
+							// Only a child creates an abstract class, and the child's own constructor is checked.
+							if (!classType.isAbstract && !chainAlwaysAssignsField(classType, spec.owner, f.expr, cf.name))
+								rejectUnassignedEnumField(cf, fieldType, false);
+							defaultValueExprForType(fieldType, cf.pos);
+						}
+						// A field with no placeholder value (a bare type parameter) takes the argument that a
+						// parent constructor assigns to it (haxe_rust-krd8).
+						var start = rustExprAlwaysDiverges(defExpr) ? openStartValue(fieldType) : null;
+						if (start != null)
+							defExpr = start;
+						if (rustExprAlwaysDiverges(defExpr)) {
+							if (superSeeds == null)
+								superSeeds = superChainFieldSeeds(classType, f);
+							var seed = superSeeds.get(haxeName);
+							if (seed == null && chainAlwaysAssignsField(classType, spec.owner, f.expr, haxeName))
+								seed = sameTypeArgument(f, fieldType);
+							if (seed != null) {
+								// The seed is an extra read the Haxe code does not have: keep the arguments' remaining
+								// read counts, so their real reads still clone before the last one moves.
+								var savedRemainingReads = currentLocalRemainingReads == null ? null : copyIntMap(currentLocalRemainingReads);
+								var compiledSeed = compileExpr(seed);
+								currentLocalRemainingReads = savedRemainingReads;
+								if (!isCopyType(seed.t))
+									compiledSeed = ECall(rustField(compiledSeed, "clone"), []);
+								defExpr = coerceExprToExpected(compiledSeed, seed, fieldType);
+							}
+						}
+						fieldInits.push({
+							name: rustFieldName(classType, cf),
+							expr: defExpr
+						});
+					}
+				}
+				for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType))
+					fieldInits.push({name: rustDynamicMethodFieldName(classType, spec.field), expr: rustSingleExpr("None")});
+				if (classNeedsPhantomForUnusedTypeParams(classType)) {
+					fieldInits.push({
+						name: "__hx_phantom",
+						expr: rustRelativeExpr(["std", "marker", "PhantomData"])
+					});
+				}
+				// Rust evaluates the fields in the order written here, which must be the order of the constructor's
+				// statements when one of them does more than give a value (haxe_rust-im96).
+				if (liftedHasEffects && liftedOrder.length > 1) {
+					var rank = [for (index => name in liftedOrder) liftedRustNames.get(name) => index];
+					var ordered = fieldInits.filter(init -> rank.exists(init.name));
+					ordered.sort((a, b) -> rank.get(a.name) - rank.get(b.name));
+					fieldInits = fieldInits.filter(init -> !rank.exists(init.name)).concat(ordered);
+				}
+				var structInitExpr = EStructLit(RustPath.single(rustSelfType), fieldInits);
+				stmts.push(RLet("self_", false, selfRefTy, ECall(rustCrateExpr(["HxRef", "new"]), [structInitExpr])));
+				for (run in afterObject)
+					run();
 
 				// Remove a leading `super(...)` call from the derived ctor body and inline the base ctor chain.
 				var bodyExpr:TypedExpr = f.expr;
@@ -11838,6 +11861,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							Context.error("super() call found, but class has no superclass", exprsForBody[0].pos);
 							#end
 						} else {
+							declareChangedArguments();
 							emitCtorChainInit(base, superArgs, 0, "");
 						}
 						exprsForBody = exprsForBody.slice(1);
