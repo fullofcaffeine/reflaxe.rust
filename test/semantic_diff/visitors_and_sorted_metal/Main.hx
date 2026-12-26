@@ -1,0 +1,17 @@
+interface Visitor<R> { function num(n:Float):R; function add(a:Shape, b:Shape):R; } interface Shape { function accept<R>(v:Visitor<R>):R; }
+class N implements Shape { final n:Float; public function new(n) this.n = n; public function accept<R>(v:Visitor<R>):R return v.num(n); }
+class A implements Shape { final a:Shape; final b:Shape; public function new(a, b) { this.a = a; this.b = b; } public function accept<R>(v:Visitor<R>):R return v.add(a, b); }
+class Show implements Visitor<String> { public function new() {} public function num(n:Float) return "" + n; public function add(a:Shape, b:Shape) return "(" + a.accept(this) + "+" + b.accept(this) + ")"; }
+class Sum implements Visitor<Float> { public function new() {} public function num(n:Float) return n; public function add(a:Shape, b:Shape) return a.accept(this) + b.accept(this); }
+class Depth implements Visitor<Int> { public static final it = new Depth(); function new() {} public function num(n:Float) return 1; public function add(a:Shape, b:Shape) { var l = a.accept(this), r = b.accept(this); return 1 + (l > r ? l : r); } }
+interface Comparable<T> { function compareTo(o:T):Int; } class Version implements Comparable<Version> { final p:Array<Int>; public function new(s:String) p = s.split(".").map(x -> Std.parseInt(x) ?? 0); public function compareTo(o:Version):Int { for (i in 0...(p.length > o.p.length ? p.length : o.p.length)) { var a = i < p.length ? p[i] : 0, b = i < o.p.length ? o.p[i] : 0; if (a != b) return a < b ? -1 : 1; } return 0; } public function toString() return p.join("."); }
+class Sorted<T:Comparable<T>> { public final items:Array<T> = []; public function new(?from:Iterable<T>) if (from != null) for (x in from) add(x); public function add(v:T):Int { var lo = 0, hi = items.length; while (lo < hi) { var m = (lo + hi) >> 1; if (items[m].compareTo(v) <= 0) lo = m + 1; else hi = m; } items.insert(lo, v); return lo; } public function max():Null<T> return items[items.length - 1]; public function iterator() return items.iterator(); }
+class Cache<K:{final id:Int;}, V> { final make:K->V; final known = new Map<Int, V>(); public var hits(default, null) = 0; public function new(make) this.make = make; public function get(k:K):V { var v = known[k.id]; if (v != null) { hits++; return v; } return known[k.id] = make(k); } }
+class User { public final id:Int; public var name:String; public function new(id, name) { this.id = id; this.name = name; } }
+class Lazy<T> { var make:Null<() -> T>; var value:Null<T>; public function new(make) this.make = make; public function get():T { if (make != null) { value = make(); make = null; } return value; } public function then<R>(f:T->R):Lazy<R> return new Lazy(() -> f(get())); }
+class Main { static function main() {
+	var s:Shape = new A(new N(1.5), new A(new N(2), new N(3))); Sys.println(s.accept(new Show()) + " = " + s.accept(new Sum()) + " d" + s.accept(Depth.it));
+	var v = new Sorted([for (x in ["1.10", "1.2", "0.9.1", "1.2.0"]) new Version(x)]); Sys.println(v.add(new Version("1.3"))); Sys.println([for (x in v) x.toString()].join(" < ") + " max " + v.max()); Sys.println(new Sorted<Version>().max() == null);
+	var c = new Cache((u:User) -> u.name.toUpperCase()); var u = new User(1, "ann"); Sys.println(c.get(u) + c.get(new User(2, "bob")) + c.get(u) + c.hits); u.name = "eve"; Sys.println(c.get(u));
+	var runs = 0; var z = new Lazy(() -> { runs++; [1, 2, 3]; }); var d = z.then(a -> a.length * 1.5).then(f -> "r" + f); Sys.println(runs + d.get() + d.get() + runs + z.get()[1]);
+} }

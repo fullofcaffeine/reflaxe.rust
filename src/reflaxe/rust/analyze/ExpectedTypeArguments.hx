@@ -90,6 +90,13 @@ class ExpectedTypeArguments {
 			case TBinop(OpAssign, left, right):
 				inner(left, null);
 				inner(right, left.t);
+			case TBinop(OpAdd, left, right):
+				inner(left, null);
+				inner(right, null);
+				// Haxe types `first([]) + "b"` as the `Null<String>` that `first` returns, but joined text is never null.
+				var joined = GenericNeedAnalyzer.withoutNull(expression.t);
+				if (joined != expression.t && TypeTools.follow(joined).match(TInst(_.toString() => "String", _)))
+					expression.t = joined;
 			case TFunction(fn):
 				applyInFunction(fn.expr, fn.t);
 			case TParenthesis(value) | TMeta(_, value):
