@@ -20823,6 +20823,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				};
 				return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_value_with_type_id"], typeArguments), [value, staticTypeId]);
 			}
+			if (isTextOptionCase(valueType, context.pos, textTypeParameters(valueType, context)))
+				return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_option_case"]), [value, staticTypeId]);
 			return ECall(rustDynamicBoxFunctionExpr(byRef, true), [value, staticTypeId]);
 		}
 
@@ -20841,6 +20843,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			&& typeHasHaxeText(valueType, context.pos, textTypeParameters(valueType, context)))
 			return ECall(rustRelativeExpr(["hxrt", "dynamic", "from_ref_with_text"]), [value]);
 		return ECall(rustDynamicBoxFunctionExpr(byRef, false), [value]);
+	}
+
+	/**
+		Whether `type` is Haxe's `Option` enum that metal stores as Rust's `Option`, with a value that has a Haxe text.
+
+		`Null<Int>` has the same Rust type, so only the Haxe type tells that `Some(1)` prints as `Some(1)`.
+	**/
+	function isTextOptionCase(type:Type, pos:Position, textParameters:Array<String>):Bool
+		return !noHxrtEnabled() && switch (followType(type)) {
+			case TEnum(enumRef, [held]): enumKey(enumRef.get()) == "haxe.ds.Option" && isBuiltinEnum(enumRef.get())
+				&& typeHasHaxeText(held, pos, textParameters);
+			case _: false;
+		};
+
+	/** Whether an array holds `Option` cases, at any depth of arrays (`isTextOptionCase`). **/
+	function holdsOptionCases(arrayType:Type, pos:Position):Bool {
+		var element = arrayElementType(arrayType);
+		return isArrayType(element) ? holdsOptionCases(element, pos) : isTextOptionCase(element, pos, []);
 	}
 
 	/**
@@ -21045,7 +21065,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (callTables == null || noHxrtEnabled())
 			return null;
 		type = specializeCurrentMethodType(type);
-		var used = dynamicFieldAccessNames().exists(UNTYPED_ARRAY);
+		// The runtime takes an `Option` in an array for a `Null`, so such an array always brings its own access.
+		var used = dynamicFieldAccessNames().exists(UNTYPED_ARRAY) || holdsOptionCases(type, pos);
 		FactReadLog.record(DynamicFieldName, UNTYPED_ARRAY, used ? "1" : "0");
 		var element = arrayElementType(type);
 		if (!used || runtimeKnowsArrayText(type, pos) || typeMentionsTypeParameter(type) || typeMentionsRustStruct(type) || !fitsUntypedValue(element))
@@ -21283,7 +21304,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return fitsUntypedValue(inner);
 		return switch (followType(type)) {
 			case TDynamic(_) | TFun(_, _) | TAnonymous(_): true;
-			case TEnum(enumRef, _): shouldEmitEnum(enumRef.get()) && !typeMentionsTypeParameter(type);
+			case TEnum(enumRef, _):
+				(shouldEmitEnum(enumRef.get()) || isTextOptionCase(type, Context.currentPos(), [])) && !typeMentionsTypeParameter(type);
 			case TInst(classRef, _):
 				var parameter = GenericNeedAnalyzer.openParameter(type);
 				parameter != null ? genericNeedsOf(parameter) & GenericNeed.Call != 0 : isStringType(type) || isArrayType(type) || isBytesType(type)
