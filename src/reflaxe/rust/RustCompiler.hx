@@ -9566,6 +9566,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		return seeds;
 	}
 
+	/** Whether untyped code can write a field such as `var value:Null<T>` (`emitDynamicFieldSet`). **/
+	function writesNullableFields():Bool {
+		var names = dynamicFieldAccessNames();
+		return Lambda.exists(getEmittedClassesForTypeIdRegistry(), classType -> classType.params.length > 0
+			&& Lambda.exists(dynamicFieldSpecs(classType), spec -> {
+				if (!names.exists(spec.field.name))
+					return false;
+				var inner = nullInnerType(specializeAncestorType(classType, spec.owner, spec.field.type));
+				var parameter = inner == null ? null : GenericNeedAnalyzer.openParameter(inner);
+				return parameter != null && genericNeedsOf(parameter) & GenericNeed.Call != 0;
+			}));
+	}
+
 	/** Whether `classType` answers the reserved name `@fields` with the names of its fields. **/
 	function listsFields(classType:ClassType):Bool {
 		if (!canListFields(classType))
@@ -21770,6 +21783,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				})));
 		}
 		var reads = genericNeeds.needsRecordReads();
+		var writesFields = writesNullableFields();
 		function readFunction(body:Null<RustExpr>):RustAssociatedItem {
 			return AssocFunction(RustAssociatedFunction.declaration(VPrivate, "hx_read", false, RustGenericParameters.empty(), null, [
 				RustFunctionParameter.named("record", RBorrow(rustRelativeType(["hxrt", "anon", "Anon"]), false, null)),
@@ -21829,7 +21843,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 			var inner = nullOptionInnerType(type, pos);
 			// Reading a field typed `Null<T>`, and converting an `Array<Null<T>>`, use the `Option` implementation for every `T`.
-			if (inner != null || reads || genericNeeds.openArrays) {
+			if (inner != null || reads || genericNeeds.openArrays || writesFields) {
 				var parameter = rustNamedType("T");
 				function boxed(method:String):RustExpr
 					return EMatch(ESelf, [

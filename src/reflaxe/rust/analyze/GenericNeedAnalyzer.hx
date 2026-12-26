@@ -1381,6 +1381,8 @@ class GenericNeedAnalyzer {
 		// The parameters whose own values are converted, not only as elements of an array.
 		var converted:Map<String, Bool> = [];
 		var openArrays = false;
+		// `HxNullable::Null` is one type for the whole program, so it promises what any parameter with that need asks.
+		var askedOfNested = 0;
 		function add(id:String, added:Int, place:String):Void {
 			// A parameter of code that is not emitted, such as a `@:generic` template, has no owner here.
 			if (!owners.exists(id))
@@ -1402,6 +1404,13 @@ class GenericNeedAnalyzer {
 			if (!places.exists(id))
 				places.set(id, place);
 			pending.push(id);
+			var asked = needs.get(id) & (CONVERTED | GenericNeed.Read | GenericNeed.Call | GenericNeed.Text | GenericNeed.Eq);
+			if (needs.get(id) & GenericNeed.Nested != 0 && askedOfNested | asked != askedOfNested) {
+				askedOfNested |= asked;
+				for (other in ownerOrder)
+					if (other != id && needs.exists(other) && needs.get(other) & GenericNeed.Nested != 0)
+						pending.push(other);
+			}
 		}
 		// The parameters whose `Start` need comes from code that makes an object, not only from their class's fields.
 		var startsInside:Map<String, Bool> = [];
@@ -1472,9 +1481,9 @@ class GenericNeedAnalyzer {
 				if (found != null)
 					for (use in found) {
 						var given = use.creates || startsInside.exists(id) ? passed : passed & ~(GenericNeed.Start : Int);
-						// `HxNullable` for `Array<K>` asks that `K` can be stored anywhere.
+						// `HxNullable` for `Array<K>` asks that `K` can be stored anywhere, and what its `Null` promises.
 						if (given & GenericNeed.Nested != 0 && openParameter(use.argument) == null)
-							given |= GenericNeed.Own;
+							given |= GenericNeed.Own | askedOfNested;
 						spread(use.argument, given, (parameter, needed) -> {
 							var target = parameterId(parameter);
 							add(target, needed, places.get(id));
