@@ -1228,6 +1228,15 @@ class GenericNeedAnalyzer {
 			visit(parent.t.get());
 	}
 
+	/** Whether Haxe never found out what `type` is, as for the `T` of a lone `None`. **/
+	static function isUnknown(type:Type):Bool {
+		return switch (type) {
+			case TMono(ref): ref.get() == null || isUnknown(ref.get());
+			case TLazy(force): isUnknown(force());
+			case _: false;
+		};
+	}
+
 	function collectExpr(expr:TypedExpr):Void {
 		switch (expr.expr) {
 			case TField(_, FStatic(_, fieldRef)):
@@ -1242,6 +1251,14 @@ class GenericNeedAnalyzer {
 				if (owner != null)
 					addUses(owner.c.get().params, owner.params, expr.pos);
 				matchTypes(fieldRef.get().type, expr.t, expr.pos);
+			// `"" + Two([item])` makes an enum value that no variable or parameter names.
+			case TField(_, FEnum(enumRef, _)):
+				switch (TypeTools.follow(expr.t)) {
+					case TEnum(_, params) | TFun(_, TypeTools.follow(_) => TEnum(_, params)):
+						var own = enumRef.get().params;
+						addUses(own, [for (index => param in params) isUnknown(param) ? own[index].t : param], expr.pos);
+					case _:
+				}
 			case TNew(classRef, params, _):
 				addStated(classRef.get().params, classRef.get().meta, expr.pos);
 				addUses(classRef.get().params, params, expr.pos, true);
