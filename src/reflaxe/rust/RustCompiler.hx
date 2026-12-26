@@ -21536,7 +21536,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (parameter != null)
 			return parameter;
 		var inner = nullInnerType(type);
-		return inner == null ? null : GenericNeedAnalyzer.openParameter(inner);
+		// `var v = items.pop()` on an `Array<Null<T>>` is a `Null<Null<T>>`.
+		return inner == null ? null : GenericNeedAnalyzer.openParameter(inner) ?? GenericNeedAnalyzer.nullableParameter(inner);
 	}
 
 	/** The type parameter that `type` or `Null<type>` is, when its values are boxed through `HxBox`. **/
