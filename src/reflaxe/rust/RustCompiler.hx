@@ -7378,7 +7378,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var resolved = resolvedAncestorTypeArgs(descendant, owner);
 		if (resolved == null || owner.params == null || owner.params.length == 0 || owner.params.length != resolved.length)
 			return t;
-		return TypeTools.applyTypeParameters(t, owner.params, resolved);
+		// `Map<K, V>` of the parent stays `IMap` for a child with `K = String`: the parent's trait and methods use that.
+		return openMapInterface(t, TypeTools.applyTypeParameters(t, owner.params, resolved));
 	}
 
 	/**
@@ -9201,6 +9202,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					addObjectTarget(expr.t);
 				case TCall(_, _) | TField(_, FInstance(_, _, _)) if (openMapMember(expr) != null):
 					addObjectTarget(expr.t);
+					mapsOfSignature(expr.t, addObjectTarget);
 				// Untyped code can store a `Dog` in a `pet:Pet` field, and only this read knows about `Pet`.
 				case TField(_, FAnon(_)):
 					addObjectTarget(expr.t);
@@ -18070,8 +18072,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									|| mapsToRustDynamic(applied, a.pos);
 								// A function gets an adapter to the signature that this call gives it, such as `Int->String`, and
 								// an object becomes the interface or parent class that this call names, such as `Repo<Int>`.
-								var target = followType(p.t).match(TFun(_, _) | TAnonymous(_))
-									|| GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides
+								var target = GenericNeedAnalyzer.openParameter(p.t) != null && appliedDecides
 									|| openOrNullableParameter(p.t) != null && TypeHelper.isFloat(followType(nullInnerType(applied) ?? applied))
 									|| namesInheritedParameter(p.t) ? applied : slotType;
 								outArgs.push(openNull ?? givenToParameter(nullableArgumentOrDefault(compiled, a, target, explicitDefault) ?? coerceArgForParam(compiled, a, target),
@@ -18109,7 +18110,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				compileTypeExpr(mt, e);
 
 			case TField(obj, fa):
-				knownMap(compileField(obj, fa, e), openMapMember(e), e);
+				var isCalled = calledField == e;
+				var member = compileField(obj, fa, e);
+				// The arguments of a call are converted for the function's own signature.
+				isCalled ? member : knownMap(member, openMapMember(e), e);
 
 			case TWhile(_, _, _) | TFor(_, _, _):
 				// Loops are statements in Rust; if they appear in expression position, wrap in a block.
@@ -27675,7 +27679,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var f = overrideArrayFn != null ? overrideArrayFn : switch (unwrapMetaParen(callExpr).expr) {
 			// A direct constructor call names the variant; the arguments are stored below (haxe_rust-ldbv).
 			case TField(_, FEnum(enumRef, ef)): EPath(rustEnumVariantPath(enumRef.get(), ef.name));
-			case _: compileExpr(callExpr);
+			case _:
+				calledField = unwrapMetaParen(callExpr);
+				compileExpr(callExpr);
 		};
 
 		// Haxe has already specialized generic call expressions. Preserve those type arguments explicitly
@@ -27973,6 +27979,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					case TInst(interfaceRef, _): TInst(interfaceRef, [key, value]);
 					case _: applied;
 				}
+			// A child class has already filled in the types of its parent's map.
+			case [TInst(interfaceRef, [_, _]), TAbstract(_.toString() => "haxe.ds.Map", [key, value])] if (interfaceRef.toString() == "haxe.IMap"):
+				TInst(interfaceRef, [key, value]);
 			case _: applied;
 		};
 	}
@@ -27982,7 +27991,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		the object leaves open while this place knows it. Null for everything else.
 	**/
 	function openMapMember(expression:TypedExpr):Null<Type> {
-		if (!OpenMapValue.follow(TypeTools.follow(GenericNeedAnalyzer.withoutNull(expression.t))).match(TInst(_.get() => {pack: ["haxe", "ds"]}, _)))
+		var isFunction = TypeTools.follow(expression.t).match(TFun(_, _));
+		if (!isFunction
+			&& !OpenMapValue.follow(TypeTools.follow(GenericNeedAnalyzer.withoutNull(expression.t))).match(TInst(_.get() => {pack: ["haxe", "ds"]}, _)))
 			return null;
 		var isCall = false;
 		var member = switch (expression.expr) {
@@ -27991,6 +28002,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				unwrapMetaParen(callee);
 			case _: expression;
 		};
+		// The name of a method is no value that holds a function.
+		if (isFunction && !isCall && member.expr.match(TField(_, FStatic(_, _.get().kind => FMethod(_)) | FInstance(_, _, _.get().kind => FMethod(_)))))
+			return null;
 		var declared = switch (member.expr) {
 			case TField(_, FStatic(_, field)): field.get().type;
 			case TField(object, FInstance(owner, _, field)) if (!owner.get().isExtern):
@@ -28008,7 +28022,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			};
 		declared = GenericNeedAnalyzer.withoutNull(declared);
 		var applied = GenericNeedAnalyzer.withoutNull(expression.t);
-		return isInterfaceType(applied) || openMapInterface(declared, applied) == applied ? null : declared;
+		return isInterfaceType(applied) || openMapInterface(declared, applied) == applied ? null : isFunction ? openMapInterface(declared, applied) : declared;
 	}
 
 	/**
@@ -28037,22 +28051,32 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		switch (followType(declared)) {
 			case TFun(parameters, _):
 				for (i in 0...arguments.length)
-					switch (TypeTools.follow(arguments[i].t)) {
-						case TFun(given, result) if (i < parameters.length && typeMentionsTypeParameter(parameters[i].t)):
-							for (part in [for (parameter in given) parameter.t].concat([result])) {
-								var held = GenericNeedAnalyzer.withoutNull(part);
-								if (TypeTools.follow(held).match(TAbstract(_.toString() => "haxe.ds.Map", _)) && !isInterfaceType(held))
-									found(held);
-							}
-						case _:
-					}
+					if (i < parameters.length && typeMentionsTypeParameter(parameters[i].t))
+						mapsOfSignature(arguments[i].t, found);
 			case _:
 		}
 	}
 
+	/** The map classes that the parameters and the result of a function type name. **/
+	function mapsOfSignature(type:Type, found:Type->Void):Void
+		switch (TypeTools.follow(type)) {
+			case TFun(parameters, result):
+				for (part in [for (parameter in parameters) parameter.t].concat([result])) {
+					var held = GenericNeedAnalyzer.withoutNull(part);
+					if (TypeTools.follow(held).match(TAbstract(_.toString() => "haxe.ds.Map", _)) && !isInterfaceType(held))
+						found(held);
+				}
+			case _:
+		}
+
+	/** The field that the call being compiled calls, as in `holder.change(map)`. **/
+	var calledField:Null<TypedExpr> = null;
+
 	/** A map that a generic function or object gives back as `IMap<K, V>`, as the map class that this place knows (haxe_rust-nkpx). **/
 	function knownMap(value:RustExpr, declared:Null<Type>, expression:TypedExpr):RustExpr
-		return declared == null ? value : castToKnownMap(value, expression.t, expression.pos);
+		return if (declared == null) value else if (TypeTools.follow(expression.t).match(TFun(_, _)))
+			functionWithSignature(value, {expr: expression.expr, pos: expression.pos, t: declared}, expression.t) ?? value; else
+			castToKnownMap(value, expression.t, expression.pos);
 
 	/** Whether a value of `open`, an `IMap<K, V>`, is one of the map class that `known` names. **/
 	function isKnownMapOf(open:Type, known:Type):Bool
