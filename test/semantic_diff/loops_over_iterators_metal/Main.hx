@@ -7,6 +7,15 @@ class Shelf {
 	public function new(books:Array<String>)
 		this.books = books;
 
+	public function longest():Null<String>
+		return books.fold((book, best) -> best == null || book.length > best.length ? book : best, null);
+
+	public function lengths():Array<Int>
+		return books.map(book -> book.length).filter(length -> length > 0);
+
+	public function has(title:String):Bool
+		return books.has(title) || books.exists(book -> book == title + "!");
+
 	public function short():Int
 		return books.count(book -> book.length < 2);
 
@@ -75,6 +84,15 @@ class Main {
 
 		var shelf = new Shelf(["x", "y"]);
 		Sys.println(shelf.titles(true) + shelf.titles(false) + shelf.short() + shelf.books.count());
+
+		Sys.println(shelf.longest() + " " + shelf.lengths() + " " + shelf.has("y") + " " + shelf.has("w"));
+		Sys.println(Lambda.array(shelf.books).length + " " + Lambda.empty(shelf.books) + " " + Lambda.indexOf(shelf.books, "y"));
+		// Whole numbers read as an `Iterable<Float>`.
+		var halves:Iterable<Float> = numbers;
+		var half = 0.0;
+		for (n in halves)
+			half += n / 2;
+		Sys.println(half);
 
 		// The iterator reads the array at each step.
 		var grown = "";

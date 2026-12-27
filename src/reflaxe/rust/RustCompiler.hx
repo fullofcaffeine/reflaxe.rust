@@ -79,6 +79,7 @@ import reflaxe.rust.ast.RustAST.RustWherePredicate;
 import reflaxe.rust.ast.RustPathAnalysis;
 import reflaxe.helpers.TypeHelper;
 import reflaxe.rust.analyze.AssignedLocals;
+import reflaxe.rust.analyze.InlinedArrayIterable;
 import reflaxe.rust.analyze.InlinedMapReceiver;
 import reflaxe.rust.analyze.OpenMapValue;
 import reflaxe.rust.analyze.ConstructorStart;
@@ -14029,7 +14030,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		// so it changes the real value instead of a copy (haxe_rust-pfb4).
 		if (programHasStructsForOutput())
 			exprs = RustStructMutation.withoutFieldHolders(exprs);
-		exprs = InlinedMapReceiver.withConcreteTypes(exprs);
+		exprs = InlinedArrayIterable.withArrayTypes(InlinedMapReceiver.withConcreteTypes(exprs));
 		exprs = withoutDirectArrayNames(exprs);
 		// Locals declared here that build text in a Rust `String` (haxe_rust-ynlj).
 		var accumulators:Null<Array<ActiveTextAccumulator>> = null;

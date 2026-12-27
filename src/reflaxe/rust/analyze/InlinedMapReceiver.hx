@@ -48,15 +48,7 @@ class InlinedMapReceiver {
 						scan(current[later]);
 					if (uses == 0 || !allConcrete)
 						continue;
-					var typed:TVar = {
-						id: local.id,
-						name: local.name,
-						t: init.t,
-						capture: local.capture,
-						extra: local.extra,
-						meta: local.meta,
-						isStatic: local.isStatic
-					};
+					var typed = withType(local, init.t);
 					function retype(expression:TypedExpr):TypedExpr {
 						return switch (expression.expr) {
 							case TCast({expr: TLocal(used)}, null) if (used.id == local.id): {expr: TLocal(typed), pos: expression.pos, t: init.t};
@@ -72,6 +64,18 @@ class InlinedMapReceiver {
 		}
 		return out == null ? statements : out;
 	}
+
+	/** The same local with another type. **/
+	public static function withType(local:TVar, type:Type):TVar
+		return {
+			id: local.id,
+			name: local.name,
+			t: type,
+			capture: local.capture,
+			extra: local.extra,
+			meta: local.meta,
+			isStatic: local.isStatic
+		};
 
 	static function isMapInterface(type:Type):Bool {
 		return switch (TypeTools.follow(type)) {
