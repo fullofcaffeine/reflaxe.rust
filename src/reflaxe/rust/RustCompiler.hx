@@ -9389,7 +9389,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- A method with type parameters has a value for each type it is used with, so it stays as it was.
 	**/
 	function hasSharedFunctionValue(owner:ClassType, method:ClassField):Bool {
-		if (owner.isExtern || owner.params.length > 0 || method.params.length > 0 || method.isExtern
+		if (owner.isExtern || method.params.length > 0 || method.isExtern
 			|| !method.kind.match(FMethod(MethNormal | MethInline)) || method.meta.has(":rustGeneric") || method.meta.has(":native"))
 			return false;
 		var names = dynamicFieldAccessNames();
