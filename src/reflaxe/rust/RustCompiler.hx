@@ -5711,6 +5711,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					isPub: false,
 					vis: RustVisibility.VPubCrate
 				});
+				if (programComparesFunctions())
+					structFields.push({name: rustDynamicMethodLastName(classType, cf), ty: dynamicMethodLastType(fieldType, cf.pos), isPub: false});
 			}
 			if (classNeedsPhantomForUnusedTypeParams(classType)) {
 				var phantomTypes = [for (parameter in classType.params) rustNamedType(parameter.name)];
@@ -12072,8 +12074,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						});
 					}
 				}
-				for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType))
+				for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType)) {
 					fieldInits.push({name: rustDynamicMethodFieldName(classType, spec.field), expr: rustSingleExpr("None")});
+					if (programComparesFunctions())
+						fieldInits.push({name: rustDynamicMethodLastName(classType, spec.field), expr: rustSingleExpr("None")});
+				}
 				if (classNeedsPhantomForUnusedTypeParams(classType)) {
 					fieldInits.push({
 						name: "__hx_phantom",
@@ -12537,8 +12542,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		Why / What / How
 		- The slot of a `dynamic` method is `None` until the program assigns it, and a call then runs the class's
 		  own body. So an object holds no closure over itself: such a cycle is never freed (haxe_rust-fxol).
-		- A read then makes a new function value that keeps the object, as for any other method. Like the Haxe
-		  interpreter, two such reads are not equal; two reads of an assigned function are.
+		- A read then makes a new function value that keeps the object, as for any other method.
+		- In a program that compares functions, `onData == onData` must be true. There the object also knows the
+		  last value that it made, by a weak reference, and gives it again while someone still has it. Two values
+		  that are compared both exist, so they are the same one, and the object can still be freed.
 		- `Some` of a null function is a method that the program set to null.
 	**/
 	function compileDynamicInstanceMethodValue(classType:ClassType, f:ClassFuncData):reflaxe.rust.ast.RustAST.RustFunction {
@@ -12560,11 +12567,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			acceptedTypes, signature.result, returnsNothing ? {stmts: [RSemi(call)], tail: null} : {stmts: [], tail: call}, cf.pos);
 		var slot = rustDynamicMethodFieldName(classType, cf);
 		var self = rustSingleExpr("self_");
-		// The object keeps the value once the program can compare it: `onData == onData` holds until someone
-		// assigns another function. The value also holds the object, so other programs do not keep it.
-		var made = ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__hx_rc")]);
-		if (programComparesFunctions())
-			made = ECall(rustField(ECall(rustField(rustField(ECall(rustField(self, "borrow_mut"), []), slot), "get_or_insert"), [made]), "clone"), []);
+		var made = [
+			RLet("__hx_recv", false, null, ECall(rustField(self, "self_ref"), [])),
+			RLet("__hx_rc", false, rustRcType(functionValueTrait(acceptedTypes, signature.result, cf.pos)), ECall(rustRcMemberExpr("new"), [closure]))
+		];
+		if (programComparesFunctions()) {
+			var last = rustDynamicMethodLastName(classType, cf);
+			var kept = ECall(rustField(ECall(rustField(rustField(ECall(rustField(self, "borrow"), []), last), "as_ref"), []), "and_then"),
+				[rustRelativeExpr(rustWeakPath().concat(["upgrade"]))]);
+			made.push(RSemi(EAssign(rustField(ECall(rustField(self, "borrow_mut"), []), last),
+				ECall(rustSingleExpr("Some"), [ECall(rustRcMemberExpr("downgrade"), [EUnary("&", rustSingleExpr("__hx_rc"))])]))));
+			made = [
+				RLet("__hx_last", false, null, kept),
+				RLet("__hx_rc", false, null, EMatch(rustSingleExpr("__hx_last"), [
+					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_rc")]), expr: rustSingleExpr("__hx_rc")},
+					{pat: PPath(RustPath.single("None")), expr: EBlock({stmts: made, tail: rustSingleExpr("__hx_rc")})}
+				]))
+			];
+		}
 		return {
 			name: rustDynamicMethodValueName(classType, cf),
 			isPub: false,
@@ -12580,19 +12600,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_dyn")]), expr: rustSingleExpr("__hx_dyn")},
 					{
 						pat: PPath(RustPath.single("None")),
-						expr: EBlock({
-							stmts: [
-								RLet("__hx_recv", false, null, ECall(rustField(self, "self_ref"), [])),
-								RLet("__hx_rc", false,
-									rustRcType(functionValueTrait(acceptedTypes, signature.result, cf.pos)),
-									ECall(rustRcMemberExpr("new"), [closure]))
-							],
-							tail: made
-						})
+						expr: EBlock({stmts: made, tail: ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__hx_rc")])})
 					}
 				])
 			}
 		};
+	}
+
+	/** Where the weak form of the program's `HxRc` is. **/
+	function rustWeakPath():Array<String>
+		return ["std", wantsPreludeAliases() ? "sync" : "rc", "Weak"];
+
+	/** `Option<Weak<dyn Fn(...)>>`: the last function value that an unassigned `dynamic` method gave. **/
+	function dynamicMethodLastType(method:Type, pos:Position):RustType {
+		var signature = switch (followType(method)) {
+			case TFun(parameters, result): functionValueTrait([for (parameter in functionValueParameters(parameters, pos)) parameter.t], result, pos);
+			case _: throw "a dynamic method has a function type";
+		};
+		return rustOptionType(rustRelativeType(rustWeakPath(), [signature]));
 	}
 
 	function storeDynamicMethod(object:RustExpr, slot:String, value:RustExpr):RustStmt
@@ -34150,6 +34175,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	function rustDynamicMethodFieldName(classType:ClassType, cf:ClassField):String {
 		return "__hx_dyn_" + rustMethodName(classType, cf);
 	}
+
+	function rustDynamicMethodLastName(classType:ClassType, cf:ClassField):String
+		return "__hx_dyn_last_" + rustMethodName(classType, cf);
 
 	function rustDynamicMethodValueName(classType:ClassType, cf:ClassField):String
 		return "__hx_dyn_value_" + rustMethodName(classType, cf);
