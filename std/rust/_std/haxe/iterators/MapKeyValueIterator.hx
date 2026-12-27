@@ -22,8 +22,8 @@ import haxe.Constraints.IMap;
 	How
 	- Stores the source map and an iterator over its keys.
 	- `next()` pulls the next key and looks up the corresponding value through `map.get(key)`.
-	- The value lookup is cast back to `V`, matching upstream assumptions that a key produced by
-	  `keys()` refers to an existing entry.
+	- The loop body can remove an entry before the loop reaches it. Its value is then null. A value type
+	  without null, as `Int`, gives the "Null Access" error that a missing `map.get(key)` also gives there.
 **/
 @:rustInferBounds
 class MapKeyValueIterator<K, V> {

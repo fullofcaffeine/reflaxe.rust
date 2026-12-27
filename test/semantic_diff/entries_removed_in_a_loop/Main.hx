@@ -32,5 +32,17 @@ class Main {
 			sum += count;
 		Sys.println(sum);
 		Sys.println([for (key => _ in counts.copy()) key.number].length);
+
+		// An `Int` has no null, so a loop reads a value that can be missing as `Null<Int>`.
+		var missing = 0;
+		for (key in counts.keys()) {
+			var count:Null<Int> = counts[key];
+			if (count == null)
+				missing++;
+			for (other in keys)
+				if (other != key)
+					counts.remove(other);
+		}
+		Sys.println(missing);
 	}
 }
