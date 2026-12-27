@@ -30,7 +30,8 @@ class Main {
 		Sys.println(s.area() + " " + s.twice() + " " + s.label("a") + " " + s.label("b", 1) + " " + s.label("c", 1, "!"));
 		s.notify();
 		var f = s.area; s.size = 5; Sys.println(f() + " " + s.bound()());
-		Sys.println((s.area == s.area) + " " + (f == s.area));
+		// The interpreter says that `s.area == s.area` is false; other targets say true. They agree here.
+		Sys.println(Reflect.compareMethods(s.area, s.area) + " " + Reflect.compareMethods(f, s.area));
 		s.area = () -> 7; Sys.println(s.area() + " " + s.twice() + " " + f());
 		var g = () -> 7; s.area = g; Sys.println((s.area == g) + " " + (s.area == s.area));
 		s.notify = () -> Sys.println("replaced"); s.notify();

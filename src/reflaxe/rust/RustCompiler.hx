@@ -9392,13 +9392,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		if (owner.isExtern || method.params.length > 0 || method.isExtern
 			|| !method.kind.match(FMethod(MethNormal | MethInline)) || method.meta.has(":rustGeneric") || method.meta.has(":native"))
 			return false;
-		var names = dynamicFieldAccessNames();
-		FactReadLog.record(DynamicFieldName, COMPARED_FUNCTIONS, names.exists(COMPARED_FUNCTIONS) ? "1" : "0");
-		if (!names.exists(COMPARED_FUNCTIONS))
+		if (!programComparesFunctions())
 			return false;
+		var names = dynamicFieldAccessNames();
 		var name = functionValueName(owner, method);
 		FactReadLog.record(DynamicFieldName, name, names.exists(name) ? "1" : "0");
 		return names.exists(name);
+	}
+
+	/** Whether the program compares functions, so that reading one function twice must give one value. **/
+	function programComparesFunctions():Bool {
+		var compares = dynamicFieldAccessNames().exists(COMPARED_FUNCTIONS);
+		FactReadLog.record(DynamicFieldName, COMPARED_FUNCTIONS, compares ? "1" : "0");
+		return compares;
 	}
 
 	/** The storage and the reader of a static method's one function value, which its first use makes. **/
@@ -12553,6 +12559,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			acceptedTypes, signature.result, returnsNothing ? {stmts: [RSemi(call)], tail: null} : {stmts: [], tail: call}, cf.pos);
 		var slot = rustDynamicMethodFieldName(classType, cf);
 		var self = rustSingleExpr("self_");
+		// The object keeps the value once the program can compare it: `onData == onData` holds until someone
+		// assigns another function. The value also holds the object, so other programs do not keep it.
+		var made = ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__hx_rc")]);
+		if (programComparesFunctions())
+			made = ECall(rustField(ECall(rustField(rustField(ECall(rustField(self, "borrow_mut"), []), slot), "get_or_insert"), [made]), "clone"), []);
 		return {
 			name: rustDynamicMethodValueName(classType, cf),
 			isPub: false,
@@ -12575,7 +12586,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									rustRcType(functionValueTrait(acceptedTypes, signature.result, cf.pos)),
 									ECall(rustRcMemberExpr("new"), [closure]))
 							],
-							tail: ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__hx_rc")])
+							tail: made
 						})
 					}
 				])

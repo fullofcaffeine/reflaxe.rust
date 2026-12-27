@@ -41,7 +41,7 @@ class MapKeyValueIterator<K, V> {
 
 	public inline function next():{key:K, value:V} {
 		var key = keys.next();
-		var value:V = cast map.get(key);
+		var value:V = map.get(key);
 		return {key: key, value: value};
 	}
 }
