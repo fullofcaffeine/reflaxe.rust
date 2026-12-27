@@ -26,10 +26,44 @@ class Loop extends Fn {
 		return super.__deep(value) * super._step(1);
 }
 
+class Base {
+	public function new() {}
+
+	public function _x():String
+		return "_x";
+
+	public function u2_x():String
+		return "u2_x";
+}
+
+class Base_ extends Base {
+	public function work():String
+		return "work";
+
+	public function u2_work():String
+		return "u2_work";
+}
+
+class Kid extends Base_ {
+	override public function _x():String
+		return "K." + super._x();
+
+	override public function u2_x():String
+		return "K." + super.u2_x();
+
+	override public function work():String
+		return "K." + super.work();
+
+	override public function u2_work():String
+		return "K." + super.u2_work();
+}
+
 class Main {
 	static function main() {
 		var plain = new Fn();
 		var loop:Fn = new Loop();
 		Sys.println(plain.all(4) + " " + loop.all(4));
+		var kid = new Kid();
+		Sys.println([kid._x(), kid.u2_x(), kid.work(), kid.u2_work()].join(" "));
 	}
 }
