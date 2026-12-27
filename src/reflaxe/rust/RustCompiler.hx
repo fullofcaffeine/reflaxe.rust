@@ -2721,6 +2721,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		rustTypeByCacheKey = [];
 		representationDecisionByTypeKey = [];
 		toRustTypeUncacheableCount = 0;
+		rustTypeDepth = 0;
 		frameworkStdSourceFiles = [];
 
 		for (moduleType in program.kept) {
@@ -3399,6 +3400,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		rustTypeByCacheKey = [];
 		representationDecisionByTypeKey = [];
 		toRustTypeUncacheableCount = 0;
+		rustTypeDepth = 0;
 		frameworkStdSourceFiles = [];
 		rustTestSpecs = [];
 		typedRepresentationDecisions = [];
@@ -36553,7 +36555,15 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			return cached;
 		var warningsBefore = toRustTypeUncacheableCount;
 		var frame = FactReadLog.openFrame();
+		// Real types are only a few levels deep. `abstract Tree(Map<String, Tree>)` would go on forever.
+		if (++rustTypeDepth > MAX_RUST_TYPE_DEPTH) {
+			rustTypeDepth = 0;
+			RustDiagnostic.error(RustDiagnosticId.RecursiveAbstract, "`" + TypeTools.toString(t)
+				+ "` is an abstract over a type that contains it again, so it has no finite Rust type. Use a class or an enum for it, with the inner type as a field or an argument.",
+				pos);
+		}
 		var computed = toRustTypeComputed(t, pos);
+		rustTypeDepth--;
 		// A conversion whose answer or diagnostics depend on the position is not cached, so a warning or an
 		// error still appears at every position.
 		var cacheable = toRustTypeUncacheableCount == warningsBefore;
@@ -36568,6 +36578,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** Position-dependent paths `toRustType` has taken in this compilation; a conversion that takes one is not cached. */
 	var toRustTypeUncacheableCount = 0;
+
+	/** How many conversions of `toRustType` are open: the depth of the type arguments. **/
+	var rustTypeDepth = 0;
+
+	static inline final MAX_RUST_TYPE_DEPTH = 100;
 
 	/**
 		A structural key for caching `toRustType`, or `null` when the type must not be cached.
