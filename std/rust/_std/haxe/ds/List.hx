@@ -94,16 +94,12 @@ class List<T> {
 				return false;
 			back.splice(index, 1);
 		}
-		length--;
+		length = length - 1;
 		return true;
 	}
 
 	public function iterator():Iterator<T> {
-		#if macro
-		return [].iterator();
-		#else
-		return ListNative.iterator(elements());
-		#end
+		return elements().iterator();
 	}
 
 	public function keyValueIterator():KeyValueIterator<Int, T>
@@ -132,33 +128,10 @@ class List<T> {
 
 	/** The elements in order, in a new array. **/
 	function elements():Array<T> {
+		if (front.length == 0)
+			return start == 0 ? back.copy() : back.slice(start);
 		var all = front.copy();
 		all.reverse();
 		return all.concat(start == 0 ? back : back.slice(start));
 	}
-}
-
-/**
-	`haxe.ds.ListNative`
-
-	Why:
-	- `List<T>` is backed by `Array<T>` on this target, but the old iterator implementation used
-	  inline raw Rust to build `hxrt::iter::Iter<T>`.
-	- Strict metal treats that raw expression as an ERaw fallback, which makes any std surface that
-	  mentions `List` fail metal-clean checks.
-
-	What:
-	- Tiny typed extern facade for constructing the Haxe iterator runtime shape from the backing
-	  array.
-
-	How:
-	- Bound to `std/haxe/ds/native/list_native.rs` through `@:rustExtraSrc`.
-	- The Rust helper clones the array into a Vec and returns `hxrt::iter::Iter<T>`, matching the
-	  structural `Iterator<T>` representation used by haxe.rust.
-**/
-@:native("crate::list_native::ListNative")
-@:rustExtraSrc("haxe/ds/native/list_native.rs")
-private extern class ListNative {
-	@:rustGeneric("T: Clone")
-	public static function iterator<T>(items:Array<T>):Iterator<T>;
 }

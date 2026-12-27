@@ -146,11 +146,7 @@ impl<T> Iterator for IntoIter<T> {
     type Item = T;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.inner.has_next() {
-            Some(self.inner.next())
-        } else {
-            None
-        }
+        self.inner.step()
     }
 }
 
@@ -258,6 +254,23 @@ impl<T> Iter<T> {
                 next()
             },
         )
+    }
+
+    /// `has_next()` and then `next()`, as a loop does for each element, with one lock for both.
+    fn step(&self) -> Option<T> {
+        match &mut *self.iter.borrow_mut() {
+            IterState::Values(values) => values.next(),
+            IterState::Elements {
+                array,
+                position,
+                read,
+            } => {
+                let value = read(array, *position)?;
+                *position += 1;
+                Some(value)
+            }
+            IterState::Callbacks { has_next, next, .. } => has_next().then(next),
+        }
     }
 
     pub fn has_next(&self) -> bool {
