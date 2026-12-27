@@ -17669,7 +17669,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case _: false;
 		};
 		if (!functionLiteral)
-			return compileExpr(withNullableFieldReads(expression, expected));
+			return compileExpr(withDeclaredFieldTypes(expression, expected));
 		var previous = currentFunctionLiteralExpectedType;
 		currentFunctionLiteralExpectedType = expected;
 		try {
@@ -17683,10 +17683,11 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	}
 
 	/**
-		Marks `parts[1]` in the literal `{arg: parts[1]}` when the record that receives it declares
-		`arg:Null<String>`. Haxe gives the literal itself the plain element type.
+		Marks the fields of a record literal that the receiving record declares with another Rust type: `parts[1]`
+		in `{arg: parts[1]}` for `arg:Null<String>`, and `TOp` in `{make: TOp}` for `make:String->Null<Token>`. Haxe
+		gives the literal itself the types of its values.
 	**/
-	function withNullableFieldReads(value:TypedExpr, expected:Type):TypedExpr {
+	function withDeclaredFieldTypes(value:TypedExpr, expected:Type):TypedExpr {
 		var fields = switch (unwrapMetaParen(value).expr) {
 			case TObjectDecl(fields): fields;
 			case _: return value;
@@ -17699,17 +17700,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var marked = [
 			for (field in fields) {
 				var wanted = Lambda.find(declared, other -> other.name == field.name);
-				if (wanted != null && nullableArrayRead(field.expr, wanted.type) != field.expr) {
+				if (wanted != null && (nullableArrayRead(field.expr, wanted.type) != field.expr
+					|| polymorphicAnonymousFieldStorageType(field.expr, wanted.type) != null && isFunctionValueType(wanted.type)
+					|| withDeclaredFieldTypes(field.expr, wanted.type) != field.expr)) {
 					changed = true;
-					{name: field.name, expr: {expr: TMeta({name: NULLABLE_READ, pos: field.expr.pos}, field.expr), pos: field.expr.pos, t: wanted.type}};
+					{name: field.name, expr: {expr: TMeta({name: DECLARED_FIELD_TYPE, pos: field.expr.pos}, field.expr), pos: field.expr.pos, t: wanted.type}};
 				} else field;
 			}
 		];
 		return changed ? {expr: TObjectDecl(marked), pos: value.pos, t: unwrapMetaParen(value).t} : value;
 	}
 
-	/** Metadata that `withNullableFieldReads` puts on an array read. **/
-	static inline var NULLABLE_READ = ":rustNullableRead";
+	/** Metadata that `withDeclaredFieldTypes` puts on a value. Its type is the declared one. **/
+	static inline var DECLARED_FIELD_TYPE = ":rustDeclaredFieldType";
 
 	function compileExpr(e:TypedExpr):RustExpr {
 		// Target code injection: __rust__("...{0}...", arg0, ...)
@@ -18336,6 +18339,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					// `{l: names.copy()}` as a record with `l:Array<Null<String>>` (`ExpectedTypeArguments.takeNullElements`).
 					if (isArrayType(e.t) && arrayNullElementsDiffer(e1.t, e.t, e.pos))
 						return arrayWithOtherNullElements(compileExpr(e1), e1, e.t);
+					if (castConvertsFunction(e1, e))
+						return coerceExprToExpected(compileExpr(e1), e1, e.t);
 					var inner = compileExprWithExpectedFunction(e1, e.t);
 					if (rustExprAlwaysDiverges(inner))
 						return inner;
@@ -18496,7 +18501,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						var valueExpr = f.expr;
 						var declaredType = declaredFields.get(f.name);
 						switch (valueExpr.expr) {
-							case TMeta({name: NULLABLE_READ}, read):
+							case TMeta({name: DECLARED_FIELD_TYPE}, read):
 								declaredType = valueExpr.t;
 								valueExpr = read;
 							case _:
@@ -19247,19 +19252,30 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		The expression that decides which Rust form a value has.
 
 		Most casts keep the value's Rust type, so this looks through them. It stops at a cast that already
-		converted the value: one from `Dynamic`, or one that changes an object's class (`compileObjectCast`).
+		converted the value: one from `Dynamic`, one that changes an object's class (`compileObjectCast`), or one
+		that changes a function's type.
 		Converting such a value again from its source type gave Rust that did not compile.
 	**/
 	function carrierSource(expr:TypedExpr):TypedExpr {
 		var source = unwrapMetaParen(expr);
 		while (true) {
 			switch (source.expr) {
-				case TCast(inner, _) if (!isDynamicType(inner.t) && !isPresentCast(inner, source) && (emittedObjectCast(inner, source) == null || isDeferredUpcast(inner, source))):
+				case TCast(inner, _) if (!isDynamicType(inner.t) && !isPresentCast(inner, source) && !castConvertsFunction(inner, source)
+					&& (emittedObjectCast(inner, source) == null || isDeferredUpcast(inner, source))):
 					source = unwrapMetaParen(inner);
 				case _:
 					return source;
 			}
 		}
+	}
+
+	/**
+		Whether a cast gives a function another Rust type. Haxe puts such a cast around `twice` in
+		`{ratio: twice}` when the field is an `Int->Float` and `twice` gives an `Int`.
+	**/
+	function castConvertsFunction(value:TypedExpr, castExpr:TypedExpr):Bool {
+		return isFunctionValueType(castExpr.t) && isFunctionValueType(value.t) && !unwrapMetaParen(value).expr.match(TFunction(_))
+			&& !rustTypesEqual(toRustType(value.t, value.pos), toRustType(castExpr.t, castExpr.pos));
 	}
 
 	/** Whether a cast turns metal's nullable `Null<Shape>` handle into a `Shape`, an `HxRc<dyn Shape>` that is never null. **/
@@ -21159,11 +21175,18 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		  `coerceExprToExpected`, which looks through Haxe's implicit casts (`{shape: new Sq(2)}` against a
 		  typedef is `cast(new Sq(2), Shape)`) and upcasts a concrete `HxRef<C>`, including `new C()` of a
 		  class with subclasses; a value that already is the trait object is left as it is.
+		- A function whose Rust type differs from the field's becomes a function of the field's type.
 	**/
 	function polymorphicAnonymousFieldStorageType(valueExpr:TypedExpr, declaredType:Null<Type>):Null<Type> {
 		if (declaredType == null || isNullConstExpr(valueExpr) || mapsToRustDynamic(declaredType, valueExpr.pos)
 			|| mapsToRustDynamic(valueExpr.t, valueExpr.pos))
 			return null;
+		// `make: TOp` or `make: parse` in a field `make:String->Null<Token>`: the function gives a plain `Token`.
+		// A function literal was already compiled with the type of the field.
+		// For numbers, Haxe hides the difference under a cast to the type of the field.
+		var source = carrierSource(valueExpr);
+		if (isFunctionValueType(declaredType) && isFunctionValueType(source.t) && !source.expr.match(TFunction(_)))
+			return rustTypesEqual(toRustType(declaredType, valueExpr.pos), toRustType(source.t, valueExpr.pos)) ? null : declaredType;
 		return isInterfaceType(declaredType) || isPolymorphicClassType(declaredType) ? declaredType : null;
 	}
 
@@ -32036,8 +32059,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		Whether `accepts` is true for a class anywhere in `t`.
 
-		A record that contains itself (`typedef Node = {?next:Node}`) is read once. The text of a followed record
-		names its typedefs without opening them, so it stays short and identifies the record.
+		A record that contains itself (`typedef Node = {?next:Node}`) is read once, and so is a function that returns
+		itself (`abstract Step(() -> Step)`). The text of a followed record names its typedefs without opening them, so
+		it stays short and identifies the record.
 	**/
 	function typeMentionsClass(t:Type, accepts:ClassType->Bool):Bool {
 		var found = false;
@@ -32050,7 +32074,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				case TInst(classRef, _) if (accepts(classRef.get())):
 					found = true;
 					return;
-				case TAnonymous(_):
+				case TAnonymous(_) | TFun(_, _):
 					var name = TypeTools.toString(followed);
 					if (records.exists(name))
 						return;
