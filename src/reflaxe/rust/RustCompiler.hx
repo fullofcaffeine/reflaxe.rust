@@ -19784,6 +19784,56 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		- Use the pair only for decisions whose semantics are defined by a final value. Do not use it to skip
 		  block statements or cross a block with no tail.
 	**/
+	/**
+		Whether the Haxe code of a text is known to give an `HxString` in Rust, so that no conversion is needed.
+
+		- A local of type `String` is declared as one, except while its text is being built as a Rust `String`.
+		- A compiled Haxe method that is declared to return `String` returns one. Extern methods and methods that
+		  return a type parameter are left out: they may give a Rust `String` or an option.
+		- `isHaxeStringCode` must agree, because lowering may replace a call by a function of the runtime.
+		A wrong answer cannot change a program; rustc rejects the types.
+	**/
+	function isHaxeStringSource(value:TypedExpr):Bool
+		return switch (unwrapMetaParen(value).expr) {
+			case TConst(TString(_)) | TThrow(_) | TReturn(_): true;
+			case TLocal(local): isStringType(local.t) && (currentTextAccumulators == null || !currentTextAccumulators.exists(local.id));
+			case TCall({expr: TField(_, FStatic(_.get() => owner, _.get() => method) | FInstance(_.get() => owner, _, _.get() => method))}, _):
+				!owner.isExtern && !method.isExtern && isDeclaredText(method.type);
+			case TIf(_, then, otherwise) if (otherwise != null): isHaxeStringSource(then) && isHaxeStringSource(otherwise);
+			case TSwitch(_, cases, otherwise):
+				Lambda.foreach(cases, item -> isHaxeStringSource(item.expr)) && (otherwise == null || isHaxeStringSource(otherwise));
+			case TBlock(statements) if (statements.length > 0): isHaxeStringSource(statements[statements.length - 1]);
+			case _: false;
+		};
+
+	/**
+		Whether every result of this Rust code is an `HxString`. With `fromHaxe`, a local, a copy of a local and a
+		call of a function in this crate count too; the caller knows that the Haxe value is such a text.
+	**/
+	function isHaxeStringCode(code:RustExpr, fromHaxe:Bool):Bool {
+		var core = structuralTailCore(code);
+		return switch (core) {
+			case ECall(EPath(path), []) if (rustPathIsRelative(path, ["hxrt", "string", "HxString", "null"])): true;
+			case ECall(EPath(path), [_]) if (rustPathIsRelative(path, ["hxrt", "string", "HxString", "from"])): true;
+			case EIf(_, then, otherwise) if (otherwise != null): isHaxeStringCode(then, fromHaxe) && isHaxeStringCode(otherwise, fromHaxe);
+			case EMatch(_, arms): Lambda.foreach(arms, arm -> isHaxeStringCode(arm.expr, fromHaxe) || rustExprAlwaysDiverges(arm.expr));
+			case EPath(path): fromHaxe && RustPathAnalysis.localIdentifierName(path) != null;
+			case ECall(EField(EPath(path), member), []):
+				fromHaxe
+				&& RustPathAnalysis.localIdentifierName(path) != null
+				&& (RustPathAnalysis.matchesPlainMember(member, "clone") || isCellLocalReadMember(member));
+			case ECall(EPath(path), _): fromHaxe && (path.root.match(PathCrate) || RustPathAnalysis.localIdentifierName(path) != null);
+			case _: false;
+		};
+	}
+
+	/** Whether a method of this type is declared to return `String` itself. **/
+	function isDeclaredText(method:Type):Bool
+		return switch (TypeTools.follow(method)) {
+			case TFun(_, result): isStringType(result);
+			case _: false;
+		};
+
 	function structuralTailCore(expression:RustExpr):RustExpr {
 		return switch (expression) {
 			case EOrigin(_, inner): structuralTailCore(inner);
@@ -24376,14 +24426,6 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			}
 		}
 
-		function isAlreadyHxStringExpr(expr:RustExpr):Bool {
-			return switch (expr) {
-				case ECall(EPath(path), []) if (rustPathIsRelative(path, ["hxrt", "string", "HxString", "null"])): true;
-				case ECall(EPath(path), [_]) if (rustPathIsRelative(path, ["hxrt", "string", "HxString", "from"])): true;
-				case _: false;
-			}
-		}
-
 		function isSpecializedInheritedHxStringExpr(expr:RustExpr, sourceType:Type):Bool {
 			if (currentClassType == null
 				|| currentMethodOwnerType == null
@@ -24754,8 +24796,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			// Preserve already-wrapped HxString values to avoid noisy `HxString::from(HxString::null())`
 			// output while still bridging plain `String`/`&str` expressions.
 			if (isDefaultDefaultCall(compiled)
-				|| isAlreadyHxStringExpr(compiled)
-				|| isSpecializedInheritedHxStringExpr(compiled, valueExpr.t))
+				|| isHaxeStringCode(compiled, false)
+				|| isSpecializedInheritedHxStringExpr(compiled, valueExpr.t)
+				|| (isHaxeStringSource(valueExpr) && isHaxeStringCode(compiled, true)))
 				return compiled;
 			return wrapRustStringExpr(compiled);
 		}
