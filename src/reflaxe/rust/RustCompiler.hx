@@ -20416,8 +20416,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function superThunkName(owner:ClassType, cf:ClassField):String {
 		// The name must be stable, avoid collisions across base-chain methods, and be unlikely to
-		// clash with user code.
-		return "__hx_super_" + rustModuleNameForClass(owner) + "_" + rustMethodName(owner, cf);
+		// clash with user code. Rust warns about `__` inside a name (`fn_` + `_` + `work`): write how many there are.
+		return "__hx_super_" + ~/__+/g.map(rustModuleNameForClass(owner) + "_" + rustMethodName(owner, cf), run -> "_u" + run.matched(0).length + "_");
 	}
 
 	function noteSuperThunk(owner:ClassType, cf:ClassField):String {
