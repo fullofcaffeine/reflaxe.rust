@@ -1,0 +1,113 @@
+using Lambda;
+
+/** Loops over the iterator of an array, also as the only statement of a branch and with a body that uses the iterator. **/
+class Shelf {
+	public final books:Array<String>;
+
+	public function new(books:Array<String>)
+		this.books = books;
+
+	public function short():Int
+		return books.count(book -> book.length < 2);
+
+	public function titles(loud:Bool):String {
+		var out = "";
+		if (loud)
+			for (book in books.iterator())
+				out += book.toUpperCase();
+		else
+			for (book in books)
+				out += book;
+		return out;
+	}
+}
+
+class Main {
+	static function joined(words:Array<String>, wanted:Bool):String {
+		var out = "";
+		if (wanted) {
+			var each = words.iterator();
+			while (each.hasNext()) {
+				var word = each.next();
+				out += word;
+				if (each.hasNext())
+					out += ", ";
+			}
+		}
+		{
+			var each = words.iterator();
+			while (each.hasNext()) {
+				var word = each.next();
+				if (word == "b" && each.hasNext())
+					out += " then " + each.next();
+			}
+		}
+		return out;
+	}
+
+	static function pairs(numbers:Array<Int>):Int {
+		var count = 0;
+		{
+			var each = numbers.iterator();
+			while (each.hasNext()) {
+				each.next();
+				if (each.hasNext())
+					each.next();
+				count++;
+			}
+		}
+		return count;
+	}
+
+	static function countAll<T>(items:Iterable<T>):Int {
+		var count = 0;
+		for (_ in items)
+			count++;
+		return count;
+	}
+
+	static function main() {
+		var numbers = [1, 2, 3, 4, 5];
+		Sys.println(numbers.count() + " " + numbers.count(n -> n > 2) + " " + numbers.fold((n, sum) -> n + sum, 0));
+		Sys.println(numbers.exists(n -> n == 3) + " " + numbers.has(9) + " " + numbers.foreach(n -> n > 0) + " " + numbers.find(n -> n > 3));
+		Sys.println(joined(["a", "b", "c", "d"], true));
+		Sys.println(pairs(numbers) + " " + countAll(numbers) + " " + countAll(new List<Int>()));
+
+		var shelf = new Shelf(["x", "y"]);
+		Sys.println(shelf.titles(true) + shelf.titles(false) + shelf.short() + shelf.books.count());
+
+		// The iterator reads the array at each step.
+		var grown = "";
+		for (n in numbers.iterator()) {
+			if (n == 2)
+				numbers[2] = 30;
+			if (n == 5)
+				numbers.push(6);
+			grown += n + " ";
+		}
+		Sys.println(grown);
+
+		// Another array in the variable does not change the loop.
+		var words = ["p", "q"];
+		var seen = "";
+		for (word in words.iterator()) {
+			words = ["changed"];
+			seen += word;
+		}
+		Sys.println(seen + " " + words);
+
+		var gaps:Array<Null<Int>> = [1, null, 3];
+		var nulls = 0;
+		if (gaps.length == 3)
+			for (gap in gaps.iterator())
+				if (gap == null)
+					nulls++;
+		Sys.println(nulls + " " + gaps.count(gap -> gap != null));
+
+		var nested = [[1], [2, 3]], total = 0;
+		for (row in nested.iterator())
+			for (cell in row.iterator())
+				total += cell;
+		Sys.println(total + " " + nested.flatten().length);
+	}
+}

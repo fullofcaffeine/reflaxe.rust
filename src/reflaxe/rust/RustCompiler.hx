@@ -14476,6 +14476,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					}
 
 					function extractRustForIterable(init:TypedExpr):Null<RustExpr> {
+						var array = iteratedArray(init);
+						if (array != null) {
+							// The Rust iterator holds the array, so a variable needs no other handle to it.
+							var source = localFromExpr(array) != null
+								&& !isCapturedCellLocal(localFromExpr(array)) ? compileExpr(array) : maybeCloneForReuseValue(compileExpr(array), array);
+							return ECall(rustField(source, "iter_borrowed"), []);
+						}
 						var u = unwrapMetaParenCast(init);
 						return switch (u.expr) {
 							case TCall(callExpr, callArgs): {
@@ -14823,6 +14830,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 														return null;
 												}
 											}
+										// `for (_ in items) count++`, as `Lambda.count` has it: nothing reads the element.
+										case TCall(callExpr, []) if (isIterMethodCall(callExpr, "next")):
+											var array = iteratedArray(itInit);
+											if (array == null || !Lambda.foreach(bodyExprs.slice(1), expression -> neverMentions(expression, itVar)))
+												return null;
+											return RFor(PWildcard, extractRustForIterable(itInit), compileRepeatedBlock(bodyExprs.slice(1), false));
 										case _:
 											return null;
 									}
@@ -14847,6 +14860,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 											return null;
 										case _:
 									}
+
+									// `if (it.hasNext()) out += ", ";`: a Rust loop has no iterator that its body can ask.
+									if (!Lambda.foreach(bodyExprs.slice(1), expression -> neverMentions(expression, itVar)))
+										return null;
 
 									var entries = compileMapEntryLoop(itInit, loopVar, bodyExprs.slice(1));
 									if (entries != null)
@@ -15212,6 +15229,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	function compileVoidBody(e:TypedExpr):RustBlock {
 		return switch (e.expr) {
+			// `if (c) for (x in items) ...`: the block holds Haxe's form of the loop, which `compileStmt` knows.
+			case TBlock([{expr: TVar(_, _)}, {expr: TWhile(_, _, true)}] | [{expr: TVar(_, _)}, {expr: TVar(_, _)}, {expr: TWhile(_, _, true)}]):
+				switch (compileStmt(e)) {
+					case RExpr(EBlock(block), false): block;
+					case loop: {stmts: [loop], tail: null};
+				}
 			case TBlock(exprs):
 				compileBlock(exprs, false);
 			case _ if (isNullConstExpr(e)):
@@ -17325,6 +17348,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case TType(typeRef, _): typeRef.get();
 			case _: throw "Iterator is a typedef";
 		};
+
+	/** The array of `array.iterator()`, which Haxe also writes as `new ArrayIterator(array)`, or null for another iterator. **/
+	function iteratedArray(iterator:TypedExpr):Null<TypedExpr> {
+		var array = switch (unwrapMetaParen(iterator).expr) {
+			case TCast(inner, null): return iteratedArray(inner);
+			// `this.books.iterator()` reads the field first: `{ var _this = this.books; new ArrayIterator(_this); }`.
+			case TBlock([{expr: TVar(name, source)}, made]) if (source != null):
+				var array = iteratedArray(made);
+				switch (array == null ? null : unwrapMetaParen(array).expr) {
+					case TLocal(local) if (local.id == name.id): source;
+					case _: return null;
+				}
+			case TNew(classRef, _, [source]) if (haxeArrayIteratorKind(classRef.get()) == ArrayIteratorValues): source;
+			case TCall({expr: TField(source, FInstance(_, _, _.get() => {name: "iterator"}))}, []): source;
+			case _: return null;
+		}
+		return isArrayType(array.t) && !isDirectArray(array) && !isOwnedArrayLocal(array) ? array : null;
+	}
 
 	/** `array.iterator()`, which reads the array at each step as Haxe does. **/
 	function arrayValueIterator(array:RustExpr, element:Type, pos:haxe.macro.Expr.Position):RustExpr
