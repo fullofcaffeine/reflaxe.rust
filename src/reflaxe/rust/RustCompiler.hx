@@ -17685,11 +17685,56 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	/**
 		Marks the fields of a record literal that the receiving record declares with another Rust type: `parts[1]`
 		in `{arg: parts[1]}` for `arg:Null<String>`, and `TOp` in `{make: TOp}` for `make:String->Null<Token>`. Haxe
-		gives the literal itself the types of its values.
+		gives the literal itself the types of its values. The literal can also be the result of `?:`, `if`, `switch`,
+		`try` or a block.
 	**/
 	function withDeclaredFieldTypes(value:TypedExpr, expected:Type):TypedExpr {
-		var fields = switch (unwrapMetaParen(value).expr) {
+		function branch(part:Null<TypedExpr>):Null<TypedExpr>
+			return part == null ? null : withDeclaredFieldTypes(part, expected);
+		function rebuilt(kind:TypedExprDef):TypedExpr
+			return {expr: kind, pos: value.pos, t: value.t};
+		var fields = switch (value.expr) {
 			case TObjectDecl(fields): fields;
+			case TParenthesis(inner) | TMeta(_, inner):
+				var marked = branch(inner);
+				return marked == inner ? value : rebuilt(switch (value.expr) {
+					case TMeta(meta, _): TMeta(meta, marked);
+					case _: TParenthesis(marked);
+				});
+			case TIf(condition, yes, no) if (no != null):
+				var markedYes = branch(yes);
+				var markedNo = branch(no);
+				return markedYes == yes && markedNo == no ? value : rebuilt(TIf(condition, markedYes, markedNo));
+			case TSwitch(subject, cases, otherwise):
+				var markedOtherwise = branch(otherwise);
+				var changed = markedOtherwise != otherwise;
+				var markedCases = [
+					for (option in cases) {
+						var marked = branch(option.expr);
+						if (marked == option.expr) option else {
+							changed = true;
+							{values: option.values, expr: marked};
+						}
+					}
+				];
+				return changed ? rebuilt(TSwitch(subject, markedCases, markedOtherwise)) : value;
+			case TTry(body, catches):
+				var markedBody = branch(body);
+				var changed = markedBody != body;
+				var markedCatches = [
+					for (handler in catches) {
+						var marked = branch(handler.expr);
+						if (marked == handler.expr) handler else {
+							changed = true;
+							{v: handler.v, expr: marked};
+						}
+					}
+				];
+				return changed ? rebuilt(TTry(markedBody, markedCatches)) : value;
+			case TBlock(statements) if (statements.length > 0):
+				var last = statements[statements.length - 1];
+				var marked = branch(last);
+				return marked == last ? value : rebuilt(TBlock(statements.slice(0, statements.length - 1).concat([marked])));
 			case _: return value;
 		};
 		var declared = switch (followType(nullInnerType(expected) ?? expected)) {
@@ -17700,7 +17745,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		var marked = [
 			for (field in fields) {
 				var wanted = Lambda.find(declared, other -> other.name == field.name);
-				if (wanted != null && (nullableArrayRead(field.expr, wanted.type) != field.expr
+				// A branch is marked with its whole expression, and again when it is lowered itself.
+				var done = field.expr.expr.match(TMeta({name: DECLARED_FIELD_TYPE}, _));
+				if (wanted != null && !done && (nullableArrayRead(field.expr, wanted.type) != field.expr
 					|| polymorphicAnonymousFieldStorageType(field.expr, wanted.type) != null && isFunctionValueType(wanted.type)
 					|| withDeclaredFieldTypes(field.expr, wanted.type) != field.expr)) {
 					changed = true;
@@ -17708,7 +17755,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				} else field;
 			}
 		];
-		return changed ? {expr: TObjectDecl(marked), pos: value.pos, t: unwrapMetaParen(value).t} : value;
+		return changed ? rebuilt(TObjectDecl(marked)) : value;
 	}
 
 	/** Metadata that `withDeclaredFieldTypes` puts on a value. Its type is the declared one. **/
