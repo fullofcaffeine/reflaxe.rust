@@ -20983,6 +20983,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 	**/
 	function objectRecord(compiled:RustExpr, valueExpr:TypedExpr, actualCls:ClassType, fields:Array<ClassField>):RustExpr {
 		checkFunctionVariables(valueExpr.t, fields, valueExpr.pos);
+		// `new Dog()` and `this` are the class itself. Where `Dog` has subclasses, the code below calls the trait of all of them.
+		if (isPolymorphicClassType(valueExpr.t) && carrierSource(valueExpr).expr.match(TNew(_, _, _) | TConst(TThis)))
+			compiled = coerceExprToExpected(compiled, valueExpr, valueExpr.t);
 		var stmts:Array<RustStmt> = [];
 		stmts.push(RLet("__hx_src", false, null, maybeCloneForReuseValue(compiled, valueExpr)));
 		// A record with variables is a view of the object: reads and writes go to the object (haxe_rust-xd1s).
