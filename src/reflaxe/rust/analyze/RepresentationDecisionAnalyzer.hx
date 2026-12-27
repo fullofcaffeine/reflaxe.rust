@@ -700,6 +700,14 @@ class RepresentationDecisionAnalyzer {
 			}
 		}
 
+		/**
+			Saves that `value == null` asks a bare enum value for null. `var c = cells[i]; c == null` must see the
+			missing element. A direct `cells[i] == null` asks the array and needs no null in the enum.
+		**/
+		function addEnumNullTest(value:TypedExpr, other:TypedExpr):Void
+			if (isNullConstant(other) && !unwrapMetaParen(value).expr.match(TArray(_, _)))
+				addEnumNull(value.t);
+
 		/** The argument types of an enum case that is built with untyped values, or null for any other case. **/
 		function untypedCaseArguments(call:TypedExpr, constructor:EnumField):Null<Array<Type>> {
 			if (current.enumCaseSeeds.length == 0)
@@ -1530,6 +1538,8 @@ class RepresentationDecisionAnalyzer {
 						return;
 					case TBinop(OpEq, left, right) | TBinop(OpNotEq, left, right):
 						addEqualityNeeds(left, right, current.pos);
+						addEnumNullTest(left, right);
+						addEnumNullTest(right, left);
 						var leftDynamic = RepresentationTypeAnalyzer.classify(left.t, nullableStringCompat, classHasSubclasses)
 							== RustSourceValueKind.SourceDynamic;
 						var rightDynamic = RepresentationTypeAnalyzer.classify(right.t, nullableStringCompat, classHasSubclasses)

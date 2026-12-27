@@ -12,7 +12,9 @@ import reflaxe.rust.facts.FactReadLog;
 
 	What
 	- The enums of this compilation that must hold null: a value of the bare enum type (not `Null<Shade>`)
-	  receives the constant `null` somewhere, or a field of that type never gets a start value.
+	  receives the constant `null` somewhere, a field of that type never gets a start value, or the program
+	  asks such a value for null (`var c = cells[i]; c == null`, `case null`). An array read beyond the end
+	  then gives null, as in Haxe; without such a question it throws at the read.
 	- Such an enum gets one more, hidden, last variant (`NULL_VARIANT`). Its Rust type stays `Shade`, and
 	  `Null<Shade>` is `Shade` too, because the value carries its own null as `HxString` and `HxRef` do.
 	  Every other enum is the plain Rust enum it was.
@@ -22,7 +24,7 @@ import reflaxe.rust.facts.FactReadLog;
 	  installs the merged set (`install`) and analyzes again when the set changed, because the null encoding
 	  of `Null<Shade>` depends on it.
 	- The decision is per enum declaration, so no signature changes and nothing spreads between
-	  declarations. Reading null (`shade == null`, `case null`) is not a seed.
+	  declarations. `cells[i] == null` is not a seed: lowering asks the array itself.
 	- Portable only. In metal the user writes `Null<Shade>`, and lowering reports the Haxe line that does not.
 **/
 class EnumNullPolicy {
