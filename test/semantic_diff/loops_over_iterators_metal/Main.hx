@@ -75,6 +75,20 @@ class Main {
 		return count;
 	}
 
+	static function firstOf(each:Iterator<String>):String
+		return each.hasNext() ? each.next() : "none";
+
+	static inline function separated<T>(items:Iterable<T>):String {
+		var out = "";
+		var each = items.iterator();
+		while (each.hasNext()) {
+			out += each.next();
+			if (each.hasNext())
+				out += "|";
+		}
+		return out;
+	}
+
 	static function main() {
 		var numbers = [1, 2, 3, 4, 5];
 		Sys.println(numbers.count() + " " + numbers.count(n -> n > 2) + " " + numbers.fold((n, sum) -> n + sum, 0));
@@ -93,6 +107,25 @@ class Main {
 		for (n in halves)
 			half += n / 2;
 		Sys.println(half);
+
+		// The iterator of an `Iterable` variable, used without a loop of its own.
+		var held:Iterable<String> = shelf.books;
+		var each = held.iterator();
+		var first = each.next();
+		for (rest in each)
+			first += "-" + rest;
+		Sys.println(first + " " + firstOf(held.iterator()) + " " + separated(shelf.books) + " " + separated(numbers));
+		var steps = 0;
+		while (held.iterator().hasNext() && steps < 2)
+			steps++;
+		Sys.println(steps);
+		if (steps == 2) {
+			var i = 0;
+			while (i < 3)
+				i++;
+			steps = i;
+		}
+		Sys.println(steps);
 
 		// The iterator reads the array at each step.
 		var grown = "";

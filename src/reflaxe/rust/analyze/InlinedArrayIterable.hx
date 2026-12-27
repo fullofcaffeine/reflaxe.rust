@@ -14,8 +14,10 @@ import haxe.macro.TypeTools;
 	  Lowered as written, `it` is a record that holds a closure, made only to loop over the array once.
 
 	What
-	- Within one statement list, such a local is declared as the array, and `it.iterator()` is the array's own.
-	- A local that the code uses in any other way is left alone. Without such a local the same list is returned.
+	- Within one statement list, such a local is declared as the array, and `it.iterator()` becomes
+	  `new ArrayIterator(it)`, which is what Haxe itself writes for the iterator of an array.
+	- A local that the code uses in any other way is left alone, and so is an `Iterable<Float>` that holds an
+	  `Array<Int>`, whose elements need a conversion. Without such a local the same list is returned.
 **/
 class InlinedArrayIterable {
 	public static function withArrayTypes(statements:Array<TypedExpr>):Array<TypedExpr> {
@@ -26,7 +28,7 @@ class InlinedArrayIterable {
 				case TVar(local, init) if (init != null && isIterable(local.t)):
 					var array = arrayValue(init);
 					var iterator = array == null ? null : arrayIterator(array.t);
-					if (iterator == null)
+					if (iterator == null || iteratedElement(local.t) != iteratedElement(array.t))
 						continue;
 					var uses = 0;
 					var others = false;
@@ -46,8 +48,9 @@ class InlinedArrayIterable {
 					function retype(expression:TypedExpr):TypedExpr {
 						return switch (expression.expr) {
 							case TCall(callee, []) if (isIteratorCall(expression, local)):
-								var receiver:TypedExpr = {expr: TLocal(typed), pos: callee.pos, t: array.t};
-								{expr: TCall({expr: TField(receiver, iterator), pos: callee.pos, t: callee.t}, []), pos: expression.pos, t: expression.t};
+								var made = TNew(iterator.type, iterator.arguments, [{expr: TLocal(typed), pos: callee.pos, t: array.t}]);
+								var value = {expr: made, pos: expression.pos, t: TInst(iterator.type, iterator.arguments)};
+								{expr: TCast(value, null), pos: expression.pos, t: expression.t};
 							case _: TypedExprTools.map(expression, retype);
 						};
 					}
@@ -89,13 +92,42 @@ class InlinedArrayIterable {
 			case _: null;
 		};
 
-	/** `iterator` of an array type, or null for another type. **/
-	static function arrayIterator(type:Type):Null<FieldAccess>
+	/** The iterator class of an array type, or null for another type. **/
+	static function arrayIterator(type:Type):Null<{type:Ref<ClassType>, arguments:Array<Type>}>
 		return switch (TypeTools.follow(type)) {
-			case TInst(classRef, parameters) if (classRef.get().pack.length == 0 && classRef.get().name == "Array"):
-				var method = TypeTools.findField(classRef.get(), "iterator");
-				method == null ? null : FInstance(classRef, parameters, {get: () -> method, toString: () -> "iterator"});
+			case TInst(_.get() => {pack: [], name: "Array"}, arguments):
+				switch (iteratorResult(type)) {
+					case TInst(iterator, _): {type: iterator, arguments: arguments};
+					case _: null;
+				}
 			case _: null;
 		};
+
+	/** What `iterator()` of `type` returns, or null. **/
+	static function iteratorResult(type:Type):Null<Type>
+		return methodResult(type, "iterator");
+
+	/** The text of the element type of an `Iterable` or an array. **/
+	static function iteratedElement(type:Type):Null<String> {
+		var iterator = iteratorResult(type);
+		var element = iterator == null ? null : methodResult(iterator, "next");
+		return element == null ? null : TypeTools.toString(element);
+	}
+
+	static function methodResult(type:Type, name:String):Null<Type> {
+		var method = switch (TypeTools.follow(type)) {
+			case TInst(classRef, arguments):
+				var field = TypeTools.findField(classRef.get(), name);
+				field == null ? null : TypeTools.applyTypeParameters(field.type, classRef.get().params, arguments);
+			case TAnonymous(record):
+				var field = Lambda.find(record.get().fields, field -> field.name == name);
+				field == null ? null : field.type;
+			case _: null;
+		};
+		return method == null ? null : switch (TypeTools.follow(method)) {
+			case TFun([], result): TypeTools.follow(result);
+			case _: null;
+		};
+	}
 }
 #end

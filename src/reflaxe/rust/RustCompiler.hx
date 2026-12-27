@@ -15228,13 +15228,24 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		}
 	}
 
+	/** Whether `loop` has the condition of Haxe's `for`: `items.hasNext()` or `index < items.length`. **/
+	function isWrittenByHaxe(loop:TypedExpr):Bool
+		return switch (loop.expr) {
+			case TWhile(condition, _, true): switch (unwrapMetaParen(condition).expr) {
+					case TCall({expr: TField({expr: TLocal(_)}, FAnon(_.get() => {name: "hasNext"}) | FInstance(_, _, _.get() => {name: "hasNext"}))}, []): true;
+					case TBinop(OpLt, {expr: TLocal(_)}, {expr: TField(_, FInstance(_, _, _.get() => {name: "length"}))}): true;
+					case _: false;
+				}
+			case _: false;
+		};
+
 	function compileVoidBody(e:TypedExpr):RustBlock {
 		return switch (e.expr) {
 			// `if (c) for (x in items) ...`: the block holds Haxe's form of the loop, which `compileStmt` knows.
-			case TBlock([{expr: TVar(_, _)}, {expr: TWhile(_, _, true)}] | [{expr: TVar(_, _)}, {expr: TVar(_, _)}, {expr: TWhile(_, _, true)}]):
-				switch (compileStmt(e)) {
+			case TBlock([{expr: TVar(_, _)}, loop] | [{expr: TVar(_, _)}, {expr: TVar(_, _)}, loop]) if (isWrittenByHaxe(loop)):
+				switch (RustOriginTools.withoutStatementOrigin(compileStmt(e))) {
 					case RExpr(EBlock(block), false): block;
-					case loop: {stmts: [loop], tail: null};
+					case compiled: {stmts: [compiled], tail: null};
 				}
 			case TBlock(exprs):
 				compileBlock(exprs, false);
