@@ -20,6 +20,17 @@ class Loud extends Request {
 		Sys.println("LOUD " + text);
 }
 
+@:rustDerive("PartialEq")
+class Hooked {
+	public final id:Int;
+
+	public function new(id:Int)
+		this.id = id;
+
+	public dynamic function hook():Int
+		return id;
+}
+
 class Main {
 	static function main() {
 		var request = new Request();
@@ -40,6 +51,9 @@ class Main {
 		for (handler in handlers)
 			handler("e");
 		base.onError("f");
+
+		var hooked = new Hooked(4);
+		Sys.println(Reflect.compareMethods(hooked.hook, hooked.hook) + " " + hooked.hook());
 
 		var http = new haxe.http.HttpBase("http://localhost");
 		Sys.println(Reflect.compareMethods(http.onData, http.onData));

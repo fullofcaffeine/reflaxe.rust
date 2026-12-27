@@ -104,10 +104,12 @@ class InlinedArrayIterable {
 		};
 
 	/** What `iterator()` of `type` returns, or null. **/
-	static function iteratorResult(type:Type):Null<Type>
-		return methodResult(type, "iterator");
+	static function iteratorResult(type:Type):Null<Type> {
+		var result = methodResult(type, "iterator");
+		return result == null ? null : TypeTools.follow(result);
+	}
 
-	/** The text of the element type of an `Iterable` or an array. **/
+	/** The text of the element type of an `Iterable` or an array. `follow` would make `Null<Float>` a `Float`. **/
 	static function iteratedElement(type:Type):Null<String> {
 		var iterator = iteratorResult(type);
 		var element = iterator == null ? null : methodResult(iterator, "next");
@@ -125,7 +127,7 @@ class InlinedArrayIterable {
 			case _: null;
 		};
 		return method == null ? null : switch (TypeTools.follow(method)) {
-			case TFun([], result): TypeTools.follow(result);
+			case TFun([], result): result;
 			case _: null;
 		};
 	}

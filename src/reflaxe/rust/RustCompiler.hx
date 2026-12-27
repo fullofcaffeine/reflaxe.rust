@@ -5711,7 +5711,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					isPub: false,
 					vis: RustVisibility.VPubCrate
 				});
-				if (programComparesFunctions())
+				if (knowsLastFunction(classType))
 					structFields.push({name: rustDynamicMethodLastName(classType, cf), ty: dynamicMethodLastType(fieldType, cf.pos), isPub: false});
 			}
 			if (classNeedsPhantomForUnusedTypeParams(classType)) {
@@ -12076,7 +12076,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				}
 				for (spec in getAllInstanceDynamicMethodFieldSpecsForStorage(classType)) {
 					fieldInits.push({name: rustDynamicMethodFieldName(classType, spec.field), expr: rustSingleExpr("None")});
-					if (programComparesFunctions())
+					if (knowsLastFunction(classType))
 						fieldInits.push({name: rustDynamicMethodLastName(classType, spec.field), expr: rustSingleExpr("None")});
 				}
 				if (classNeedsPhantomForUnusedTypeParams(classType)) {
@@ -12571,7 +12571,10 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			RLet("__hx_recv", false, null, ECall(rustField(self, "self_ref"), [])),
 			RLet("__hx_rc", false, rustRcType(functionValueTrait(acceptedTypes, signature.result, cf.pos)), ECall(rustRcMemberExpr("new"), [closure]))
 		];
-		if (programComparesFunctions()) {
+		var value = ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__hx_rc")]);
+		if (programComparesFunctions() && !knowsLastFunction(classType)) {
+			value = ECall(rustField(ECall(rustField(rustField(ECall(rustField(self, "borrow_mut"), []), slot), "get_or_insert"), [value]), "clone"), []);
+		} else if (knowsLastFunction(classType)) {
 			var last = rustDynamicMethodLastName(classType, cf);
 			var kept = ECall(rustField(ECall(rustField(rustField(ECall(rustField(self, "borrow"), []), last), "as_ref"), []), "and_then"),
 				[rustRelativeExpr(rustWeakPath().concat(["upgrade"]))]);
@@ -12600,12 +12603,19 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					{pat: PTupleStruct(RustPath.single("Some"), [PBind("__hx_dyn")]), expr: rustSingleExpr("__hx_dyn")},
 					{
 						pat: PPath(RustPath.single("None")),
-						expr: EBlock({stmts: made, tail: ECall(rustDynRefMemberExpr("new"), [rustSingleExpr("__hx_rc")])})
+						expr: EBlock({stmts: made, tail: value})
 					}
 				])
 			}
 		};
 	}
+
+	/**
+		Whether objects of the class have a weak reference to the function value that a `dynamic` method gave last.
+		Rust cannot compare or hash one, so a class with its own `@:rustDerive` stores the value itself.
+	**/
+	function knowsLastFunction(classType:ClassType):Bool
+		return programComparesFunctions() && !classType.meta.has(":rustDerive");
 
 	/** Where the weak form of the program's `HxRc` is. **/
 	function rustWeakPath():Array<String>

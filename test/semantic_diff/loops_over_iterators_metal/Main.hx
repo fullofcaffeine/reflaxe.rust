@@ -115,6 +115,15 @@ class Main {
 		for (rest in each)
 			first += "-" + rest;
 		Sys.println(first + " " + firstOf(held.iterator()) + " " + separated(shelf.books) + " " + separated(numbers));
+		var known = [1.5, 2.5];
+		var perhaps:Iterable<Null<Float>> = known;
+		var values = perhaps.iterator();
+		var total = 0.0;
+		while (values.hasNext()) {
+			var value = values.next();
+			total += value == null ? 100 : value;
+		}
+		Sys.println(total);
 		var steps = 0;
 		while (held.iterator().hasNext() && steps < 2)
 			steps++;
