@@ -1213,7 +1213,7 @@ class RepresentationDecisionAnalyzer {
 								case _: false;
 							};
 						if (reflectOperation == "field" && directReflectField != null)
-							addAnchoredCrossing(modulePath, "reflect-field-result-boundary", current, directReflectField.type, Context.getType("Dynamic")); // dynamic-usage-guard: allow Reflect.field returns a Haxe Dynamic value
+							addAnchoredCrossing(modulePath, "reflect-field-result-boundary", current, reflectedFieldType(arguments[0].t, directReflectField), Context.getType("Dynamic")); // dynamic-usage-guard: allow Reflect.field returns a Haxe Dynamic value
 						if (reflectOperation == "setField" && directReflectField != null && arguments.length >= 3) {
 							var anonymousWrite = RepresentationTypeAnalyzer.classify(arguments[0].t, nullableStringCompat, classHasSubclasses)
 								== RustSourceValueKind.SourceAnonymousObject;
@@ -1851,6 +1851,15 @@ class RepresentationDecisionAnalyzer {
 			if (field.getHaxeName() == fieldName || field.name == fieldName)
 				return !field.meta.has(":optional");
 		return false;
+	}
+
+	/** The type of a declared field in an object of type `receiver`: an `Int` for `value:T` of a `Box<Int>`. **/
+	public static function reflectedFieldType(receiver:Type, field:ClassField):Type {
+		return switch (TypeTools.follow(receiver)) {
+			case TInst(_.get() => owner, given) if (owner.params.length > 0 && owner.params.length == given.length):
+				TypeTools.applyTypeParameters(field.type, owner.params, given);
+			case _: field.type;
+		};
 	}
 
 	/** Whether `Reflect.compare` compares two numbers or two strings, which needs no Dynamic value. **/

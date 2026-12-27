@@ -9651,7 +9651,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 						continue;
 					var type = specializeAncestorType(classType, spec.owner, spec.field.type);
 					var writes = names.exists(WRITTEN_FIELD + spec.field.name) && GenericNeedAnalyzer.openParameter(nullInnerType(type) ?? type) != null;
-					if (typeMentionsTypeParameter(type) && !followType(type).match(TFun(_, _)))
+					if (typeMentionsTypeParameter(type))
 						for (seed in GenericNeedAnalyzer.needSeedsOf(type, writes ? GenericNeed.Write : GenericNeed.Box, spec.field.pos))
 							seeds.push(seed);
 				}
@@ -27173,8 +27173,9 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 												if (cf != null) {
 													switch (cf.kind) {
 											case FVar(_, _): {
-													var value = compileInstanceFieldRead(obj, owner, cf, fullExpr);
-													return coerceExprToExpected(value, intrinsicResultBoundarySource(fullExpr, cf.type),
+													var source = intrinsicResultBoundarySource(fullExpr,
+														RepresentationDecisionAnalyzer.reflectedFieldType(obj.t, cf));
+													return coerceExprToExpected(compileInstanceFieldRead(obj, owner, cf, source), source,
 														haxeDynamicBoundaryType());
 												}
 														case _:
