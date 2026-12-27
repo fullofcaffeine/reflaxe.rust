@@ -12612,7 +12612,8 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/**
 		Whether objects of the class have a weak reference to the function value that a `dynamic` method gave last.
-		Rust cannot compare or hash one, so a class with its own `@:rustDerive` stores the value itself.
+		Rust cannot compare or hash one, so a class with its own `@:rustDerive` stores the value itself. An object of
+		such a class is never freed once its unassigned function was read (haxe_rust-jzc9).
 	**/
 	function knowsLastFunction(classType:ClassType):Bool
 		return programComparesFunctions() && !classType.meta.has(":rustDerive");
