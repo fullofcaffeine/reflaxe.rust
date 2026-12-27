@@ -14899,8 +14899,13 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 									// If we can't recover a Rust-native iterable, fall back to using the iterator value
 									// directly. `hxrt::iter::Iter<T>` implements `IntoIterator`, so Rust `for` loops can
 									// consume it safely.
-									if (it == null)
+									if (it == null) {
 										it = compileExpr(itInit);
+										// A Rust loop takes its iterator. A variable that is read again keeps a handle, and both
+										// share one position: the next loop goes on where this one stopped.
+										if (localFromExpr(itInit) != null && (isIteratorStructType(itInit.t) || isHaxeArrayBackedIteratorType(itInit.t)))
+											it = maybeCloneForReuseValue(it, itInit);
+									}
 
 									nameLoopVariable(loopVar, bodyExprs.slice(1));
 									var bodyBlock = compileRepeatedBlock(bodyExprs.slice(1), false);
