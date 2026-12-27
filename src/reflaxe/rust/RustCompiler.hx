@@ -5544,6 +5544,12 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 					emitStaticStorage(cf, initExpr);
 				}
 			}
+
+			for (f in funcFields)
+				if (f.isStatic && f.expr != null && hasSharedFunctionValue(classType, f.field))
+					items.push(RustOriginTools.generatedItem(
+						RustOriginTools.sourceItem(sharedFunctionItem(classType, f.field), f.field.pos),
+						RustGeneratedOriginReason.StaticStorage));
 		}
 
 		if (isMain) {
@@ -9130,6 +9136,33 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				classTargets.set(target, true);
 		}
 
+		// The static method that the call being visited names directly.
+		var calledItem:Null<TypedExpr> = null;
+
+		function recordFunctionIdentity(expr:TypedExpr):Void {
+			switch (expr.expr) {
+				case TCall(callee, _):
+					calledItem = callee;
+				case TField(_, FStatic(ownerRef, fieldRef)) if (expr != calledItem && fieldRef.get().kind.match(FMethod(MethNormal | MethInline))):
+					classNames.set(functionValueName(ownerRef.get(), fieldRef.get()), true);
+				case _:
+			}
+			switch (expr.expr) {
+				case TBinop(OpEq | OpNotEq, left, right)
+					if (!isNullConstExpr(left) && !isNullConstExpr(right) && (canHoldFunction(left.t) || canHoldFunction(right.t))):
+					classNames.set(COMPARED_FUNCTIONS, true);
+				case TField(_, FStatic(_.get() => {module: "Reflect"}, _.get() => {name: "compareMethods"})):
+					classNames.set(COMPARED_FUNCTIONS, true);
+				case TField(object, FInstance(_, _, _.get() => {name: "remove" | "indexOf" | "lastIndexOf" | "contains"})):
+					switch (followType(object.t)) {
+						case TInst(_, parameters) if (Lambda.exists(parameters, canHoldFunction)):
+							classNames.set(COMPARED_FUNCTIONS, true);
+						case _:
+					}
+				case _:
+			}
+		}
+
 		function recordDynamicFieldName(expr:TypedExpr):Void {
 			switch (expr.expr) {
 				case TCall({expr: TField(_, FStatic(classRef, fieldRef))}, args)
@@ -9231,6 +9264,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 				found = true;
 			convertedMaps(expr, addObjectTarget);
 			recordDynamicFieldName(expr);
+			recordFunctionIdentity(expr);
 			switch (expr.expr) {
 				case TBinop(OpAssign | OpAssignOp(_), {expr: TField(_, FDynamic(name) | FAnon(_.get() => {name: name}))}, _):
 					classNames.set(WRITTEN_FIELD + name, true);
@@ -9328,6 +9362,75 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 
 	/** `WRITTEN_FIELD + name`: untyped code writes a field of this name, as in `untypedBox.value = 1`. **/
 	static inline final WRITTEN_FIELD = "@write ";
+
+	/** The name in `dynamicFieldAccessNames` that says that the program compares functions, as `listeners.remove(f)` does. **/
+	static inline final COMPARED_FUNCTIONS = "@sameFunction";
+
+	/** The name in `dynamicFieldAccessNames` that says that the program uses a static method as a value. **/
+	function functionValueName(owner:ClassType, method:ClassField):String
+		return "@function:" + classKey(owner) + "." + method.name;
+
+	/** Whether a value of `type` can be a function: a function type, a type parameter or an untyped value. **/
+	function canHoldFunction(type:Type):Bool {
+		return isFunctionValueType(type) || GenericNeedAnalyzer.openParameter(GenericNeedAnalyzer.withoutNull(type)) != null
+			|| followType(type).match(TDynamic(_));
+	}
+
+	/**
+		Whether every mention of a static method gives the same function value (haxe_rust-tkp8).
+
+		Why
+		- `button.remove(onClick)` finds the listener that `button.add(onClick)` stored only when both mentions
+		  of `onClick` are one value. Each mention used to make a new one.
+
+		What / How
+		- Only in programs that compare functions, and only for methods used as values. The method's module holds
+		  the value (`sharedFunctionItem`); other programs keep the direct form.
+		- A method with type parameters has a value for each type it is used with, so it stays as it was.
+	**/
+	function hasSharedFunctionValue(owner:ClassType, method:ClassField):Bool {
+		if (owner.isExtern || owner.params.length > 0 || method.params.length > 0 || method.isExtern
+			|| !method.kind.match(FMethod(MethNormal | MethInline)) || method.meta.has(":rustGeneric") || method.meta.has(":native"))
+			return false;
+		var names = dynamicFieldAccessNames();
+		FactReadLog.record(DynamicFieldName, COMPARED_FUNCTIONS, names.exists(COMPARED_FUNCTIONS) ? "1" : "0");
+		if (!names.exists(COMPARED_FUNCTIONS))
+			return false;
+		var name = functionValueName(owner, method);
+		FactReadLog.record(DynamicFieldName, name, names.exists(name) ? "1" : "0");
+		return names.exists(name);
+	}
+
+	/** The storage and the reader of a static method's one function value, which its first use makes. **/
+	function sharedFunctionItem(owner:ClassType, method:ClassField):RustItem {
+		var rustName = rustMethodName(owner, method);
+		var ownerRef:Ref<ClassType> = {get: () -> owner, toString: () -> classKey(owner)};
+		var methodRef:Ref<ClassField> = {get: () -> method, toString: () -> method.name};
+		var item:TypedExpr = {
+			expr: TField({expr: TTypeExpr(TClassDecl(ownerRef)), pos: method.pos, t: method.type}, FStatic(ownerRef, methodRef)),
+			pos: method.pos,
+			t: method.type
+		};
+		var valueType = toRustType(method.type, method.pos);
+		var storage = "__HX_FUNCTION_" + rustName.toUpperCase();
+		var storageType = rustRelativeType(["std", "sync", "OnceLock"], [valueType]);
+		var made = functionItemValue(compileExpr(item), item, false);
+		return RItemGroup(RustItemGroup.of([
+			RStatic(RustStaticDeclaration.named(VPrivate, storage, storageType, ECall(rustRelativeExpr(["std", "sync", "OnceLock", "new"]), []))),
+			RFn({
+				name: rustStaticVarHelperName("__hx_function", rustName),
+				isPub: false,
+				vis: RustVisibility.VPubCrate,
+				generics: RustGenericParameters.empty(),
+				args: [],
+				ret: valueType,
+				body: {
+					stmts: [],
+					tail: ECall(rustField(ECall(rustField(rustSingleExpr(storage), "get_or_init"), [EClosure([], {stmts: [], tail: made}, false)]), "clone"), [])
+				}
+			})
+		]));
+	}
 
 	/** A type that is written as JSON mentions `Map<String, V>`, so `V` needs the conversion to an untyped value. **/
 	static inline final LISTED_MAP = "@entries";
@@ -28601,7 +28704,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 		How
 		- `HxDynRef<T>` has no unsized coercion, so the inner `HxRc<dyn Fn...>` is annotated and then wrapped.
 	**/
-	function functionItemValue(compiled:RustExpr, valueExpr:TypedExpr):RustExpr {
+	function functionItemValue(compiled:RustExpr, valueExpr:TypedExpr, ?shared:Bool = true):RustExpr {
 		var core = unwrapMetaParen(valueExpr);
 		while (true) {
 			switch (core.expr) {
@@ -28632,6 +28735,14 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 			case ECall(EField(EPath(_), member), []): RustPathAnalysis.matchesPlainMember(member, "clone");
 			case _: false;
 		};
+
+		switch (core.expr) {
+			case TField(_, FStatic(ownerRef, fieldRef)) if (shared && isBare && hasSharedFunctionValue(ownerRef.get(), fieldRef.get())
+				&& rustTypesEqual(toRustType(core.t, valueExpr.pos), toRustType(fieldRef.get().type, valueExpr.pos))):
+				var helper = rustStaticVarHelperName("__hx_function", rustMethodName(ownerRef.get(), fieldRef.get()));
+				return replaceStructuralTailCore(compiled, ECall(staticVarHelperExpr(ownerRef.get(), helper), []));
+			case _:
+		}
 
 		return switch (followType(core.t)) {
 			case TFun(params, result) if (isItem && isBare):
@@ -35336,7 +35447,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							if (isArrayType(leftFollowedType) && isArrayType(rightFollowedType)) {
 								ECall(rustField(compileExpr(leftOperand), "ptr_eq"), [EUnary("&", compileExpr(rightOperand))]);
 							} else if (isRcBackedType(leftFollowedType) && isRcBackedType(rightFollowedType)) {
-								ECall(rustRelativeExpr(["hxrt", "hxref", "ptr_eq"]), [EUnary("&", compileExpr(leftOperand)), EUnary("&", compileExpr(rightOperand))]);
+								ECall(rustRelativeExpr(["hxrt", "hxref", "ptr_eq"]), [EUnary("&", functionItemValue(compileExpr(leftOperand), leftOperand)), EUnary("&", functionItemValue(compileExpr(rightOperand), rightOperand))]);
 							} else {
 								EBinary("==", compileExpr(leftOperand), compileExpr(rightOperand));
 							}
@@ -35425,7 +35536,7 @@ class RustCompiler extends GenericCompiler<RustFile, RustFile, RustExpr, RustFil
 							if (isArrayType(leftFollowedType) && isArrayType(rightFollowedType)) {
 								EUnary("!", ECall(rustField(compileExpr(leftOperand), "ptr_eq"), [EUnary("&", compileExpr(rightOperand))]));
 							} else if (isRcBackedType(leftFollowedType) && isRcBackedType(rightFollowedType)) {
-								EUnary("!", ECall(rustRelativeExpr(["hxrt", "hxref", "ptr_eq"]), [EUnary("&", compileExpr(leftOperand)), EUnary("&", compileExpr(rightOperand))]));
+								EUnary("!", ECall(rustRelativeExpr(["hxrt", "hxref", "ptr_eq"]), [EUnary("&", functionItemValue(compileExpr(leftOperand), leftOperand)), EUnary("&", functionItemValue(compileExpr(rightOperand), rightOperand))]));
 							} else {
 								EBinary("!=", compileExpr(leftOperand), compileExpr(rightOperand));
 							}
